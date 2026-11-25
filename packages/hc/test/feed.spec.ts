@@ -58,9 +58,9 @@ function feedOn(core: ScriptedCore, extra: { recheckMs?: number } = {}) {
   const told: Told[] = []
   const logged: string[] = []
   const log = (level: string) => (format: string, ...args: unknown[]) => logged.push(`${level} ${format} ${args.join(' ')}`)
-  const feed = new HcFeed(core.connection, {
+  const feed = new HcFeed(core.connection as unknown as ConstructorParameters<typeof HcFeed>[0], {
     endpoint: '/tmp/x.sock',
-    emit: (name, ...args) => told.push([name, ...args] as Told),
+    emit: (name, ...args) => told.push([name, ...args] as unknown as Told),
     log: { info: log('info'), warn: log('warn'), error: log('error') },
     backoffMs: { min: 1, max: 4 },
     ...extra,

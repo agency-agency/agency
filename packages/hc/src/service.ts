@@ -79,7 +79,10 @@ export interface Config {
   recheckMs: number
 }
 
-const config: Schema<Config> = Schema.object({
+/** What a row may give: every field has a default, or is optional. */
+export type ConfigInput = Partial<Config>
+
+const config: Schema<ConfigInput, Config> = Schema.object({
   transport: Schema.union([Schema.const('socket' as const), Schema.const('spawn' as const)]).default('socket')
     .description('socket: the core\'s unix socket, never starting a core. spawn: a command reaching a remote core.'),
   socket: Schema.string().description('The core socket; default as hc resolves it (HC_SOCKET, config.toml, $XDG_RUNTIME_DIR/herdr-core/default.sock).'),
@@ -105,6 +108,14 @@ function configProblem(config: Config, socket: string): string | null {
   return socketPathProblem(socket)
 }
 
+/** Fail loud (the communications pattern): Cordis alone would only log it, and leave a floor that cannot reach hc. */
+function failStart(ctx: Context, why: string): never {
+  ctx.logger.error('start_failed: %s', why)
+  process.exit(1)
+  // a mocked exit (a spec) returns: the constructor must still not go on
+  throw new Error(why)
+}
+
 class HcService extends Service {
   static Config = config
 
@@ -122,12 +133,7 @@ class HcService extends Service {
     super(ctx, 'hc')
     const socket = config.socket ?? coreSocket().path
     const problem = configProblem(config, socket)
-    if (problem) {
-      // fail loud (the communications pattern): Cordis alone would only log it and leave a floor that cannot reach hc
-      ctx.logger.error('start_failed: %s', problem)
-      process.exit(1)
-      throw new Error(problem)
-    }
+    if (problem !== null) failStart(ctx, problem)
     this.endpoint = config.transport === 'spawn' ? [config.bin!, ...config.args].join(' ') : socket
     const options = { timeoutMs: config.timeoutMs }
     this.connection = config.transport === 'spawn'
