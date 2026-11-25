@@ -1,0 +1,138 @@
+// Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/kv.ts
+// Changed: the schema key holds the floor-1 marker; dshd, GitHub, Feishu and legacy-queue families dropped; hc-binding: and
+// worker-binding: added; value types owned by @factory-floor/floor come through the FloorTypes augmentation.
+/**
+ * Typed key-value store keys and key families grouped by the single component that owns and writes each family.
+ * Readers and writers refer to a record by its entry here so each key is spelled once with its value type.
+ */
+import type { SettingsVersion } from './store.ts'
+
+/** Key of a KV record whose value has type `V`; a plain string represents an untyped key. */
+export type Key<V> = string & { readonly __value?: V }
+/** Family of KV records sharing a prefix: callable to build a key from its name parts, and exposing `prefix` for listing. */
+export type Family<V, A extends unknown[]> = ((...name: A) => Key<V>) & { readonly prefix: string }
+/** Define a single typed KV key; external Source plugins use `record` and `family` to type their own keys. */
+export const record = <V>(key: string) => key as Key<V>
+/** Define a KV key family whose keys join `prefix` and name parts with `:` (or a custom `format`). */
+export function family<V, A extends unknown[] = [string]>(prefix: string, format = (...name: A) => name.join(':')): Family<V, A> {
+  return Object.assign((...name: A) => `${prefix}${format(...name)}` as Key<V>, { prefix })
+}
+
+/**
+ * Types that `@factory-floor/floor` owns and the store only persists. The floor fills this interface by module augmentation,
+ * the way effect kinds extend `EffectPayloads`:
+ *
+ * ```ts
+ * declare module '@factory-floor/store' {
+ *   interface FloorTypes { settings: Settings; settingsOrigin: SettingsOrigin; settingsSave: SettingsSave
+ *     promptVersion: PromptVersion; workflowRun: WorkflowRun; journalLine: JournalLine; nestedPin: NestedPin }
+ * }
+ * ```
+ *
+ * A name the floor has not filled resolves to the fallback given where it is used.
+ */
+export interface FloorTypes {}
+/** The type the floor filled in for `name`, or `Fallback` while it has not. */
+export type FloorType<Name extends string, Fallback> = FloorTypes extends { [K in Name]: infer V } ? V : Fallback
+
+/** Why hc says a terminal ended (`terminal.get` `reason`, herdr-core 0.1.22). */
+export type HcEndReason = 'exited' | 'killed' | 'server_stop' | 'host_shutdown' | 'signaled' | 'holder_lost' | 'stopped_by_restart' | 'spawn_pending'
+/** How the floor settled an hc terminal's end (the verdict table of the hc executor). */
+export type HcVerdict = 'completed' | 'task-failed' | 'stopped' | 'killed' | 'cut' | 'lost' | 'launching' | 'never-ran' | 'superseded'
+/** Tokens a worker's model calls used; `inputTokens` and `outputTokens` are always there, a harness reports the other buckets or not. */
+export interface TokenUsage {
+  inputTokens: number
+  outputTokens: number
+  totalTokens?: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
+  reasoningTokens?: number
+}
+/** What a recipe was when an Assignment launched: its argv, the names (never the values) of the env it set, model and effort. */
+export interface RecipeSnapshot { argv: string[]; env: string[]; model?: string; effort?: string }
+/** The hc terminal of one Assignment, written in state `launching` before `terminal.run` and kept after it ends. */
+export interface HcBinding {
+  executor: 'hc'
+  /** The hc core's id from `hello`; a different id later means the core was replaced and the address means nothing. */
+  core: string
+  /** The hc `on` machine; unset means the floor's own host. */
+  machine?: string
+  /** The terminal address (`t7`), set once `terminal.run` answers. */
+  address?: string
+  /** The terminal name: 1–32 of `[a-z0-9-_.]`. */
+  name: string
+  recipe: string
+  harness?: string
+  cwd?: string
+  frozen: RecipeSnapshot
+  state: 'launching' | 'running' | 'ended'
+  launchedAt: string
+  /** The Inputs the brief carried. */
+  inputIds: string[]
+  /** The harness thread, its transcript and config directory, as the `floor/worker-launch` waterfall set them. */
+  sessionId?: string
+  transcriptPath?: string
+  configDir?: string
+  lastTurn?: number
+  lastStatus?: string
+  idleSince?: string
+  nudges?: number
+  usage?: TokenUsage
+  ended?: { at: string; verdict: HcVerdict; exitCode?: number; signal?: number; reason?: HcEndReason }
+  /** When the floor removed the ended terminal from hc. */
+  removedAt?: string
+  /** True when the ended terminal stays in hc to be read or attached. */
+  kept?: boolean
+}
+/** A standing worker (the brain, a named helper) that `agency up` or `agency worker adopt` bound, by worker name. */
+export interface WorkerBinding {
+  worker: string
+  core: string
+  address: string
+  recipe: string
+  harness?: string
+  cwd?: string
+  role: 'brain' | 'worker'
+  /** How its harness thread came back the last time the floor bound it. */
+  restore: 'resumed' | 'rebuilt' | 'fresh'
+  /** The harness thread id, for `--resume`, with its transcript and config directory. */
+  sessionId?: string
+  transcriptPath?: string
+  configDir?: string
+  boundAt: string
+}
+
+type PromptVersion = FloorType<'promptVersion', { revision: number }>
+
+export const KV = {
+  /** Store: the schema marker, `floor-1`. */
+  store: { schema: record<string>('schema') },
+  /** Settings: current revision, per-block revision, and saved settings snapshots (including the current one). */
+  settings: { revision: record<number>('settings-revision'),
+    block: family<number, [block: FloorType<'settingsSave', string>]>('settings-block-revision:'),
+    version: family<SettingsVersion, [revision: number]>('settings-version:') },
+  /** Prompts: current revision and saved prompt versions. */
+  prompts: { revision: record<number>('prompt-revision'), version: family<PromptVersion, [revision: number]>('prompt-version:'),
+    /** The built-in text of a prompt part an override was edited from, by its `base`, which shows what an upgrade changed. */
+    builtIn: family<string, [base: string]>('prompt-built-in:') },
+  /** Runtime: the floor's master ID. */
+  runtime: { masterId: record<string>('master-id') },
+  /** Sessions: prompt revisions each worker Session has worked under, ordered oldest first; the last entry (`.at(-1)`) is its active revision. */
+  sessions: { prompts: family<number[], [session: string]>('session-prompts:') },
+  /** Per-Source resolved display names mapping a named ID to its display name. */
+  sources: { labels: family<Record<string, string>, [source: string]>('source-labels:') },
+  /** hc executor: the terminal binding of each Assignment it launched, by Assignment ID. */
+  hc: { binding: family<HcBinding, [assignment: string]>('hc-binding:') },
+  /** Standing workers: the binding of each worker the floor keeps up, by worker name. */
+  workers: { binding: family<WorkerBinding, [worker: string]>('worker-binding:') },
+  /**
+   * Workflow Source: each run, its journal lines by run and zero-padded line number, the scripts runs were started with by
+   * their SHA-256, the `workflow()` children a run resolved, by run and a key of the reference and the calling script, and
+   * the Ticket accepted from each node Trigger, by Trigger ID, once the Source found it.
+   */
+  workflow: { run: family<FloorType<'workflowRun', unknown>, [run: string]>('workflow-run:'),
+    journal: family<FloorType<'journalLine', unknown>, [run: string, seq: string]>('workflow-journal:'),
+    script: family<string, [sha256: string]>('workflow-script:'),
+    nested: family<FloorType<'nestedPin', unknown>, [run: string, reference: string]>('workflow-nested:'),
+    ticket: family<string, [trigger: string]>('workflow-ticket:') },
+}

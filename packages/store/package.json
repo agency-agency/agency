@@ -2,16 +2,18 @@
   "name": "@factory-floor/store",
   "version": "0.1.0",
   "private": true,
-  "description": "The floor store: SQLite schema floor-1, effects, kv, lock, paths, health and the event table.",
+  "description": "The floor store: SQLite schema floor-1, the event log, effects, kv, lock, paths, health, and the store plugin.",
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./plugin": "./src/plugin.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@deepseek-ai/schemastery": "catalog:",
     "@factory-floor/core": "workspace:*",
     "proper-lockfile": "catalog:"
   },

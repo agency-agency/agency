@@ -287,6 +287,9 @@ importers:
 
   packages/store:
     dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
       '@factory-floor/core':
         specifier: workspace:*
         version: link:../core

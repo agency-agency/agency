@@ -88,3 +88,22 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/hc-client` (Herdr v1 emulator) | `devswha/ovis` | `741a7f1d` | `server/herdr-core/adapter.ts` | dropped | the floor speaks hc directly (Tom: no Herdr v1 emulation) |
 | `packages/hc-client` (layout) | `devswha/ovis` | `741a7f1d` | `server/herdr-core/layout-ops.ts` | dropped | layout belongs to Imagine and Domicile; with `layout-doc.ts`, `pin-label.ts`, `seen-label.ts` |
 | `packages/hc-client` (browser attach) | `devswha/ovis` | `741a7f1d` | `server/herdr-core/attach-session.ts` | dropped | xterm.js concerns; kitty runs `herdr-core attach` |
+| `packages/core/src/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/core/**` | verbatim | the 15 core files; only the header line added (F1) |
+| `packages/core/LICENSE` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `LICENSE` | verbatim | the donor's MIT notice beside the verbatim core (F1) |
+| `packages/core/test/core-engine.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/core-engine.spec.ts` | near-verbatim | import path only (F1) |
+| `packages/core/test/stage.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/stage.spec.ts` | near-verbatim | import path only (F1) |
+| `packages/store/src/store.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/store.ts` | port | schema `floor-1` read read-only before any write, foreign files refused; `event` table, `appendEvent`, `pruneEvents`; settings parsed by the floor's registered schema (F1) |
+| `packages/store/src/store-read.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/store-read.ts` | near-verbatim | imports; `events` and `recentEvents` readers added (F1) |
+| `packages/store/src/effects.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/effects.ts` | near-verbatim | imports (F1) |
+| `packages/store/src/versions.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/versions.ts` | near-verbatim | imports (F1) |
+| `packages/store/src/cache.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/cache.ts` | verbatim | (F1) |
+| `packages/store/src/kv.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/kv.ts` | port | dshd, GitHub, Feishu, legacy-queue families dropped; `hc-binding:`, `worker-binding:` added; floor-owned value types via `FloorTypes` augmentation (F1) |
+| `packages/store/src/lock.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/lock.ts` | verbatim | (F1) |
+| `packages/store/src/paths.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/paths.ts` | port | package name and start URL passed by the caller (F1) |
+| `packages/store/src/health.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/health.ts` | near-verbatim | `Health` declared here instead of imported from `sources/host.ts` (F1) |
+| `packages/store/src/text.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/text.ts` | verbatim | (F1) |
+| `packages/store/src/events.ts` | `mvschwarz/openrig` | `0c9c28241` | `daemon/src/db/migrations` (`queue_transitions`) | concept | an append-only log of every change, written with the change; pruned, not archived (F1) |
+| `packages/store/test/store.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/store.spec.ts` | port | migration and views cases dropped; floor-1 marker; stand-in settings schema (F1) |
+| `packages/store/test/effects.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/effects.spec.ts` | near-verbatim | imports (F1) |
+| `packages/store/test/async.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/async.ts` | near-verbatim | `deferred` only (F1) |
+| `-` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/migration.ts` | dropped | fresh database, no import or migrate (resolution 4) (F1) |
