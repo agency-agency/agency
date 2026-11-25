@@ -1,7 +1,11 @@
 // HcPort: the one view of herdr-core (hc) the floor's domain code uses. The executor, the control handlers and the
-// tools take an HcPort; the `hc` service (F11) implements it over `@factory-floor/hc-client`, and FakeHc (fake.ts)
-// implements it in memory for specs. Shapes follow the hc 0.1.22 OpenRPC schema (Terminal, Status, FirstMessage,
-// WaitResult, SendResult, SubscribeResult and the `event`/`missed`/`heartbeat` notifications); see LINEAGE.md.
+// tools take an HcPort; the `hc` service (service.ts) implements it over `@factory-floor/hc-client` (adapter.ts), and
+// FakeHc (fake.ts) implements it in memory for specs. Shapes follow the hc 0.1.22 OpenRPC schema (Terminal, Status,
+// FirstMessage, WaitResult, SendResult, SubscribeResult and the `event`/`missed`/`heartbeat` notifications); see
+// LINEAGE.md. adapter.ts converts the generated records of `hc-api.generated.ts` into these, so a schema change that
+// breaks a field here fails the typecheck there.
+
+import type { HcMethod } from '@factory-floor/hc-client'
 
 /** The status words a program reports through OSC 7501. Words are the program's own; hc translates nothing. */
 export type HcStatusWord = 'idle' | 'working' | 'done' | 'blocked' | 'error'
@@ -413,4 +417,4 @@ export const HC_PORT_METHODS = {
   label: 'terminal.label',
   subscribe: 'events.subscribe',
   templates: 'templates.list',
-} as const satisfies Record<keyof HcPort, string>
+} as const satisfies Record<keyof HcPort, HcMethod>
