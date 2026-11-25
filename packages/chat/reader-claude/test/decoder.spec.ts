@@ -140,6 +140,21 @@ describe('Ovis rules', () => {
     expect(ofType(events, 'notice')).toContainEqual({ kind: 'away_summary', text: 'While you were away: the build finished.', source: 'away-summary' })
   })
 
+  it('maps the system notices and bookkeeping rows first seen in the 2.1.33x corpus', () => {
+    const { events, decoder } = decode(jsonl(
+      { type: 'system', subtype: 'agents_killed', uuid: 's1', isMeta: false },
+      { type: 'system', subtype: 'model_refusal_no_fallback', uuid: 's2', level: 'warning', content: 'The model declined this request.' },
+      { type: 'fork-context-ref', agentId: 'a1', parentSessionId: 'p', parentLastUuid: 'u', contextLength: 3 },
+      { type: 'bridge-session', sessionId: 'p', lastSequenceNum: 4 },
+      { type: 'frame-link', sessionId: 'p', artifactCount: 1 },
+    ))
+    expect(ofType(events, 'notice')).toEqual([
+      { kind: 'agents_killed', text: 'Background agents were stopped', source: 'agents-killed' },
+      { kind: 'model_refusal_no_fallback', level: 'warning', text: 'The model declined this request.', source: 'model-refusal-no-fallback' },
+    ])
+    expect(Object.values(decoder.stats().byKind).reduce((n, k) => n + k.unknown, 0)).toBe(0)
+  })
+
   it('turns bash mode into command/run and command/done with the command and its streams', () => {
     const { events } = decode(fixture('synthetic/bash-mode.jsonl'))
     expect(ofType(events, 'command/run').map(c => [c.kind, c.command])).toEqual([['bash', 'git status']])

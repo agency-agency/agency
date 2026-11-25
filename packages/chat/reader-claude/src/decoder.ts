@@ -43,12 +43,18 @@ import { claudePeerId, claudePeerNotice, isContextClear } from './peer-rules.ts'
 export const SKIPPED_TYPES: ReadonlySet<string> = new Set([
   'mode', 'session-owner', 'atis-latch', 'file-history-snapshot', 'file-history-delta', 'api-request-shape',
   'api-request-blob', 'tools-used', 'cost-state', 'last-prompt',
-  // C2: seen in the 2.1.331 corpus (counts in the receipt)
-  'data-flow-records', 'pr-link', 'derived-from',
+  // C2: seen in the 2.1.33x corpus (counts in the receipt); fork-context-ref ties a forked subagent to its parent
+  'data-flow-records', 'pr-link', 'derived-from', 'fork-context-ref',
+  // C2: older 2.1.3xx sessions (remote bridge, artifact frames and their monitors)
+  'bridge-session', 'frame-link', 'artifact-autoreact-ledger', 'artifact-comment-monitor',
 ])
 const KNOWN_SYSTEM_SUBTYPES: ReadonlySet<string> = new Set([
   'turn_duration', 'compact_boundary', 'away_summary', 'scheduled_task_fire', 'informational', 'local_command',
+  // C2: seen in the 2.1.33x corpus
+  'agents_killed', 'model_refusal_no_fallback', 'model_refusal_fallback',
 ])
+/** Words for a system notice that records none of its own. */
+const SYSTEM_NOTICE_TEXT: { readonly [subtype: string]: string } = { agents_killed: 'Background agents were stopped' }
 const META_KEYS = ['agentId', 'status', 'isAsync', 'runId', 'workflowName', 'taskId', 'taskType', 'interrupted',
   'type', 'totalToolUseCount', 'totalDurationMs', 'retrieval_status']
 /** Ovis: lines of one notice Claude Code writes as separate records, a moment apart. */
@@ -610,7 +616,7 @@ export class ClaudeJsonlDecoder implements JournalDecoder<ClaudeDecoderState> {
         return this.kind(key, 'mapped')
       }
       default: {
-        const text = typeof r.content === 'string' ? capNotice(stripTerminalControls(r.content).trim()) : ''
+        const text = typeof r.content === 'string' ? capNotice(stripTerminalControls(r.content).trim()) : SYSTEM_NOTICE_TEXT[subtype] ?? ''
         this.notice(r, src, { kind: subtype, ...level, ...(text ? { text, source: subtype.replace(/_/g, '-') } : {}) })
         return this.kind(key, KNOWN_SYSTEM_SUBTYPES.has(subtype) ? 'mapped' : 'unknown')
       }
