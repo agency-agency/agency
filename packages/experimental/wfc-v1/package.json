@@ -1,0 +1,27 @@
+{
+  "name": "@factory-floor/wfc-v1",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Experimental wfc variant V1, nodes as plugins: every agent() call is a Cordis plugin fiber under a per-run parent fiber, combinator items are group fibers, and disposing the run fiber cancels the run.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "wfc": {
+    "runner": "./src/wfc-runner.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/wfc-harness": "workspace:*",
+    "@factory-floor/workflow": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  }
+}

@@ -408,6 +408,19 @@ importers:
         specifier: workspace:*
         version: link:../../workflow
 
+  packages/experimental/wfc-v1:
+    dependencies:
+      '@factory-floor/wfc-harness':
+        specifier: workspace:*
+        version: link:../wfc-harness
+      '@factory-floor/workflow':
+        specifier: workspace:*
+        version: link:../../workflow
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+
   packages/experimental/workflow-cordis:
     devDependencies:
       '@deepseek-ai/cordis':
