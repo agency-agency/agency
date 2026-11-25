@@ -1,0 +1,10 @@
+{
+  // The browser half: client/ (DOM) plus the pure logic it imports from src/client. Kept out of the workspace program
+  // (the root tsconfig.json includes packages/chat/*/src only), so no package sees the DOM lib by accident.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["client", "src/client"]
+}

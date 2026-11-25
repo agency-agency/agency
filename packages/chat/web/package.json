@@ -1,0 +1,29 @@
+{
+  "name": "@factory-floor/chat-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The bare /chat/<worker> debug page: routes, guards, SSE, the vanilla client (Words read-only, follow, send, approvals) and a fixture dev server.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fixture": "./src/dev/fixture-api.ts",
+    "./client-logic": "./src/client/index.ts"
+  },
+  "bin": { "chat-web-dev": "./bin/chat-web-dev.mjs" },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-model": "workspace:*",
+    "@pierre/words": "0.3.0",
+    "esbuild": "0.28.2"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -57,6 +57,8 @@ Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/li
 | `packages/chat/reader-claude/src/binding.ts` | `server/claude-store.ts` | port | C2 | `stringHash`, `claudeProjectDir`, the `sessions/<pid>.json` check against `/proc/<pid>/stat`, `readSmallFile` (Linux only) |
 | `packages/chat/reader-claude/fixtures/claude-api-error-2.1.321.jsonl` | `server/fixtures/claude-api-error-2.1.321.jsonl` | verbatim | C2 | the whole fixture |
 | `packages/chat/reader-claude/fixtures/claude-model-2.1.311.jsonl` | `server/fixtures/claude-model-2.1.311.jsonl` | verbatim | C2 | the whole fixture |
+| `packages/chat/web/src/client/work-blocks.ts` | `src/lib/workBlocks.ts` (with `turnSkills` from `src/lib/skillActivity.ts` and the todo-tool names of `src/lib/todos.ts`) | near-verbatim | C8 | `splitTurn`, `turnSegments`, `runNames`, `answerItems`, `workStartsOpen`, `workBlockStartsOpen`, `workSummary`, `workFailed`, `formatWorkDuration`, `isLiveWorkTurn`, `endedOnAnswer`, `visibleWorkParts`, `isWaitingWorkTurn`; `t()` fills the English templates |
+| `packages/chat/web/src/client/chat-rows.ts` | `src/lib/chatRows.ts` (with `conversationTurnAnchor` from `shared/conversation-search.ts`) | near-verbatim | C8 | the row slot keys (`createChatRowSlots`, insert, prepend, append, `growChatRowSlots`) and `insertedTurns` |
 
 Later work packages append their rows to this table (C1 records and tool summaries, C4 status and alert policy,
 C5 approvals, C6 send, and the ported Ovis spec suites of the fan-out).

@@ -1,0 +1,5 @@
+{
+  // The Node half (server, pure client logic, fixture, specs). The DOM half in client/ has tsconfig.client.json.
+  "extends": "../../../tsconfig.base.json",
+  "include": ["src", "test", "scripts", "vitest.config.ts"]
+}
