@@ -1,0 +1,46 @@
+/* The debug page's one stylesheet: system fonts, no theme. Words' own stylesheet is bundled in first. */
+@import '@pierre/words/styles.css';
+
+:root { color-scheme: light dark; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; }
+main { max-width: 60rem; margin: 0 auto; padding: 0.75rem 1rem 2rem; }
+pre, code, textarea { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.25rem 0; padding: 0.4rem 0.6rem; background: color-mix(in srgb, currentColor 6%, transparent); }
+
+.header { position: sticky; top: 0; margin: 0; padding: 0.4rem 0; font-weight: 600; background: Canvas; border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+.header[data-status='blocked'] { color: #b45309; }
+.header[data-status='working'] { color: #1d4ed8; }
+.connection:empty, .alerts:empty { display: none; }
+.connection, .alerts, .empty, .notice { opacity: 0.8; font-size: 0.9rem; }
+
+.turn { margin: 0.9rem 0; padding: 0.5rem 0.75rem; border-left: 3px solid color-mix(in srgb, currentColor 25%, transparent); }
+.turn.user { border-left-color: #2563eb; }
+.turn.live { border-left-color: #d97706; }
+.role { font-size: 0.75rem; opacity: 0.6; }
+.plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+.prose.plain { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+.prose.commentary { opacity: 0.75; }
+.prose.failed { color: #b91c1c; }
+
+details { margin: 0.3rem 0; }
+details > summary { cursor: pointer; }
+.work > summary { font-size: 0.9rem; opacity: 0.85; }
+.work, .tool, .thinking { padding-left: 0.5rem; }
+.failed > summary { color: #b91c1c; }
+.running > summary { font-style: italic; }
+.label { font-size: 0.7rem; text-transform: uppercase; opacity: 0.6; }
+.cut { font-size: 0.8rem; opacity: 0.7; }
+.compact .marker { text-align: center; font-size: 0.8rem; opacity: 0.7; border-top: 1px dashed; padding-top: 0.25rem; }
+
+.approval { margin: 0.75rem 0; padding: 0.5rem 0.75rem; border: 2px solid #d97706; }
+.approval h3 { margin: 0; font-size: 1rem; }
+.pending { list-style: none; padding: 0; font-size: 0.85rem; }
+.pending .state { font-weight: 600; margin-right: 0.5rem; }
+.send.uncertain .state, .send.refused .state { color: #b91c1c; }
+
+.composer { position: sticky; bottom: 0; background: Canvas; padding: 0.5rem 0; }
+.composer textarea { width: 100%; box-sizing: border-box; }
+.actions { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.3rem; }
+.note { font-size: 0.85rem; opacity: 0.8; }
+
+#chat-index .workers { padding-left: 1.2rem; }

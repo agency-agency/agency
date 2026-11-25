@@ -372,3 +372,6 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/chat/reader-claude/src/binding.ts` | `devswha/ovis` | `741a7f1d` | `server/claude-store.ts` | port | C2: claudeProjectDir, the PID session record and its procStart check, the no-follow small-file read |
 | `packages/chat/reader-claude/fixtures/claude-api-error-2.1.321.jsonl` | `devswha/ovis` | `741a7f1d` | `server/fixtures/claude-api-error-2.1.321.jsonl` | verbatim | C2: Ovis's MIT fixture |
 | `packages/chat/reader-claude/fixtures/claude-model-2.1.311.jsonl` | `devswha/ovis` | `741a7f1d` | `server/fixtures/claude-model-2.1.311.jsonl` | verbatim | C2: Ovis's MIT fixture |
+| `packages/chat/web/src/client/work-blocks.ts` | `devswha/ovis` | `741a7f1d` | `src/lib/workBlocks.ts` | near-verbatim | C8: `t()` as identity (templates filled, nothing translated); `turnSkills` and `isTodoTool` inlined; `foldedRequestsMatch` and `todoGroups` dropped |
+| `packages/chat/web/src/client/chat-rows.ts` | `devswha/ovis` | `741a7f1d` | `src/lib/chatRows.ts` | near-verbatim | C8: `chatTurnAnchor` inlined from `shared/conversation-search.ts`; `continuesHistory` (gjc) dropped |
+| `packages/chat/web` (Ovis PWA components) | `devswha/ovis` | `741a7f1d` | `src/components/ChatView.tsx` | dropped | C8: React and `@legendapp/list` UI; the bare page draws the row model with vanilla DOM |

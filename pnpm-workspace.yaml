@@ -49,3 +49,8 @@ minimumReleaseAge: 1440
 # works without it (the donor's setting).
 ignoredOptionalDependencies:
   - msgpackr-extract
+
+# esbuild (chat-web's client bundler) ships its binary as the optional @esbuild/<platform> package; its install
+# script only re-checks that binary, so it does not run (C8, 26 Nov).
+allowBuilds:
+  esbuild: false
