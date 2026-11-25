@@ -1,0 +1,28 @@
+{
+  "name": "@factory-floor/wfc-v2",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Experimental wfc variant V2, Cordis backend: the vendored interpreter unchanged, run by a Cordis service whose Backend seam is a launch waterfall over an executor service and whose journal lives in the store's kv.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "wfc": {
+    "runner": "./src/wfc-runner.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/store": "workspace:*",
+    "@factory-floor/wfc-harness": "workspace:*",
+    "@factory-floor/workflow": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  }
+}
