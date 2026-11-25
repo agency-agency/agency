@@ -183,7 +183,7 @@ async function watch(ctx: SourceContext, config: IntentConfig, logger: IntentLog
 export const name = 'source-intent'
 export const inject = SOURCE_INJECT
 export function apply(ctx: Context, config: IntentConfig): void {
-  const kind = intentKind(knownKeys(name, config, Config.dict))
+  const kind = intentKind(knownKeys(ctx, name, config, Config.dict))
   ctx.effect(() => orchestratorOf(ctx).sources.register(kind), 'intent: source kind')
   ctx.effect(() => {
     const source = sourceContext(orchestratorOf(ctx), kind)

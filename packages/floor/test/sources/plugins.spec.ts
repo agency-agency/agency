@@ -2,7 +2,7 @@
 // would make the Loader drop `inject`), injecting `orchestrator`; it registers its kind while it lives and lets it go on dispose.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { checkSync } from 'proper-lockfile'
 import * as direct from '../../src/sources/direct.ts'
@@ -50,7 +50,8 @@ it('registers each kind on the orchestrator while plugged in, and lets it go on 
   expect(checkSync(inbox)).toBe(false)
 })
 
-it('refuses a configuration key a Source does not use', async () => {
+it('fails the start on a configuration key a Source does not use: start_failed, exit 1', async () => {
+  const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
   const ctx = new Context()
   const errors: unknown[] = []
   ctx.logger.exporter({ export: message => { if (message.type === 'error') errors.push(...message.args.map(String)) } })
@@ -59,5 +60,8 @@ it('refuses a configuration key a Source does not use', async () => {
   ctx.plugin({ name: 'orchestrator-stand-in', apply: (child: Context) => { child.provide('orchestrator', h) } })
   await ctx.plugin(scheduled, { inbx: '/tmp/x' })
   expect(h.sources.kind('scheduled')).toBeUndefined()
+  expect(exit).toHaveBeenCalledWith(1)
+  expect(errors).toContain('start_failed: %s')
   expect(JSON.stringify(errors)).toContain('inbx')
+  exit.mockRestore()
 })
