@@ -1,6 +1,10 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-tools.ts
-// Changed: typed against `WorkflowToolRuns` (F10's runs implement it); `recipe` is the default worker route, `pair` its alias.
-/** The brain's workflow tools: `orchestrator_workflow_start` starts a run of a script, `orchestrator_workflow_status` reads runs. */
+// Changed: typed against `WorkflowToolRuns` (the runs implement it); `recipe` is the default worker route, `pair` its alias; adds `_abort` and `_trace`.
+/**
+ * The brain's workflow tools: `orchestrator_workflow_start` starts a run of a script, `orchestrator_workflow_status` reads
+ * runs, `orchestrator_workflow_abort` ends one, `orchestrator_workflow_trace` reads its journal. The control socket's
+ * `workflow.*` methods call the same tools.
+ */
 import { z } from 'zod'
 import { sourceTool, type SourceTool } from './kind.ts'
 
@@ -17,8 +21,10 @@ export const WorkflowStartSchema = z.object({
 export type WorkflowStart = z.infer<typeof WorkflowStartSchema>
 /** What the workflow tools need of the workflow runs. */
 export interface WorkflowToolRuns {
-  startRun(request: WorkflowStart): Promise<unknown>
+  startRun(request: WorkflowStart): unknown
   status(runId?: string): unknown
+  abort(runId: string, reason?: string): unknown
+  trace(runId: string): unknown
 }
 
 export function workflowTools(runs: WorkflowToolRuns): SourceTool[] {
@@ -34,6 +40,18 @@ export function workflowTools(runs: WorkflowToolRuns): SourceTool[] {
       description: 'Read run/node state; omit run_id for newest runs. Held/unavailable nodes wait for trigger requeue.',
       schema: z.object({ run_id: z.string().min(1).optional() }).strict(),
       execute: async args => ({ runs: runs.status(args.run_id) }),
+    }),
+    sourceTool({
+      name: 'orchestrator_workflow_abort',
+      description: 'End a running run: its open node Tickets stop, no node starts again, and the run ends failed with the error aborted. Only on a person\'s request.',
+      schema: z.object({ run_id: z.string().min(1), reason: z.string().trim().min(1).max(500).optional() }).strict(),
+      execute: async args => ({ run: runs.abort(args.run_id, args.reason) }),
+    }),
+    sourceTool({
+      name: 'orchestrator_workflow_trace',
+      description: 'Read a run\'s journal, one record per line, as the interpreter wrote it.',
+      schema: z.object({ run_id: z.string().min(1) }).strict(),
+      execute: async args => runs.trace(args.run_id),
     }),
   ]
 }

@@ -393,6 +393,9 @@ importers:
       jsonc-parser:
         specifier: 'catalog:'
         version: 3.3.1
+      proper-lockfile:
+        specifier: 'catalog:'
+        version: 4.1.2
       zod:
         specifier: 'catalog:'
         version: 4.4.3
@@ -403,6 +406,9 @@ importers:
       '@deepseek-ai/cordis-plugin-timer':
         specifier: 'catalog:'
         version: 1.2.0(@deepseek-ai/cordis@4.1.0)
+      '@types/proper-lockfile':
+        specifier: 'catalog:'
+        version: 4.1.4
 
   packages/hc:
     dependencies:

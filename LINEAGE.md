@@ -218,13 +218,13 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/sources/kind.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/kind.ts` | near-verbatim | `Machine` for `Deployment`; no images, dsh `Agent` or repository/chat link inputs (F5) |
 | `packages/floor/src/sources/poll.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/poll.ts` | near-verbatim | imports re-pointed (F5) |
 | `packages/floor/src/sources/registry.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/registry.ts` | near-verbatim | `link(channel)` without link inputs; no thread images (F5) |
-| `packages/floor/src/sources/scheduled.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/scheduled.ts` | pending | F10 |
-| `packages/floor/src/sources/workflow-backend.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-backend.ts` | pending | F10 |
-| `packages/floor/src/sources/workflow-runs.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-runs.ts` | pending | F10; satisfies `WorkflowToolRuns` |
+| `packages/floor/src/sources/scheduled.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/scheduled.ts` | port | record `recipe` with `pair` as alias; `Machine` for `Deployment`; inbox default `<stateDir>/inbox/scheduled`; `AGENCY_SCHEDULED_*`; no setup gate (F10) |
+| `packages/floor/src/sources/workflow-backend.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-backend.ts` | near-verbatim | imports re-pointed; `TicketWaiter.forget` for an aborted run; doc lines for run-node admission (F10) |
+| `packages/floor/src/sources/workflow-runs.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-runs.ts` | port | `recipe` for `pair` (alias on start); usage from `hc-binding:`; `abort`, `trace`, per-run stop; no setup gate; satisfies `WorkflowToolRuns` (F10) |
 | `packages/floor/src/sources/workflow-store.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-store.ts` | near-verbatim | `WorkflowRun.recipe` for `pair` (F5) |
-| `packages/floor/src/sources/workflow-tools.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-tools.ts` | near-verbatim | `recipe` with `pair` alias; `WorkflowToolRuns` interface instead of importing `workflow-runs.ts` (F10) (F5) |
+| `packages/floor/src/sources/workflow-tools.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-tools.ts` | near-verbatim | `recipe` with `pair` alias; `WorkflowToolRuns` interface instead of importing `workflow-runs.ts` (F5); `orchestrator_workflow_abort` and `_trace` (F10) |
 | `packages/floor/src/sources/workflow-trigger.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-trigger.ts` | near-verbatim | `routeRecipe`; labels `floor.run`, `floor.node` (F5) |
-| `packages/floor/src/sources/workflow.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow.ts` | pending | F10 |
+| `packages/floor/src/sources/workflow.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow.ts` | port | Config `recipe`; nodes admitted by their run, not an Eval; failure relay to the brain; plugin `source-workflow` (F10) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/admission-context.spec.ts` | dropped | its cases read Feishu and GitHub threads; the module is lifted verbatim |
 | `packages/floor/test/composition.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/assessment.spec.ts` | pending | F8: the assessor |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/background.spec.ts` | dropped | DSH background jobs |
@@ -258,7 +258,9 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/host.ts` | dropped | the in-process DSH Runtime fixture; only its restart idea is in `test/fixture.ts` |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/panel-server.ts` | pending | F16, Z15 |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/panel.tsx` | pending | F16, Z15 |
-| `packages/floor/test/sources/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/scheduled-occurrence-v1.json` | pending | Z13 |
+| `packages/floor/test/sources/fixtures/scheduled-occurrence-v1.json` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/scheduled-occurrence-v1.json` | verbatim | the two v1 occurrence records (F10) |
+| `packages/floor/test/sources/workflow-host.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/workflow.ts` | port | the workflow half, on `test/fixture.ts`; no seeded settings, the run admits its nodes (F10) |
+| `packages/floor/test/sources/workflow-source.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-zero-dispatch.spec.ts` | port | the Source-level zero-dispatch case, beside F10's run-node, resume, abort and tool cases (F10) |
 | `packages/floor/test/fixture.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/workflow.ts` | port | renamed: any Source, no seeded settings, the test as the brain, a stand-in executor with N slots, restart on the same Store (F5) |
 | `packages/floor/test/lifted/followups.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/followups.spec.ts` | pending | Z7 |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/github-read.spec.ts` | dropped | no GitHub Source |
