@@ -134,9 +134,10 @@ it('spells every kv key in KV alone, so each record is named by its entry there'
   const keys = entries.map(entry => typeof entry === 'string' ? entry : entry.prefix).filter(name => /[-:]/.test(name))
   // Every package's sources, so a key spelled out in another package is caught too.
   const modules = readdirSync(packages, { recursive: true, encoding: 'utf8' })
-    .filter(path => /^[^/]+\/src\/.*\.tsx?$/.test(path) && path !== join('store', 'src', 'kv.ts'))
+    .filter(path => /(^|\/)src\/.*\.tsx?$/.test(path) && !path.split('/').includes('node_modules') && path !== join('store', 'src', 'kv.ts'))
   const spelled = modules.flatMap(path => {
-    const text = readFileSync(join(packages, path), 'utf8')
+    // Code only: a doc comment may name a key's prefix.
+    const text = readFileSync(join(packages, path), 'utf8').split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n')
     return keys.filter(name => text.includes(`'${name}`) || text.includes(`\`${name}`)).map(name => `${path}: ${name}`)
   })
   expect(spelled).toEqual([])
