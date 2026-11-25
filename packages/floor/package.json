@@ -6,7 +6,12 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./sources/direct": "./src/sources/direct.ts",
+    "./sources/intent": "./src/sources/intent.ts",
+    "./sources/scheduled": "./src/sources/scheduled.ts",
+    "./sources/workflow": "./src/sources/workflow.ts",
+    "./sources/workflow-admission": "./src/sources/workflow-admission.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
@@ -18,6 +23,7 @@
     "@factory-floor/store": "workspace:*",
     "@factory-floor/workflow": "workspace:*",
     "jsonc-parser": "catalog:",
+    "proper-lockfile": "catalog:",
     "zod": "catalog:"
   },
   "peerDependencies": {
@@ -26,6 +32,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "catalog:",
-    "@deepseek-ai/cordis-plugin-timer": "catalog:"
+    "@deepseek-ai/cordis-plugin-timer": "catalog:",
+    "@types/proper-lockfile": "catalog:"
   }
 }

@@ -1,22 +1,26 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/fixtures/workflow.ts
-// Changed: any Source, not the workflow one; no seeded settings; the brain is the test; the in-process Runtime fixture (`host.ts`) contributes only `restart`.
+// Changed: any Source, not the workflow one; no seeded settings; the brain is the test; the in-process Runtime fixture (`host.ts`) contributes only `restart`; the composition's run-node and owner admission (F10).
 /**
  * The floor's domain on a real Store and Engine in a directory that outlives one host, so a test can stop a host and start
  * another on the same Store as a restart does. The brain is the test, which decides each candidate; the Executor is a
- * stand-in that launches Assignments oldest first on a number of slots, and that the test ends by reporting.
+ * stand-in that launches Assignments oldest first on a number of slots, and that the test ends by reporting. The Policy and
+ * the Assessor are wrapped as the composition wraps them: the owner's own Sources are explicit (`withOwner`), and the nodes of
+ * a running workflow run are admitted by the `node-admit` effect (`withRunNodes`, `RunNodeAssessor`), never by the test.
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { vi } from 'vitest'
-import { Engine, type Assignment, type Candidate, type ReceiveResult, type Ticket, type Trigger, type WorkerReport } from '@factory-floor/core'
+import { Engine, type Assignment, type Candidate, type DomainEvent, type ReceiveResult, type Ticket, type Trigger, type WorkerReport } from '@factory-floor/core'
 import { Effects, HealthBoard, Store } from '@factory-floor/store'
 import { effectsInbox } from '../src/app/brain-inbox.ts'
 import { sourceContextOf, type SourceContextDeps } from '../src/app/source-context.ts'
 import { Commands } from '../src/infra/commands.ts'
 import type { Machine } from '../src/machine.ts'
 import { SettingsSchema, settingsPolicy } from '../src/policy.ts'
+import { withOwner } from '../src/sources/direct.ts'
 import { SourceRegistry } from '../src/sources/registry.ts'
+import { isNodeTrigger, RunNodeAssessor, storedRuns, withRunNodes } from '../src/sources/workflow-admission.ts'
 
 /** The Source the fixture's Triggers come from; no kind is registered for it, so it listens to every scope. */
 export const SOURCE = 'test'
@@ -58,13 +62,24 @@ export function floorHost(directory: string, options: { slots?: number; settings
   type Call = (ticket: Ticket, assignment: Assignment) => void
   const executor = { start: vi.fn<Call>((ticket, assignment) => { pending.push({ ticket: ticket.id, assignment: assignment.id }) }),
     deliver: vi.fn<Call>(), stop: vi.fn<(ticket: Ticket, assignment: Assignment, reason: string) => void>() }
-  const engine = new Engine({ repo: store, scope: sources, policy: () => settingsPolicy(store.settings(), sources),
-    assessor: { request: candidate => { candidates.push(candidate) } }, executor, outbox: { send: () => {}, status: () => undefined, withdraw: () => {} },
-    ...options.now && { now: options.now } })
-  // The assessment of an Eval an earlier host started reaches this brain again, as the durable assessment effect does.
+  const machine = testMachine(directory)
+  const runs = storedRuns(store)
+  const assessor = new RunNodeAssessor({ request: candidate => { candidates.push(candidate) } }, effects, () => engine, runs)
+  // A Source hears that a Ticket ended once the transaction that ended it commits, as the composition tells it.
+  const emit = (event: DomainEvent) => {
+    if (event.type !== 'ticket.ended') return
+    const { ticketId } = event.data
+    store.afterCommit(() => { const ticket = store.tickets.get(ticketId); if (ticket) sources.ticketEnded(ticket) })
+  }
+  const engine: Engine = new Engine({ repo: store, scope: sources, emit, assessor, executor,
+    policy: () => withRunNodes(withOwner(settingsPolicy(store.settings(), sources), machine.owner, sources), runs, assessor),
+    outbox: { send: () => {}, status: () => undefined, withdraw: () => {} }, ...options.now && { now: options.now } })
+  effects.start()
+  // The assessment of an Eval an earlier host started reaches this brain again, as the durable assessment effect does; a node's
+  // admission is a durable effect of its own, which the Store kept.
   for (const thread of store.threads.active()) {
     const candidate = thread.evaluating && engine.candidate(thread.evaluating.primary ?? thread.evaluating.triggerIds[0]!)
-    if (candidate) candidates.push(candidate)
+    if (candidate && !candidate.triggers.every(isNodeTrigger)) candidates.push(candidate)
   }
   // Assignments an earlier host started still hold their slots; the stand-in has no terminal to lose.
   for (const ticket of store.tickets.open()) if (ticket.assignments.some(item => item.startedAt && !item.endedAt)) running.add(ticket.id)
@@ -78,7 +93,6 @@ export function floorHost(directory: string, options: { slots?: number; settings
     }
   }
   const receive = vi.fn<(trigger: Trigger) => ReceiveResult>(trigger => { const result = engine.receive(trigger); engine.evaluateDue(); return result })
-  const machine = testMachine(directory)
   const lifetime = new AbortController()
   const deps: SourceContextDeps = { store, engine, outbox: { send: () => {} }, commands: new Commands({}, lifetime.signal), sources, machine,
     ready: options.ready ?? Promise.resolve(), receive }
