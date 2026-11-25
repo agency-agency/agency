@@ -1,0 +1,5 @@
+{"type": "system", "subtype": "local_command", "uuid": "s1", "timestamp": "2026-11-26T01:00:01.000Z", "sessionId": "11111111-2222-4333-8444-555555555555", "content": "<local-command-stdout>Unknown skill: frobnicate</local-command-stdout>", "level": "info"}
+{"type": "system", "subtype": "informational", "uuid": "s2", "timestamp": "2026-11-26T01:00:01.400Z", "sessionId": "11111111-2222-4333-8444-555555555555", "content": "Unknown skill: frobnicate", "level": "info"}
+{"type": "system", "subtype": "informational", "uuid": "s3", "timestamp": "2026-11-26T01:00:20.000Z", "sessionId": "11111111-2222-4333-8444-555555555555", "content": "\u001b[1mUsage limit\u001b[22m reached; resets at 3am", "level": "warning"}
+{"type": "system", "subtype": "away_summary", "uuid": "s4", "timestamp": "2026-11-26T01:00:30.000Z", "sessionId": "11111111-2222-4333-8444-555555555555", "content": "While you were away: the build finished."}
+{"type": "system", "subtype": "local_command", "uuid": "s5", "timestamp": "2026-11-26T01:00:31.000Z", "sessionId": "11111111-2222-4333-8444-555555555555", "content": "<local-command-stdout></local-command-stdout>"}
