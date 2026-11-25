@@ -1,3 +1,5 @@
+// Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/workflow-zero-dispatch.spec.ts
+// Changed: its first case (the Source's journal replays with zero dispatch) on the floor fixture; the other cases are new.
 // The workflow Source on the floor fixture: a run's nodes become Tickets with no Eval of the brain, whatever `eval.mode`
 // says; a resumed run reuses its node Tickets; `abort` ends a run and its open nodes; the journal replays with no dispatch.
 import { readFileSync, rmSync } from 'node:fs'
