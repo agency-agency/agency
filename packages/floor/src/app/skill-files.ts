@@ -1,0 +1,32 @@
+// Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/skill-files.ts
+// Changed: no bundled skills; files resolve from this package's root by module URL (not a package-name lookup); a leading HTML comment (the lineage header) is not prompt text.
+/** Loads the packaged prompt templates from disk. */
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+/** The `@factory-floor/floor` package directory, two levels above this module. */
+const ROOT = new URL('../../', import.meta.url)
+/** Leading HTML comment lines, such as a lineage header, which the prompt text does not include. */
+const COMMENTS = /^(?:<!--[\s\S]*?-->[ \t]*\n)+/
+/**
+ * Reads a packaged text file with normalized Unix line endings.
+ * @throws Naming the file when it is missing or whitespace-only, because the floor cannot load without it.
+ */
+function packaged(...parts: string[]): { path: string; text: string } {
+  const path = fileURLToPath(new URL(parts.join('/'), ROOT))
+  let text: string
+  try { text = readFileSync(path, 'utf8').replaceAll('\r\n', '\n').replace(COMMENTS, '') }
+  catch (error) {
+    throw (error as NodeJS.ErrnoException).code === 'ENOENT' ? new Error(`Missing packaged file: ${path}`, { cause: error }) : error
+  }
+  if (!text.trim()) throw new Error(`Empty packaged file: ${path}`)
+  return { path, text }
+}
+/**
+ * Loads a built-in prompt file (`prompts/<name>.md`). Source `.md` files are written one sentence per line for
+ * readable diffs; `promptFile` joins lines within each paragraph with spaces while keeping blank-line paragraph breaks.
+ */
+export function promptFile(name: string): string {
+  const paragraphs = packaged('prompts', `${name}.md`).text.trim().split(/\n(?:[ \t]*\n)+/)
+  return paragraphs.map(paragraph => paragraph.split('\n').map(line => line.trim()).join(' ')).join('\n')
+}

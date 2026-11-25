@@ -1,0 +1,70 @@
+// The floor's host facts: what dsh-superagent-prototype@27e244b's `Deployment`, `Machine` and the dsh `Agent` type gave its
+// modules, re-expressed for workers that run as hc terminals. `floor.jsonc` (F8) is read into a `Machine` once at start;
+// `recipes.ts` (F9) parses its `recipes` block into `Recipe` values. Nothing here reads a file or the environment.
+
+/** The person the floor works for: the sender a `direct` Trigger (`agency say`) carries, and who adopts workers. */
+export interface Owner {
+  /** The sender id the `direct` Source puts on a person's Trigger; listed as allowed in that Source's Policy part. */
+  id: string
+  /** A display name for cards and replies; the id when absent. */
+  name?: string
+}
+
+/**
+ * One way to run a worker as an hc terminal (F9 `recipes.ts` parses and checks it). `argv` (or a `template` that names a
+ * shipped argv) may hold the placeholders `{brief}`, `{briefFile}`, `{sessionId}`, `{mcpConfig}` and `{worker}`.
+ */
+export interface Recipe {
+  /** The agent harness the terminal runs, such as `claude` or `shell`; a node or a request may select a recipe by it. */
+  harness: string
+  /** A shipped argv by name, used when `argv` is absent. */
+  template?: string
+  argv?: string[]
+  /** The worker's directory; absent: the Ticket's execution directory. Absolute. */
+  cwd?: string
+  /** Environment added for this recipe's workers. Recorded with the terminal: no secrets. */
+  env: Record<string, string>
+  /** Names copied from the floor's own environment; a credential-shaped name is refused by `recipes.ts`. */
+  passEnv: string[]
+  /** The model the harness is started with, for exact routing by `selectRecipe`. */
+  model?: string
+  /** The reasoning effort the harness is started with, for routing by `selectRecipe`. */
+  effort?: string
+  /** At most this many workers of this recipe at once (the CONWIP `recipe` axis); absent: only the floor-wide limit. */
+  maxWorkers?: number
+  /** Keep the terminal after its Ticket ended, whatever `removeEnded` says. */
+  keep?: boolean
+  /** Whether the harness reports its turn state over OSC 7501, so an idle turn is visible without polling. */
+  reportsStatus: boolean
+  /** One line for the brain: when this recipe fits. */
+  use_when: string
+  /** One line for the brain: what to watch out for. */
+  caveat: string
+}
+
+/**
+ * The host facts every module reads: where state lives, the bounds the settings and assessments use, who owns the floor,
+ * and the recipes workers run under. It replaces the donor's `Deployment` (accounts, repository) and `Machine`.
+ */
+export interface Machine {
+  /** Directory of the database, briefs, tokens and MCP configs (`~/.agency/state/master/factory-floor` by default). */
+  stateDir: string
+  /** How long a start waits for the state directory lock, in milliseconds; 0 refuses at once. */
+  lockWaitMs: number
+  /** Largest saved prompt configuration, in characters. */
+  promptMaxChars: number
+  /** Pages of thread context one assessment may read. */
+  admissionContextMaxPages: number
+  /** Time limit of one context read during an assessment, in milliseconds. */
+  admissionContextTimeoutMs: number
+  owner: Owner
+  recipes: Record<string, Recipe>
+  /** The recipe a Ticket runs under when its Trigger names none. */
+  defaultRecipe: string
+  /** Directory of a worker whose recipe and Ticket name none. Absolute. */
+  cwd: string
+  /** Environment added for every worker. Recorded with the terminal: no secrets. */
+  env: Record<string, string>
+  /** Names copied from the floor's environment into every worker. */
+  passEnv: string[]
+}

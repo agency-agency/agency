@@ -90,6 +90,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/hc-client` (browser attach) | `devswha/ovis` | `741a7f1d` | `server/herdr-core/attach-session.ts` | dropped | xterm.js concerns; kitty runs `herdr-core attach` |
 | `packages/core/src/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/core/**` | verbatim | the 15 core files; only the header line added (F1) |
 | `packages/core/LICENSE` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `LICENSE` | verbatim | the donor's MIT notice beside the verbatim core (F1) |
+| `packages/floor/LICENSE` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `LICENSE` | verbatim | the donor's MIT notice beside the lifted floor files (F5) |
 | `packages/core/test/core-engine.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/core-engine.spec.ts` | near-verbatim | import path only (F1) |
 | `packages/core/test/stage.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/stage.spec.ts` | near-verbatim | import path only (F1) |
 | `packages/store/src/store.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/store.ts` | port | schema `floor-1` read read-only before any write, foreign files refused; `event` table, `appendEvent`, `pruneEvents`; settings parsed by the floor's registered schema (F1) |
@@ -109,3 +110,206 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `-` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/migration.ts` | dropped | fresh database, no import or migrate (resolution 4) (F1) |
 | `packages/chat/send/src/text.ts` | `devswha/ovis` | `741a7f1d` | `server/core/composer.ts` | port | C6: closeMention and closeBackslash verbatim, the typed-line limits; pendingText ported to prepareText with withoutTrailingBreaks and the message control set of `shared/launch-rules.ts` |
 | `packages/chat/send/src/queue.ts` | `devswha/ovis` | `741a7f1d` | `docs/agent-commands.md` | concept | C6: the three send contracts (never retry an uncertain send, nothing typed after a disconnect, an outcome only on evidence tied to that send), restated over hc terminal.send; no code taken |
+| `packages/floor/prompts/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `prompts/` | port | the role prompts; source-neutral (no GitHub, Feishu, PRs, DSH Sessions); `cli.md` dropped (F5) |
+| `packages/floor/src/app/views/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/views/` | near-verbatim | no setup state or problems, no chat link cache, `THREAD_FILTERS` in `threads.ts`, `workerSessionId` from `executor/brief.ts` (F5) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `.gitignore` | dropped | workspace files are F0's |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `README.md` | dropped | superagent docs |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `SETUP.md` | dropped | account setup |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `cordis.patch.yml` | dropped | the floor's profile layers are F4's and F17's |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/000-philosophy.md` | dropped | superagent docs; the floor writes its own |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/001-domain.md` | dropped | superagent docs; the floor writes its own |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/002-authorization.md` | dropped | superagent docs; the floor writes its own |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/003-execution.md` | dropped | superagent docs; the floor writes its own |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/004-prompts.md` | dropped | superagent docs; the floor writes its own |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/005-panel.md` | dropped | superagent docs; the floor writes its own |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/006-deployment.md` | dropped | superagent docs; the floor writes its own |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/007-architecture.md` | dropped | superagent docs; the floor writes its own |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/008-cookbook.md` | dropped | superagent docs; the floor writes its own |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/009-workflows.md` | dropped | superagent docs; the floor writes its own |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `examples/mixed-cloud.workflow.js` | dropped | DSH cloud pairs |
+| `examples/profile/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `examples/profile.cordis.patch.yml` | pending | Z14: the example profile |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/client.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/dshd-DuBJEce8.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/feishu-BUmK12m8.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/feishu-watch.d.ts` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/feishu-watch.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/github-pull-D6NYehEa.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/github-watch.d.ts` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/github-watch.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/index.d.ts` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/index.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/intake-hOCG3_fv.d.ts` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/kind-DNw9UIsp.d.ts` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/kv-BVQySjF0.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/lock-YabPmt4q.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/poll-DAUMch_y.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/scheduled-watch.d.ts` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/scheduled-watch.js` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/workflow.d.ts` | dropped | build output |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/workflow.js` | dropped | build output |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `locale/en.json` | pending | F16: panel strings |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `locale/zh.json` | pending | F16: panel strings |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `package.json` | dropped | workspace files are F0's |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `pnpm-lock.yaml` | dropped | workspace files are F0's |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `pnpm-workspace.yaml` | dropped | workspace files are F0's |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `prompts/cli.md` | dropped | gh and lark-cli usage notes |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `scripts/dsh-superagent` | dropped | the service script; the floor runs as `agency serve` (F4, F17) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `skills/dsh-superagent-feishu/SKILL.md` | dropped | no bundled Source skills |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `skills/dsh-superagent-github/SKILL.md` | dropped | no bundled Source skills |
+| `packages/floor/src/admission.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/admission.ts` | near-verbatim | imports re-pointed (F5) |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/api.ts` | pending | F16: the floor HTTP API types; `THREAD_FILTERS` already in `app/views/threads.ts` |
+| `packages/floor/src/app/assessor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/assessment.ts` | pending | F8: the brain-side assessor; `WorktreeNameSchema` already in `executor/brief.ts` |
+| `packages/floor/src/app/cards.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/cards.ts` | near-verbatim | no PR number on a ticket card; helpers from `executor/brief.ts` (F5) |
+| `packages/floor/src/app/context.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/context.ts` | port | the prompt builders only: no Source skills, CLI notes or DSH transcript projection (F5) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/delivery.ts` | dropped | DSH Session delivery; the brain inbox is `app/brain-inbox.ts` |
+| `packages/floor/src/app/execution-environment.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/execution-environment.ts` | near-verbatim | variables `AGENCY_TICKET_DIR`, `AGENCY_TICKET_NAME`, `AGENCY_TICKET`; `Machine` for `Deployment` (F5) |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/http.ts` | pending | F16: the floor API routes |
+| `packages/floor/src/app/links.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/links.ts` | near-verbatim | synchronous `sourceLink` (no chat AppLink lookup); `LinkHost` without repository/chat links (F5) |
+| `packages/floor/src/app/notices.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/notices.ts` | near-verbatim | "main Session" is the brain; `triggerMessage` from `executor/brief.ts` (F5) |
+| `packages/floor/src/app/outbox.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/outbox.ts` | near-verbatim | no Feishu text check (F5) |
+| `packages/floor/src/app/passes.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/passes.ts` | near-verbatim | no setup gate (`configured`) (F5) |
+| `packages/floor/src/app/prompts.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/prompts.ts` | port | no bundled Source skills or setup wait; skill prefix `agency-`; the brain told through `BrainInbox` (F5) |
+| `packages/floor/src/app/resources.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/resources.ts` | port | Store-backed resources only: no chat or code-host originals, model catalogue or transcripts (F5) |
+| `packages/floor/src/app/retry-health.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/retry-health.ts` | verbatim | (F5) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/role-models.ts` | dropped | no per-role models; a recipe routes (F9) |
+| `packages/floor/src/runtime-types.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/runtime.ts` | port | the public surface as `FloorRuntime` and its parts' interfaces; no Sessions, setup or deployment (F5) |
+| `packages/floor/src/app/composition.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/runtime.ts` | pending | F8: the composition implements `FloorRuntime` |
+| `packages/floor/src/app/brain-inbox.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/sessions.ts` | port | renamed: only `relay`, `notify`, `delivery`, over `Effects`; the rest of Sessions dropped (F5) |
+| `packages/floor/src/app/settings-history.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/settings-history.ts` | near-verbatim | no role-model or blocked-command change codes (F5) |
+| `packages/floor/src/app/settings.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/settings.ts` | port | no role-model check, setup restart, account guard or command shims; `BrainInbox` for Sessions (F5) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/setup.ts` | dropped | no account setup; the host facts are `Machine` |
+| `packages/floor/src/app/skill-files.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/skill-files.ts` | port | prompts only, read from this package by module URL; a leading HTML comment is not prompt text (F5) |
+| `packages/floor/src/app/source-context.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/source-context.ts` | near-verbatim | `machine` for `deployment`; no setup gate or setup problems (F5) |
+| `packages/floor/src/app/tools/executor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/tools/executor.ts` | near-verbatim | no PR claim; a blocked report needs `human_action`; `BrainInbox` (F5) |
+| `packages/floor/src/app/tools/main.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/tools/main.ts` | pending | F13: the brain tools |
+| `packages/floor/src/app/tools/tool.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/tools/tool.ts` | near-verbatim | imports re-pointed (F5) |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/client/**` | pending | F16, Z15: the panel |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/deployment.ts` | dropped | replaced by the new `src/machine.ts` (`Machine`, `Recipe`, `Owner`) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/background.ts` | dropped | DSH background jobs |
+| `packages/floor/src/executor/brief.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dsh.ts` | port | the pure brief helpers, with `composeBrief` and `inherited` from `src/executor/dshd.ts` and `WorktreeNameSchema` from `src/app/assessment.ts` (F5) |
+| `packages/floor/src/executor/slots.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dsh.ts` | near-verbatim | `WorkerSlots` only (F5) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd-cli.ts` | dropped | the dshd unit CLI |
+| `packages/floor/src/executor/recipes.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd-config.ts` | pending | F9: floor.jsonc recipes parse into `Machine.recipes` |
+| `packages/floor/src/executor/route.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd-route.ts` | port | renamed: `selectRecipe` over `Machine.recipes`; `recipe` wins over its alias `pair` (F5) |
+| `packages/floor/src/executor/summary.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd-summary.ts` | port | renamed: the no-answer summary of an hc worker (F5) |
+| `packages/floor/src/executor/usage.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | port | `usageValue`, `addUsage`; `TokenUsage` is the Store's (F5) |
+| `packages/floor/src/executor/hc-executor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | pending | F9: the hc executor, with dshd.ts as its skeleton |
+| `packages/floor/src/executor/port.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/port.ts` | port | explicit `ExecutorPort` interface (F5) |
+| `packages/floor/src/index.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/index.ts` | pending | F8: the floor plugin entry |
+| `packages/floor/src/infra/commands.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/commands.ts` | port | `run`, `git`, `CliError`, `commandError`, `Tally`, `validItems` only; no `gh`/`lark-cli`/`Deployment` (F5) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/environment.ts` | dropped | code-host credential helper and worker git config |
+| `packages/floor/src/limits.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/limits.ts` | verbatim | (F5) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/navigation.ts` | dropped | opens DSH Sessions |
+| `packages/floor/src/policy.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/policy.ts` | near-verbatim | role models and blocked worker commands dropped; imports re-pointed (F5) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/setup.ts` | dropped | no account setup |
+| `packages/floor/src/sources/admission-context.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/admission-context.ts` | verbatim | (F5) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/feishu-channel.ts` | dropped | no Feishu Source (P2 §1.3) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/feishu-image.ts` | dropped | no Feishu Source (P2 §1.3) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/feishu-loops.ts` | dropped | no Feishu Source (P2 §1.3) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/feishu-read.ts` | dropped | no Feishu Source (P2 §1.3) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/feishu-trigger.ts` | dropped | no Feishu Source (P2 §1.3) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/feishu.ts` | dropped | no Feishu Source (P2 §1.3) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github-channel.ts` | dropped | no GitHub Source (P2 §1.3) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github-pull.ts` | dropped | no GitHub Source (P2 §1.3) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github-read.ts` | dropped | no GitHub Source (P2 §1.3) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github-trigger.ts` | dropped | no GitHub Source (P2 §1.3) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github.ts` | dropped | no GitHub Source (P2 §1.3) |
+| `packages/floor/src/sources/host.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/host.ts` | near-verbatim | `machine` for `deployment`; no `configured`/`problem`; health texts `sourceOff`, `pollFailures` (F5) |
+| `packages/floor/src/sources/kind.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/kind.ts` | near-verbatim | `Machine` for `Deployment`; no images, dsh `Agent` or repository/chat link inputs (F5) |
+| `packages/floor/src/sources/poll.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/poll.ts` | near-verbatim | imports re-pointed (F5) |
+| `packages/floor/src/sources/registry.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/registry.ts` | near-verbatim | `link(channel)` without link inputs; no thread images (F5) |
+| `packages/floor/src/sources/scheduled.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/scheduled.ts` | pending | F10 |
+| `packages/floor/src/sources/workflow-backend.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-backend.ts` | pending | F10 |
+| `packages/floor/src/sources/workflow-runs.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-runs.ts` | pending | F10; satisfies `WorkflowToolRuns` |
+| `packages/floor/src/sources/workflow-store.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-store.ts` | near-verbatim | `WorkflowRun.recipe` for `pair` (F5) |
+| `packages/floor/src/sources/workflow-tools.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-tools.ts` | near-verbatim | `recipe` with `pair` alias; `WorkflowToolRuns` interface instead of importing `workflow-runs.ts` (F10) (F5) |
+| `packages/floor/src/sources/workflow-trigger.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-trigger.ts` | near-verbatim | `routeRecipe`; labels `floor.run`, `floor.node` (F5) |
+| `packages/floor/src/sources/workflow.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow.ts` | pending | F10 |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/admission-context.spec.ts` | dropped | its cases read Feishu and GitHub threads; the module is lifted verbatim |
+| `packages/floor/test/composition.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/assessment.spec.ts` | pending | F8: the assessor |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/background.spec.ts` | dropped | DSH background jobs |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/bundle-patch.spec.ts` | dropped | DSH bundle patch |
+| `packages/floor/test/lifted/cache.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cache.spec.ts` | pending | Z8 |
+| `packages/floor/test/lifted/cards.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cards.spec.ts` | pending | Z8 |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/class-docs.spec.ts` | dropped | repository doc lint |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/client.spec.tsx` | pending | F16, Z15: the panel |
+| `packages/floor/test/lifted/commands.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/commands.spec.ts` | pending | Z8 |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/controls.spec.tsx` | pending | F16, Z15: the panel |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/delivery.spec.ts` | dropped | DSH Session delivery |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/deployment.spec.ts` | dropped | account setup |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/docs.spec.ts` | dropped | superagent docs |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/draft.spec.ts` | dropped | code-host draft PRs |
+| `packages/floor/test/hc-executor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-briefs.spec.ts` | pending | F9: briefs through the hc executor |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-cleanup.spec.ts` | dropped | dshd units |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-cli.spec.ts` | dropped | dshd units |
+| `packages/floor/test/hc-executor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-executor.spec.ts` | pending | F9: the spec pattern |
+| `packages/floor/test/names.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-names.spec.ts` | pending | Z6 |
+| `packages/floor/test/verdict.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-outcome.spec.ts` | pending | F9: the verdict table |
+| `packages/floor/test/recipe-route.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-route.spec.ts` | pending | F9: covers `executor/route.ts` |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/engine.spec.ts` | dropped | the Runtime-level engine cases; core's are F1's `core-engine.spec.ts` |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/environment.spec.ts` | dropped | code-host credentials |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/feishu-image.spec.ts` | dropped | no Feishu Source |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/feishu-read.spec.ts` | dropped | no Feishu Source |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/deployment.ts` | dropped | `testMachine` in `test/fixture.ts` replaces it |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/dshd-0.1.0.ts` | dropped | dshd |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/dshd-host.ts` | dropped | dshd |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/fake-dshd.ts` | dropped | dshd (the testkit fake worker is Z3's) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/git.ts` | dropped | code-host git fixture |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/host.ts` | dropped | the in-process DSH Runtime fixture; only its restart idea is in `test/fixture.ts` |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/panel-server.ts` | pending | F16, Z15 |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/panel.tsx` | pending | F16, Z15 |
+| `packages/floor/test/sources/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/scheduled-occurrence-v1.json` | pending | Z13 |
+| `packages/floor/test/fixture.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/workflow.ts` | port | renamed: any Source, no seeded settings, the test as the brain, a stand-in executor with N slots, restart on the same Store (F5) |
+| `packages/floor/test/lifted/followups.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/followups.spec.ts` | pending | Z7 |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/github-read.spec.ts` | dropped | no GitHub Source |
+| `packages/floor/test/lifted/health.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/health.spec.ts` | pending | Z8 |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/http.spec.ts` | pending | F16 |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/index.spec.ts` | dropped | the DSH plugin entry; F8 specs its own |
+| `packages/floor/test/tools.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/kind-tools.spec.ts` | pending | F13 |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/locales.spec.ts` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/markdown.spec.ts` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/marks.spec.ts` | pending | F16, Z15: the panel |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/migration.spec.ts` | dropped | no migration (schema floor-1) |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/model-surface.spec.ts` | dropped | DSH model catalogue |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/navigation.spec.ts` | dropped | DSH Sessions |
+| `packages/floor/test/lifted/outbox.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/outbox.spec.ts` | pending | Z8 |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-deployment.spec.tsx` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-eval.spec.tsx` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-execution.spec.tsx` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-overview.spec.tsx` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-panel.spec.tsx` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-prompts.spec.tsx` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-settings.spec.tsx` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-source.spec.tsx` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-trigger.spec.tsx` | pending | F16, Z15: the panel |
+| `packages/floor/test/lifted/passes.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/passes.spec.ts` | pending | Z8 |
+| `packages/floor/test/lifted/policy.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/policy.spec.ts` | pending | Z7 |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/prompt-config.spec.ts` | dropped | its cases run through the DSH Runtime; Z8 ports `prompts.spec.ts` |
+| `packages/floor/test/lifted/prompts.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/prompts.spec.ts` | pending | Z8 |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/queue.spec.ts` | dropped | the DSH Session queue |
+| `packages/floor/test/lifted/registry.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/registry.spec.ts` | pending | Z7 |
+| `packages/floor/test/lifted/retry-health.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/retry-health.spec.ts` | pending | Z8 |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/role-models.spec.ts` | dropped | no role models |
+| `packages/floor/test/composition.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime-concurrency.spec.ts` | pending | F8 |
+| `packages/floor/test/composition.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime.spec.ts` | pending | F8: composition specs on the F5 fixture |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/scheduled-e2e.spec.ts` | dropped | DSH runtime end to end; the floor's e2e is F17's |
+| `packages/floor/test/sources/scheduled-source.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/scheduled-source.spec.ts` | pending | Z13 |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/service-script.spec.ts` | dropped | the service script |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/settings.spec.ts` | dropped | its cases run through the DSH Runtime and Sessions; F8 specs settings through the composition |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/sources.spec.ts` | dropped | Feishu and GitHub Source cases |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/styles.spec.ts` | pending | F16, Z15: the panel |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/timeline.spec.ts` | pending | F16, Z15: the panel |
+| `packages/floor/test/tools.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/tools.spec.ts` | pending | F13 |
+| `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/views.spec.ts` | pending | F16: the views through the floor API |
+| `packages/floor/test/sources/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-agent-budget.native.mjs` | pending | Z12: the native helper of workflow-agent-budget |
+| `packages/floor/test/sources/workflow-agent-budget.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-agent-budget.spec.ts` | pending | Z12, on `test/fixture.ts` |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-dshd-e2e.spec.ts` | dropped | dshd end to end; the floor's e2e is F17's |
+| `packages/floor/test/sources/workflow-journal.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-journal.spec.ts` | pending | Z12, on `test/fixture.ts` |
+| `packages/floor/test/sources/workflow-run.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-run.spec.ts` | pending | Z12, on `test/fixture.ts` |
+| `packages/floor/test/sources/workflow-start.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-start.spec.ts` | pending | Z12, on `test/fixture.ts` |
+| `packages/floor/test/sources/workflow-terminal-failure.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-terminal-failure.spec.ts` | pending | Z12, on `test/fixture.ts` |
+| `packages/floor/test/sources/workflow-window.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-window.spec.ts` | pending | Z12, on `test/fixture.ts` |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tools/package-workflow-runtime.mjs` | dropped | DSH packaging |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tsconfig.json` | dropped | workspace files are F0's |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tsdown.config.ts` | dropped | no bundling |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `vitest.config.ts` | dropped | workspace files are F0's |
