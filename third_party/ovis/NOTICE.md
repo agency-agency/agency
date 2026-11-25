@@ -28,6 +28,14 @@ Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/li
 | `packages/chat/approvals/test/hub.spec.ts` | `server/approvals/hub.test.ts` | port | C5 | the hub's channel cases |
 | `packages/chat/approvals/test/claude.spec.ts` | `server/approvals/claude.test.ts` | port | C5 | the Claude adapter and relay cases that need no screen |
 | `packages/chat/approvals/fixtures/*.jsonl` | `server/fixtures/claude-{hook-events,permission-mode-hooks,result-hooks}-2.1.330.jsonl` | verbatim | C5 | Ovis's recorded hook events |
+| `packages/chat/status/src/attention.ts` | `shared/attention.ts` | port | C4 | `SEEN_LABEL`, `seenTurnOf`, `knownStatus`, `rollupStatus`, `shownStatusOfWord`, `agentGroup` (no `waiting`) |
+| `packages/chat/status/src/identity.ts` | `server/agent-identity.ts` | port | C4 | `reportedAgent`, `processAgent`, `agentOf` (Ovis `paneAgent`), POSIX only, a table of chat's harnesses in place of the agent catalog |
+| `packages/chat/status/src/worker.ts` | `server/herdr-core/snapshot.ts` | port | C4 | `onOtherMachine`, `agyPlanReview`, `agentStatusOf`, `shownStatusOf`, `reportedFacts` (as `toWorkerCard`), `foregroundOf` |
+| `packages/chat/status/src/model.ts` | `server/herdr-core/core-model.ts` | port | C4 | the reducer: early events, other machines dropped, the turn decides done, kill vs exit; layout and sessions dropped |
+| `packages/chat/status/src/notify-policy.ts` | `shared/notify-policy.ts` | port | C4 | `shouldNotifyStatus`, `AlertPrefs`, `DEFAULT_ALERTS`, `parseAlerts`, `blockedAlertKind`, `alertKindAllowed`, `alertsAllow` |
+| `packages/chat/status/src/alert-scheduler.ts` | `server/push.ts` | port | C4 | `DEFAULT_ALERT_TIMING` and the scheduling of `statusChanged`/`delayFor`/`callOff`/`forget`, as `AlertScheduler` |
+| `packages/chat/status/test/attention.spec.ts` | `shared/attention.test.ts` | port | C4 | the shown-state table and roll-up cases |
+| `packages/chat/status/test/model.spec.ts` | `server/herdr-core/core-model.test.ts` | port | C4 | the four core-model cases |
 
 Later work packages append their rows to this table (C1 records and tool summaries, C4 status and alert policy,
 C5 approvals, C6 send, and the ported Ovis spec suites of the fan-out).

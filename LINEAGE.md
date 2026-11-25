@@ -326,3 +326,11 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/chat/approvals/fixtures/claude-permission-mode-hooks-2.1.330.jsonl` | `devswha/ovis` | `741a7f1d` | `server/fixtures/claude-permission-mode-hooks-2.1.330.jsonl` | verbatim | C5: recorded by Ovis on Claude Code 2.1.330 |
 | `packages/chat/approvals/fixtures/claude-result-hooks-2.1.330.jsonl` | `devswha/ovis` | `741a7f1d` | `server/fixtures/claude-result-hooks-2.1.330.jsonl` | verbatim | C5: recorded by Ovis on Claude Code 2.1.330 |
 | `packages/floor/src/closure.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/domain/hot-potato-enforcer.ts` | concept | closure reasons re-expressed as `<reason>[:<target>]`, no code copied (Z2) |
+| `packages/chat/status/src/attention.ts` | `devswha/ovis` | `741a7f1d` | `shared/attention.ts` | port | C4: shown-state, seen-label and roll-up rules over 7501 words; sidebar ordering dropped |
+| `packages/chat/status/src/identity.ts` | `devswha/ovis` | `741a7f1d` | `server/agent-identity.ts` | port | C4: harness from 7501 app, foreground or launcher; POSIX only, own harness table |
+| `packages/chat/status/src/worker.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/snapshot.ts` | port | C4: status helpers over one WorkerState; adds toWorkerCard and markSeen |
+| `packages/chat/status/src/model.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core-model.ts` | port | C4: StatusModel seed/apply with seq; Herdr v1 layout dropped |
+| `packages/chat/status/src/notify-policy.ts` | `devswha/ovis` | `741a7f1d` | `shared/notify-policy.ts` | port | C4: shouldNotifyStatus and alert prefs; Web Push text dropped |
+| `packages/chat/status/src/alert-scheduler.ts` | `devswha/ovis` | `741a7f1d` | `server/push.ts` | port | C4: the alert timing only (DEFAULT_ALERT_TIMING, delays, call-off); no delivery |
+| `packages/chat/status/test/attention.spec.ts` | `devswha/ovis` | `741a7f1d` | `shared/attention.test.ts` | port | C4: shown-state table and roll-up cases, vitest |
+| `packages/chat/status/test/model.spec.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core-model.test.ts` | port | C4: the four core-model cases plus the plan rules, vitest |

@@ -1,0 +1,23 @@
+{
+  "name": "@factory-floor/chat-status",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Status, turn, seen and alert policy for chat workers, derived only from OSC 7501 over hc events. Pure: no I/O.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-model": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
