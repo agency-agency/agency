@@ -1,0 +1,88 @@
+// The environment the floor and its workers share (plan P2 §2.6), and where the control socket lives.
+
+import { chmod, lstat, mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+export const ENV = {
+  /** The control socket path; overrides the default below. */
+  socket: 'AGENCY_FLOOR_SOCKET',
+  /** A worker's launch token file (see token.ts). */
+  tokenFile: 'AGENCY_FLOOR_TOKEN_FILE',
+  ticket: 'AGENCY_TICKET',
+  assignment: 'AGENCY_ASSIGNMENT',
+  worker: 'AGENCY_WORKER',
+  recipe: 'AGENCY_RECIPE',
+  /** The profile home (`profiles/<name>/...`), default `~/.local/state/agency-floor`. */
+  home: 'AGENCY_FLOOR_HOME',
+  /** Set by hc inside every terminal: the caller's own terminal id, sent in `hello`. */
+  terminal: 'HC_TERMINAL_ID',
+} as const
+
+/** The longest unix socket path Linux accepts (`sun_path` is 108 bytes with its NUL). */
+export const SOCKET_PATH_MAX = 107
+
+/** The directory under `$XDG_RUNTIME_DIR` that holds the floor's control sockets (mode 0700). */
+export const SOCKET_DIR = 'agency-floor'
+
+const PROFILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+
+export type Env = Readonly<Record<string, string | undefined>>
+
+/** Throws unless `path` fits a unix socket address. */
+export function checkSocketPath(path: string): string {
+  const bytes = Buffer.byteLength(path, 'utf8')
+  if (bytes > SOCKET_PATH_MAX) {
+    throw new Error(`control socket path is ${bytes} bytes, over the ${SOCKET_PATH_MAX}-byte limit: ${path}`)
+  }
+  return path
+}
+
+/**
+ * `$AGENCY_FLOOR_SOCKET`, else `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock`. There is no fallback outside the
+ * runtime dir: without either variable it throws.
+ */
+export function controlSocketPath(options: { profile: string; env?: Env }): string {
+  const env = options.env ?? process.env
+  const explicit = env[ENV.socket]
+  if (explicit !== undefined && explicit !== '') return checkSocketPath(explicit)
+  if (!PROFILE.test(options.profile)) {
+    throw new Error(`profile name ${JSON.stringify(options.profile)} must be [A-Za-z0-9._-], starting alphanumeric`)
+  }
+  const runtime = env.XDG_RUNTIME_DIR
+  if (runtime === undefined || runtime === '') {
+    throw new Error(`neither ${ENV.socket} nor XDG_RUNTIME_DIR is set: no place for the control socket`)
+  }
+  return checkSocketPath(join(runtime, SOCKET_DIR, `${options.profile}.sock`))
+}
+
+export interface WorkerEnvValues {
+  socket: string
+  tokenFile: string
+  ticket?: string
+  assignment?: string
+  worker: string
+  recipe?: string
+}
+
+/** The `AGENCY_*` variables a worker's terminal gets at launch. */
+export function workerEnv(values: WorkerEnvValues): Record<string, string> {
+  const env: Record<string, string> = {
+    [ENV.socket]: values.socket,
+    [ENV.tokenFile]: values.tokenFile,
+    [ENV.worker]: values.worker,
+  }
+  if (values.ticket !== undefined) env[ENV.ticket] = values.ticket
+  if (values.assignment !== undefined) env[ENV.assignment] = values.assignment
+  if (values.recipe !== undefined) env[ENV.recipe] = values.recipe
+  return env
+}
+
+/** Make `dir` a directory of ours with mode 0700: created when missing, tightened when wider, refused when foreign. */
+export async function privateDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  const info = await lstat(dir)
+  if (!info.isDirectory()) throw new Error(`${dir} is not a directory`)
+  const uid = process.getuid?.()
+  if (uid !== undefined && info.uid !== uid) throw new Error(`${dir} belongs to uid ${info.uid}, not ${uid}`)
+  if ((info.mode & 0o777) !== 0o700) await chmod(dir, 0o700)
+}
