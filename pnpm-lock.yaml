@@ -302,6 +302,9 @@ importers:
       '@factory-floor/webserver':
         specifier: workspace:*
         version: link:../webserver
+      '@factory-floor/workflow-cordis':
+        specifier: workspace:*
+        version: link:../experimental/workflow-cordis
 
   packages/control:
     devDependencies:
@@ -316,6 +319,21 @@ importers:
       '@factory-floor/workflow':
         specifier: workspace:*
         version: link:../../workflow
+
+  packages/experimental/workflow-cordis:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0))
 
   packages/floor:
     dependencies:

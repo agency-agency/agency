@@ -27,6 +27,7 @@
     "@factory-floor/hc": "workspace:*",
     "@factory-floor/store": "workspace:*",
     "@factory-floor/web": "workspace:*",
-    "@factory-floor/webserver": "workspace:*"
+    "@factory-floor/webserver": "workspace:*",
+    "@factory-floor/workflow-cordis": "workspace:*"
   }
 }
