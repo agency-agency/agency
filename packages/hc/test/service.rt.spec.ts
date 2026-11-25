@@ -2,11 +2,12 @@
 // ~/.local/bin/runtime-test (assertPrivateRuntime), so the user's live cores are never addressed. The port runs an
 // OSC 7501 program and the service hears it work, finish and end a turn; a blocked program refuses a send; stopping
 // the core flips hc/connection down and a restarted core brings it back with a fresh snapshot; with no core at start
-// the service is active, not connected, and starts none.
-// The program is inline: the testkit fake worker (Z3) had not landed when this was written.
+// the service is active, not connected, and starts none. Programs: the testkit fake worker (its `agency report` is
+// `true` here, as no floor runs), and an inline 7501 program whose every step the spec drives.
 import { existsSync, rmSync } from 'node:fs'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { assertPrivateRuntime, coreFolder, corePids, type StartedTestCore, startTestCore, type StopReport } from '@factory-floor/hc-client/testing'
+import { fakeWorkerPath } from '@factory-floor/testkit'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { HcConnectionState, HcSnapshot } from '../src/feed.ts'
 import { HcBlocked, type HcEvent, type HcTerminal } from '../src/port.ts'
@@ -65,6 +66,32 @@ describe('the hc service on a private 0.1.22 core', () => {
     const hello = await hc.port.hello()
     expect(hello).toMatchObject({ version: '0.1.22', generation: 1, core: { id: connections[0]!.core!.id } })
     expect(core.socket.startsWith(core.root)).toBe(true)
+  })
+
+  it('runs the testkit fake worker through the port and hears it work and finish its turn; a FAKE:blocked one refuses a send with HcBlocked', async () => {
+    const launch = (name: string, brief: string) => hc.port.run({
+      argv: [process.execPath, fakeWorkerPath, brief], cwd: core.root, env: { AGENCY_BIN: 'true', FAKE_WORKER_STEP_MS: '50' },
+      labels: { 'floor.id': 'rt', 'floor.worker': name }, name, outlive_parent: true, no_parent: true, no_notify: true,
+    })
+    const statusOf = (a: string) => told.filter((x) => x.name === 'status' && x.terminal === a).map((x) => x.detail)
+    const worker = await launch('fl-fake-a1', 'say hello')
+    await until('working then done', () => statusOf(worker.address).includes('working') && statusOf(worker.address).includes('done'))
+    await until('the turn', () => told.some((x) => x.name === 'turn' && x.terminal === worker.address))
+    expect(told.find((x) => x.name === 'turn' && x.terminal === worker.address)!.detail).toMatchObject({ turn: 1, state: 'done' })
+    expect(hc.terminal(worker.address)).toMatchObject({ status: { state: 'done' }, turn: 1, reported: true })
+
+    const asking = await launch('fl-fake-a2', 'FAKE:blocked')
+    await until('blocked', () => statusOf(asking.address).includes('blocked'))
+    await expect(hc.port.send(asking.address, 'yes')).rejects.toBeInstanceOf(HcBlocked)
+    expect(await hc.port.read(asking.address, 50)).toContain('QUESTION proceed?')
+    // a person answers the dialog: force, with no `if` (hc-sandbox spike)
+    await hc.port.send(asking.address, 'yes', { force: true })
+    await until('done after the answer', () => statusOf(asking.address).includes('done'))
+    for (const t of [worker, asking]) {
+      await hc.port.kill(t.address)
+      await until('finished', () => told.some((x) => x.name === 'finished' && x.terminal === t.address))
+      await hc.port.rm(t.address)
+    }
   })
 
   it('runs a 7501 program through the port and hears it work, finish its turn and stop at a question; a send to it then raises HcBlocked', async () => {
