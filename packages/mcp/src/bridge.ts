@@ -179,7 +179,7 @@ export class Bridge {
       if (link.state === 'up') link.client.close()
       return this.link
     }
-    const before = this.link.state
+    const before = this.link
     this.link = link
     if (link.state === 'up') {
       this.failures = 0
@@ -191,7 +191,9 @@ export class Bridge {
       }
       return link
     }
-    if (before !== link.state || link.state === 'refused') this.options.log?.(`floor ${link.state}: ${describe(link.error)}`)
+    if (before.state === 'up' || before.state !== link.state || describe(before.error) !== describe(link.error)) {
+      this.options.log?.(`floor ${link.state}: ${describe(link.error)}`)
+    }
     if (link.state === 'refused' && this.refusals++ >= (this.options.helloRetries ?? 4)) return link
     const [first, longest] = this.options.retryMs ?? [1000, 30_000]
     const wait = Math.min(longest, first * 2 ** Math.min(this.failures++, 16))
