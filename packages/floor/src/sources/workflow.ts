@@ -46,7 +46,7 @@ export const workflowKind = (runs: Pick<WorkflowRuns, 'startRun' | 'status' | 'a
 export const name = 'source-workflow'
 export const inject = SOURCE_INJECT
 export function apply(ctx: Context, config: WorkflowConfig): void {
-  knownKeys(name, config, Config.dict)
+  knownKeys(ctx, name, config, Config.dict)
   ctx.effect(() => {
     const floor = orchestratorOf(ctx)
     const runs = new WorkflowRuns(floor, config, ctx.logger(name), {

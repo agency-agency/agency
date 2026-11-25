@@ -424,7 +424,7 @@ export const name = 'source-scheduled'
 export const inject = SOURCE_INJECT
 export function apply(ctx: Context, config: ScheduledConfig): void {
   // A misspelt `inbox` fails the load instead of reading the default inbox.
-  const kind = scheduledKind(knownKeys(name, config, Config.dict))
+  const kind = scheduledKind(knownKeys(ctx, name, config, Config.dict))
   ctx.effect(() => orchestratorOf(ctx).sources.register(kind), 'scheduled: source kind')
   ctx.effect(() => {
     const source = sourceContext(orchestratorOf(ctx), kind)
