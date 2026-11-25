@@ -70,6 +70,10 @@ on a larger rev marks itself stale and refetches the snapshot. It also refetches
 node packages/chat/web/bin/chat-web-dev.mjs --fixture [--port 3182] [--step-ms 400]
 ```
 
+`dist/client` is not committed. A server that mounts the page builds it first when `manifest.json` is missing:
+`const { buildClient } = await import('@factory-floor/chat-web/build')` then `await buildClient({ quiet: true })`
+(what `chat-web-dev` does); without a build the page still answers, with a "not built" notice.
+
 Serves `FixtureChatApi` (`src/dev/fixture-api.ts`, also exported as `@factory-floor/chat-web/fixture`) on
 `127.0.0.1`; port 3082 is refused. It builds the client first when `dist/client/manifest.json` is missing. Workers:
 `demo` (a paged Claude-shaped conversation with tools, a notice and a compaction), `busy` (blocked on an approval) and
