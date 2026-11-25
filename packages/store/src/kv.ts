@@ -70,6 +70,8 @@ export interface HcBinding {
   launchedAt: string
   /** The Inputs the brief carried. */
   inputIds: string[]
+  /** The sha256 of the launch token the worker presents in its control `hello` (`issueToken`); never the token itself. */
+  tokenSha256?: string
   /** The harness thread, its transcript and config directory, as the `floor/worker-launch` waterfall set them. */
   sessionId?: string
   transcriptPath?: string
@@ -98,6 +100,8 @@ export interface WorkerBinding {
   harness?: string
   cwd?: string
   role: 'brain' | 'worker'
+  /** The sha256 of the token its control `hello` presents (`issueToken`); never the token itself. */
+  tokenSha256?: string
   /** How its harness thread came back the last time the floor bound it. */
   restore: 'resumed' | 'rebuilt' | 'fresh'
   /** The harness thread id, for `--resume`, with its transcript and config directory. */

@@ -11,7 +11,11 @@
     "./sources/intent": "./src/sources/intent.ts",
     "./sources/scheduled": "./src/sources/scheduled.ts",
     "./sources/workflow": "./src/sources/workflow.ts",
-    "./sources/workflow-admission": "./src/sources/workflow-admission.ts"
+    "./sources/workflow-admission": "./src/sources/workflow-admission.ts",
+    "./closure": "./src/closure.ts",
+    "./views-sql": "./src/views-sql.ts",
+    "./runtime-types": "./src/runtime-types.ts",
+    "./executor/port": "./src/executor/port.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
