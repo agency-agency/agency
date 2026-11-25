@@ -27,3 +27,25 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | Floor path | Donor | Pin | Donor path | Mode | Note |
 |---|---|---|---|---|---|
 | `packages/chat/model/src/protocol.ts` | `devswha/ovis` | `741a7f1d` | `shared/protocol.ts` | near-verbatim | C0: the conversation card types only; task_result and goal_wait dropped, `source` widened |
+| `packages/workflow/src/backend.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/backend.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/backend.ts` as vendored there |
+| `packages/workflow/src/cli.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/cli.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/cli.ts` as vendored there |
+| `packages/workflow/src/index.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/index.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/index.ts` as vendored there |
+| `packages/workflow/src/interpreter.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/interpreter.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/interpreter.ts` as vendored there |
+| `packages/workflow/src/journal.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/journal.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/journal.ts` as vendored there |
+| `packages/workflow/src/jsonschema.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/jsonschema.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/jsonschema.ts` as vendored there |
+| `packages/workflow/src/key.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/key.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/key.ts` as vendored there |
+| `packages/workflow/src/meta.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/meta.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/meta.ts` as vendored there |
+| `packages/workflow/src/replay.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/replay.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/replay.ts` as vendored there |
+| `packages/workflow/src/sandbox.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/sandbox.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/sandbox.ts` as vendored there |
+| `packages/workflow/test/edges.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/edges.spec.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/fidelity.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/fidelity.spec.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/helpers.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/helpers.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/meta.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/meta.spec.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/reverify-2026-09-24.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/reverify-2026-09-24.spec.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/semantics.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/semantics.spec.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/sessions.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/sessions.spec.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/successor-r1.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/successor-r1.spec.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/successor-r2.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/successor-r2.spec.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/successor-r3.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/successor-r3.spec.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/successor-r5.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow/successor-r5.spec.ts` | near-verbatim | import paths `../../src/workflow/` to `../src/` |
+| `packages/workflow/test/fixtures/fixture-3.workflow.js` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/fixture-3.workflow.js` | verbatim | the three-node fixture script |
