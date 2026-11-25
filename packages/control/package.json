@@ -6,10 +6,19 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./plugin": "./src/plugin.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "catalog:",
+    "@factory-floor/core": "workspace:*",
+    "@factory-floor/floor": "workspace:*",
+    "@factory-floor/hc": "workspace:*",
+    "@factory-floor/store": "workspace:*",
+    "zod": "catalog:"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "catalog:"

@@ -411,6 +411,25 @@ importers:
         version: link:../experimental/workflow-cordis
 
   packages/control:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+      '@factory-floor/core':
+        specifier: workspace:*
+        version: link:../core
+      '@factory-floor/floor':
+        specifier: workspace:*
+        version: link:../floor
+      '@factory-floor/hc':
+        specifier: workspace:*
+        version: link:../hc
+      '@factory-floor/store':
+        specifier: workspace:*
+        version: link:../store
+      zod:
+        specifier: 'catalog:'
+        version: 4.4.3
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 'catalog:'
