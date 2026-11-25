@@ -1,4 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/journal.ts
+// Changed (factory-floor F2): a fifth line type `resumed`, decoded by parseJournal and a run boundary in splitRuns.
 /**
  * journal.jsonl, in the harness's own format.
  *
@@ -10,6 +11,13 @@
  * The harness's reader drops any other line, so phase and log events are NOT
  * written here: they go to events.jsonl beside it (see `EventSink`). A journal
  * this module writes is therefore readable by the harness's own reader.
+ *
+ * factory-floor adds one line type of its own (Tom, 21 Nov 2026):
+ *   {"type":"resumed"}
+ * written where a resumed run starts, in place of the `launched` line a resume
+ * does not write. The harness's reader drops it like any unknown line, so the
+ * file stays readable there; this module decodes it, and `splitRuns` takes it as
+ * the start of a run.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -18,11 +26,16 @@ import { CID_PATTERN, KEY_PATTERN } from "./key.ts";
 
 const Key = Schema.String.check(Schema.isPattern(KEY_PATTERN));
 const Cid = Schema.String.check(Schema.isPattern(CID_PATTERN));
-/** Tokens a call spent (input + output), on its terminal line (D10). Optional: harness journals carry none. */
+/**
+ * Output tokens a call spent (what budget.spent() counts), on its terminal line (D10). Optional: harness journals
+ * carry none, and neither does a call whose usage was not measured (factory-floor).
+ */
 const Tokens = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const JournalEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("launched") }),
+  /** The start of a resumed run (factory-floor); a harness journal has none. */
+  Schema.Struct({ type: Schema.Literal("resumed") }),
   Schema.Struct({
     type: Schema.Literal("started"),
     key: Key,
@@ -171,8 +184,12 @@ export function parseJournal(text: string): LoadedJournal {
  * computed label inside one live parallel burst do not (they were split in two
  * before; test/edges.test.ts). Two such calls with nothing else in flight
  * remain indistinguishable from a resume (INFERRED limit, in NAIVE.md).
- * A `launched` line also opens a run. A resume whose first miss is a new key
- * with a new label after a clean stop is still invisible to both signals
+ * A `launched` line also opens a run, and so does a `resumed` line: the
+ * interpreter writes one at the start of every resumed run (factory-floor), so a
+ * journal it wrote splits exactly there, a fully cached resume included (its run
+ * is the `resumed` line alone). The two signals above remain for harness
+ * journals, which carry no `resumed` line: there, a resume whose first miss is a
+ * new key with a new label after a clean stop is still invisible to both
  * (INFERRED limit, in NAIVE.md).
  */
 export function splitRuns(text: string): string[] {
@@ -194,7 +211,7 @@ export function splitRuns(text: string): string[] {
     const restarted = new Set<unknown>();
     for (let j = i; j < parsed.length; j++) {
       const e = parsed[j];
-      if (e?.type === "launched") return false;
+      if (e?.type === "launched" || e?.type === "resumed") return false;
       if (e?.type === "started") restarted.add(e.key);
       else if ((e?.type === "result" || e?.type === "failed") && seen.has(e.key) && !restarted.has(e.key)) return true;
     }
@@ -208,7 +225,7 @@ export function splitRuns(text: string): string[] {
   };
   lines.forEach((line, i) => {
     const e = parsed[i];
-    if (e?.type === "launched" && cur.length) flush();
+    if ((e?.type === "launched" || e?.type === "resumed") && cur.length) flush();
     else if (e?.type === "started" && typeof e.key === "string") {
       if (seen.has(e.key) || (e.label !== undefined && orphanLabels.has(e.label) && !runStillLive(i))) flush();
       seen.add(e.key);

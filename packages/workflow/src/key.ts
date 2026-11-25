@@ -1,4 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/key.ts
+// Changed (factory-floor F2): `recipe` joins `pair` in ROUTE_OPTS (cid only, never the chain key).
 /**
  * The resume key of one agent() call, byte-compatible with Claude Code 2.1.280.
  *
@@ -95,7 +96,11 @@ export function contentHash(prompt: string, opts: Record<string, unknown> | unde
 
 // The sessions chapter (2026-10-12) adds `session`: two turns of one prompt on different agent sessions are different
 // calls. A call without it keeps its content id, so every existing journal replays as before.
-const ROUTE_OPTS = ["runtime", "seat", "runsOn", "session", "pair"] as const;
+// factory-floor: `recipe` is the floor's name for the route a node runs on, and `pair` (the superagent's name, fork
+// 169ae87) stays as its alias (backend.ts routeRecipe). Both are routes: they enter the cid, never the chain key, so a
+// script that moves a node to another recipe keeps its resume hits under "chain". A call that names neither keeps the
+// cid it had in Substrate 6e6a722, and a call that names `pair` keeps the cid the superagent gave it.
+const ROUTE_OPTS = ["runtime", "seat", "runsOn", "session", "pair", "recipe"] as const;
 /** The routing subset of opts (not part of the harness chain key), serialized canonically. */
 export function routeOpts(opts: Record<string, unknown> | undefined | null): string {
   if (!opts) return "{}";

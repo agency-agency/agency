@@ -1,4 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/backend.ts
+// Changed (factory-floor F2): AgentOpts.recipe (canonical) with `pair` as its alias, routeRecipe(), attempt doc.
 /**
  * The Backend seam: what one agent() call becomes.
  *
@@ -13,7 +14,15 @@ export interface AgentOpts {
   readonly phase?: string;
   readonly schema?: Record<string, unknown>;
   readonly model?: string;
-  /** A configured provider-harness pair; takes precedence over the run's default pair. */
+  /**
+   * The floor recipe this call runs on; takes precedence over the run's default recipe. A route: it enters the
+   * call's cid, never its chain key (key.ts ROUTE_OPTS). Read it with `routeRecipe`, which also honours `pair`.
+   */
+  readonly recipe?: string;
+  /**
+   * The superagent's name for `recipe` (fork 169ae87: "a configured provider-harness pair"), accepted as an alias so
+   * existing protocol scripts run unedited. When a call names both, `recipe` wins.
+   */
   readonly pair?: string;
   readonly effort?: string;
   readonly isolation?: string;
@@ -30,7 +39,10 @@ export interface AgentCall {
   readonly opts: AgentOpts;
   /** The phase in force: opts.phase, else the last phase() title. */
   readonly phase: string | undefined;
-  /** 1-based attempt number; attempt > 1 is a retry after a schema mismatch or an error. */
+  /**
+   * 1-based attempt number; attempt > 1 is a retry after a schema mismatch or an empty answer (no structured or no
+   * text output). A backend error is terminal: it is never retried.
+   */
   readonly attempt: number;
   /** Validation errors from the previous attempt, for a backend that can feed them back. */
   readonly previousErrors?: readonly string[];
@@ -83,6 +95,15 @@ export interface AgentOutcome {
 export interface Backend {
   readonly name: string;
   run(call: AgentCall): Promise<AgentOutcome>;
+}
+
+/**
+ * The recipe a call names: `recipe`, else its alias `pair`, else undefined (the run's default applies). Only a
+ * non-empty string counts, since opts arrive from the script unchecked.
+ */
+export function routeRecipe(opts: AgentOpts): string | undefined {
+  for (const v of [opts.recipe, opts.pair]) if (typeof v === "string" && v !== "") return v;
+  return undefined;
 }
 
 // ---------------------------------------------------------------- MockBackend

@@ -1,4 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/workflow/semantics.spec.ts
+// Changed (factory-floor F2): a fully cached resume now journals exactly one `resumed` line.
 import { describe, expect, it } from "vitest";
 import { MockBackend, stubFromSchema, type AgentCall, type AgentOutcome, type Backend } from "../src/backend.ts";
 import { defaultConcurrency, ITEMS_PER_CALL_CAP, LIFETIME_AGENT_CAP, runWorkflow } from "../src/interpreter.ts";
@@ -289,7 +290,8 @@ describe("resume: the longest unchanged prefix of agent() calls", () => {
     expect(again.result).toEqual(r.result);
     expect(again.calls.map((c) => c.state)).toEqual(["cached", "cached", "cached"]);
     expect(backend.calls).toHaveLength(0);
-    expect(journal.events).toEqual([]); // no `launched`, no started/result lines for hits
+    // No `launched`, no started/result lines for hits; factory-floor marks the resume with one `resumed` line.
+    expect(journal.events).toEqual([{ type: "resumed" }]);
   });
   it("changing call 2 keeps call 1 cached and re-runs calls 2 and 3 (their chained keys change)", async () => {
     const { text } = await first();

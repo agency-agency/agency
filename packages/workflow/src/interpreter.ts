@@ -1,4 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/interpreter.ts
+// Changed (factory-floor F2): `tokens` only when usage was measured, a `resumed` line on resume, maxAttempts doc.
 /**
  * The interpreter: runs one workflow script against one Backend.
  *
@@ -105,7 +106,10 @@ export interface RunOptions {
   readonly maxItems?: number;
   /** Token ceiling for the whole run, nested workflows included. null or undefined = none. */
   readonly budgetTotal?: number | null;
-  /** Attempts per call for schema mismatch or backend error. Default 3. */
+  /**
+   * Attempts per call for a schema mismatch or an empty answer (no structured or no text output). Default 3. A
+   * backend error is terminal and never retried (see the attempt loop), and neither is a `skipped` outcome.
+   */
   readonly maxAttempts?: number;
   readonly journal?: JournalSink;
   /** A journal to resume from: calls whose chained key has a result there are not re-run. */
@@ -177,6 +181,10 @@ export const retryableFailure = (reason: string): boolean =>
   !HARNESS_VERDICT.test(reason) &&
   /budget exhausted|capacity refused|aborted|conwip refused|runner threw|refused|already exists|^skipped$|^journal: failed$/i.test(reason);
 
+/** A call's `tokens` field for a journal line or a record row: present only when its usage was measured. */
+const tokensOf = (rec: { readonly tokens: number | undefined }): { tokens?: number } =>
+  rec.tokens === undefined ? {} : { tokens: rec.tokens };
+
 /** Usage summed key by key over a call's attempts (every finite count the backend reported). */
 const addUsage = (prior: Record<string, number> | undefined, u: object): Record<string, number> => {
   const out = { ...(prior ?? {}) };
@@ -201,7 +209,11 @@ export interface CallRecord {
   /** Logical clock ticks: every backend start and end advances the run's clock by one. */
   startTick: number | undefined;
   endTick: number | undefined;
-  tokens: number;
+  /**
+   * Output tokens the call spent, summed over its attempts; undefined while no attempt's backend reported a count
+   * (factory-floor: an unmeasured call carries no `tokens`, in the journal or the record, rather than a fabricated 0).
+   */
+  tokens: number | undefined;
   resultPreview: string | undefined;
   /** Why a call returned null; the record's row carries it as `error` (MEASURED, 38 of 38 error rows). */
   error: string | undefined;
@@ -324,8 +336,9 @@ export async function runWorkflow(source: string, options: RunOptions): Promise<
   };
   const runId = options.runId ?? newRunId();
   const startTime = Date.now();
-  // A resume appends to the same journal with no second `launched` line (MEASURED, wf_7382b31b-d3e).
-  if (options.resumeFrom === undefined) options.journal?.append({ type: "launched" });
+  // A resume appends to the same journal with no second `launched` line (MEASURED, wf_7382b31b-d3e). factory-floor
+  // marks where it starts with a `resumed` line instead (journal.ts), which the harness's reader drops.
+  options.journal?.append({ type: options.resumeFrom === undefined ? "launched" : "resumed" });
   const top = await runScript(shared, source, options.scriptPath, options.args, 0, runId);
   const record = buildRecord(shared, top, runId, source, startTime);
   return {
@@ -453,7 +466,7 @@ async function runScript(
     }
     const rec: CallRecord = {
       index, key, label, phase, model, schema: opts.schema !== undefined, prompt, depth, phaseIndex: phaseIndex(phase),
-      state: "queued", attempts: 0, agentId: undefined, startTick: undefined, endTick: undefined, tokens: 0, resultPreview: undefined, error: undefined,
+      state: "queued", attempts: 0, agentId: undefined, startTick: undefined, endTick: undefined, tokens: undefined, resultPreview: undefined, error: undefined,
       harnessSessionId: undefined, usage: undefined, route: undefined, sessionFile: undefined,
     };
     shared.calls.push(rec);
@@ -464,13 +477,13 @@ async function runScript(
       const value = cache!.results.get(cacheKey!);
       rec.state = "cached";
       rec.agentId = cache!.started.get(cacheKey!)?.at(-1)?.agentId;
-      rec.tokens = cache!.tokens.get(cacheKey!) ?? 0;
+      rec.tokens = cache!.tokens.get(cacheKey!);
       rec.resultPreview = preview(value);
       emit({ type: "agent_cached", index, key, label });
       if (shared.cacheOrder) await shared.cacheOrder.run({ index, key: cacheKey!, prompt, opts, phase, attempt: 1 });
       if (o.copyCachedToJournal === true && o.journal) {
         o.journal.append({ type: "started", key, agentId: rec.agentId ?? "", ...(label !== undefined && { label }), ...(phase !== undefined && { phase }), cid, ...(lane !== undefined && { lane }) });
-        o.journal.append({ type: "result", key, agentId: rec.agentId ?? "", result: value, tokens: rec.tokens });
+        o.journal.append({ type: "result", key, agentId: rec.agentId ?? "", result: value, ...tokensOf(rec) });
       }
       return JSON.stringify(value ?? null);
     }
@@ -479,11 +492,11 @@ async function runScript(
       rec.state = "null";
       rec.error = replayFail;
       rec.agentId = cache!.started.get(cacheKey!)?.at(-1)?.agentId;
-      rec.tokens = cache!.tokens.get(cacheKey!) ?? 0;
+      rec.tokens = cache!.tokens.get(cacheKey!);
       if (shared.cacheOrder) await shared.cacheOrder.run({ index, key: cacheKey!, prompt, opts, phase, attempt: 1 });
       if (o.copyCachedToJournal === true && o.journal) {
         o.journal.append({ type: "started", key, agentId: rec.agentId ?? "", ...(label !== undefined && { label }), ...(phase !== undefined && { phase }), cid, ...(lane !== undefined && { lane }) });
-        o.journal.append({ type: "failed", key, agentId: rec.agentId ?? "", tokens: rec.tokens, error: replayFail });
+        o.journal.append({ type: "failed", key, agentId: rec.agentId ?? "", ...tokensOf(rec), error: replayFail });
       }
       emit({ type: "agent_done", index, key, state: "null", reason: `replayed from the journal: ${replayFail}` });
       return "null";
@@ -544,9 +557,13 @@ async function runScript(
         // The dialect: budget.spent() counts OUTPUT tokens spent this turn
         // (successor review r2: charging input tokens too bound the ceiling
         // several times too early). Input tokens are not charged or journaled.
-        const used = outcome.usage?.outputTokens ?? 0;
-        shared.spent += used;
-        rec.tokens += used;
+        // An attempt whose backend reported no output count spends nothing and
+        // leaves the call unmeasured (factory-floor: no fabricated zero for it).
+        const used = outcome.usage?.outputTokens;
+        if (typeof used === "number" && Number.isFinite(used) && used >= 0) {
+          shared.spent += used;
+          rec.tokens = (rec.tokens ?? 0) + used;
+        }
         if (outcome.skipped) {
           failReason = outcome.error ?? "skipped";
           break;
@@ -583,7 +600,7 @@ async function runScript(
       rec.state = "null";
       shared.sem.release();
       rec.error = (e as Error).message;
-      o.journal?.append({ type: "failed", key, agentId: rec.agentId ?? "", tokens: rec.tokens, error: (e as Error).message, ...(e instanceof BudgetExhaustedError && { budgetExhausted: true }) });
+      o.journal?.append({ type: "failed", key, agentId: rec.agentId ?? "", ...tokensOf(rec), error: (e as Error).message, ...(e instanceof BudgetExhaustedError && { budgetExhausted: true }) });
       emit({ type: "agent_done", index, key, state: "failed", reason: (e as Error).message, ...(sessionId !== undefined && { sessionId }) });
       throw e;
     }
@@ -592,7 +609,7 @@ async function runScript(
     if (failReason === undefined) {
       rec.state = "done";
       rec.resultPreview = preview(final);
-      o.journal?.append({ type: "result", key, agentId: rec.agentId ?? "", result: final, tokens: rec.tokens });
+      o.journal?.append({ type: "result", key, agentId: rec.agentId ?? "", result: final, ...tokensOf(rec) });
       emit({ type: "agent_done", index, key, state: "done", ...(sessionId !== undefined && { sessionId }) });
       return JSON.stringify(final);
     }
@@ -600,7 +617,7 @@ async function runScript(
     rec.error = failReason;
     // D08: the reason rides on the failed line, so a replay or a resume from
     // this journal reports what failed, not "journal: failed".
-    o.journal?.append({ type: "failed", key, agentId: rec.agentId ?? "", tokens: rec.tokens, error: failReason });
+    o.journal?.append({ type: "failed", key, agentId: rec.agentId ?? "", ...tokensOf(rec), error: failReason });
     // The harness logs every terminal failure into the run's logs, interleaved with
     // the script's own lines (MEASURED: wf_cb547366-473, wf_e4049b3a-85d). The form
     // for an unlabelled call is INFERRED.
@@ -686,7 +703,7 @@ function buildRecord(shared: Shared, top: ScriptOutcome, runId: string, script: 
         // A cached row has no attempt (MEASURED, 20 of 20 cached rows).
         ...(c.state === "cached" ? { cached: true } : { attempt: c.attempts }),
         ...(c.error !== undefined && { error: c.error }),
-        tokens: c.tokens,
+        ...tokensOf(c),
         // The prompt is trimmed before it is cut (MEASURED: 7 real scripts' prompts
         // start with "\n", and none of their 520 previews does; trimming the end too is INFERRED).
         promptPreview: preview(c.prompt.trim()),
