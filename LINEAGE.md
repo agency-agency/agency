@@ -181,7 +181,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/app/skill-files.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/skill-files.ts` | port | prompts only, read from this package by module URL; a leading HTML comment is not prompt text (F5) |
 | `packages/floor/src/app/source-context.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/source-context.ts` | near-verbatim | `machine` for `deployment`; no setup gate or setup problems (F5) |
 | `packages/floor/src/app/tools/executor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/tools/executor.ts` | near-verbatim | no PR claim; a blocked report needs `human_action`; `BrainInbox` (F5) |
-| `packages/floor/src/app/tools/main.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/tools/main.ts` | pending | F13: the brain tools |
+| `packages/floor/src/app/tools/main.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/tools/main.ts` | port | the brain set without the DSH Agent, Sessions or Context; `AssessmentSchema` and `EvalReadSchema` (no image, file or directory reads) from `src/app/assessment.ts`; reserved rules refused; Source-neutral descriptions (F13) |
 | `packages/floor/src/app/tools/tool.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/tools/tool.ts` | near-verbatim | imports re-pointed (F5) |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/client/**` | pending | F16, Z15: the panel |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/deployment.ts` | dropped | replaced by the new `src/machine.ts` (`Machine`, `Recipe`, `Owner`) |
@@ -265,7 +265,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/test/lifted/health.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/health.spec.ts` | pending | Z8 |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/http.spec.ts` | pending | F16 |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/index.spec.ts` | dropped | the DSH plugin entry; F8 specs its own |
-| `packages/floor/test/tools.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/kind-tools.spec.ts` | pending | F13 |
+| `packages/floor/test/tools.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/kind-tools.spec.ts` | concept | a registered kind's tools join the brain set while it is registered: one case of `tools.spec.ts` (F13) |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/locales.spec.ts` | pending | F16, Z15: the panel |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/markdown.spec.ts` | pending | F16, Z15: the panel |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/marks.spec.ts` | pending | F16, Z15: the panel |
@@ -299,7 +299,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/sources.spec.ts` | dropped | Feishu and GitHub Source cases |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/styles.spec.ts` | pending | F16, Z15: the panel |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/timeline.spec.ts` | pending | F16, Z15: the panel |
-| `packages/floor/test/tools.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/tools.spec.ts` | pending | F13 |
+| `packages/floor/test/tools.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/tools.spec.ts` | port | the tool sets by caller identity on the F5 fixture: own-Ticket binding, the blocked refusal, a replaced Assignment, the reserved rule, routing (F13) |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/views.spec.ts` | pending | F16: the views through the floor API |
 | `packages/floor/test/sources/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-agent-budget.native.mjs` | pending | Z12: the native helper of workflow-agent-budget |
 | `packages/floor/test/sources/workflow-agent-budget.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-agent-budget.spec.ts` | pending | Z12, on `test/fixture.ts` |

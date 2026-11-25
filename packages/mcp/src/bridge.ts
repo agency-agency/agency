@@ -1,0 +1,290 @@
+// The stdio MCP bridge, `agency mcp`: a harness in a worker's terminal starts it as its `orchestrator` MCP server, and
+// it carries the harness's tool calls to the floor's control socket. It says `hello` once per connection with the
+// terminal it runs in and the launch token, so the floor, not the caller, decides which tool set it gets and which
+// Ticket those tools act on (plan P2 §2.7, S4 §7.4). It holds no tool of its own beyond `whoami`, which a caller with no
+// tools gets in their place and which explains why. When the floor goes away the bridge reconnects with backoff and
+// tells the harness when its tool list changed; a call whose answer was lost is reported as possibly carried out, never
+// repeated.
+
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
+
+import { ControlClient, ControlError, ENV, controlSocketPath, readToken } from '@factory-floor/control'
+import type { Env } from '@factory-floor/control'
+
+export interface BridgeOptions {
+  /** The floor's control socket. */
+  socket: string
+  /**
+   * Who the bridge says it is: the hc terminal id it runs in (`HC_TERMINAL_ID`), else the worker name
+   * (`AGENCY_WORKER`). Without either the floor sees a person, who has no tools.
+   */
+  terminal?: string
+  /** The launch token file (`AGENCY_FLOOR_TOKEN_FILE`). */
+  tokenFile?: string
+  /** This build's version, which the harness sees as the server's. */
+  version: string
+  /** Per tool call. Default 120 s: a reply or a workflow start may wait on the floor. */
+  callTimeoutMs?: number
+  /** Default 5 s. */
+  connectTimeoutMs?: number
+  /** The first and the longest wait between reconnects, ms. Default 1 s and 30 s. */
+  retryMs?: readonly [number, number]
+  /**
+   * How often a refused `hello` is tried again. The floor records a launch's binding around the moment the harness
+   * starts its MCP servers, so the first hello can come too early. Default 4.
+   */
+  helloRetries?: number
+  /** One line per change of the floor link (stderr under `agency mcp`). */
+  log?(line: string): void
+}
+
+/** The tools of the caller as the floor's `tools.list` answers them. */
+interface Listing { tools: Tool[]; none?: string }
+
+/** Where the bridge stands with the floor. */
+type Link =
+  | { state: 'up'; client: ControlClient; hello: Record<string, unknown>; listing: Listing }
+  | { state: 'refused'; error: ControlError }
+  | { state: 'down'; error: ControlError }
+
+export const WHOAMI = 'whoami'
+
+const WHOAMI_TOOL: Tool = {
+  name: WHOAMI,
+  description: 'Say who the floor takes this terminal to be, and why it has no orchestrator tools.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+}
+
+const asControlError = (error: unknown): ControlError =>
+  error instanceof ControlError ? error : new ControlError('internal', error instanceof Error ? error.message : String(error))
+
+const describe = (error: ControlError): string => `${error.kind}: ${error.message}${error.hint ? ` (${error.hint})` : ''}`
+
+const text = (value: string, isError = false): CallToolResult =>
+  ({ content: [{ type: 'text', text: value }], ...isError ? { isError: true } : {} })
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The floor's `tools.list` answer as MCP tools; anything malformed is dropped rather than shown to the harness. */
+function listing(value: unknown): Listing {
+  const answer = isRecord(value) ? value : {}
+  const tools = (Array.isArray(answer.tools) ? answer.tools : []).flatMap((item): Tool[] => {
+    if (!isRecord(item) || typeof item.name !== 'string' || !isRecord(item.inputSchema) || item.inputSchema.type !== 'object') return []
+    return [{ name: item.name, ...typeof item.description === 'string' ? { description: item.description } : {},
+      inputSchema: item.inputSchema as Tool['inputSchema'] }]
+  })
+  return { tools, ...typeof answer.none === 'string' ? { none: answer.none } : {} }
+}
+
+/** The floor's `tools.call` answer as an MCP result. */
+function result(value: unknown): CallToolResult {
+  if (isRecord(value) && Array.isArray(value.content)) return value as CallToolResult
+  return text(JSON.stringify(value ?? null))
+}
+
+const sameTools = (a: readonly Tool[], b: readonly Tool[]): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+export class Bridge {
+  readonly server: Server
+  private link: Link
+  private connecting: Promise<Link> | undefined
+  /** The list the harness last received, kept while the floor is away so a restart does not take the tools from it. */
+  private advertised: Tool[] | undefined
+  private failures = 0
+  private refusals = 0
+  private timer: NodeJS.Timeout | undefined
+  private closed = false
+
+  constructor(private readonly options: BridgeOptions) {
+    this.link = { state: 'down', error: new ControlError('unavailable', 'not connected to the floor yet') }
+    this.server = new Server({ name: 'agency-orchestrator', version: options.version }, { capabilities: { tools: { listChanged: true } } })
+    this.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: this.advertised = this.tools(await this.ensure()) }))
+    this.server.setRequestHandler(CallToolRequestSchema, async (request, extra) =>
+      this.call(request.params.name, request.params.arguments ?? {}, extra.signal))
+  }
+
+  /** Serve MCP on `transport` and connect to the floor. */
+  async start(transport: Transport): Promise<void> {
+    await this.server.connect(transport)
+    void this.ensure()
+  }
+
+  /** Stop reconnecting, leave the floor and close the MCP side. */
+  async close(): Promise<void> {
+    if (this.closed) return
+    this.closed = true
+    clearTimeout(this.timer)
+    if (this.link.state === 'up') this.link.client.close()
+    await this.server.close()
+  }
+
+  /** The current floor link, connecting when there is none. */
+  private ensure(): Promise<Link> {
+    if (this.link.state === 'up' || this.closed) return Promise.resolve(this.link)
+    this.connecting ??= this.connect().finally(() => { this.connecting = undefined })
+    return this.connecting
+  }
+
+  private async connect(): Promise<Link> {
+    const { socket, terminal, tokenFile } = this.options
+    let client: ControlClient
+    try {
+      client = await ControlClient.connect(socket, { connectTimeoutMs: this.options.connectTimeoutMs ?? 5000,
+        timeoutMs: this.options.callTimeoutMs ?? 120_000 })
+    } catch (error) {
+      return this.settle({ state: 'down', error: asControlError(error) })
+    }
+    let token: string | undefined
+    if (tokenFile !== undefined) {
+      try {
+        token = await readToken(tokenFile)
+      } catch (error) {
+        client.close()
+        return this.settle({ state: 'refused', error: new ControlError('forbidden',
+          `cannot read the launch token ${ENV.tokenFile}=${tokenFile}: ${error instanceof Error ? error.message : String(error)}`) })
+      }
+    }
+    let hello: Record<string, unknown>
+    try {
+      const answer = await client.call('hello', { ...terminal !== undefined ? { terminal } : {}, ...token !== undefined ? { token } : {} })
+      hello = isRecord(answer) ? answer : {}
+    } catch (error) {
+      client.close()
+      const refused = asControlError(error)
+      return this.settle(refused.kind === 'unavailable' ? { state: 'down', error: refused } : { state: 'refused', error: refused })
+    }
+    let tools: Listing
+    try {
+      tools = listing(await client.call('tools.list'))
+    } catch (error) {
+      const refused = asControlError(error)
+      if (refused.kind === 'unavailable') {
+        client.close()
+        return this.settle({ state: 'down', error: refused })
+      }
+      // The floor knows the caller and gives it no tools, such as a person.
+      tools = { tools: [], none: describe(refused) }
+    }
+    void client.closed.then(why => { this.lost(client, why) })
+    return this.settle({ state: 'up', client, hello, listing: tools })
+  }
+
+  /** Record `link`, plan the next attempt when it is not up, and tell the harness when its tools changed. */
+  private settle(link: Link): Link {
+    if (this.closed) {
+      if (link.state === 'up') link.client.close()
+      return this.link
+    }
+    const before = this.link
+    this.link = link
+    if (link.state === 'up') {
+      this.failures = 0
+      this.refusals = 0
+      this.options.log?.(`connected to ${this.options.socket} as ${String(link.hello.role ?? 'unknown')}: ${link.listing.tools.length} tools`)
+      // A harness that has listed before hears that its tools changed and lists again.
+      if (this.advertised && !sameTools(this.advertised, this.tools(link))) {
+        this.server.sendToolListChanged().catch(() => { /* the harness has gone: nothing to tell */ })
+      }
+      return link
+    }
+    if (before.state === 'up' || before.state !== link.state || describe(before.error) !== describe(link.error)) {
+      this.options.log?.(`floor ${link.state}: ${describe(link.error)}`)
+    }
+    if (link.state === 'refused' && this.refusals++ >= (this.options.helloRetries ?? 4)) return link
+    const [first, longest] = this.options.retryMs ?? [1000, 30_000]
+    const wait = Math.min(longest, first * 2 ** Math.min(this.failures++, 16))
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => { void this.ensure() }, wait)
+    this.timer.unref()
+    return link
+  }
+
+  /** The connection of the current link closed: the floor went away. */
+  private lost(client: ControlClient, why: string): void {
+    if (this.closed || this.link.state !== 'up' || this.link.client !== client) return
+    this.settle({ state: 'down', error: new ControlError('unavailable', why) })
+  }
+
+  /** What the harness is shown: the caller's tools, those it was shown while the floor is away, or `whoami`. */
+  private tools(link: Link): Tool[] {
+    if (link.state === 'up') return link.listing.tools.length ? link.listing.tools : [WHOAMI_TOOL]
+    return link.state === 'down' && this.advertised ? this.advertised : [WHOAMI_TOOL]
+  }
+
+  private async call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<CallToolResult> {
+    const link = await this.ensure()
+    if (name === WHOAMI) return this.whoami(link)
+    if (link.state !== 'up') {
+      return text(link.state === 'down'
+        ? `The floor is unavailable at ${this.options.socket} (${describe(link.error)}). Nothing was sent; the bridge reconnects, try again shortly.`
+        : `The floor refused this terminal (${describe(link.error)}); it has no orchestrator tools.`, true)
+    }
+    try {
+      return result(await link.client.call('tools.call', { name, arguments: args },
+        { timeoutMs: this.options.callTimeoutMs ?? 120_000, signal }))
+    } catch (error) {
+      const failed = asControlError(error)
+      if (failed.uncertain) {
+        return text(`No answer from the floor about ${name} (${failed.message}): it may have carried it out. `
+          + 'Read the current state with orchestrator_read before calling it again.', true)
+      }
+      return text(`The floor refused ${name}: ${describe(failed)}`, true)
+    }
+  }
+
+  private whoami(link: Link): CallToolResult {
+    if (link.state === 'up') {
+      return text(JSON.stringify({ ...link.hello, tools: link.listing.tools.map(item => item.name),
+        ...link.listing.none ? { none: link.listing.none } : {} }))
+    }
+    if (link.state === 'refused') return text(`The floor does not know this terminal: ${describe(link.error)}`, true)
+    return text(`The floor is unavailable at ${this.options.socket}: ${describe(link.error)}`, true)
+  }
+}
+
+export const MCP_USAGE = 'usage: agency mcp [--profile <name>] [--socket <path>]'
+
+/**
+ * `agency mcp`: the bridge on stdio until the harness closes stdin. The socket is `--socket`, else `$AGENCY_FLOOR_SOCKET`,
+ * else the profile's default under `$XDG_RUNTIME_DIR` (profile `floor` unless `--profile` names one).
+ */
+export async function runBridge(argv: readonly string[], options: { version: string; env?: Env }): Promise<number> {
+  const env = options.env ?? process.env
+  let profile = 'floor'
+  let socket: string | undefined
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i], value = argv[i + 1]
+    if ((flag === '--profile' || flag === '--socket') && value !== undefined) {
+      if (flag === '--profile') profile = value
+      else socket = value
+      i++
+    } else {
+      process.stderr.write(`${MCP_USAGE}\n`)
+      return 2
+    }
+  }
+  try {
+    socket ??= controlSocketPath({ profile, env })
+  } catch (error) {
+    process.stderr.write(`agency mcp: ${error instanceof Error ? error.message : String(error)}\n`)
+    return 2
+  }
+  const pick = (name: string) => { const value = env[name]; return value === undefined || value === '' ? undefined : value }
+  const terminal = pick(ENV.terminal) ?? pick(ENV.worker)
+  const tokenFile = pick(ENV.tokenFile)
+  const bridge = new Bridge({ socket, version: options.version, ...terminal ? { terminal } : {}, ...tokenFile ? { tokenFile } : {},
+    log: line => { process.stderr.write(`agency mcp: ${line}\n`) } })
+  const done = new Promise<number>(resolve => {
+    const stop = () => { void bridge.close().then(() => { resolve(0) }) }
+    process.stdin.once('end', stop)
+    process.stdin.once('close', stop)
+    process.once('SIGTERM', stop)
+    process.once('SIGINT', stop)
+  })
+  await bridge.start(new StdioServerTransport())
+  return done
+}

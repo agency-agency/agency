@@ -25,6 +25,7 @@
     "@factory-floor/control": "workspace:*",
     "@factory-floor/floor": "workspace:*",
     "@factory-floor/hc": "workspace:*",
+    "@factory-floor/mcp": "workspace:*",
     "@factory-floor/store": "workspace:*",
     "@factory-floor/web": "workspace:*",
     "@factory-floor/webserver": "workspace:*",
