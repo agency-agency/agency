@@ -1,0 +1,24 @@
+{
+  "name": "@factory-floor/chat-reader-codex",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Codex rollout reader: Tom's spike decoder with Ovis's rollout rules, and the open-rollout or header binding.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-model": "workspace:*",
+    "@factory-floor/chat-reader-dsh": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@factory-floor/chat-reader-dsh",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The dsh session log v4 reader: Tom's spike decoder with Ovis's fail-closed rules, and the held-lock binding over procfs.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./proc": "./src/proc.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-model": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

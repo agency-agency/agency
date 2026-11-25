@@ -40,6 +40,17 @@ Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/li
 | `packages/chat/model/src/tool-summary.ts` | `server/transcript-records.ts`, `server/tool-output.ts` | near-verbatim | C1 | `toolSummary` (with `record`, `label`); `trimOutput`, `WHOLE_OUTPUT_CHARS` and the whole-output goal tools |
 | `packages/chat/model/src/records.ts` | `server/transcript-records.ts` | near-verbatim | C1 | `isContextClear` (its envelope test exported as `isClearEnvelope`), `hcNotes`, `withHcNotes` |
 | `packages/chat/model/test/records.spec.ts` | `server/conversation.test.ts`, `server/conversation-history.test.ts`, `server/tool-output.test.ts` | port | C1 | the hc-note, `isContextClear` and `trimOutput` cases (bun:test to vitest), beside new cases |
+| `packages/chat/reader-dsh/src/decoder.ts` | `server/dsh.ts` | port | C3 | `projectDsh`'s fail-closed rules (header, version 4, delegation, contiguous seq, unknown surface events, malformed rows and content, tool pairing), request/header metadata, compact checkpoints and a failed turn's recorded error, inside Tom's spike decoder |
+| `packages/chat/reader-dsh/src/store.ts` | `server/dsh.ts` | port | C3 | `dshSessionsDirectory`, `isDshProcess`, `explicitResume`, `authorizeDshTranscript`, `resolveDshTranscript` (held `session.lock` over procfs), `completeDshFrames`, the bounded read (node:zlib per frame) |
+| `packages/chat/reader-dsh/src/proc.ts` | `server/foreground-job.ts` (+ `omp-process.ts`, `process-start.ts`) | port | C3 | `jobProcessesBelow` (Linux), `processStartTicks`, `processAlive`, the start time from `btime` |
+| `packages/chat/reader-dsh/test/store.spec.ts` | `server/dsh.test.ts` | port | C3 | the store, lock and launcher specs, bun:test to vitest, with injected probes instead of spies |
+| `packages/chat/reader-dsh/fixtures/*.jsonl` | `server/fixtures/dsh-*.jsonl` | verbatim | C3 | three recorded dsh logs (headless 0.2.1-rc.5, dsh-tui 0.17.0, dsh-tui 0.19.0 error) |
+| `packages/chat/reader-codex/src/decoder.ts` | `server/codex.ts` | port | C3 | `createCodexTranscriptParser`'s rules inside Tom's spike decoder: context-only and image-envelope parts, question replies, plain `user_message`, analysis channel, recipients, memory citations, failed tool output, a failed turn's error, sub-agent turn ends and items |
+| `packages/chat/reader-codex/src/rules.ts` | `server/codex.ts` | near-verbatim | C3 | `contextOnly`, `questionReply`, the image envelope test, `codexCallFailed`, `codexTurnEnd` |
+| `packages/chat/reader-codex/src/citations.ts` | `server/codex.ts` | near-verbatim | C3 | `withoutMemoryCitations` |
+| `packages/chat/reader-codex/src/binding.ts` | `server/codex.ts` | port | C3 | `ROLLOUT_NAME`, `rolloutThread`, `interactiveCodexRollout`, `rolloutInsideStore`, the header read, the open-descriptor scan, CODEX_HOME from the environment, `resumedThread` |
+| `packages/chat/reader-codex/test/*.spec.ts` | `server/codex.test.ts` | port | C3 | the rollout record, citation, failure, turn-end and header-table specs, restated on the journal |
+| `packages/chat/reader-codex/fixtures/*` | `server/fixtures/codex-rollout-headers.json`, `codex-usage-limit-0.167.0-rollout.jsonl` | verbatim | C3 | sanitized rollout headers and a recorded usage-limit rollout |
 
 Later work packages append their rows to this table (C1 records and tool summaries, C4 status and alert policy,
 C5 approvals, C6 send, and the ported Ovis spec suites of the fan-out).
