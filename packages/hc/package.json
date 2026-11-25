@@ -1,0 +1,23 @@
+{
+  "name": "@factory-floor/hc",
+  "version": "0.1.0",
+  "private": true,
+  "description": "HcPort, FakeHc, the floor labels and the hc Cordis service.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/hc-client": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  }
+}

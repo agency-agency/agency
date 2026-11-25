@@ -1,0 +1,30 @@
+{
+  "name": "@factory-floor/bundle-base",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The base bundle: logger, timer, store, hc, orchestrator, control and the Sources, as one patch layer.",
+  "license": "MIT",
+  "type": "module",
+  "agency": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "required": []
+    }
+  },
+  "files": [
+    "cordis.patch.yml"
+  ],
+  "exports": {
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis-plugin-logger-console": "catalog:",
+    "@deepseek-ai/cordis-plugin-timer": "catalog:",
+    "@factory-floor/control": "workspace:*",
+    "@factory-floor/floor": "workspace:*",
+    "@factory-floor/hc": "workspace:*",
+    "@factory-floor/store": "workspace:*"
+  }
+}

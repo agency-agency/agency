@@ -1,0 +1,14 @@
+{
+  // The workspace typecheck (`./check`): one program over every package, the scripts and the tests.
+  "extends": "./tsconfig.base.json",
+  "include": [
+    "packages/*/src/**/*",
+    "packages/*/test/**/*",
+    "packages/*/scripts/**/*",
+    "experimental/*/src/**/*",
+    "experimental/*/test/**/*",
+    "scripts/**/*.ts",
+    "tests/**/*.ts",
+    "vitest.config.ts"
+  ]
+}

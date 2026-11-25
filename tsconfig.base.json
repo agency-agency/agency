@@ -1,0 +1,20 @@
+{
+  // Node 24 ESM, executed directly from source with `node --experimental-transform-types` (docs/conventions.md,
+  // "Run mode"). Local imports use .ts specifiers. erasableSyntaxOnly stays off: the lifted donor code uses
+  // constructor parameter properties (74 sites in dsh-superagent-prototype 27e244b).
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2024"],
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": false,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  }
+}

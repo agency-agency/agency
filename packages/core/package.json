@@ -1,0 +1,14 @@
+{
+  "name": "@factory-floor/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The domain engine: Evals, Tickets, Assignments, Intake, Replies, the model, ports and reasons.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

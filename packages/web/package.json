@@ -1,0 +1,24 @@
+{
+  "name": "@factory-floor/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The floor read-only JSON API and the plain panel.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/floor": "workspace:*",
+    "@factory-floor/webserver": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  }
+}

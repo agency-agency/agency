@@ -1,0 +1,19 @@
+#!/bin/sh
+# agency: the factory-floor CLI. Runs packages/cli/src/main.ts straight from source (docs/conventions.md, "Run mode").
+# --expose-internals must stay a literal argv flag with this spelling: Node refuses it in NODE_OPTIONS, and the
+# Cordis Loader checks process.execArgv for exactly '--expose-internals' before it enables HMR (cordis-node24 G6).
+# AGENCY_NODE names the node binary (a unit's ExecStart passes an absolute store path); without it, node from PATH,
+# else scripts/with-node provides one.
+set -eu
+self=$(readlink -f "$0")
+root=$(cd "$(dirname "$self")/.." && pwd)
+node=${AGENCY_NODE:-node}
+if ! command -v "$node" >/dev/null 2>&1; then
+  if [ -n "${AGENCY_WITH_NODE:-}" ]; then
+    echo "agency: no node binary ($node)" >&2
+    exit 1
+  fi
+  AGENCY_WITH_NODE=1 exec "$root/scripts/with-node" "$self" "$@"
+fi
+exec "$node" --expose-internals --experimental-transform-types --disable-warning=ExperimentalWarning \
+  "$root/packages/cli/src/main.ts" "$@"

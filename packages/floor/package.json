@@ -1,0 +1,31 @@
+{
+  "name": "@factory-floor/floor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The orchestrator service: policy, settings, effects, outbox, executor, sources and tools.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "catalog:",
+    "@factory-floor/core": "workspace:*",
+    "@factory-floor/hc": "workspace:*",
+    "@factory-floor/store": "workspace:*",
+    "@factory-floor/workflow": "workspace:*",
+    "jsonc-parser": "catalog:",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/cordis-plugin-timer": "catalog:"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/cordis-plugin-timer": "catalog:"
+  }
+}

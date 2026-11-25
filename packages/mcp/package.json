@@ -1,0 +1,19 @@
+{
+  "name": "@factory-floor/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The stdio MCP bridge from a worker or the brain to the orchestrator tools over the control socket.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/control": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
+    "zod": "catalog:"
+  }
+}

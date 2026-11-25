@@ -1,0 +1,20 @@
+{
+  "name": "@factory-floor/control",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The local control socket: line-delimited JSON-RPC wire, client, server, protocol and handlers.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@factory-floor/boot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The launcher: profile, ordered patch layers, serve, required-row audit and fail-loud exit.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/cordis-plugin-group": "catalog:",
+    "@deepseek-ai/cordis-plugin-include": "catalog:",
+    "@deepseek-ai/cordis-plugin-loader": "catalog:",
+    "@deepseek-ai/cordis-plugin-logger-console": "catalog:",
+    "@deepseek-ai/cordis-plugin-timer": "catalog:",
+    "js-yaml": "catalog:"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "catalog:"
+  }
+}

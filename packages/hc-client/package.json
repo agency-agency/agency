@@ -1,0 +1,14 @@
+{
+  "name": "@factory-floor/hc-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The herdr-core wire client: framing, transports, events, status, generated types and the test harness.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

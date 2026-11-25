@@ -1,0 +1,25 @@
+{
+  "name": "@factory-floor/store",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The floor store: SQLite schema floor-1, effects, kv, lock, paths, health and the event table.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/core": "workspace:*",
+    "proper-lockfile": "catalog:"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@types/proper-lockfile": "catalog:"
+  }
+}

@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# ./check [--quick]: the gate every landing passes.
+#   ./check          lineage-check, the workspace typecheck, every unit spec.
+#   ./check --quick  lineage-check, the workspace typecheck, the unit specs of the packages changed since
+#                    CHECK_BASE (default: the merge base with main) and of the packages that depend on them.
+# Runtime specs (*.rt.spec.ts, tests/e2e) are ./check-runtime's.
+set -euo pipefail
+root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+cd "$root"
+if ! command -v node >/dev/null 2>&1 || ! command -v pnpm >/dev/null 2>&1; then
+  exec scripts/with-node "$root/check" "$@"
+fi
+quick=0
+case "${1:-}" in
+  '') ;;
+  --quick) quick=1 ;;
+  *) echo 'usage: ./check [--quick]' >&2; exit 2 ;;
+esac
+if [ ! -f node_modules/.modules.yaml ]; then
+  echo 'check: no node_modules; run scripts/with-node pnpm install' >&2
+  exit 1
+fi
+
+step() {
+  local name=$1; shift
+  local t0=$SECONDS
+  echo "check: $name"
+  "$@"
+  echo "check: $name ok ($((SECONDS - t0)) s)"
+}
+
+# Unit spec targets for --quick, one per line ("all" means the whole unit project).
+quick_targets() {
+  local base=${CHECK_BASE:-$(git merge-base HEAD main 2>/dev/null || true)}
+  if [ -z "$base" ]; then echo all; return; fi
+  local path dirs=() others=()
+  while IFS= read -r path; do
+    case "$path" in
+      packages/*/*|experimental/*/*) dirs+=("$(cut -d/ -f1-2 <<<"$path")") ;;
+      scripts/*) others+=(scripts) ;;
+      tests/*) others+=(tests) ;;
+      docs/*|*.md|LICENSE|NOTICE|licenses/*|.gitignore) ;;
+      *) echo all; return ;;
+    esac
+  done < <({ git diff --name-only "$base" --; git ls-files --others --exclude-standard; } | sort -u)
+  if [ ${#dirs[@]} -gt 0 ]; then
+    local filters=() d
+    for d in $(printf '%s\n' "${dirs[@]}" | sort -u); do
+      # A package dir that is gone or not a workspace package still counts as itself.
+      [ -f "$d/package.json" ] && filters+=(--filter "...{$d}") || others+=("$d")
+    done
+    if [ ${#filters[@]} -gt 0 ]; then
+      pnpm -s ls -r --depth -1 --parseable "${filters[@]}" | sed "s|^$root/||" | grep -v "^$root\$" || true
+    fi
+  fi
+  [ ${#others[@]} -gt 0 ] && printf '%s\n' "${others[@]}"
+  true
+}
+
+unit() {
+  if [ "$quick" -eq 0 ]; then
+    pnpm -s exec vitest run --project unit
+    return
+  fi
+  local targets
+  targets=$(quick_targets | sort -u)
+  if grep -qx all <<<"$targets"; then
+    pnpm -s exec vitest run --project unit
+  elif [ -z "$targets" ]; then
+    echo 'check: no package with specs changed'
+  else
+    echo "check: specs of: $(tr '\n' ' ' <<<"$targets")"
+    # Trailing slash: vitest filters are substrings, and packages/hc must not select packages/hc-client.
+    pnpm -s exec vitest run --project unit --passWithNoTests $(sed 's|$|/|' <<<"$targets")
+  fi
+}
+
+step lineage scripts/lineage-check
+step typecheck pnpm -s exec tsc -p tsconfig.json
+step unit unit
+echo 'check: all ok'

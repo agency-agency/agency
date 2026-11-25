@@ -1,0 +1,23 @@
+{
+  "name": "factory-floor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The factory floor behind the agency CLI: a Cordis service on herdr-core that turns Triggers into Tickets and runs each Assignment in an hc worker terminal.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@11.17.0",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "scripts": {
+    "check": "./check",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:unit": "vitest run --project unit",
+    "test:runtime": "vitest run --project runtime"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

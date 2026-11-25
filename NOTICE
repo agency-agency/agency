@@ -1,0 +1,26 @@
+factory-floor (the agency CLI)
+Copyright (c) 2026 mecattaf
+
+factory-floor is licensed under the MIT License (LICENSE). It contains code lifted or ported from the projects
+below. Each such file names its donor, pin and original path in its first lines; LINEAGE.md lists every one.
+
+MIT License (the permission notice in LICENSE applies to each under its own copyright line):
+
+  dsh-superagent-prototype, github.com/mecattaf/dsh-superagent-prototype at 27e244b
+    Copyright (c) 2026 DeepSeek Harness Team
+  Ovis, github.com/devswha/ovis at 741a7f1d
+    Copyright (c) 2026 devswha
+  DeepSeek Harness, github.com/deepseek-ai/deepseek-harness at 4b399c3
+    Copyright (c) 2026 DeepSeek
+  dsh-claude, github.com/Norman-else/dsh-claude at e78e581
+    Copyright (c) 2026 dsh-claude contributors
+
+Apache License 2.0 (text in licenses/Apache-2.0.txt):
+
+  herdr-core, github.com/herdrdev/herdr-core at v0.1.22: the hc OpenRPC schema and tests derived from it
+  herdr-app, github.com/herdrdev/herdr-app at 3e6d564: the hc event reducer
+  OpenRig, github.com/mvschwarz/openrig at 0c9c28241, Copyright 2026 Mike Schwarz: concepts only, no code
+
+Same owner, no separate licence:
+
+  Substrate, github.com/agency-agency/substrate at 6e6a722: the ultracode workflow interpreter and CONWIP

@@ -1,0 +1,14 @@
+{
+  "name": "@factory-floor/testkit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Test programs and encoders: OSC 7501 reports, the fake worker and the fake brain.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
