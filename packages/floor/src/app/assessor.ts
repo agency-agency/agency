@@ -12,7 +12,7 @@ import { z } from 'zod'
 import { reasonText, threadKey, type Assessor, type AssessmentOutcome, type Candidate, type Decision, type EngineForMainSession,
   type Trigger } from '@factory-floor/core'
 import { checkedImText, Later, type Effects, type Store } from '@factory-floor/store'
-import { AdmissionDirectionSchema, RuleAssessmentSchema, assessmentOutcome, directionAllowed } from '../policy.ts'
+import { assessmentOutcome } from '../policy.ts'
 import type { Commands } from '../infra/commands.ts'
 import type { Machine } from '../machine.ts'
 import { WorktreeNameSchema } from '../executor/brief.ts'
@@ -22,24 +22,8 @@ import type { SourceRegistry } from '../sources/registry.ts'
 import { namesRunNodeRule, RUN_NODE_RULE } from '../sources/workflow-admission.ts'
 import { relatedTickets, textPage } from './cards.ts'
 import { candidateCard } from './links.ts'
+import type { Assessment, BrainAssessor, EvalRead } from './tools/main.ts'
 import { AcknowledgementSchema } from './tools/tool.ts'
-
-/** Schema for the brain's proactive candidate assessment decision (`orchestrator_eval_decide`). */
-export const AssessmentSchema = z.object({
-  decision: z.enum(['accept', 'ignore', 'unavailable']),
-  rule_assessments: z.array(RuleAssessmentSchema)
-    .refine(assessments => new Set(assessments.map(assessment => assessment.rule_id)).size === assessments.length,
-      'Duplicate rule assessment IDs').describe('One per enabled rule.'),
-  direction: AdmissionDirectionSchema.describe('Required for every decision.'),
-  title: z.string().min(1).max(160),
-  worktree_name: WorktreeNameSchema.optional(),
-  scope: z.string().max(1500),
-  intent_evidence: z.string().trim().min(1).max(700).nullish().describe('For acceptance: the quotes that establish the three facts.'),
-  acknowledgement: AcknowledgementSchema.nullish().describe('For acceptance: one sentence in the source language, posted as a reply to the trigger; omit only when a matched rule asks for silence.'),
-  reason: z.string().min(1).max(500),
-}).strict().refine(value => value.decision !== 'accept' || !directionAllowed(value.direction) || !value.rule_assessments.some(rule => rule.matched)
-  || !!value.worktree_name, { message: 'Accepted work requires a short English worktree_name', path: ['worktree_name'] })
-export type AssessmentResult = z.infer<typeof AssessmentSchema>
 
 const Reason = z.string().trim().min(1).max(500)
 /**
@@ -71,19 +55,6 @@ export function personTicketName(title: string): string {
   }
   return name
 }
-
-/** Schema for bounded context reads during an active evaluation (`orchestrator_eval_read`). */
-export const EvalReadSchema = z.object({
-  trigger_id: z.string().min(1).describe('Original candidate ID returned by orchestrator_eval; every reference is scoped to this trigger.'),
-  resource: z.enum(['message', 'root', 'parent', 'thread']),
-  message_id: z.string().optional().describe('Only for message: omit for the trigger, or the id of a window message or stub.'),
-  cursor: z.string().optional().describe('Only for thread: omit on the first page, then the next_cursor of the window or the cursor of next_read. Never a thread or message ID.'),
-  offset: z.number().int().min(0).default(0).describe('Text pagination: copy next_offset; keep the other arguments unchanged.'),
-}).strict().superRefine((read, ctx) => {
-  if (read.message_id !== undefined && read.resource !== 'message') ctx.addIssue({ code: 'custom', message: 'message_id is only for message.' })
-  if (read.cursor !== undefined && read.resource !== 'thread') ctx.addIssue({ code: 'custom', message: 'cursor is only for thread. First page: {resource:"thread"}.' })
-})
-export type EvalRead = z.infer<typeof EvalReadSchema>
 
 /** The card a candidate reaches the brain with: `kind: 'candidate'`, its Eval and the candidate's facts (`app/links.ts`). */
 export type CandidateCard = Record<string, unknown> & { kind: 'candidate'; eval_id: string }
@@ -127,7 +98,7 @@ export interface QueueAssessorHost {
  * serves bounded `TriggerContext` reads while the Eval runs, and turns the brain's assessment or a person's decision into
  * an `AssessmentOutcome` for `Engine.decide`.
  */
-export class QueueAssessor implements Assessor {
+export class QueueAssessor implements Assessor, BrainAssessor {
   /** Per-evaluation read caches and thread contexts, keyed by `evalId`. */
   private readonly evals = new Map<string, EvalReads>()
   private readonly controller = new AbortController()
@@ -321,7 +292,7 @@ export class QueueAssessor implements Assessor {
    * Converts the brain's assessment into an outcome under current settings and passes it to `Engine.decide` for policy
    * verification. An assessment that names the reserved node rule is refused before anything is recorded.
    */
-  async decide(triggerId: string, result: AssessmentResult, signal?: AbortSignal): Promise<{ state: string; ticket_id?: string; reason: string }> {
+  async decide(triggerId: string, result: Assessment, signal?: AbortSignal): Promise<{ state: string; ticket_id?: string; reason: string }> {
     if (namesRunNodeRule(result.rule_assessments.map(rule => rule.rule_id))) throw new AssessmentRefused('forbidden', RESERVED)
     const { candidate } = this.evalFor(triggerId)
     signal?.throwIfAborted()

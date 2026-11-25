@@ -9,7 +9,7 @@
 import { randomBytes } from 'node:crypto'
 import { Engine, type DomainEvent, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '@factory-floor/core'
 import type { HcTerminal } from '@factory-floor/hc'
-import { domainEventRow, Effects, HealthBoard, KV, type HcBinding, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
+import { domainEventRow, Effects, HealthBoard, KV, TextCache, type HcBinding, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
 import { sourceTrigger } from '../executor/brief.ts'
 import type { ExecutorPort } from '../executor/port.ts'
 import { Commands } from '../infra/commands.ts'
@@ -18,7 +18,7 @@ import { SettingsSchema, settingsPolicy, type Settings as SettingsValue } from '
 import type { FloorRuntime, FloorTools, WorkerLaunch, WorkerState, WorkerView, Workers } from '../runtime-types.ts'
 import type { Health, SourceContext } from '../sources/host.ts'
 import { SourceRegistry } from '../sources/registry.ts'
-import { RunNodeAssessor, storedRuns, withRunNodes } from '../sources/workflow-admission.ts'
+import { RUN_NODE_RULE, RunNodeAssessor, storedRuns, withRunNodes } from '../sources/workflow-admission.ts'
 import { QueueAssessor } from './assessor.ts'
 import { BootSummary } from './boot-summary.ts'
 import { effectsInbox, type BrainInbox } from './brain-inbox.ts'
@@ -27,9 +27,11 @@ import { needsMe, type NeedsMeItem } from './needs-me.ts'
 import { eventNotice, followupNotice } from './notices.ts'
 import { Outbox } from './outbox.ts'
 import { Passes } from './passes.ts'
-import { Prompts } from './prompts.ts'
+import { Prompts, type PromptVersion } from './prompts.ts'
+import type { MainResourceHost, PromptStatus } from './resources.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
+import { floorTools } from './tools/host.ts'
 import { evalsHealth } from './views/overview.ts'
 import type { LinkTarget } from './views/records.ts'
 
@@ -106,14 +108,11 @@ export interface FloorOptions {
   events?: { started(worker: WorkerView): void; ended(worker: WorkerView): void }
   /** The live hc terminal at `address` on core `core`, when the floor follows that core; the service passes the `hc` service's view. */
   terminal?: (address: string, core: string) => HcTerminal | undefined
-  /** The tool sets over MCP and the control socket's `tools.*`; none for anyone until a tools host is given. */
-  tools?: (runtime: FloorRuntime) => FloorTools
   /** The executor's `idleNudgeMax`, which `needsMe` reads. */
   idleNudgeMax?: number
   eventRetention?: EventRetention
 }
 
-const NO_TOOLS: FloorTools = { toolsFor: () => [] }
 const QUIET_LOG: FloorLog = { info: () => {}, warn: () => {}, error: () => {} }
 const isoNow = (): string => new Date().toISOString()
 const everyMs = (callback: () => void, ms: number): (() => void) => {
@@ -218,12 +217,39 @@ export class FloorComposition implements FloorRuntime {
       if (removed) log.info('event log pruned: %d rows older than %d days or beyond %d rows', removed, retention.days, retention.rows)
     }, { retry: [60_000, 3_600_000] })
     this.workers = new FloorWorkers(store, options.terminal)
-    this.tools = options.tools?.(this) ?? NO_TOOLS
+    const prompts = this.prompts
+    const resources: MainResourceHost = { store, pages: new TextCache(4_000_000), sources, prompts, masterId, settings: this.settings,
+      promptVersion: reader => this.promptVersion(reader), mayRead: (reader, revision) => this.mayRead(reader, revision),
+      promptStatus: () => this.promptStatus() }
+    this.tools = floorTools({ engine, store, prompts, brain, settings: this.settings, assessor, resources, sources, reservedRules: [RUN_NODE_RULE],
+      requestPass: () => { passes.request() }, sendReplies: () => this.sendReplies(), quietly: work => this.quietly(work),
+      takesInput: () => executor.takesInput, warn: message => { log.warn('%s', message) } })
     this.ready = this.initialize()
   }
 
   /** The Policy the Engine gates by: the settings' Policy, with the nodes of running workflow runs admitted without an Eval. */
   readonly policy: () => ReturnType<typeof settingsPolicy>
+  /**
+   * The prompt revision `reader` (the brain's master id, or a worker's Session id) works under: the last one its launch
+   * recorded (`session-prompts:`), else the current one.
+   */
+  promptVersion(reader: string): PromptVersion {
+    const revision = this.store.get(KV.sessions.prompts(reader))?.at(-1)
+    return revision === undefined ? this.prompts.current() : this.prompts.version(revision)
+  }
+  /** Whether `reader` may read `revision`: the one it works under, or one it worked under before. */
+  mayRead(reader: string, revision: number): boolean {
+    return revision === this.promptVersion(reader).revision || (this.store.get(KV.sessions.prompts(reader)) ?? []).includes(revision)
+  }
+  /** The current prompt revision, the one each recorded reader works under, and whether the brain's `prompts` notice still waits. */
+  promptStatus(): PromptStatus {
+    const prefix = KV.sessions.prompts.prefix
+    const sessions = this.store.keys(KV.sessions.prompts).flatMap(name => {
+      const revision = this.store.get(name)?.at(-1)
+      return revision === undefined ? [] : [{ sessionId: name.slice(prefix.length), revision }]
+    })
+    return { revision: this.prompts.current().revision, sessions, notificationPending: this.effects.pending('notice', 'prompts') }
+  }
   /** Every health entry by name; the floor's parts report only the codes `sources/host.ts` names. */
   get health(): Readonly<Record<string, Health>> { return this.board.all as Readonly<Record<string, Health>> }
   /** Aborted when the floor stops. */

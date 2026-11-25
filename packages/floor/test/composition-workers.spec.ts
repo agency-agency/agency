@@ -10,6 +10,7 @@ import { FakeHc } from '@factory-floor/hc/fake'
 import { KV, type HcBinding, type Store } from '@factory-floor/store'
 import { decisionNeedsMe, needsMe, ticketNeedsMe, WOULD_ACCEPT_MS } from '../src/app/needs-me.ts'
 import { DIRECT_SETTINGS, said, testFloor } from './composition-fixture.ts'
+import { BRAIN_TOOLS, WORKER_TOOLS } from './tools-host.ts'
 
 type Floor = Awaited<ReturnType<typeof testFloor>>
 
@@ -112,5 +113,20 @@ describe('workers and needs-me', () => {
     expect(needsMe(floor.store, { now })).toEqual([{ kind: 'decision', id: 'fresh', thread: 'direct:say-fresh', at: new Date(now - 60_000).toISOString(),
       why: ['wouldAccept'], title: 'Proposal fresh' }])
     expect(decisionNeedsMe(decision('fresh', now - 60_000), { now: now + WOULD_ACCEPT_MS })).toBe(false)
+  })
+
+  it('offers the brain set to the brain, the worker set to the current Assignment\'s worker, and none to a person', async () => {
+    floor = await testFloor({ settings: DIRECT_SETTINGS })
+    const { ticketId, assignmentId } = await running(floor, '7')
+    const tools = floor.floor.tools
+    expect(tools.list({ role: 'brain', worker: 'brain' }).tools.map(tool => tool.name)).toEqual(BRAIN_TOOLS)
+    expect(tools.list({ role: 'worker', worker: 'fl-request-a1', ticket: ticketId, assignment: assignmentId }).tools.map(tool => tool.name))
+      .toEqual(WORKER_TOOLS)
+    expect(tools.list({ role: 'person' })).toMatchObject({ tools: [], none: expect.stringContaining('A person has no orchestrator tools') })
+    // The brain's eval tools reach the composition's QueueAssessor: a person's explicit request is routed, not assessed.
+    floor.floor.receive(said('8', 'please fix the typo'))
+    await floor.floor.idle()
+    const result = await tools.call({ role: 'brain', worker: 'brain' }, 'orchestrator_eval', { trigger_id: 'direct:8' }, new AbortController().signal)
+    expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('orchestrator_route') }] })
   })
 })

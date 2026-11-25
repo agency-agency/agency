@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { Trigger } from '@factory-floor/core'
 import { mainAdmissionPolicy } from '../src/app/context.ts'
-import { AssessmentSchema, EvalReadSchema } from '../src/app/assessor.ts'
+import { AssessmentSchema, EvalReadSchema } from '../src/app/tools/main.ts'
 import type { ContextMessage, ContextPart, SourceKind } from '../src/sources/kind.ts'
 import { testFloor } from './composition-fixture.ts'
 
