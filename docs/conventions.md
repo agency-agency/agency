@@ -1,8 +1,8 @@
 # Conventions
 
-Stub written by F0 (25 Nov 2026). Z5 extends it from plan P2 §2.3–2.4 and S3 §11 row 18. Keep the measured
-sections below ("Run mode", "Toolchain and pins", "Packages and Cordis copies") unless a new measurement replaces
-them, and say so when it does.
+This page records the conventions every change to this repository follows: how the floor runs, what a package may
+export, which names are fixed, and how lifted code is credited. Sections marked as measured were observed on this
+toolchain; the rest restate the plan and the binding resolutions.
 
 ## Run mode (measured by F0)
 
@@ -82,6 +82,103 @@ How the F0 pins were reconciled (plan P2 F0 against the cordis-node24 spike, che
   loader peers) for `boot`, `cli` and every plugin package, and one copy of each Cordis plugin. Keep it that way. Two
   copies of cordis would mean two `Context` classes. Check with `ls node_modules/.pnpm | grep '^@deepseek-ai+cordis@'`.
 - Throwaway scripts that import packages must sit inside a package that has the deps (cordis-node24 G13).
+
+## Code rules
+
+- Write ESM TypeScript and `.ts` local specifiers. The floor runs from source with
+  `node --expose-internals --experimental-transform-types`; there is no build step.
+- A workspace package is `@factory-floor/<dir>` and exports `{".": "./src/index.ts"}`, with more subpaths when
+  needed.
+- Third-party versions come from the `catalog:` in `pnpm-workspace.yaml` as exact pins only.
+- A service package default-exports its Service class. A function plugin named-exports `name`, `inject`, `Config`
+  and `apply`, and has no default export. Never mix the forms: the Loader drops `inject`.
+- Every entry row has a stable `id`.
+- Every registration is a `ctx.effect` with a disposer.
+- Read an optional service with `ctx.get`, not through the property proxy.
+- Never import `FiberState`; it is a const enum and is absent at runtime.
+- A failed start logs `start_failed` and exits 1, through `startOrExit` as in the communications pattern.
+- A deployment-varying value is a `Config` field or a `floor.jsonc` key, never a literal.
+- Add no work markers and no vestigial code.
+- The services on `Context` are `store`, `hc`, `orchestrator`, `control` and `webServer`. A new one needs a note
+  in this page.
+
+## Vocabulary
+
+- The domain terms are Source, Trigger, Thread, Eval, Policy, Ticket, Assignment, and the `orchestrator_*` tools.
+- An agent terminal is a worker.
+- A station is a fleet device only; never use it for a terminal.
+- The brain is a worker with role `brain`.
+
+## Plugin conventions (from DeepSeek Harness)
+
+Restated from deepseek-ai/deepseek-harness@4b399c3 `AGENTS.md` (section Conventions) and `packages/AGENTS.md`
+(MIT), limited to the rules this repository follows.
+
+- Plugin exports have two forms. A service package default-exports its service class; a function plugin
+  named-exports `name`, `inject`, `Config` and `apply` and has no default export. Mixing them makes the Loader
+  drop the function plugin's `inject`.
+- Read an optional service with `ctx.get(name)`. Reserve `ctx.<name>` for declared injections.
+- Registrations are effects. Every contribution goes through `ctx.effect()` or `ctx.on()`, and a registry's
+  `register()` returns the disposer.
+- Typed events use declaration merging and merge-extensible maps. Event JSDoc needs `@mode` and a payload
+  `@param`.
+- A waterfall listener must call `next()` to delegate; returning without it short-circuits the chain.
+- Switch on discriminant tags. A closed union ends in `assertNever`.
+- No hardcoded tunables. Deployment-varying choices are validated `Config` fields; protocol constants, external
+  specifications and security invariants stay fixed.
+- Misconfiguration fails loud: at load when self-contained, otherwise at the earliest resolvable point. Never
+  silently skip a missing referent.
+- Trust TypeScript at typed same-process boundaries. Validate at parser, config, wire, durable and process
+  boundaries.
+- An empty `catch` names the error and why, and its `try` holds one statement.
+- Keep comments local. Do not restate code or explain distant behavior without local need.
+- A product-visible plugin needs a REAL-composition test booted through the Loader. Registry contributions prove
+  disposal by disposing the fiber and observing the removal.
+- Specs run concurrently and own their ports, paths and child processes through teardown.
+- Apply bounds to the complete result. Publish state only at its commit point. Give shared state an owner; use no
+  module-level singleton.
+
+## Lineage
+
+- A lifted or ported file starts, in its first five lines, with
+  `// Derived from <owner>/<repo>@<pin> (<licence>), <donor path>`. When the file changed, a second line says how.
+- A Markdown file uses an HTML comment in the same place: `<!-- Derived from ... -->`.
+- `LINEAGE.md` has one row per lifted file or concept. The modes are `verbatim`, `near-verbatim`, `port`,
+  `concept`, `pending` and `dropped`.
+- `scripts/lineage-check` enforces both directions: a header needs a row, and a file row needs its file and
+  header.
+- The pins live in `LINEAGE.md`; `docs/donors/pins.md` describes each one.
+
+## Names
+
+| Thing | Value |
+|---|---|
+| Binary, manifest key | `agency`; `package.json` key `agency` (`MANIFEST_KEY` constant in `@factory-floor/boot`) |
+| Profile home | `$AGENCY_FLOOR_HOME`, default `~/.local/state/agency-floor`; `profiles/<name>/{package.json,cordis.yml,cordis.patch.yml}` |
+| State dir | config `stateDir`, default `~/.agency/state/master/factory-floor`; db `orchestrator.sqlite`; `briefs/`, `tokens/`, `mcp/`, `inbox/scheduled/` |
+| Host config | `~/.config/agency/factory-floor/floor.jsonc` (recipes, caps, brain, paths); never in dotfiles |
+| Schema marker | `kv['schema'] = 'floor-1'` |
+| Control socket | `$AGENCY_FLOOR_SOCKET`, default `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock` (dir 0700, ≤ 107 bytes) |
+| Web | `127.0.0.1:<webserver.port>`, default 3082, `defaultAuth` `anonymous` (loopback only); tests use port 0; the first live run uses 3082 if free, else 3182 |
+| hc labels | `floor.id` (the store's master id), `floor.ticket`, `floor.assignment`, `floor.recipe`, `floor.worker`, `floor.role` (`worker`\|`brain`), `floor.run`, `floor.node` |
+| hc terminal name | `fl-<execution name>-a<k>` when it fits 32; longer, `fl-<head>-<ticket id 8>-a<k>`; no usable execution name, `fl-<ticket id 12>-a<k>`; `[a-z0-9-_.]`, never id-shaped (`workerName`, `packages/floor/src/executor/names.ts`) |
+| hc `caller` | `floor:<master id>` |
+| Worker env | `AGENCY_FLOOR_SOCKET`, `AGENCY_FLOOR_TOKEN_FILE`, `AGENCY_TICKET`, `AGENCY_ASSIGNMENT`, `AGENCY_WORKER`, `AGENCY_RECIPE` |
+| kv families | `hc-binding:<assignment>`, `worker-binding:<name>` (standing workers, the brain) |
+| Unit | `factory-floor.service` (`After=`/`Wants=hc-core.service`) |
+
+## Safety in tests
+
+- Anything that starts an hc core, binds a socket under `/run/user`, or boots the service is an `rt` spec.
+- Every `rt` spec calls `assertPrivateRuntime()` first and uses `isolatedHcEnv(root)`, with root under
+  `/var/tmp/ff-hc-<pid>-<n>` and the environment cleared to `PATH` and the private XDG dirs.
+- The fleet binary for tests is `FLOOR_TEST_HC_BIN=/etc/profiles/per-user/tom/bin/herdr-core`.
+- Never touch the live runtime: no bare `hc`, no `herdr-core` command outside an `rt` spec's isolated
+  environment, and no test socket under the real `/run/user/1000`.
+- Never stop, start or restart `herdr.service`, `hc-serve-*`, `dshd@floor`, `user@1000` or sshd, and never read a
+  leftover core's environment file.
+- Never write under `~/.agency`, `~/.dsh`, `~/.claude*`, or `~/notes/journal/**/chats`.
+- Test ports are 0, never 3082.
 
 ## Gates
 
