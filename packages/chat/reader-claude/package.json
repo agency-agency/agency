@@ -1,0 +1,27 @@
+{
+  "name": "@factory-floor/chat-reader-claude",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Claude Code reader: a JSONL transcript decoder on Tom's journal contract with Ovis's rules, transcript binding and launch decoration.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./decoder": "./src/decoder.ts",
+    "./binding": "./src/binding.ts",
+    "./launch": "./src/launch.ts"
+  },
+  "bin": { "chat-claude-corpus-check": "./bin/corpus-check.mjs" },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-model": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

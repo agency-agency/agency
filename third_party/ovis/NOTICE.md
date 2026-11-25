@@ -51,6 +51,12 @@ Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/li
 | `packages/chat/reader-codex/src/binding.ts` | `server/codex.ts` | port | C3 | `ROLLOUT_NAME`, `rolloutThread`, `interactiveCodexRollout`, `rolloutInsideStore`, the header read, the open-descriptor scan, CODEX_HOME from the environment, `resumedThread` |
 | `packages/chat/reader-codex/test/*.spec.ts` | `server/codex.test.ts` | port | C3 | the rollout record, citation, failure, turn-end and header-table specs, restated on the journal |
 | `packages/chat/reader-codex/fixtures/*` | `server/fixtures/codex-rollout-headers.json`, `codex-usage-limit-0.167.0-rollout.jsonl` | verbatim | C3 | sanitized rollout headers and a recorded usage-limit rollout |
+| `packages/chat/reader-claude/src/claude-rules.ts` | `server/claude-transcript.ts` | port | C2 | `claudeStopMark`, `isClaudeStopEntry`, the bash and local-command stream parsers, `stripTerminalControls`, `unwrapPastes`, the notice cap, `claudeTurnEnd`; a small task-notification parser in their style. Not taken: the card builder, senpi/omo, Code Mode, subagent tracking |
+| `packages/chat/reader-claude/src/peer-rules.ts` | `server/transcript-records.ts` | port | C2 | the Claude branch of `isContextClear`, `claudePeerNotice`, `claudePeerId` (plain values, not card parts) |
+| `packages/chat/reader-claude/src/metadata-rules.ts` | `server/conversation-metadata.ts` (and `CLAUDE_FAMILY`/`VERSION` from `server/start-screen.ts`) | port | C2 | `claudeCommandSetting`, `claudeSettings` (model, effort, permission mode) |
+| `packages/chat/reader-claude/src/binding.ts` | `server/claude-store.ts` | port | C2 | `stringHash`, `claudeProjectDir`, the `sessions/<pid>.json` check against `/proc/<pid>/stat`, `readSmallFile` (Linux only) |
+| `packages/chat/reader-claude/fixtures/claude-api-error-2.1.321.jsonl` | `server/fixtures/claude-api-error-2.1.321.jsonl` | verbatim | C2 | the whole fixture |
+| `packages/chat/reader-claude/fixtures/claude-model-2.1.311.jsonl` | `server/fixtures/claude-model-2.1.311.jsonl` | verbatim | C2 | the whole fixture |
 
 Later work packages append their rows to this table (C1 records and tool summaries, C4 status and alert policy,
 C5 approvals, C6 send, and the ported Ovis spec suites of the fan-out).

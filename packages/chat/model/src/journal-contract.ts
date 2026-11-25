@@ -142,8 +142,10 @@ export interface JournalEventMap {
   'compaction/prune': { callId?: string; shadowed?: number }
   'compaction/summary': { turn: number; messageId: string; content: ContentBlock[] }
   /** KNOWN:30-31 */
-  'command/run': { kind: 'slash' | 'bash'; messageId: string; content: ContentBlock[] }
-  'command/done': { kind: 'slash' | 'bash'; messageId: string; content: ContentBlock[] }
+  // C2 (26 Nov 2026), additive: the decoded command line and its output streams, so a front need not re-parse the
+  // harness's own envelopes (Claude's <bash-input>, <bash-stdout>, <local-command-stdout>; Ovis rules).
+  'command/run': { kind: 'slash' | 'bash'; messageId: string; content: ContentBlock[]; command?: string }
+  'command/done': { kind: 'slash' | 'bash'; messageId: string; content: ContentBlock[]; stdout?: string; stderr?: string }
   /** Pending-input queue. DSH: `agent/inbox/spliced` (KNOWN:24) and the `inbox` projection (README:60). */
   // M4b: target (DSH inbox lists next-turn = queued, next-step = steering) and rpcId (DSH inbox rows carry the
   // request id: README:62, SessionQueuedItem.rpcId in CTYPES:600-604).
@@ -155,7 +157,9 @@ export interface JournalEventMap {
   /** KNOWN:55 (`schedule/change`); here the moment a scheduled prompt fired. */
   'schedule/fire': { turn: number }
   /** Informational rows a harness shows the user (warnings, away summaries). */
-  notice: { kind: string; level?: string }
+  // C2 (26 Nov 2026), additive: the words the harness showed and who said them, as the card model's notice part
+  // carries them (`source`: 'local-command', 'informational', 'stopped', 'task', 'peer:<name>', ...).
+  notice: { kind: string; level?: string; text?: string; source?: string }
   /** M4b: approvals. DSH approval/asked and approval/decided (KNOWN:25-26). */
   'approval/asked': { turn: number; approvalId: string; callId?: string; toolName?: string }
   'approval/decided': { turn: number; approvalId: string; outcome: string }
