@@ -167,7 +167,7 @@ class Connection<I> implements ControlConnection<I> {
   private async sayHello(params: unknown): Promise<unknown> {
     if (this.greeting) throw new ControlError('conflict', 'this connection already said hello', { hint: 'open a new connection' })
     if (params !== undefined && !isObject(params)) throw new ControlError('invalid_params', 'hello takes an object')
-    const outcome = Promise.resolve(this.options.onHello(params ?? {}, { id: this.id }))
+    const outcome = this.greet(params ?? {})
     this.greeting = outcome.then((o) => o.identity)
     // A refused hello poisons the connection: later calls await this and fail with the same error.
     this.greeting.catch(() => {})
@@ -177,9 +177,14 @@ class Connection<I> implements ControlConnection<I> {
     return result
   }
 
+  /** `onHello` as a promise, so that a synchronous throw refuses the connection like a rejection does. */
+  private async greet(params: Record<string, unknown>): Promise<HelloOutcome<I>> {
+    return this.options.onHello(params, { id: this.id })
+  }
+
   private async call(method: string, params: unknown, id: JsonRpcId | undefined): Promise<unknown> {
     if (!this.greeting) {
-      this.greeting = Promise.resolve(this.options.onHello({}, { id: this.id })).then((o) => {
+      this.greeting = this.greet({}).then((o) => {
         this.identity = o.identity
         this.hello = o.result
         return o.identity
