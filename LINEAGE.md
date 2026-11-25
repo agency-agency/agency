@@ -334,3 +334,6 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/chat/status/src/alert-scheduler.ts` | `devswha/ovis` | `741a7f1d` | `server/push.ts` | port | C4: the alert timing only (DEFAULT_ALERT_TIMING, delays, call-off); no delivery |
 | `packages/chat/status/test/attention.spec.ts` | `devswha/ovis` | `741a7f1d` | `shared/attention.test.ts` | port | C4: shown-state table and roll-up cases, vitest |
 | `packages/chat/status/test/model.spec.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core-model.test.ts` | port | C4: the four core-model cases plus the plan rules, vitest |
+| `packages/floor/src/executor/names.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | port | `unitName` became `workerName` for hc's 32-character rule, with the cut `fl-<head>-<ticket8>-a<k>` and the fallback `fl-<ticket12>-a<k>` (Z6) |
+| `packages/floor/test/names.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-names.spec.ts` | port | cases for the 32-character hc rule, the cut and the fallback (Z6) |
+| `packages/floor/src/executor/names.ts` | `herdrdev/herdr-core` | `v0.1.22` | `crates/herdr-core/src/addr.rs` | concept | `isValidName` and `isIdShaped` re-express `check_name` and `terminals.rs` `id_shaped` (Z6) |
