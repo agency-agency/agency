@@ -116,16 +116,16 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `README.md` | dropped | superagent docs |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `SETUP.md` | dropped | account setup |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `cordis.patch.yml` | dropped | the floor's profile layers are F4's and F17's |
-| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/000-philosophy.md` | dropped | superagent docs; the floor writes its own |
-| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/001-domain.md` | dropped | superagent docs; the floor writes its own |
-| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/002-authorization.md` | dropped | superagent docs; the floor writes its own |
-| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/003-execution.md` | dropped | superagent docs; the floor writes its own |
-| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/004-prompts.md` | dropped | superagent docs; the floor writes its own |
-| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/005-panel.md` | dropped | superagent docs; the floor writes its own |
-| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/006-deployment.md` | dropped | superagent docs; the floor writes its own |
-| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/007-architecture.md` | dropped | superagent docs; the floor writes its own |
-| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/008-cookbook.md` | dropped | superagent docs; the floor writes its own |
-| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/009-workflows.md` | dropped | superagent docs; the floor writes its own |
+| `docs/upstream/000-philosophy.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/000-philosophy.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
+| `docs/upstream/001-domain.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/001-domain.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
+| `docs/upstream/002-authorization.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/002-authorization.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
+| `docs/upstream/003-execution.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/003-execution.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
+| `docs/upstream/004-prompts.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/004-prompts.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
+| `docs/upstream/005-panel.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/005-panel.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
+| `docs/upstream/006-deployment.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/006-deployment.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
+| `docs/upstream/007-architecture.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/007-architecture.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
+| `docs/upstream/008-cookbook.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/008-cookbook.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
+| `docs/upstream/009-workflows.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/009-workflows.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `examples/mixed-cloud.workflow.js` | dropped | DSH cloud pairs |
 | `examples/profile/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `examples/profile.cordis.patch.yml` | pending | Z14: the example profile |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/client.js` | dropped | build output |
@@ -348,3 +348,5 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/chat/model/src/records.ts` | `devswha/ovis` | `741a7f1d` | `server/transcript-records.ts` | near-verbatim | C1: isContextClear (its Claude envelope test also exported as isClearEnvelope), hcNotes, withHcNotes |
 | `packages/chat/model/test/records.spec.ts` | `devswha/ovis` | `741a7f1d` | `server/conversation.test.ts` | port | C1: hc-note, isContextClear and trimOutput cases from conversation.test.ts, conversation-history.test.ts, tool-output.test.ts |
 | `packages/testkit/src/osc7501.ts` | `herdrdev/herdr-core` | `v0.1.22` | `vendor/ghostty/src/terminal/osc/parsers/program_status.zig` | concept | the OSC 7501 grammar and limits of Ghostty's parser (MIT, vendored by herdr-core), re-expressed as a TypeScript encoder and validator (Z3) |
+| `docs/conventions.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `AGENTS.md` | concept | section "Plugin conventions": the Conventions rules that apply here, restated (Z5) |
+| `docs/conventions.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/AGENTS.md` | concept | section "Plugin conventions": the harness-package rules that apply here, restated (Z5) |
