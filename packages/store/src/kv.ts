@@ -5,6 +5,7 @@
  * Typed key-value store keys and key families grouped by the single component that owns and writes each family.
  * Readers and writers refer to a record by its entry here so each key is spelled once with its value type.
  */
+import type { HcEndReason } from '@factory-floor/hc'
 import type { SettingsVersion } from './store.ts'
 
 /** Key of a KV record whose value has type `V`; a plain string represents an untyped key. */
@@ -35,8 +36,6 @@ export interface FloorTypes {}
 /** The type the floor filled in for `name`, or `Fallback` while it has not. */
 export type FloorType<Name extends string, Fallback> = FloorTypes extends { [K in Name]: infer V } ? V : Fallback
 
-/** Why hc says a terminal ended (`terminal.get` `reason`, herdr-core 0.1.22). */
-export type HcEndReason = 'exited' | 'killed' | 'server_stop' | 'host_shutdown' | 'signaled' | 'holder_lost' | 'stopped_by_restart' | 'spawn_pending'
 /** How the floor settled an hc terminal's end (the verdict table of the hc executor). */
 export type HcVerdict = 'completed' | 'task-failed' | 'stopped' | 'killed' | 'cut' | 'lost' | 'launching' | 'never-ran' | 'superseded'
 /** Tokens a worker's model calls used; `inputTokens` and `outputTokens` are always there, a harness reports the other buckets or not. */

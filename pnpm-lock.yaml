@@ -293,6 +293,9 @@ importers:
       '@factory-floor/core':
         specifier: workspace:*
         version: link:../core
+      '@factory-floor/hc':
+        specifier: workspace:*
+        version: link:../hc
       proper-lockfile:
         specifier: 'catalog:'
         version: 4.1.2

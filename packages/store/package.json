@@ -15,6 +15,7 @@
   "dependencies": {
     "@deepseek-ai/schemastery": "catalog:",
     "@factory-floor/core": "workspace:*",
+    "@factory-floor/hc": "workspace:*",
     "proper-lockfile": "catalog:"
   },
   "peerDependencies": {
