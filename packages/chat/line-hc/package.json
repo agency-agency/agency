@@ -1,0 +1,24 @@
+{
+  "name": "@factory-floor/chat-line-hc",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LineHc: a minimal plain-mode (line JSON-RPC) hc client implementing chat-model's HcLike, for Track A until the floor's hc service lands.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-model": "workspace:*"
+  },
+  "devDependencies": {
+    "@factory-floor/chat-status": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
