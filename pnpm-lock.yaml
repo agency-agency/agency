@@ -350,6 +350,9 @@ importers:
 
   packages/hc:
     dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
       '@factory-floor/hc-client':
         specifier: workspace:*
         version: link:../hc-client

@@ -1,0 +1,215 @@
+// The `hc` Cordis service (plan P2 F11, §3): the floor's one connection to herdr-core. It provides
+// - `port`, the HcPort the domain code uses (adapter.ts), and `portAs(caller)` for another hc caller;
+// - `connection`, the HcConnection itself, and `call(method, params, opts)` for any hc method;
+// - `subscribe(handlers)`, a consumer of the one shared event stream (shaped as the chat track's HcLike.subscribe);
+// - `state`, `terminals()` and `terminal(address)`: what the stream says now;
+// - the Cordis events `hc/event`, `hc/created`, `hc/status`, `hc/turn`, `hc/finished`, `hc/removed`, `hc/missed` and
+//   `hc/connection` (feed.ts says when each is told).
+// It never starts a core. With none, it stays active with `state.connected` false and follows the core once one is
+// up (the declared hc-core.service): a holder the floor cannot reach is not a failure of the floor.
+// A row names it `@factory-floor/hc/service` (this module default-exports the Service class and nothing else).
+
+import { basename } from 'node:path'
+import { type Context, Service } from '@deepseek-ai/cordis'
+import {
+  type CallOptions,
+  coreSocket,
+  HcConnection,
+  type HcMethod,
+  type HcMethods,
+  socketPathProblem,
+  socketTransport,
+  spawnTransport,
+} from '@factory-floor/hc-client'
+import Schema from '@deepseek-ai/schemastery'
+import { createHcPort } from './adapter.ts'
+import { type HcConnectionState, HcFeed, type HcFeedHandlers, type HcSnapshot } from './feed.ts'
+import type { HcEvent, HcEventData, HcPort, HcTerminal } from './port.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    hc: HcService
+  }
+  interface Events {
+    /**
+     * Every event of the shared stream after a snapshot, in order, with the terminal as it is after it (as it was, for
+     * `removed`).
+     * @mode emit
+     */
+    'hc/event'(event: HcEvent, terminal: HcTerminal | undefined): void
+    /** @mode emit */
+    'hc/created'(terminal: HcTerminal): void
+    /** A program's OSC 7501 report replaced its status and records. @mode emit */
+    'hc/status'(terminal: HcTerminal, data: HcEventData['status']): void
+    /** A turn ended: `data.state` is the word it ended on (null when the status cleared or the program exited). @mode emit */
+    'hc/turn'(terminal: HcTerminal, data: HcEventData['turn']): void
+    /** @mode emit */
+    'hc/finished'(terminal: HcTerminal, data: HcEventData['finished']): void
+    /** @mode emit */
+    'hc/removed'(address: string, last: HcTerminal | undefined): void
+    /**
+     * A fresh snapshot replaced everything the stream had said: the first one (`why: 'start'`), and every one after a
+     * gap (a `missed`, a lost line, a core restart). State kept from events is re-read from it.
+     * @mode emit
+     */
+    'hc/missed'(snapshot: HcSnapshot): void
+    /** The floor started or stopped following a core (`coreChanged`: a new core, whose addresses start again). @mode emit */
+    'hc/connection'(state: HcConnectionState): void
+  }
+}
+
+export interface Config {
+  /** `socket` (default): straight to the core's unix socket, never starting one. `spawn`: a command that reaches a remote core. */
+  transport: 'socket' | 'spawn'
+  /** The core socket. Default: as hc resolves it (HC_SOCKET, config.toml `socket`, `$XDG_RUNTIME_DIR/herdr-core/<HC_SESSION|default>.sock`). */
+  socket?: string
+  /** `spawn` only: the program that reaches a remote core's `herdr-core connect` (`ssh`); never this host's herdr-core. */
+  bin?: string
+  /** `spawn` only: its arguments (`['-o', 'BatchMode=yes', 'strix', 'herdr-core', 'connect']`). */
+  args: string[]
+  /** hc's `caller` for `port` (plan §2.6: `floor:<master id>`); unset, hc's calls carry none. `portAs` gives another. */
+  callerName?: string
+  /** Every call's least wait, ms (hc-client's per-method timeouts are longer where hc waits longer). */
+  timeoutMs: number
+  /** No event and no heartbeat for this long: the stream is dead (hc's heartbeat is every 15 s). */
+  silenceMs: number
+  backoffMinMs: number
+  backoffMaxMs: number
+  /** After refusing an incompatible core, how long before looking again. */
+  recheckMs: number
+}
+
+/** What a row may give: every field has a default, or is optional. */
+export type ConfigInput = Partial<Config>
+
+const config: Schema<ConfigInput, Config> = Schema.object({
+  transport: Schema.union([Schema.const('socket' as const), Schema.const('spawn' as const)]).default('socket')
+    .description('socket: the core\'s unix socket, never starting a core. spawn: a command reaching a remote core.'),
+  socket: Schema.string().description('The core socket; default as hc resolves it (HC_SOCKET, config.toml, $XDG_RUNTIME_DIR/herdr-core/default.sock).'),
+  bin: Schema.string().description('spawn only: the program reaching a remote core (ssh). Never this host\'s herdr-core: its connect starts a core.'),
+  args: Schema.array(Schema.string()).default(['connect']).description('spawn only: the program\'s arguments.'),
+  callerName: Schema.string().description('hc\'s caller for the port (floor:<master id>).'),
+  timeoutMs: Schema.natural().default(10_000),
+  silenceMs: Schema.natural().default(45_000),
+  backoffMinMs: Schema.natural().default(250),
+  backoffMaxMs: Schema.natural().default(5_000),
+  recheckMs: Schema.natural().default(30_000),
+})
+
+/** Why this configuration could start a core or cannot reach one, or null. */
+function configProblem(config: Config, socket: string): string | null {
+  if (config.transport === 'spawn') {
+    if (!config.bin) return 'transport spawn needs `bin`: the program that reaches a remote core (ssh)'
+    if (['herdr-core', 'hc'].includes(basename(config.bin))) {
+      return `transport spawn would run ${config.bin} on this host, whose \`connect\` starts a core when none runs: use transport socket for this host's core`
+    }
+    return null
+  }
+  return socketPathProblem(socket)
+}
+
+/** Fail loud (the communications pattern): Cordis alone would only log it, and leave a floor that cannot reach hc. */
+function failStart(ctx: Context, why: string): never {
+  ctx.logger.error('start_failed: %s', why)
+  process.exit(1)
+  // a mocked exit (a spec) returns: the constructor must still not go on
+  throw new Error(why)
+}
+
+class HcService extends Service {
+  static Config = config
+
+  /** The HcPort over the connection, with hc caller `callerName`. */
+  readonly port: HcPort
+  /** The one HcConnection to the core: `call` any hc method; it reconnects on the next call after the line ends. */
+  readonly connection: HcConnection
+  /** The socket (or, for spawn, the command) the floor reaches hc at. */
+  readonly endpoint: string
+  private readonly feed: HcFeed
+  private readonly ports: Map<string, HcPort>
+  private readonly listenerError: (error: unknown) => void
+
+  constructor(ctx: Context, config: Config) {
+    super(ctx, 'hc')
+    const socket = config.socket ?? coreSocket().path
+    const problem = configProblem(config, socket)
+    if (problem !== null) failStart(ctx, problem)
+    this.endpoint = config.transport === 'spawn' ? [config.bin!, ...config.args].join(' ') : socket
+    const options = { timeoutMs: config.timeoutMs }
+    this.connection = config.transport === 'spawn'
+      ? new HcConnection(() => spawnTransport(config.bin!, process.env, config.args), options)
+      : new HcConnection(() => socketTransport(socket), options)
+    this.listenerError = (error) => ctx.logger.error('an hc listener failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
+    this.feed = new HcFeed(this.connection, {
+      endpoint: this.endpoint,
+      silenceMs: config.silenceMs,
+      backoffMs: { min: config.backoffMinMs, max: config.backoffMaxMs },
+      recheckMs: config.recheckMs,
+      log: ctx.logger,
+      onListenerError: this.listenerError,
+      emit: (name, ...args) => (ctx.emit as (name: string, ...args: unknown[]) => void)(`hc/${name}`, ...args),
+    })
+    this.ports = new Map()
+    this.port = this.portAs(config.callerName)
+    const { feed, connection } = this
+    ctx.effect(() => {
+      feed.start()
+      return () => {
+        feed.stop()
+        connection.close()
+      }
+    }, 'hc event feed and connection')
+  }
+
+  /** What the floor knows of its core now: whether it follows one, which, and why not. */
+  get state(): HcConnectionState {
+    return this.feed.state
+  }
+
+  get connected(): boolean {
+    return this.feed.state.connected
+  }
+
+  /** The terminals as the shared stream has them (live and kept-finished), empty while no core is followed. */
+  terminals(): HcTerminal[] {
+    return this.feed.terminals()
+  }
+
+  terminal(address: string): HcTerminal | undefined {
+    return this.feed.terminal(address)
+  }
+
+  /** An HcPort whose calls carry hc caller `caller` (one per actor: a send then a wait follows that actor's turn). */
+  portAs(caller: string | undefined): HcPort {
+    const key = caller ?? ''
+    let port = this.ports.get(key)
+    if (!port) {
+      port = createHcPort(this.connection, {
+        ...(caller !== undefined ? { caller } : {}),
+        gate: () => this.feed.gate(),
+        onListenerError: this.listenerError,
+      })
+      this.ports.set(key, port)
+    }
+    return port
+  }
+
+  /** Any hc method, as hc-client's HcConnection.call: errors are HcError {kind, uncertain, hint}. */
+  call<M extends HcMethod>(method: M, params?: HcMethods[M]['params'], options?: number | CallOptions): Promise<HcMethods[M]['result']> {
+    return this.connection.call(method, params, options)
+  }
+
+  /**
+   * A consumer of the one shared stream (the chat track's HcLike.subscribe): `snapshot` once a core is followed and
+   * after every gap, `event` in between, `lost` when the stream goes. It ends with the plugin that subscribed, or with
+   * the returned unsubscribe.
+   */
+  subscribe(on: HcFeedHandlers): () => void {
+    const feed = this.feed
+    const dispose = this.ctx.effect(() => feed.subscribe(on), 'hc.subscribe()')
+    return () => void dispose()
+  }
+}
+
+export type { HcService }
+export default HcService
