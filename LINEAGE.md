@@ -26,3 +26,4 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 
 | Floor path | Donor | Pin | Donor path | Mode | Note |
 |---|---|---|---|---|---|
+| `packages/chat/model/src/protocol.ts` | `devswha/ovis` | `741a7f1d` | `shared/protocol.ts` | near-verbatim | C0: the conversation card types only; task_result and goal_wait dropped, `source` widened |

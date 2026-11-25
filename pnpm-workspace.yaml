@@ -1,5 +1,7 @@
 packages:
   - packages/*
+  - packages/chat/*
+  - packages/experimental/*
   - experimental/*
 
 # Exact pins only; packages name them as "catalog:". The Cordis family is the set the cordis-node24 spike

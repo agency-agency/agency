@@ -1,0 +1,26 @@
+{
+  "name": "@factory-floor/chat-model",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The chat card model, the agent journal contract and the reader, hc and chat API interfaces every chat package imports.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./api": "./src/api.ts",
+    "./protocol": "./src/protocol.ts",
+    "./reader": "./src/reader.ts",
+    "./hc-port": "./src/hc-port.ts",
+    "./journal-contract": "./src/journal-contract.ts",
+    "./decoder-base": "./src/decoder-base.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
