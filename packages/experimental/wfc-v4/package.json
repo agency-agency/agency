@@ -1,0 +1,22 @@
+{
+  "name": "@factory-floor/wfc-v4",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Experimental workflow variant V4 (plan P4 WF-B): a typed workflow DSL by Cordis declaration merging; scripts stay plain JS at runtime.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "wfc": {
+    "runner": "./src/wfc-runner.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@factory-floor/wfc-harness": "workspace:*",
+    "@factory-floor/workflow": "workspace:*"
+  }
+}
