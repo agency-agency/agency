@@ -1,0 +1,37 @@
+/** `floor.jsonc` into the Machine (`src/floor-config.ts`): JSONC with comments, other parts' blocks kept, and every refusal named. */
+import { describe, expect, it } from 'vitest'
+import { FloorConfigError, floorConfig } from '../src/floor-config.ts'
+
+const recipe = { harness: 'claude', argv: ['claude', '{brief}'] }
+const text = (value: Record<string, unknown>) => JSON.stringify({ owner: { id: 'tom' }, recipes: { claude: recipe }, defaultRecipe: 'claude', ...value })
+const refusal = (value: Record<string, unknown>) => { try { floorConfig(text(value), '/state'); return '' } catch (error) {
+  expect(error).toBeInstanceOf(FloorConfigError); return (error as Error).message } }
+
+describe('floor.jsonc', () => {
+  it('reads comments and trailing commas, fills the defaults and keeps the blocks other parts read', () => {
+    const { machine, raw } = floorConfig(`{
+      // who the floor works for
+      "owner": { "id": "tom" },
+      "recipes": { "claude": { "harness": "claude", "argv": ["claude"], "passEnv": ["LANG"], "maxWorkers": 2, }, },
+      "defaultRecipe": "claude",
+      "brain": { "recipe": "claude" },
+    }`, '/state')
+    expect(machine).toEqual({ stateDir: '/state', lockWaitMs: 0, promptMaxChars: 100_000, admissionContextMaxPages: 10, admissionContextTimeoutMs: 15_000,
+      owner: { id: 'tom' }, recipes: { claude: { harness: 'claude', argv: ['claude'], env: {}, passEnv: ['LANG'], maxWorkers: 2, reportsStatus: false,
+        use_when: '', caveat: '' } }, defaultRecipe: 'claude', cwd: expect.stringMatching(/^\//), env: {}, passEnv: [] })
+    expect(raw.brain).toEqual({ recipe: 'claude' })
+  })
+
+  it('refuses a credential-shaped passEnv name, a default naming no recipe, a recipe with no argv or template, and a relative cwd', () => {
+    expect(refusal({ passEnv: ['ANTHROPIC_API_KEY'] })).toContain('ANTHROPIC_API_KEY looks like a credential')
+    expect(refusal({ recipes: { claude: { ...recipe, passEnv: ['GH_TOKEN'] } } })).toContain('GH_TOKEN looks like a credential')
+    expect(refusal({ defaultRecipe: 'codex' })).toContain('defaultRecipe codex names no recipe')
+    expect(refusal({ recipes: { claude: { harness: 'claude' } } })).toContain('A recipe needs argv or a template')
+    expect(refusal({ cwd: 'work' })).toContain('cwd: An absolute path')
+    expect(refusal({ owner: {} })).toContain('owner.id')
+  })
+
+  it('names a JSONC syntax error with its offset', () => {
+    expect(() => floorConfig('{ "owner": ', '/state', '/etc/floor.jsonc')).toThrow(/^\/etc\/floor\.jsonc is not JSONC: \w+ at offset \d+$/)
+  })
+})
