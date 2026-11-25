@@ -104,6 +104,9 @@ importers:
       '@deepseek-ai/cordis-plugin-group':
         specifier: 'catalog:'
         version: 1.1.0(@deepseek-ai/cordis-plugin-loader@1.1.0)(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/cordis-plugin-hmr':
+        specifier: 'catalog:'
+        version: 1.1.0(@deepseek-ai/cordis-plugin-timer@1.2.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
       '@deepseek-ai/cordis-plugin-include':
         specifier: 'catalog:'
         version: 1.1.0(@deepseek-ai/cordis-plugin-loader@1.1.0)(@deepseek-ai/cordis@4.1.0)

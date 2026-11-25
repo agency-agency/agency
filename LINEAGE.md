@@ -26,6 +26,13 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 
 | Floor path | Donor | Pin | Donor path | Mode | Note |
 |---|---|---|---|---|---|
+| `packages/boot/src/manifest.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/util/package-manifest/src/types.ts` | port | bundle and profile halves only, key `agency`, `bundle.required` added (F4) |
+| `packages/boot/src/profile.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/boot/app-boot/src/profile.ts` | port | loadProfile, layer composition, root template, path-name anchoring; no runtime resolution, compatibility gate or home layer (F4) |
+| `packages/boot/src/audit.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/boot/app-boot/src/index.ts` | port | inactiveEntries, auditStartupEntries, diagnostics; required ids from bundles, absent id fatal (F4) |
+| `packages/boot/src/fail-loud.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/boot/app-boot/src/index.ts` | near-verbatim | installFailLoud, FAIL_LOUD_RELEASE_TIMEOUT_MS (F4) |
+| `packages/boot/src/shutdown.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `apps/cli/src/process-shutdown.ts` | near-verbatim | createProcessShutdown (F4) |
+| `packages/boot/src/serve.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `apps/cli/src/profile-boot.ts` | port | runProfile with boot() and mountRootInclude() inlined; SIGHUP recompose and hmr heal from the cordis-node24 spike (F4) |
+| `packages/boot/README.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/boot/app-boot/README.md` | port | profile layout and the startup failure matrix, restated (F4) |
 | `packages/chat/model/src/protocol.ts` | `devswha/ovis` | `741a7f1d` | `shared/protocol.ts` | near-verbatim | C0: the conversation card types only; task_result and goal_wait dropped, `source` widened |
 | `packages/workflow/src/backend.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/backend.ts` | near-verbatim | Substrate `6e6a722` `packages/interpreter/src/backend.ts` as vendored there + F2: `AgentOpts.recipe` with `pair` as alias, `routeRecipe()`, the attempt doc line (`packages/workflow/VENDORED.md`) |
 | `packages/workflow/src/cli.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/workflow/cli.ts` | verbatim | Substrate `6e6a722` `packages/interpreter/src/cli.ts` as vendored there |
