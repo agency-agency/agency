@@ -36,6 +36,10 @@ Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/li
 | `packages/chat/status/src/alert-scheduler.ts` | `server/push.ts` | port | C4 | `DEFAULT_ALERT_TIMING` and the scheduling of `statusChanged`/`delayFor`/`callOff`/`forget`, as `AlertScheduler` |
 | `packages/chat/status/test/attention.spec.ts` | `shared/attention.test.ts` | port | C4 | the shown-state table and roll-up cases |
 | `packages/chat/status/test/model.spec.ts` | `server/herdr-core/core-model.test.ts` | port | C4 | the four core-model cases |
+| `packages/chat/model/src/ask-questions.ts` | `shared/askQuestions.ts` | verbatim | C1 | `askedQuestions` and its types, which `toolSummary` reads question tools with |
+| `packages/chat/model/src/tool-summary.ts` | `server/transcript-records.ts`, `server/tool-output.ts` | near-verbatim | C1 | `toolSummary` (with `record`, `label`); `trimOutput`, `WHOLE_OUTPUT_CHARS` and the whole-output goal tools |
+| `packages/chat/model/src/records.ts` | `server/transcript-records.ts` | near-verbatim | C1 | `isContextClear` (its envelope test exported as `isClearEnvelope`), `hcNotes`, `withHcNotes` |
+| `packages/chat/model/test/records.spec.ts` | `server/conversation.test.ts`, `server/conversation-history.test.ts`, `server/tool-output.test.ts` | port | C1 | the hc-note, `isContextClear` and `trimOutput` cases (bun:test to vitest), beside new cases |
 
 Later work packages append their rows to this table (C1 records and tool summaries, C4 status and alert policy,
 C5 approvals, C6 send, and the ported Ovis spec suites of the fan-out).

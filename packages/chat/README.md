@@ -96,7 +96,7 @@ The workspace now covers the chat packages:
 
 | Dir | npm name | WP | Role |
 |---|---|---|---|
-| `model/` | `@factory-floor/chat-model` | C0, C1 | card model (`protocol.ts`), journal contract, reader, hc and API interfaces; C1 adds projector, paging, records, tool summaries |
+| `model/` | `@factory-floor/chat-model` | C0, C1 | card model (`protocol.ts`), journal contract, reader, hc and API interfaces; C1 added the projection, projector, paging, records, tool summaries |
 | `reader-claude/` | `@factory-floor/chat-reader-claude` | C2 | Claude Code JSONL decoder, binding, launch decoration |
 | `reader-codex/` | `@factory-floor/chat-reader-codex` | C3 | Codex rollout decoder and binding |
 | `reader-dsh/` | `@factory-floor/chat-reader-dsh` | C3 | dsh v4 session log decoder and binding |
@@ -140,6 +140,29 @@ Experimental packages of this plan live in `packages/experimental/`:
 - `labels`, `argv`, `cwd` and `state` are always present.
 
 Our own `WorkerCard.id` and `WorkerProbe.id` keep the name `id` and hold that address.
+
+## What C1 added to `chat-model`
+
+| File | What |
+|---|---|
+| `src/project.ts` | `entriesToTurns(entries)` and `projectEntries(entries)` (turns, anchors, metadata, title): the journal-to-card fold `foldEvent` plus `overlayLive` for live chunk rows. The mapping rules are at the top of the file |
+| `src/projector.ts` | `Projector`: `apply(change)` / `applyAll(changes)` return `TurnChange[]`; `turns()`, `metadata()`, `title()`, `historyId()`, `page()`, `conversation(source)` |
+| `src/paging.ts` | `pageTurns`, `encodeCursor` / `decodeCursor`, `clampPrompts`, `HistoryChangedError` (`code` `history_changed`, `status` 409), `isHistoryChanged` |
+| `src/records.ts` | Ovis `hcNotes`, `withHcNotes`, `isContextClear`, plus `isClearEnvelope(text)` |
+| `src/tool-summary.ts`, `src/ask-questions.ts` | Ovis `toolSummary`, `trimOutput`, `askedQuestions` |
+| `src/limits.ts` | the projection's own bounds (`TOOL_INPUT_CHARS`, `EDIT_TEXT_CHARS`, `NOTICE_CHARS`, `SHELL_OUTPUT_CHARS`, `cut`) |
+| `fixtures/projection/*.json` | hand-written journal changes with the cards they must give |
+
+How a service uses it (C7):
+- One `Projector` per followed transcript, `new Projector({ historyBase: '<dev>:<ino>' })`. Feed it every decoder
+  output with `applyAll(decoder.feed(bytes))`; send each returned `TurnChange` as a `conversation` ChatEvent.
+- A snapshot is `projector.conversation(reader.source, { before, limit })`. A stale or foreign `before` throws
+  `HistoryChangedError`: answer 409. A page with `needsOlder` reached the first turn held while older bytes exist:
+  decode them, `apply({ kind: 'prepend', entries }, hasMore)`, and page again.
+- A `replace` TurnChange carries every turn held; a client may instead refetch the newest page.
+- The history id changes on a journal `replace` and on a /clear, never on append, settle or prepend.
+- A `notice` event may carry an additive `text` string. The projection shows it, or else shows a known kind or a
+  warning-level notice as a label, and drops the rest.
 
 ## Rules that bind every chat package (plan P3 §4, short form)
 

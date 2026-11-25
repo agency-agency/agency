@@ -1,0 +1,67 @@
+{
+  "note": "Synthetic, hand-written (C1). A Claude-shaped session as the reader's decoder would journal it: a streamed response settled into one message, a failing Bash call, an Edit, the answer, a title, bash mode, an interrupted turn and a compaction. `turns`, `metadata` and `title` are what the projection must give.",
+  "changes": [
+    { "kind": "append", "entries": [
+      { "type": "event", "event": { "type": "turn/start", "seq": 0, "time": 1795654801000, "id": "u1:turn/start", "stream": "claude:fx1", "data": { "turn": 1, "origin": "human" } } },
+      { "type": "event", "event": { "type": "user/message", "seq": 1, "time": 1795654801000, "id": "u1", "stream": "claude:fx1", "data": { "turn": 1, "messageId": "u1", "placement": "transcript", "origin": "human", "correlation": {}, "content": [{ "kind": "text", "text": "Why does the build fail?" }] } } }
+    ] },
+    { "kind": "append", "entries": [
+      { "type": "transient", "event": { "type": "assistant/live-chunk", "seq": 1, "time": 1795654802000, "data": { "attemptId": "msg_a", "turn": 1, "step": 1, "chunk": { "kind": "reasoning", "text": "The error says a type is missing." } } } }
+    ] },
+    { "kind": "append", "entries": [
+      { "type": "transient", "event": { "type": "assistant/live-chunk", "seq": 1, "time": 1795654802000, "data": { "attemptId": "msg_a", "turn": 1, "step": 1, "chunk": { "kind": "text", "text": "Let me check the compiler output." } } } },
+      { "type": "transient", "event": { "type": "assistant/live-chunk", "seq": 1, "time": 1795654803000, "data": { "attemptId": "msg_a", "turn": 1, "step": 1, "chunk": { "kind": "tool-use", "callId": "toolu_1", "name": "Bash" } } } }
+    ] },
+    { "kind": "append", "entries": [
+      { "type": "transient", "event": { "type": "assistant/live-chunk", "seq": 1, "time": 1795654805000, "data": { "attemptId": "msg_a", "turn": 1, "step": 1, "chunk": { "kind": "tool-result", "callId": "toolu_1" } } } }
+    ] },
+    { "kind": "settle-assistant", "attemptId": "msg_a", "entry": { "type": "event", "event": { "type": "assistant/message", "seq": 2, "time": 1795654802000, "id": "msg_a:assistant/message", "stream": "claude:fx1", "data": { "turn": 1, "step": 1, "messageId": "msg_a", "model": "claude-fixture-1", "content": [{ "kind": "reasoning", "text": "The error says a type is missing." }, { "kind": "text", "text": "Let me check the compiler output." }, { "kind": "tool-use", "callId": "toolu_1", "name": "Bash" }], "stopReason": "tool_use", "usage": { "input_tokens": 12, "cache_creation_input_tokens": 200, "cache_read_input_tokens": 3000, "output_tokens": 80 } } } } },
+    { "kind": "append", "entries": [
+      { "type": "event", "event": { "type": "tool/call", "seq": 3, "time": 1795654802000, "id": "msg_a:tool/call:toolu_1", "stream": "claude:fx1", "data": { "turn": 1, "step": 1, "callId": "toolu_1", "name": "Bash", "input": { "command": "pnpm -r typecheck", "description": "Typecheck the workspace" } } } },
+      { "type": "event", "event": { "type": "tool/result", "seq": 4, "time": 1795654805000, "id": "r1:tool/result:toolu_1", "stream": "claude:fx1", "data": { "turn": 1, "step": 1, "callId": "toolu_1", "isError": true, "content": [{ "kind": "text", "text": "src/a.ts(3,1): error TS2304: Cannot find name 'Foo'." }] } } },
+      { "type": "event", "event": { "type": "step/end", "seq": 5, "time": 1795654806000, "id": "msg_b:step/end-prev", "stream": "claude:fx1", "data": { "turn": 1, "step": 1 } } }
+    ] },
+    { "kind": "append", "entries": [
+      { "type": "transient", "event": { "type": "assistant/live-chunk", "seq": 5, "time": 1795654806000, "data": { "attemptId": "msg_b", "turn": 1, "step": 2, "chunk": { "kind": "tool-use", "callId": "toolu_2", "name": "Edit" } } } }
+    ] },
+    { "kind": "settle-assistant", "attemptId": "msg_b", "entry": { "type": "event", "event": { "type": "assistant/message", "seq": 6, "time": 1795654806000, "id": "msg_b:assistant/message", "stream": "claude:fx1", "data": { "turn": 1, "step": 2, "messageId": "msg_b", "content": [{ "kind": "tool-use", "callId": "toolu_2", "name": "Edit" }], "stopReason": "tool_use" } } } },
+    { "kind": "append", "entries": [
+      { "type": "event", "event": { "type": "tool/call", "seq": 7, "time": 1795654806000, "id": "msg_b:tool/call:toolu_2", "stream": "claude:fx1", "data": { "turn": 1, "step": 2, "callId": "toolu_2", "name": "Edit", "input": { "file_path": "/repo/src/a.ts", "old_string": "let x: Foo", "new_string": "let x: Bar" } } } },
+      { "type": "event", "event": { "type": "tool/result", "seq": 8, "time": 1795654807000, "id": "r2:tool/result:toolu_2", "stream": "claude:fx1", "data": { "turn": 1, "step": 2, "callId": "toolu_2", "isError": false, "content": [{ "kind": "text", "text": "The file /repo/src/a.ts has been updated." }] } } }
+    ] },
+    { "kind": "settle-assistant", "attemptId": "msg_c", "entry": { "type": "event", "event": { "type": "assistant/message", "seq": 9, "time": 1795654808000, "id": "msg_c:assistant/message", "stream": "claude:fx1", "data": { "turn": 1, "step": 3, "messageId": "msg_c", "content": [{ "kind": "text", "text": "Fixed: `Foo` was renamed to `Bar`." }], "stopReason": "end_turn" } } } },
+    { "kind": "append", "entries": [
+      { "type": "event", "event": { "type": "turn/end", "seq": 10, "time": 1795654809000, "id": "d1:turn/end", "stream": "claude:fx1", "data": { "turn": 1, "reason": "completed", "durationMs": 8000 } } },
+      { "type": "event", "event": { "type": "session/title", "seq": 11, "time": 1795654809000, "id": "t1", "stream": "claude:fx1", "ignorable": true, "data": { "title": "Fix the build" } } },
+      { "type": "event", "event": { "type": "command/run", "seq": 12, "time": 1795654810000, "id": "b1:command", "stream": "claude:fx1", "data": { "kind": "bash", "messageId": "b1", "content": [{ "kind": "text", "text": "<bash-input>git diff --stat</bash-input>" }] } } },
+      { "type": "event", "event": { "type": "command/done", "seq": 13, "time": 1795654811000, "id": "b2:command", "stream": "claude:fx1", "data": { "kind": "bash", "messageId": "b2", "content": [{ "kind": "text", "text": "<bash-stdout> src/a.ts | 2 +-</bash-stdout><bash-stderr></bash-stderr>" }] } } }
+    ] },
+    { "kind": "append", "entries": [
+      { "type": "event", "event": { "type": "turn/start", "seq": 14, "time": 1795654812000, "id": "u2:turn/start", "stream": "claude:fx1", "data": { "turn": 2, "origin": "human" } } },
+      { "type": "event", "event": { "type": "user/message", "seq": 15, "time": 1795654812000, "id": "u2", "stream": "claude:fx1", "data": { "turn": 2, "messageId": "u2", "placement": "transcript", "origin": "human", "correlation": {}, "content": [{ "kind": "text", "text": "Now run the tests" }] } } }
+    ] },
+    { "kind": "settle-assistant", "attemptId": "msg_d", "entry": { "type": "event", "event": { "type": "assistant/message", "seq": 16, "time": 1795654813000, "id": "msg_d:assistant/message", "stream": "claude:fx1", "data": { "turn": 2, "step": 1, "messageId": "msg_d", "content": [{ "kind": "text", "text": "Running them now." }] } } } },
+    { "kind": "append", "entries": [
+      { "type": "event", "event": { "type": "turn/end", "seq": 17, "time": 1795654814000, "id": "i1:turn/end", "stream": "claude:fx1", "data": { "turn": 2, "reason": "interrupted" } } },
+      { "type": "event", "event": { "type": "compaction/end", "seq": 18, "time": 1795654815000, "id": "k1:compaction/end", "stream": "claude:fx1", "data": { "trigger": "manual", "preTokens": 4100, "postTokens": 900 } } },
+      { "type": "event", "event": { "type": "compaction/summary", "seq": 19, "time": 1795654815000, "id": "k2:compaction/summary", "stream": "claude:fx1", "data": { "turn": 2, "messageId": "k2", "content": [{ "kind": "text", "text": "The build was fixed; tests not run yet." }] } } }
+    ] }
+  ],
+  "turns": [
+    { "role": "user", "ts": "2026-11-26T01:00:01.000Z", "parts": [{ "kind": "text", "text": "Why does the build fail?" }] },
+    { "role": "assistant", "ts": "2026-11-26T01:00:02.000Z", "end_ts": "2026-11-26T01:00:09.000Z", "parts": [
+      { "kind": "thinking", "text": "The error says a type is missing." },
+      { "kind": "text", "text": "Let me check the compiler output.", "phase": "commentary" },
+      { "kind": "tool", "name": "Bash", "summary": "Typecheck the workspace", "input": "{\n  \"command\": \"pnpm -r typecheck\",\n  \"description\": \"Typecheck the workspace\"\n}", "output": "src/a.ts(3,1): error TS2304: Cannot find name 'Foo'.", "call_id": "toolu_1", "state": "error", "error": true },
+      { "kind": "tool", "name": "Edit", "summary": "/repo/src/a.ts", "input": "{\n  \"file_path\": \"/repo/src/a.ts\",\n  \"old_string\": \"let x: Foo\",\n  \"new_string\": \"let x: Bar\"\n}", "output": "The file /repo/src/a.ts has been updated.", "call_id": "toolu_2", "state": "ok", "edits": [{ "path": "/repo/src/a.ts", "before": "let x: Foo", "after": "let x: Bar" }] },
+      { "kind": "text", "text": "Fixed: `Foo` was renamed to `Bar`.", "phase": "final_answer" }
+    ] },
+    { "role": "user", "ts": "2026-11-26T01:00:10.000Z", "parts": [{ "kind": "shell", "command": "git diff --stat", "stdout": " src/a.ts | 2 +-", "stderr": "" }] },
+    { "role": "user", "ts": "2026-11-26T01:00:12.000Z", "parts": [{ "kind": "text", "text": "Now run the tests" }] },
+    { "role": "assistant", "ts": "2026-11-26T01:00:13.000Z", "end_ts": "2026-11-26T01:00:14.000Z", "parts": [{ "kind": "text", "text": "Running them now.", "phase": "commentary" }] },
+    { "role": "user", "ts": "2026-11-26T01:00:14.000Z", "parts": [{ "kind": "notice", "text": "Stopped", "source": "stopped" }] },
+    { "role": "user", "ts": "2026-11-26T01:00:15.000Z", "parts": [{ "kind": "compact", "text": "The build was fixed; tests not run yet.", "tokens_before": 4100, "tokens_after": 900 }] }
+  ],
+  "metadata": { "model": "claude-fixture-1", "reasoning_effort": null, "context": { "used": 3212, "window": null } },
+  "title": "Fix the build"
+}

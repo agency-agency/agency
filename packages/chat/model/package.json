@@ -12,7 +12,12 @@
     "./reader": "./src/reader.ts",
     "./hc-port": "./src/hc-port.ts",
     "./journal-contract": "./src/journal-contract.ts",
-    "./decoder-base": "./src/decoder-base.ts"
+    "./decoder-base": "./src/decoder-base.ts",
+    "./project": "./src/project.ts",
+    "./projector": "./src/projector.ts",
+    "./paging": "./src/paging.ts",
+    "./records": "./src/records.ts",
+    "./tool-summary": "./src/tool-summary.ts"
   },
   "scripts": {
     "test": "vitest run",

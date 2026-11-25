@@ -1,0 +1,53 @@
+{
+  "note": "Synthetic, hand-written (C1). A dsh-shaped session (messages settle without live rows): settings, a prompt that is only an hc note, an approval, a retry warning, a hook notice that draws nothing, a subagent link, a plan update that draws nothing, a compaction whose summary comes before its end, and a turn that fails on an api error.",
+  "changes": [
+    { "kind": "append", "entries": [
+      { "type": "event", "event": { "type": "settings/change", "seq": 0, "time": 1795654801000, "id": "s0", "stream": "dsh:fx2", "ignorable": true, "data": { "key": "model/selection", "value": { "model": "dsh-fixture", "reasoningEffort": "high" } } } },
+      { "type": "event", "event": { "type": "settings/change", "seq": 1, "time": 1795654801000, "id": "s1", "stream": "dsh:fx2", "ignorable": true, "data": { "key": "permission/preset", "value": { "preset": "auto" } } } },
+      { "type": "event", "event": { "type": "turn/start", "seq": 2, "time": 1795654802000, "id": "t1", "stream": "dsh:fx2", "data": { "turn": 1, "origin": "unknown" } } },
+      { "type": "event", "event": { "type": "user/message", "seq": 3, "time": 1795654802000, "id": "m1", "stream": "dsh:fx2", "data": { "turn": 1, "messageId": "m1", "placement": "transcript", "origin": "human", "correlation": {}, "content": [{ "kind": "text", "text": "<hc from=\"t45 lead\" reach=\"hc send t45 when done\">\nReview the parser change.\n</hc>" }] } } }
+    ] },
+    { "kind": "settle-assistant", "attemptId": "a1", "entry": { "type": "event", "event": { "type": "assistant/message", "seq": 4, "time": 1795654803000, "id": "a1", "stream": "dsh:fx2", "data": { "turn": 1, "step": 1, "messageId": "a1", "content": [{ "kind": "reasoning", "text": "", "redacted": true }, { "kind": "text", "text": "Reading it." }, { "kind": "tool-use", "callId": "call_1", "name": "read" }] } } } },
+    { "kind": "append", "entries": [
+      { "type": "event", "event": { "type": "tool/call", "seq": 5, "time": 1795654803000, "id": "c1", "stream": "dsh:fx2", "data": { "turn": 1, "step": 1, "callId": "call_1", "name": "read", "input": { "path": "src/parser.ts" } } } },
+      { "type": "event", "event": { "type": "approval/asked", "seq": 6, "time": 1795654804000, "id": "p1", "stream": "dsh:fx2", "data": { "turn": 1, "approvalId": "ap1", "callId": "call_1", "toolName": "read" } } },
+      { "type": "event", "event": { "type": "approval/decided", "seq": 7, "time": 1795654805000, "id": "p2", "stream": "dsh:fx2", "data": { "turn": 1, "approvalId": "ap1", "outcome": "allow" } } },
+      { "type": "event", "event": { "type": "tool/result", "seq": 8, "time": 1795654806000, "id": "r1", "stream": "dsh:fx2", "data": { "turn": 1, "step": 1, "callId": "call_1", "isError": false, "content": [{ "kind": "text", "text": "export function parse() {}" }] } } },
+      { "type": "event", "event": { "type": "notice", "seq": 9, "time": 1795654807000, "id": "n1", "stream": "dsh:fx2", "ignorable": true, "data": { "kind": "llm/retry", "level": "warning" } } },
+      { "type": "event", "event": { "type": "notice", "seq": 10, "time": 1795654808000, "id": "n2", "stream": "dsh:fx2", "ignorable": true, "data": { "kind": "hook/invoked" } } },
+      { "type": "event", "event": { "type": "tool/call", "seq": 11, "time": 1795654809000, "id": "c2", "stream": "dsh:fx2", "data": { "turn": 1, "step": 2, "callId": "call_2", "name": "spawn_agent", "input": { "prompt": "Check the tests", "description": "Test review" } } } },
+      { "type": "event", "event": { "type": "subagent/link", "seq": 12, "time": 1795654809000, "id": "l1", "stream": "dsh:fx2", "data": { "turn": 1, "callId": "call_2", "kind": "agent", "agentId": "child7", "child": "dsh:child7" } } },
+      { "type": "event", "event": { "type": "tool/result", "seq": 13, "time": 1795654810000, "id": "r2", "stream": "dsh:fx2", "data": { "turn": 1, "step": 2, "callId": "call_2", "isError": false, "content": [{ "kind": "text", "text": "tests pass" }] } } },
+      { "type": "event", "event": { "type": "plan/update", "seq": 14, "time": 1795654811000, "id": "pl1", "stream": "dsh:fx2", "data": { "turn": 1, "items": [{ "text": "review", "status": "done" }] } } }
+    ] },
+    { "kind": "settle-assistant", "attemptId": "a2", "entry": { "type": "event", "event": { "type": "assistant/message", "seq": 15, "time": 1795654812000, "id": "a2", "stream": "dsh:fx2", "data": { "turn": 1, "step": 3, "messageId": "a2", "content": [{ "kind": "text", "text": "The change looks right." }] } } } },
+    { "kind": "append", "entries": [
+      { "type": "event", "event": { "type": "turn/end", "seq": 16, "time": 1795654813000, "id": "e1", "stream": "dsh:fx2", "data": { "turn": 1, "reason": "completed" } } },
+      { "type": "event", "event": { "type": "compaction/start", "seq": 17, "time": 1795654814000, "id": "k0", "stream": "dsh:fx2", "data": { "turn": 1, "compactionId": "k" } } },
+      { "type": "event", "event": { "type": "compaction/summary", "seq": 18, "time": 1795654815000, "id": "k1", "stream": "dsh:fx2", "data": { "turn": 1, "messageId": "k", "content": [{ "kind": "text", "text": "Reviewed the parser." }] } } },
+      { "type": "event", "event": { "type": "compaction/end", "seq": 19, "time": 1795654815000, "id": "k2", "stream": "dsh:fx2", "data": { "compactionId": "k", "preTokens": 50000, "postTokens": 4000 } } },
+      { "type": "event", "event": { "type": "turn/start", "seq": 20, "time": 1795654816000, "id": "t2", "stream": "dsh:fx2", "data": { "turn": 2, "origin": "unknown" } } },
+      { "type": "event", "event": { "type": "user/message", "seq": 21, "time": 1795654816000, "id": "m2", "stream": "dsh:fx2", "data": { "turn": 2, "messageId": "m2", "placement": "transcript", "origin": "human", "correlation": {}, "content": [{ "kind": "text", "text": "And the docs?" }] } } },
+      { "type": "event", "event": { "type": "assistant/attempt", "seq": 22, "time": 1795654817000, "id": "x1", "stream": "dsh:fx2", "data": { "turn": 2, "step": 1, "outcome": "api-error", "detail": "rate limited" } } },
+      { "type": "event", "event": { "type": "turn/end", "seq": 23, "time": 1795654818000, "id": "e2", "stream": "dsh:fx2", "data": { "turn": 2, "reason": "error", "detail": "rate limited" } } }
+    ] }
+  ],
+  "turns": [
+    { "role": "user", "ts": "2026-11-26T01:00:02.000Z", "parts": [{ "kind": "notice", "text": "Review the parser change.", "source": "peer:t45 lead" }] },
+    { "role": "assistant", "ts": "2026-11-26T01:00:03.000Z", "end_ts": "2026-11-26T01:00:13.000Z", "parts": [
+      { "kind": "thinking", "text": "" },
+      { "kind": "text", "text": "Reading it.", "phase": "commentary" },
+      { "kind": "tool", "name": "read", "summary": "src/parser.ts", "input": "{\n  \"path\": \"src/parser.ts\"\n}", "output": "export function parse() {}", "call_id": "call_1", "state": "ok" },
+      { "kind": "notice", "text": "Approval asked: read", "source": "approval" },
+      { "kind": "notice", "text": "Approval: allow", "source": "approval" },
+      { "kind": "notice", "text": "Retrying the model request", "source": "llm/retry" },
+      { "kind": "tool", "name": "spawn_agent", "summary": "Test review · subagent child7", "input": "{\n  \"prompt\": \"Check the tests\",\n  \"description\": \"Test review\"\n}", "output": "tests pass", "call_id": "call_2", "state": "ok" },
+      { "kind": "text", "text": "The change looks right.", "phase": "final_answer" }
+    ] },
+    { "role": "user", "ts": "2026-11-26T01:00:15.000Z", "parts": [{ "kind": "compact", "text": "Reviewed the parser.", "tokens_before": 50000, "tokens_after": 4000 }] },
+    { "role": "user", "ts": "2026-11-26T01:00:16.000Z", "parts": [{ "kind": "text", "text": "And the docs?" }] },
+    { "role": "assistant", "ts": "2026-11-26T01:00:17.000Z", "end_ts": "2026-11-26T01:00:18.000Z", "parts": [{ "kind": "text", "text": "Error: rate limited", "failed": true }] }
+  ],
+  "metadata": { "model": "dsh-fixture", "reasoning_effort": "high" },
+  "title": null
+}
