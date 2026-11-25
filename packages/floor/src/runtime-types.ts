@@ -8,6 +8,7 @@ import type { Outbox } from './app/outbox.ts'
 import type { Passes } from './app/passes.ts'
 import type { Prompts } from './app/prompts.ts'
 import type { Settings } from './app/settings.ts'
+import type { ToolListing, ToolResult } from './app/tools/host.ts'
 import type { Tool } from './app/tools/tool.ts'
 import type { LinkTarget } from './app/views/records.ts'
 import type { ExecutorPort } from './executor/port.ts'
@@ -75,10 +76,14 @@ export type CallerIdentity =
   | { role: 'brain'; worker: string }
   | { role: 'worker'; worker: string; ticket: string; assignment: string }
 
-/** The tool sets the floor offers over MCP and the control socket's `tools.*` methods (F13 builds them). */
+/** The tool sets the floor offers over MCP and the control socket's `tools.*` methods (`app/tools/host.ts` builds them). */
 export interface FloorTools {
   /** The tools of `caller`'s role: the brain set, the worker set bound to that worker's Ticket, or none. */
   toolsFor(caller: CallerIdentity): Tool[]
+  /** `tools.list`: the caller's tools with the JSON Schema of each input, and why there are none when there are none. */
+  list(caller: CallerIdentity): ToolListing
+  /** `tools.call`: one of the caller's tools, its arguments checked by its schema; a refusal is a result with `isError`. */
+  call(caller: CallerIdentity, name: string, args: unknown, signal: AbortSignal): Promise<ToolResult>
 }
 
 /**

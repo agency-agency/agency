@@ -293,6 +293,9 @@ importers:
       '@factory-floor/hc':
         specifier: workspace:*
         version: link:../hc
+      '@factory-floor/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@factory-floor/store':
         specifier: workspace:*
         version: link:../store
@@ -374,6 +377,16 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.4.3
+    devDependencies:
+      '@factory-floor/core':
+        specifier: workspace:*
+        version: link:../core
+      '@factory-floor/floor':
+        specifier: workspace:*
+        version: link:../floor
+      '@factory-floor/store':
+        specifier: workspace:*
+        version: link:../store
 
   packages/service: {}
 

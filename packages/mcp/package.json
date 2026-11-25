@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./config": "./src/config.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
@@ -15,5 +16,10 @@
     "@factory-floor/control": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:",
     "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@factory-floor/core": "workspace:*",
+    "@factory-floor/floor": "workspace:*",
+    "@factory-floor/store": "workspace:*"
   }
 }
