@@ -21,6 +21,7 @@
     "@deepseek-ai/cordis": "catalog:"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "catalog:"
+    "@deepseek-ai/cordis": "catalog:",
+    "@factory-floor/testkit": "workspace:*"
   }
 }
