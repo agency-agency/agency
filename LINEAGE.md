@@ -325,3 +325,4 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/chat/approvals/fixtures/claude-hook-events-2.1.330.jsonl` | `devswha/ovis` | `741a7f1d` | `server/fixtures/claude-hook-events-2.1.330.jsonl` | verbatim | C5: recorded by Ovis on Claude Code 2.1.330 |
 | `packages/chat/approvals/fixtures/claude-permission-mode-hooks-2.1.330.jsonl` | `devswha/ovis` | `741a7f1d` | `server/fixtures/claude-permission-mode-hooks-2.1.330.jsonl` | verbatim | C5: recorded by Ovis on Claude Code 2.1.330 |
 | `packages/chat/approvals/fixtures/claude-result-hooks-2.1.330.jsonl` | `devswha/ovis` | `741a7f1d` | `server/fixtures/claude-result-hooks-2.1.330.jsonl` | verbatim | C5: recorded by Ovis on Claude Code 2.1.330 |
+| `packages/floor/src/closure.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/domain/hot-potato-enforcer.ts` | concept | closure reasons re-expressed as `<reason>[:<target>]`, no code copied (Z2) |
