@@ -313,3 +313,5 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tsconfig.json` | dropped | workspace files are F0's |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tsdown.config.ts` | dropped | no bundling |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `vitest.config.ts` | dropped | workspace files are F0's |
+| `packages/floor/src/conwip.ts` | `agency-agency/substrate` | `6e6a722` | `packages/planning/src/heuristics/conwip.ts` | port | effect `Option` to `undefined`; axes floor, recipe, namespace; `heldBy` text (Z1) |
+| `packages/floor/test/conwip.spec.ts` | `agency-agency/substrate` | `6e6a722` | `packages/planning/test/conwip.test.ts` | port | plain vitest cases, no effect or fast-check (Z1) |
