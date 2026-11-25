@@ -1,0 +1,23 @@
+{
+  "name": "@factory-floor/chat-reader-agy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Decodes Antigravity (agy) step transcripts into the agent journal contract.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-model": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
