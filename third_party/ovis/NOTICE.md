@@ -20,6 +20,14 @@ Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/li
 | `packages/chat/model/src/protocol.ts` | `shared/protocol.ts` | near-verbatim | C0 | `ConversationTurn`, `SkillActivity`, `ConversationPart` (without the OmO-only kinds `task_result` and `goal_wait`), `PaneContext`, `ConversationMetadata`, `ConversationResponse` (its `source` also takes a factory-floor reader's own name) |
 | `packages/chat/send/src/text.ts` | `server/core/composer.ts` (and `withoutTrailingBreaks` from `shared/launch-rules.ts`) | port | C6 | `closeMention`, `closeBackslash` (claude and pi), `TYPED_LINE_MAX` 200, the typed submit limit 32768, and `pendingText`'s checks as `prepareText` (trailing breaks, CRLF, at most 20000 characters, no control bytes) |
 | `packages/chat/send/src/queue.ts` | `docs/agent-commands.md` "The three contracts" | concept | C6 | the rules only: never retry an uncertain send, nothing typed after a disconnect, an outcome only on evidence tied to that send; the code is new |
+| `packages/chat/approvals/bin/approval-relay.mjs` | `server/approvals/relay.ts` | port | C5 | the relay and the wire (seal, unseal, keyDigest, nonces, relayOptions, preloaded, relay), as plain Node ESM |
+| `packages/chat/approvals/src/hub.ts` | `server/approvals/hub.ts` | port | C5 | ApprovalHub (launchArgs, hold, held, settle, shown, forget, stop; plus release), showable, heldBody, the limits |
+| `packages/chat/approvals/src/claude.ts` | `server/approvals/claude.ts` | near-verbatim | C5 | claudeApprovals (launchArgs, toCard, turn, command, mode, toAnswer), CLAUDE_HOOK_MIN_VERSION, the matcher |
+| `packages/chat/approvals/src/settings-file.ts` | `server/claude-settings-file.ts` | near-verbatim | C5 | settingsFile with its folder and entry identity checks |
+| `packages/chat/approvals/src/version.ts` | `shared/agent-catalog.ts` | near-verbatim | C5 | parseVersion, meetsMinVersion |
+| `packages/chat/approvals/test/hub.spec.ts` | `server/approvals/hub.test.ts` | port | C5 | the hub's channel cases |
+| `packages/chat/approvals/test/claude.spec.ts` | `server/approvals/claude.test.ts` | port | C5 | the Claude adapter and relay cases that need no screen |
+| `packages/chat/approvals/fixtures/*.jsonl` | `server/fixtures/claude-{hook-events,permission-mode-hooks,result-hooks}-2.1.330.jsonl` | verbatim | C5 | Ovis's recorded hook events |
 
 Later work packages append their rows to this table (C1 records and tool summaries, C4 status and alert policy,
 C5 approvals, C6 send, and the ported Ovis spec suites of the fan-out).

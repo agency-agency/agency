@@ -1,0 +1,24 @@
+{
+  "name": "@factory-floor/chat-approvals",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The approval hub, its zero-dependency hook relay and Claude Code's private per-launch --settings PermissionRequest hook, so a worker's permission dialog can be answered from a chat card.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./relay": "./bin/approval-relay.mjs"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-model": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
