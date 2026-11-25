@@ -1,0 +1,83 @@
+/**
+ * The `orchestrator` plugin (`src/index.ts`) on a bare Cordis Context with the `store` plugin, the timer and a stand-in
+ * `hc` service: it reads floor.jsonc into the Machine, provides the composition as `ctx.orchestrator`, stops it with its
+ * fiber, stays inert with `engine: false`, and exits 1 on a broken or missing host config.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import Timer from '@deepseek-ai/cordis-plugin-timer'
+import * as store from '@factory-floor/store/plugin'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as orchestrator from '../src/index.ts'
+import { FloorComposition } from '../src/app/composition.ts'
+
+const CONFIG = `{
+  // The owner's requests come through the direct Source.
+  "owner": { "id": "tom", "name": "Tom" },
+  "recipes": { "fake": { "harness": "shell", "argv": ["fake-worker", "{briefFile}"], "use_when": "tests", "caveat": "" } },
+  "defaultRecipe": "fake",
+  "cwd": "/tmp",
+  "executor": { "watchSeconds": 30 },
+}`
+
+let directory: string
+beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'floor-plugin-')) })
+afterEach(() => { vi.restoreAllMocks(); rmSync(directory, { recursive: true, force: true }) })
+
+/** A Context with the timer, the store on a temp state directory and an `hc` service that follows no core; `close` lets the store go. */
+async function base(): Promise<{ ctx: Context; close: () => Promise<void> }> {
+  const ctx = new Context()
+  await ctx.plugin(Timer)
+  const opened = ctx.plugin(store, { stateDir: join(directory, 'state'), lockWaitMs: 0 })
+  await opened
+  await ctx.plugin({ name: 'hc-stand-in', apply: (child: Context) => { child.provide('hc', { state: { core: null }, terminal: () => undefined }) } })
+  return { ctx, close: async () => { await opened.dispose() } }
+}
+const configAt = (text: string) => { const path = join(directory, 'floor.jsonc'); writeFileSync(path, text); return path }
+
+it('provides the floor as ctx.orchestrator with the Machine from floor.jsonc, and stops it with its fiber', async () => {
+  const { ctx, close } = await base()
+  const fiber = ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine: true, passSeconds: 2 })
+  await fiber
+  const floor = ctx.get('orchestrator')
+  expect(floor).toBeInstanceOf(FloorComposition)
+  expect(floor!.machine).toMatchObject({ stateDir: join(directory, 'state'), owner: { id: 'tom', name: 'Tom' }, defaultRecipe: 'fake', cwd: '/tmp' })
+  expect(floor!.machine.recipes.fake).toEqual({ harness: 'shell', argv: ['fake-worker', '{briefFile}'], env: {}, passEnv: [], reportsStatus: false,
+    use_when: 'tests', caveat: '' })
+  expect(floor!.masterId).toMatch(/^floor-[0-9a-f]{12}$/)
+  expect(floor!.health.runtime?.state).toBe('ready')
+  // Until the hc executor is wired, launches wait and the worker health says so.
+  expect(floor!.health.worker).toMatchObject({ state: 'paused' })
+  await fiber.dispose()
+  expect(floor!.closing()).toBe(true)
+  expect(ctx.get('orchestrator')).toBeUndefined()
+  await close()
+})
+
+it('stays inert with engine false: no composition and no orchestrator service', async () => {
+  const { ctx, close } = await base()
+  const fiber = ctx.plugin(orchestrator, { configPath: join(directory, 'missing.jsonc'), engine: false, passSeconds: 2 })
+  await fiber
+  expect(ctx.get('orchestrator')).toBeUndefined()
+  await fiber.dispose()
+  await close()
+})
+
+it('logs start_failed and exits 1 on a broken or missing floor.jsonc', async () => {
+  const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+  for (const [path, message] of [
+    [configAt('{ "owner": { "id": "tom" }, "recipes": {}, "defaultRecipe": "fake" }'), 'recipes: At least one recipe'],
+    [join(directory, 'missing.jsonc'), 'No floor config at'],
+  ] as const) {
+    const { ctx, close } = await base()
+    const logged: unknown[][] = []
+    ctx.logger.exporter({ export: entry => { if (entry.type === 'error') logged.push(entry.args) } })
+    await ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2 })
+    expect(logged).toEqual([['start_failed: %s', expect.stringContaining(message)]])
+    expect(ctx.get('orchestrator')).toBeUndefined()
+    await close()
+  }
+  expect(exit.mock.calls).toEqual([[1], [1]])
+})

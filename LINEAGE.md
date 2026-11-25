@@ -158,7 +158,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `skills/dsh-superagent-github/SKILL.md` | dropped | no bundled Source skills |
 | `packages/floor/src/admission.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/admission.ts` | near-verbatim | imports re-pointed (F5) |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/api.ts` | pending | F16: the floor HTTP API types; `THREAD_FILTERS` already in `app/views/threads.ts` |
-| `packages/floor/src/app/assessor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/assessment.ts` | pending | F8: the brain-side assessor; `WorktreeNameSchema` already in `executor/brief.ts` |
+| `packages/floor/src/app/assessor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/assessment.ts` | port | `QueueAssessor`: candidates go out by a durable `assessment` effect that waits (`Later`) while no brain takes them; `decideFromPerson`; the run-node rule refused; no dsh Agent or images (F8) |
 | `packages/floor/src/app/cards.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/cards.ts` | near-verbatim | no PR number on a ticket card; helpers from `executor/brief.ts` (F5) |
 | `packages/floor/src/app/context.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/context.ts` | port | the prompt builders only: no Source skills, CLI notes or DSH transcript projection (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/delivery.ts` | dropped | DSH Session delivery; the brain inbox is `app/brain-inbox.ts` |
@@ -173,7 +173,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/app/retry-health.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/retry-health.ts` | verbatim | (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/role-models.ts` | dropped | no per-role models; a recipe routes (F9) |
 | `packages/floor/src/runtime-types.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/runtime.ts` | port | the public surface as `FloorRuntime` and its parts' interfaces; no Sessions, setup or deployment (F5) |
-| `packages/floor/src/app/composition.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/runtime.ts` | pending | F8: the composition implements `FloorRuntime` |
+| `packages/floor/src/app/composition.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/runtime.ts` | port | `FloorComposition` implements `FloorRuntime` in the donor's wiring order; an `event` row per domain event, the daily `event-prune`, the executor as a factory, `runtime.workers` from bindings; no Sessions, setup or deployment (F8) |
 | `packages/floor/src/app/brain-inbox.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/sessions.ts` | port | renamed: only `relay`, `notify`, `delivery`, over `Effects`; the rest of Sessions dropped (F5) |
 | `packages/floor/src/app/settings-history.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/settings-history.ts` | near-verbatim | no role-model or blocked-command change codes (F5) |
 | `packages/floor/src/app/settings.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/settings.ts` | port | no role-model check, setup restart, account guard or command shims; `BrainInbox` for Sessions (F5) |
@@ -195,7 +195,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/executor/usage.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | port | `usageValue`, `addUsage`; `TokenUsage` is the Store's (F5) |
 | `packages/floor/src/executor/hc-executor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | pending | F9: the hc executor, with dshd.ts as its skeleton |
 | `packages/floor/src/executor/port.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/port.ts` | port | explicit `ExecutorPort` interface (F5) |
-| `packages/floor/src/index.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/index.ts` | pending | F8: the floor plugin entry |
+| `packages/floor/src/index.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/index.ts` | port | the `orchestrator` Cordis plugin: floor.jsonc into the Machine, start or exit 1, `floor/worker-launch` waterfall and worker events declared (F8) |
 | `packages/floor/src/infra/commands.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/commands.ts` | port | `run`, `git`, `CliError`, `commandError`, `Tally`, `validItems` only; no `gh`/`lark-cli`/`Deployment` (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/environment.ts` | dropped | code-host credential helper and worker git config |
 | `packages/floor/src/limits.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/limits.ts` | verbatim | (F5) |
@@ -226,7 +226,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/sources/workflow-trigger.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-trigger.ts` | near-verbatim | `routeRecipe`; labels `floor.run`, `floor.node` (F5) |
 | `packages/floor/src/sources/workflow.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow.ts` | port | Config `recipe`; nodes admitted by their run, not an Eval; failure relay to the brain; plugin `source-workflow` (F10) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/admission-context.spec.ts` | dropped | its cases read Feishu and GitHub threads; the module is lifted verbatim |
-| `packages/floor/test/composition.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/assessment.spec.ts` | pending | F8: the assessor |
+| `packages/floor/test/composition-assessor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/assessment.spec.ts` | port | the donor's source-agnostic cases on the composition with a test Source kind; repository-file reads dropped (F8) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/background.spec.ts` | dropped | DSH background jobs |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/bundle-patch.spec.ts` | dropped | DSH bundle patch |
 | `packages/floor/test/lifted/cache.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cache.spec.ts` | pending | Z8 |
@@ -292,8 +292,8 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/test/lifted/registry.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/registry.spec.ts` | pending | Z7 |
 | `packages/floor/test/lifted/retry-health.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/retry-health.spec.ts` | pending | Z8 |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/role-models.spec.ts` | dropped | no role models |
-| `packages/floor/test/composition.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime-concurrency.spec.ts` | pending | F8 |
-| `packages/floor/test/composition.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime.spec.ts` | pending | F8: composition specs on the F5 fixture |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime-concurrency.spec.ts` | dropped | dsh worker Sessions, their background jobs and subagents; the hc executor's specs (F9) cover launch slots and the floor's own concurrency (F8) |
+| `packages/floor/test/composition.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime.spec.ts` | port | the runtime cases that hold without dsh Sessions, on the F5 fixture and a stand-in executor (F8) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/scheduled-e2e.spec.ts` | dropped | DSH runtime end to end; the floor's e2e is F17's |
 | `packages/floor/test/sources/scheduled-source.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/scheduled-source.spec.ts` | pending | Z13 |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/service-script.spec.ts` | dropped | the service script |

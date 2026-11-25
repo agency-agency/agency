@@ -1,9 +1,11 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/runtime.ts
-// Changed: only the public surface, as interfaces (F8 `composition.ts` implements it): no Sessions, setup, deployment or DSH context; adds workers, tools and the worker-launch shape.
+// Changed: only the public surface, as interfaces (F8 `composition.ts` implements it): no Sessions, setup, deployment or DSH context; adds workers, tools, the assessor, needs-me and the worker-launch shape.
 import type { Engine, Policy, ReceiveResult, Ticket, Trigger } from '@factory-floor/core'
 import type { Effects, Store } from '@factory-floor/store'
+import type { QueueAssessor } from './app/assessor.ts'
 import type { BrainInbox } from './app/brain-inbox.ts'
 import type { Variable } from './app/execution-environment.ts'
+import type { NeedsMeItem } from './app/needs-me.ts'
 import type { Outbox } from './app/outbox.ts'
 import type { Passes } from './app/passes.ts'
 import type { Prompts } from './app/prompts.ts'
@@ -47,7 +49,8 @@ export interface WorkerView {
 
 /** The floor's workers, by binding: the hc bindings of Assignments and the standing worker bindings. */
 export interface Workers {
-  list(): WorkerView[]
+  /** The workers with a terminal (launching or running), and with `all` the ended ones too. */
+  list(options?: { all?: boolean }): WorkerView[]
   /** A worker by its name or its hc terminal id. */
   get(nameOrAddress: string): WorkerView | undefined
 }
@@ -106,6 +109,8 @@ export interface FloorRuntime extends SourceHost {
   readonly outbox: Outbox
   readonly engine: Engine
   readonly executor: ExecutorPort
+  /** The Assessor: candidates wait for the brain; a person decides with `decideFromPerson`. */
+  readonly assessor: QueueAssessor
   readonly passes: Passes
   /** The brain's durable inbox: relays and notices. */
   readonly brain: BrainInbox
@@ -123,6 +128,10 @@ export interface FloorRuntime extends SourceHost {
   paused(): boolean
   /** Whether the floor is stopping. */
   closing(): boolean
+  /** Everything that needs the person now: the one `needs-me` predicate over open Tickets and recent `would_accept` Decisions. */
+  needsMe(): NeedsMeItem[]
+  /** Runs `work` (a brain tool's Engine command) without telling the brain of the events it causes. */
+  quietly<T>(work: () => T): T
   /** Hands a Trigger to the Engine and schedules the pass that assesses it. */
   receive(trigger: Trigger): ReceiveResult
   /** Runs a pass now. */
