@@ -1,0 +1,261 @@
+// Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/workflow/workflow/src/index.ts
+// Changed: the abstract WorkflowEngine made concrete over a pluggable WorkflowProvider (one per context); emitWorkflowEvent and the listener-error rendering kept.
+import { randomUUID } from 'node:crypto'
+import { Context, Service } from '@deepseek-ai/cordis'
+import type {
+  WorkflowAgentEndInfo,
+  WorkflowAgentInfo,
+  WorkflowEmit,
+  WorkflowErrorCode,
+  WorkflowEventMap,
+  WorkflowEventName,
+  WorkflowProvider,
+  WorkflowResult,
+  WorkflowResultInfo,
+  WorkflowRun,
+  WorkflowRunInfo,
+  WorkflowStartRequest,
+  WorkflowStopReason,
+} from './types.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    workflowEngine: WorkflowEngine
+  }
+
+  interface Events {
+    'workflow/start'(info: WorkflowRunInfo): void
+    'workflow/phase'(info: WorkflowRunInfo, title: string): void
+    'workflow/log'(info: WorkflowRunInfo, message: string): void
+    'workflow/agent-start'(info: WorkflowRunInfo, agent: WorkflowAgentInfo): void
+    'workflow/agent-end'(info: WorkflowRunInfo, agentEnd: WorkflowAgentEndInfo): void
+    'workflow/end'(info: WorkflowRunInfo, resultInfo: WorkflowResultInfo): void
+  }
+}
+
+type ProviderResult = {
+  value: unknown
+  stopReason: WorkflowStopReason
+  error?: string
+  errorCode?: WorkflowErrorCode
+}
+
+function renderError(error: unknown): string {
+  if (error instanceof Error) return error.message
+  try {
+    return String(error)
+  } catch {
+    return '[unrenderable thrown value]'
+  }
+}
+
+function toResultInfo(result: WorkflowResult): WorkflowResultInfo {
+  return {
+    stopReason: result.stopReason,
+    ...(result.error !== undefined && { error: result.error }),
+    ...(result.errorCode !== undefined && { errorCode: result.errorCode }),
+    agentsStarted: result.agentsStarted,
+  }
+}
+
+class WorkflowEngine extends Service {
+  private provider: WorkflowProvider | undefined = undefined
+  private readonly openRuns = new Map<string, WorkflowRun>()
+
+  constructor(ctx: Context) {
+    super(ctx, 'workflowEngine')
+    ctx.effect(
+      () => () => {
+        for (const run of [...this.openRuns.values()]) {
+          run.cancel('workflowEngine disposed')
+        }
+      },
+      'workflowEngine open runs',
+    )
+  }
+
+  registerProvider(provider: WorkflowProvider, ownerCtx?: Context): () => void {
+    if (this.provider !== undefined) {
+      throw new Error(`workflowEngine: provider "${this.provider.name}" is already registered`)
+    }
+    const unregister = (): void => {
+      if (this.provider === provider) {
+        this.provider = undefined
+      }
+    }
+    if (ownerCtx) {
+      const disposeEffect = ownerCtx.effect(() => {
+        this.provider = provider
+        return unregister
+      }, 'workflowEngine.registerProvider')
+      return () => {
+        void disposeEffect()
+      }
+    }
+    this.provider = provider
+    return unregister
+  }
+
+  runs(): WorkflowRun[] {
+    return [...this.openRuns.values()]
+  }
+
+  start(request: WorkflowStartRequest): WorkflowRun {
+    const id = randomUUID()
+    const info: WorkflowRunInfo = { id, meta: request.meta }
+    let agentsStarted = 0
+    const activeAgents = new Map<number, WorkflowAgentInfo>()
+    let cancelRequested = false
+    let cancelReason: string | undefined
+    let settled = false
+    let providerHandle: ReturnType<WorkflowProvider['start']> | undefined
+
+    const removeAbortListener = (): void => {
+      if (request.signal) {
+        request.signal.removeEventListener('abort', onAbort)
+      }
+    }
+
+    const cancel = (reason?: string): void => {
+      if (settled || cancelRequested) return
+      cancelRequested = true
+      if (reason !== undefined) cancelReason = reason
+      providerHandle?.cancel(reason)
+    }
+
+    const onAbort = (): void => {
+      const reason = request.signal?.reason
+      cancel(reason === undefined ? 'aborted' : renderError(reason))
+    }
+
+    const finalize = (raw: ProviderResult): WorkflowResult => {
+      if (settled) {
+        return {
+          value: null,
+          stopReason: cancelRequested ? 'cancelled' : raw.stopReason,
+          agentsStarted,
+        }
+      }
+      settled = true
+      removeAbortListener()
+
+      const finalResult: WorkflowResult = cancelRequested
+        ? {
+            value: null,
+            stopReason: 'cancelled',
+            error: raw.error ?? cancelReason ?? 'Workflow cancelled',
+            errorCode: raw.errorCode ?? 'CANCELLED',
+            agentsStarted,
+          }
+        : {
+            value: raw.value,
+            stopReason: raw.stopReason,
+            ...(raw.error !== undefined && { error: raw.error }),
+            ...(raw.errorCode !== undefined && { errorCode: raw.errorCode }),
+            agentsStarted,
+          }
+
+      if (finalResult.stopReason !== 'completed') {
+        for (const agent of activeAgents.values()) {
+          const agentEnd: WorkflowAgentEndInfo = { ...agent, outcome: 'cancelled' }
+          this.emitWorkflowEvent('workflow/agent-end', info, agentEnd)
+        }
+        activeAgents.clear()
+      }
+
+      this.emitWorkflowEvent('workflow/end', info, toResultInfo(finalResult))
+      return finalResult
+    }
+
+    const dispose = (): void => {
+      this.openRuns.delete(id)
+    }
+
+    this.emitWorkflowEvent('workflow/start', info)
+
+    let result: Promise<WorkflowResult>
+    const provider = this.provider
+    if (provider === undefined) {
+      result = Promise.resolve().then(() =>
+        finalize({
+          value: null,
+          stopReason: 'error',
+          error: 'No workflow provider registered',
+          errorCode: 'NO_PROVIDER',
+        }),
+      )
+    } else {
+      const emit: WorkflowEmit = (name, ...args) => {
+        if (settled) return
+        if (name === 'workflow/start' || name === 'workflow/end') return
+        if (name === 'workflow/agent-start') {
+          const [, agent] = args as Parameters<WorkflowEventMap['workflow/agent-start']>
+          agentsStarted++
+          activeAgents.set(agent.seq, agent)
+        } else if (name === 'workflow/agent-end') {
+          const [, agentEnd] = args as Parameters<WorkflowEventMap['workflow/agent-end']>
+          activeAgents.delete(agentEnd.seq)
+        }
+        this.emitWorkflowEvent(name, ...args)
+      }
+
+      if (request.signal && !request.signal.aborted) {
+        request.signal.addEventListener('abort', onAbort, { once: true })
+      }
+
+      try {
+        providerHandle = provider.start({ ...request, id }, emit)
+        if (request.signal?.aborted) {
+          onAbort()
+        }
+        result = providerHandle.result.then(
+          (raw) => finalize(raw),
+          (error: unknown) =>
+            finalize({
+              value: null,
+              stopReason: cancelRequested ? 'cancelled' : 'error',
+              error: renderError(error),
+              errorCode: cancelRequested ? 'CANCELLED' : 'RUN_FAILED',
+            }),
+        )
+      } catch (error: unknown) {
+        result = Promise.resolve().then(() =>
+          finalize({
+            value: null,
+            stopReason: cancelRequested ? 'cancelled' : 'error',
+            error: renderError(error),
+            errorCode: cancelRequested ? 'CANCELLED' : 'RUN_FAILED',
+          }),
+        )
+      }
+    }
+
+    const run: WorkflowRun = {
+      id,
+      meta: request.meta,
+      result,
+      cancel,
+      dispose,
+    }
+    this.openRuns.set(id, run)
+    return run
+  }
+
+  private emitWorkflowEvent<K extends WorkflowEventName>(
+    name: K,
+    ...args: Parameters<WorkflowEventMap[K]>
+  ): void {
+    for (const callback of this.ctx.events.dispatch('emit', [name, ...args])) {
+      try {
+        const returned: unknown = (callback as (...payload: unknown[]) => unknown)(...args)
+        void Promise.resolve(returned).catch((error: unknown) => {
+          this.ctx.logger.warn(`workflow: ${name} listener rejected: ${renderError(error)}`)
+        })
+      } catch (error: unknown) {
+        this.ctx.logger.warn(`workflow: ${name} listener threw: ${renderError(error)}`)
+      }
+    }
+  }
+}
+
+export default WorkflowEngine

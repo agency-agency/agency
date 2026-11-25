@@ -1,0 +1,113 @@
+// Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/workflow/workflow/src/types.ts
+// Changed: merged runtime-types.ts, replaced DSH branded ids/SessionId/Agent with plain floor strings/terminal/assignment/parent, and added NO_PROVIDER, WorkflowEventMap, WorkflowEmit, and WorkflowProvider.
+
+export interface WorkflowPhase {
+  title: string
+  detail?: string
+}
+
+export interface WorkflowMeta {
+  name: string
+  description: string
+  whenToUse?: string
+  phases?: WorkflowPhase[]
+}
+
+export interface WorkflowStartRequest {
+  script: string
+  meta: WorkflowMeta
+  args?: unknown
+  recipe?: string
+  maxTotalAgents?: number
+  parent: {
+    ticket?: string
+    assignment?: string
+  }
+  signal?: AbortSignal
+}
+
+export type WorkflowStopReason = 'completed' | 'cancelled' | 'error'
+
+export type WorkflowErrorCode =
+  | 'SCRIPT_PARSE'
+  | 'META_INVALID'
+  | 'INVALID_ARGUMENT'
+  | 'UNSUPPORTED_OPTION'
+  | 'UNSUPPORTED_SCHEMA'
+  | 'AGENT_CAP'
+  | 'ITEM_CAP'
+  | 'AGENT_START'
+  | 'AGENT_RESULT'
+  | 'RESULT_UNSERIALIZABLE'
+  | 'CANCELLED'
+  | 'RUN_FAILED'
+  | 'NO_PROVIDER'
+
+export interface WorkflowResult {
+  value: unknown
+  stopReason: WorkflowStopReason
+  error?: string
+  errorCode?: WorkflowErrorCode
+  agentsStarted: number
+}
+
+export interface WorkflowRunInfo {
+  id: string
+  meta: WorkflowMeta
+}
+
+export interface WorkflowAgentInfo {
+  seq: number
+  label: string
+  phase?: string
+  terminal: string
+  assignment: string
+}
+
+export type WorkflowAgentOutcome = 'ok' | 'failed' | 'cancelled'
+
+export type WorkflowAgentEndInfo = WorkflowAgentInfo & {
+  outcome: WorkflowAgentOutcome
+}
+
+export type WorkflowResultInfo = Omit<WorkflowResult, 'value'>
+
+export interface WorkflowRun {
+  readonly id: string
+  readonly meta: WorkflowMeta
+  readonly result: Promise<WorkflowResult>
+  cancel(reason?: string): void
+  dispose(): void
+}
+
+export interface WorkflowEventMap {
+  'workflow/start'(info: WorkflowRunInfo): void
+  'workflow/phase'(info: WorkflowRunInfo, title: string): void
+  'workflow/log'(info: WorkflowRunInfo, message: string): void
+  'workflow/agent-start'(info: WorkflowRunInfo, agent: WorkflowAgentInfo): void
+  'workflow/agent-end'(info: WorkflowRunInfo, agentEnd: WorkflowAgentEndInfo): void
+  'workflow/end'(info: WorkflowRunInfo, resultInfo: WorkflowResultInfo): void
+}
+
+export type WorkflowEventName = keyof WorkflowEventMap
+
+export type WorkflowEmit = <K extends keyof WorkflowEventMap>(
+  name: K,
+  ...args: Parameters<WorkflowEventMap[K]>
+) => void
+
+export interface WorkflowProvider {
+  readonly name: string
+  start(
+    request: WorkflowStartRequest & { id: string },
+    emit: WorkflowEmit,
+  ): {
+    result: Promise<{
+      value: unknown
+      stopReason: WorkflowStopReason
+      error?: string
+      errorCode?: WorkflowErrorCode
+    }>
+    cancel(reason?: string): void
+  }
+}
