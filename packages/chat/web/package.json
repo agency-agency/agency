@@ -8,9 +8,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./fixture": "./src/dev/fixture-api.ts",
-    "./client-logic": "./src/client/index.ts"
+    "./client-logic": "./src/client/index.ts",
+    "./build": "./build.mjs"
   },
-  "bin": { "chat-web-dev": "./bin/chat-web-dev.mjs" },
+  "bin": {
+    "chat-web-dev": "./bin/chat-web-dev.mjs"
+  },
   "scripts": {
     "build": "node build.mjs",
     "test": "vitest run",
