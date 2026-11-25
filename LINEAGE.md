@@ -107,3 +107,5 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/store/test/effects.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/effects.spec.ts` | near-verbatim | imports (F1) |
 | `packages/store/test/async.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/async.ts` | near-verbatim | `deferred` only (F1) |
 | `-` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/migration.ts` | dropped | fresh database, no import or migrate (resolution 4) (F1) |
+| `packages/chat/send/src/text.ts` | `devswha/ovis` | `741a7f1d` | `server/core/composer.ts` | port | C6: closeMention and closeBackslash verbatim, the typed-line limits; pendingText ported to prepareText with withoutTrailingBreaks and the message control set of `shared/launch-rules.ts` |
+| `packages/chat/send/src/queue.ts` | `devswha/ovis` | `741a7f1d` | `docs/agent-commands.md` | concept | C6: the three send contracts (never retry an uncertain send, nothing typed after a disconnect, an outcome only on evidence tied to that send), restated over hc terminal.send; no code taken |

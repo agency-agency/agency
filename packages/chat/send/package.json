@@ -1,0 +1,23 @@
+{
+  "name": "@factory-floor/chat-send",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The chat's per-worker send queue over hc terminal.send: pending states, receipts tied to transcript evidence, and never a blind retry.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-model": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
