@@ -1,0 +1,238 @@
+{
+  "fixture": "b-pipeline",
+  "title": "3-stage pipeline over 3 items",
+  "generatedBy": "reference (@factory-floor/workflow)",
+  "runs": [
+    {
+      "status": "completed",
+      "result": {
+        "notes": [
+          {
+            "title": "[[polish-tides]] $.title e6d7084d",
+            "words": 130,
+            "final": false
+          },
+          {
+            "title": "[[polish-lichens]] $.title d7dbbb08",
+            "words": 269,
+            "final": false
+          },
+          {
+            "title": "[[polish-gears]] $.title f851e8f4",
+            "words": 103,
+            "final": true
+          }
+        ]
+      },
+      "logs": [
+        "polished 3 notes"
+      ],
+      "invocations": [
+        {
+          "key": "v2:0527d718fb5da5b91f9a8b6f7f1dc8e333edc44284860aa4df667f2bfb8d8e91",
+          "label": "outline-tides",
+          "state": "done"
+        },
+        {
+          "key": "v2:8220298852b7039c536b81a6bfaebc9e1b483ae3a83973e5b14c6641c3a730e4",
+          "label": "outline-lichens",
+          "state": "done"
+        },
+        {
+          "key": "v2:6cd4a783f39640b1adbe236266b9e60c9fac315b22a9cd32bac60e730dccacbb",
+          "label": "outline-gears",
+          "state": "done"
+        },
+        {
+          "key": "v2:fa47fbc4a2dc01256cd583286e449121a3dfd3fcd07dfa662d612e79294f10cc",
+          "label": "draft-lichens",
+          "state": "done"
+        },
+        {
+          "key": "v2:da51163595b1f1c0c50481d64901b765a1165177c9902b702b0457d95ef94421",
+          "label": "draft-gears",
+          "state": "done"
+        },
+        {
+          "key": "v2:8a258647b9dd601103fcbb737fca57cc452dc6d6ca50097f398607c7cc42929c",
+          "label": "polish-gears",
+          "state": "done"
+        },
+        {
+          "key": "v2:24f4e9b80c399dead61c8780a5913370d87bc09ddefcf12aec7cb2a339450be9",
+          "label": "draft-tides",
+          "state": "done"
+        },
+        {
+          "key": "v2:930fa3e3b9d3889a4b2eda97d3eb0cffb592b7baf9aa85744af5e2aef366eea9",
+          "label": "polish-tides",
+          "state": "done"
+        },
+        {
+          "key": "v2:d9a7ff0a3eaeaa6ad2ab76a4896f27a24778c08364b555dbaad5af83070f324c",
+          "label": "polish-lichens",
+          "state": "done"
+        }
+      ],
+      "calls": [
+        {
+          "label": "outline-tides",
+          "promptHash": "dd03c4b4db000039",
+          "prompt": "Outline a short note about tides.",
+          "opts": {
+            "label": "outline-tides",
+            "model": "haiku"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "outline-lichens",
+          "promptHash": "05605800613f18e6",
+          "prompt": "Outline a short note about lichens.",
+          "opts": {
+            "label": "outline-lichens",
+            "model": "haiku"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "outline-gears",
+          "promptHash": "75526c0702219648",
+          "prompt": "Outline a short note about gears.",
+          "opts": {
+            "label": "outline-gears",
+            "model": "haiku"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "draft-lichens",
+          "promptHash": "c7a42f636ee46e88",
+          "prompt": "Draft the note about lichens from this outline:\n[[outline-lichens]] answer 6cc0404d5187",
+          "opts": {
+            "label": "draft-lichens",
+            "model": "haiku"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "draft-gears",
+          "promptHash": "27a4c334ac72e478",
+          "prompt": "Draft the note about gears from this outline:\n[[outline-gears]] answer 35221c6b2282",
+          "opts": {
+            "label": "draft-gears",
+            "model": "haiku"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "polish-gears",
+          "promptHash": "f24caf4094ac708d",
+          "prompt": "Polish note 3 of 3, about gears:\n[[draft-gears]] answer 50f6096ddbb5",
+          "opts": {
+            "label": "polish-gears",
+            "model": "sonnet",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "words": {
+                  "type": "integer",
+                  "minimum": 50,
+                  "maximum": 400
+                },
+                "final": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "title",
+                "words",
+                "final"
+              ]
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "draft-tides",
+          "promptHash": "a98148daaa9cf8f0",
+          "prompt": "Draft the note about tides from this outline:\n[[outline-tides]] answer bc0a429e9925",
+          "opts": {
+            "label": "draft-tides",
+            "model": "haiku"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "polish-tides",
+          "promptHash": "edcc2b576b8e1882",
+          "prompt": "Polish note 1 of 3, about tides:\n[[draft-tides]] answer 67fbb9d4ca8a",
+          "opts": {
+            "label": "polish-tides",
+            "model": "sonnet",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "words": {
+                  "type": "integer",
+                  "minimum": 50,
+                  "maximum": 400
+                },
+                "final": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "title",
+                "words",
+                "final"
+              ]
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "polish-lichens",
+          "promptHash": "604cb753b18b5d7e",
+          "prompt": "Polish note 2 of 3, about lichens:\n[[draft-lichens]] answer c350d8e195f6",
+          "opts": {
+            "label": "polish-lichens",
+            "model": "sonnet",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "words": {
+                  "type": "integer",
+                  "minimum": 50,
+                  "maximum": 400
+                },
+                "final": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "title",
+                "words",
+                "final"
+              ]
+            }
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 0,
+        "to": 19
+      }
+    }
+  ]
+}

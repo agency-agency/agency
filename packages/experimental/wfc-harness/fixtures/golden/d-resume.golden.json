@@ -1,0 +1,167 @@
+{
+  "fixture": "d-resume",
+  "title": "a call fails once, then resume",
+  "generatedBy": "reference (@factory-floor/workflow)",
+  "runs": [
+    {
+      "status": "completed",
+      "result": {
+        "plan": "[[plan]] answer d43f063bc5d3",
+        "done": [
+          "[[work-w1]] answer 8a6115c7bbf2",
+          "[[work-w2]] answer 83196a8501b9",
+          null
+        ],
+        "merged": "[[merge]] answer e45e709de504",
+        "complete": false
+      },
+      "logs": [
+        "[work-w3] failed: wfc fake backend: injected failure",
+        "incomplete: w3"
+      ],
+      "invocations": [
+        {
+          "key": "v2:2a3fb7059277270f0baa869abd0402f2178a9a1b86884866cca2915170c25c47",
+          "label": "plan",
+          "state": "done"
+        },
+        {
+          "key": "v2:87f8629a9cc709399b8d4f8eba6ef3276808958d2e481bd019a6ba80f2c61b18",
+          "label": "work-w1",
+          "state": "done"
+        },
+        {
+          "key": "v2:5cdff287c994462bcd94cead7ad52737434cbd1fa0eb74cf8a9343022e08cfdb",
+          "label": "work-w2",
+          "state": "done"
+        },
+        {
+          "key": "v2:f1f8c880f068cba87c119978a45e8f670033d41379079fdb247286352e70eb46",
+          "label": "work-w3",
+          "state": "null"
+        },
+        {
+          "key": "v2:98ab3338de90d66e3b53fa679df478c995ade666e4c126542261bfc8ca87c71b",
+          "label": "merge",
+          "state": "done"
+        }
+      ],
+      "calls": [
+        {
+          "label": "plan",
+          "promptHash": "29ce051aa2168302",
+          "prompt": "Plan three synthetic work items for the goal: ship the synthetic widget.",
+          "opts": {
+            "label": "plan"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "work-w1",
+          "promptHash": "d780695df9283365",
+          "prompt": "Do work item w1 of this plan:\n[[plan]] answer d43f063bc5d3",
+          "opts": {
+            "label": "work-w1"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "work-w2",
+          "promptHash": "6783c55c943778aa",
+          "prompt": "Do work item w2 of this plan:\n[[plan]] answer d43f063bc5d3",
+          "opts": {
+            "label": "work-w2"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "work-w3",
+          "promptHash": "cba97e4666623466",
+          "prompt": "Do work item w3 of this plan:\n[[plan]] answer d43f063bc5d3",
+          "opts": {
+            "label": "work-w3"
+          },
+          "outcome": "error"
+        },
+        {
+          "label": "merge",
+          "promptHash": "52df35793023ed5a",
+          "prompt": "Merge these work results into one summary: [\"[[work-w1]] answer 8a6115c7bbf2\",\"[[work-w2]] answer 83196a8501b9\",null]",
+          "opts": {
+            "label": "merge"
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 0,
+        "to": 11
+      }
+    },
+    {
+      "status": "completed",
+      "result": {
+        "plan": "[[plan]] answer d43f063bc5d3",
+        "done": [
+          "[[work-w1]] answer 8a6115c7bbf2",
+          "[[work-w2]] answer 83196a8501b9",
+          "[[work-w3]] answer 33df0d3b1285"
+        ],
+        "merged": "[[merge]] answer 7e8559149b81",
+        "complete": true
+      },
+      "logs": [],
+      "invocations": [
+        {
+          "key": "v2:2a3fb7059277270f0baa869abd0402f2178a9a1b86884866cca2915170c25c47",
+          "label": "plan",
+          "state": "cached"
+        },
+        {
+          "key": "v2:87f8629a9cc709399b8d4f8eba6ef3276808958d2e481bd019a6ba80f2c61b18",
+          "label": "work-w1",
+          "state": "cached"
+        },
+        {
+          "key": "v2:5cdff287c994462bcd94cead7ad52737434cbd1fa0eb74cf8a9343022e08cfdb",
+          "label": "work-w2",
+          "state": "cached"
+        },
+        {
+          "key": "v2:f1f8c880f068cba87c119978a45e8f670033d41379079fdb247286352e70eb46",
+          "label": "work-w3",
+          "state": "done"
+        },
+        {
+          "key": "v2:5087118da16efec37b8ad44788f34df05afe04eb7805a307208174e147946e6f",
+          "label": "merge",
+          "state": "done"
+        }
+      ],
+      "calls": [
+        {
+          "label": "work-w3",
+          "promptHash": "cba97e4666623466",
+          "prompt": "Do work item w3 of this plan:\n[[plan]] answer d43f063bc5d3",
+          "opts": {
+            "label": "work-w3"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "merge",
+          "promptHash": "025a29f99bbe11d0",
+          "prompt": "Merge these work results into one summary: [\"[[work-w1]] answer 8a6115c7bbf2\",\"[[work-w2]] answer 83196a8501b9\",\"[[work-w3]] answer 33df0d3b1285\"]",
+          "opts": {
+            "label": "merge"
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 11,
+        "to": 16
+      }
+    }
+  ]
+}

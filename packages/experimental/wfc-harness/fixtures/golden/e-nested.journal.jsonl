@@ -1,0 +1,11 @@
+{"type":"launched"}
+{"type":"started","key":"v2:e269aef012bf185f39b426e2dca84c544fc81bc71850e936ccf050d396437d80","agentId":"wfc-a1","label":"brief","phase":"Brief","cid":"c1:a45bb3f93d6c0612ae998c30ab30efa7053d3185d762df678c65165f9072729f#1"}
+{"type":"result","key":"v2:e269aef012bf185f39b426e2dca84c544fc81bc71850e936ccf050d396437d80","agentId":"wfc-a1","result":"[[brief]] answer 6a1b24e32c93"}
+{"type":"started","key":"v2:29f0455010121be0cb56a004cac73bb416882ebd6f555b34bb776dae771e5f24","agentId":"wfc-a2","label":"child-history","phase":"Collect","cid":"c1:ae77bf3fe266b2e8500a5398f063de3679681bb5f671d0a3137db1a5c0501091#1","lane":"e0.r2/1:0"}
+{"type":"started","key":"v2:ab5df949b2dc2cba7b63ffefb50b2ef3f602f3207c6a2fcc77918245ac424d21","agentId":"wfc-a3","label":"child-status","phase":"Collect","cid":"c1:7d2f3e796f8d21022857b8eb7e1b05af4565ebd3709f06113183918e54209e81#1","lane":"e0.r2/1:1"}
+{"type":"result","key":"v2:29f0455010121be0cb56a004cac73bb416882ebd6f555b34bb776dae771e5f24","agentId":"wfc-a2","result":"[[child-history]] answer cc22fad97eb8"}
+{"type":"result","key":"v2:ab5df949b2dc2cba7b63ffefb50b2ef3f602f3207c6a2fcc77918245ac424d21","agentId":"wfc-a3","result":"[[child-status]] answer 5cfbb91ff327"}
+{"type":"started","key":"v2:dabaa3d819f9e71667c20b03c2723b60cef5225e128fa87d50627b5b4e0afe50","agentId":"wfc-a4","label":"child-summary","phase":"Summarize","cid":"c1:5494f23496466347da7294ef76d6c833499c700fd8d51791da4066f6fdd85f32#1"}
+{"type":"result","key":"v2:dabaa3d819f9e71667c20b03c2723b60cef5225e128fa87d50627b5b4e0afe50","agentId":"wfc-a4","result":"[[child-summary]] answer 1a8de835d83d"}
+{"type":"started","key":"v2:d5404d7b8f41a878b5b5ea3e153e0b65cf75e4e1fcdaf3030062c07db16d60e7","agentId":"wfc-a5","label":"report","phase":"Report","cid":"c1:7fad247406107e977e411c93712b6efc7ef763439e331221fbe988d866e1c47a#1"}
+{"type":"result","key":"v2:d5404d7b8f41a878b5b5ea3e153e0b65cf75e4e1fcdaf3030062c07db16d60e7","agentId":"wfc-a5","result":{"headline":"[[report]] $.headline 14d4b13a","confidence":"medium","sections":["[[report]] $.sections[0] b3fb3b26","[[report]] $.sections[1] d2b0d2bb"]}}

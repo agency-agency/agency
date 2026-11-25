@@ -1,0 +1,232 @@
+{
+  "fixture": "a-fanout",
+  "title": "fan-out of 4, schema'd results",
+  "generatedBy": "reference (@factory-floor/workflow)",
+  "runs": [
+    {
+      "status": "completed",
+      "result": {
+        "change": "wfc-change-17",
+        "approvals": 3,
+        "total": 7,
+        "verdicts": [
+          {
+            "area": "[[review-parser]] $.area 812a1d4d",
+            "verdict": "revise",
+            "score": 4,
+            "notes": "[[review-parser]] $.notes 489d8f20"
+          },
+          {
+            "area": "[[review-scheduler]] $.area f6b29635",
+            "verdict": "approve",
+            "score": 1,
+            "notes": "[[review-scheduler]] $.notes 1f35a296"
+          },
+          {
+            "area": "[[review-storage]] $.area 4221b900",
+            "verdict": "approve",
+            "score": 1,
+            "notes": "[[review-storage]] $.notes 26a32b23"
+          },
+          {
+            "area": "[[review-cli]] $.area 3331c2e6",
+            "verdict": "approve",
+            "score": 1,
+            "notes": "[[review-cli]] $.notes 39ec1ae7"
+          }
+        ]
+      },
+      "logs": [
+        "approvals 3/4, total score 7"
+      ],
+      "invocations": [
+        {
+          "key": "v2:3d673e9a938f2584e3eaedf41f046d8795c1041eafe3d33f975b6f12884bbb21",
+          "label": "review-parser",
+          "state": "done"
+        },
+        {
+          "key": "v2:20caa469ea93e358ef87c1dd2d9461a7915c7516a0ecdb2a1abead8de85cf71e",
+          "label": "review-scheduler",
+          "state": "done"
+        },
+        {
+          "key": "v2:866cc3fd0b5b22f277128be2833250ac485a9c88fbaba16c6f91e3894aa3b660",
+          "label": "review-storage",
+          "state": "done"
+        },
+        {
+          "key": "v2:d8a7753d52042d93244624b7f7be6332a36307644edb75aca3bd4a20cc317e66",
+          "label": "review-cli",
+          "state": "done"
+        }
+      ],
+      "calls": [
+        {
+          "label": "review-parser",
+          "promptHash": "d971fd6bd0c0febf",
+          "prompt": "Review the parser module of the synthetic change wfc-change-17. Answer with a verdict and a score.",
+          "opts": {
+            "label": "review-parser",
+            "phase": "Review",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "area": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "approve",
+                    "revise"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "notes": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "area",
+                "verdict",
+                "score",
+                "notes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "review-scheduler",
+          "promptHash": "f572d9ec89a586cc",
+          "prompt": "Review the scheduler module of the synthetic change wfc-change-17. Answer with a verdict and a score.",
+          "opts": {
+            "label": "review-scheduler",
+            "phase": "Review",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "area": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "approve",
+                    "revise"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "notes": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "area",
+                "verdict",
+                "score",
+                "notes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "review-storage",
+          "promptHash": "e30acd6f11dabc09",
+          "prompt": "Review the storage module of the synthetic change wfc-change-17. Answer with a verdict and a score.",
+          "opts": {
+            "label": "review-storage",
+            "phase": "Review",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "area": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "approve",
+                    "revise"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "notes": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "area",
+                "verdict",
+                "score",
+                "notes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "review-cli",
+          "promptHash": "f9b44e2786edcb19",
+          "prompt": "Review the cli module of the synthetic change wfc-change-17. Answer with a verdict and a score.",
+          "opts": {
+            "label": "review-cli",
+            "phase": "Review",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "area": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "approve",
+                    "revise"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "notes": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "area",
+                "verdict",
+                "score",
+                "notes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 0,
+        "to": 9
+      }
+    }
+  ]
+}

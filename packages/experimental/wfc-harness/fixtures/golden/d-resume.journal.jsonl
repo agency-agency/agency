@@ -1,0 +1,16 @@
+{"type":"launched"}
+{"type":"started","key":"v2:2a3fb7059277270f0baa869abd0402f2178a9a1b86884866cca2915170c25c47","agentId":"wfc-a1","label":"plan","phase":"Plan","cid":"c1:2559e1732f078e1950ad80c2a7c3f3d649c11aecd80c3350a161c94b66595b80#1"}
+{"type":"result","key":"v2:2a3fb7059277270f0baa869abd0402f2178a9a1b86884866cca2915170c25c47","agentId":"wfc-a1","result":"[[plan]] answer d43f063bc5d3"}
+{"type":"started","key":"v2:87f8629a9cc709399b8d4f8eba6ef3276808958d2e481bd019a6ba80f2c61b18","agentId":"wfc-a2","label":"work-w1","phase":"Work","cid":"c1:c22dc1147565a552f3f215c826da2b30d7f9de575956e935d7b8c356b31f4b77#1","lane":"e0.r1/1:0"}
+{"type":"started","key":"v2:5cdff287c994462bcd94cead7ad52737434cbd1fa0eb74cf8a9343022e08cfdb","agentId":"wfc-a3","label":"work-w2","phase":"Work","cid":"c1:23674a9c6cadead80cd9239c59a585b919faebb7a950d4c066d006d8aa081c0f#1","lane":"e0.r1/1:1"}
+{"type":"started","key":"v2:f1f8c880f068cba87c119978a45e8f670033d41379079fdb247286352e70eb46","agentId":"wfc-a4","label":"work-w3","phase":"Work","cid":"c1:ea289db96805adc2aeda54e7dc995e9ed5a93e31539cf1aa9cbe367d105e50ce#1","lane":"e0.r1/1:2"}
+{"type":"result","key":"v2:5cdff287c994462bcd94cead7ad52737434cbd1fa0eb74cf8a9343022e08cfdb","agentId":"wfc-a3","result":"[[work-w2]] answer 83196a8501b9"}
+{"type":"result","key":"v2:87f8629a9cc709399b8d4f8eba6ef3276808958d2e481bd019a6ba80f2c61b18","agentId":"wfc-a2","result":"[[work-w1]] answer 8a6115c7bbf2"}
+{"type":"failed","key":"v2:f1f8c880f068cba87c119978a45e8f670033d41379079fdb247286352e70eb46","agentId":"wfc-a4","error":"wfc fake backend: injected failure"}
+{"type":"started","key":"v2:98ab3338de90d66e3b53fa679df478c995ade666e4c126542261bfc8ca87c71b","agentId":"wfc-a5","label":"merge","phase":"Merge","cid":"c1:3a7412a422bbc280cd07aabef3f55569fc8fe9c32d3ace7e0c32ad9506c40001#1"}
+{"type":"result","key":"v2:98ab3338de90d66e3b53fa679df478c995ade666e4c126542261bfc8ca87c71b","agentId":"wfc-a5","result":"[[merge]] answer e45e709de504"}
+{"type":"resumed"}
+{"type":"started","key":"v2:f1f8c880f068cba87c119978a45e8f670033d41379079fdb247286352e70eb46","agentId":"wfc-a6","label":"work-w3","phase":"Work","cid":"c1:ea289db96805adc2aeda54e7dc995e9ed5a93e31539cf1aa9cbe367d105e50ce#1","lane":"e11.r1/1:2"}
+{"type":"result","key":"v2:f1f8c880f068cba87c119978a45e8f670033d41379079fdb247286352e70eb46","agentId":"wfc-a6","result":"[[work-w3]] answer 33df0d3b1285"}
+{"type":"started","key":"v2:5087118da16efec37b8ad44788f34df05afe04eb7805a307208174e147946e6f","agentId":"wfc-a7","label":"merge","phase":"Merge","cid":"c1:b13f9149b92a11bdf3b1aa9748d43c3d717359f6b06a75549529258e3d682923#1"}
+{"type":"result","key":"v2:5087118da16efec37b8ad44788f34df05afe04eb7805a307208174e147946e6f","agentId":"wfc-a7","result":"[[merge]] answer 7e8559149b81"}

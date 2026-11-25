@@ -1,0 +1,203 @@
+{
+  "fixture": "c-dedup",
+  "title": "barrier, dedup in code, second fan-out",
+  "generatedBy": "reference (@factory-floor/workflow)",
+  "runs": [
+    {
+      "status": "completed",
+      "result": {
+        "unique": [
+          "leak",
+          "null-deref",
+          "off-by-one",
+          "race"
+        ],
+        "fixes": {
+          "leak": "[[fix-leak]] answer 1ea3205b5d39",
+          "null-deref": "[[fix-null-deref]] answer d2dce1fb781d",
+          "off-by-one": "[[fix-off-by-one]] answer a34867d05974",
+          "race": "[[fix-race]] answer 614a6eed0af5"
+        }
+      },
+      "logs": [
+        "4 unique defects from 4 finders"
+      ],
+      "invocations": [
+        {
+          "key": "v2:a597a240f50c2b7e65c176d3c0ac0d420d1884864560338c4c578a307245b180",
+          "label": "find-alpha.c",
+          "state": "done"
+        },
+        {
+          "key": "v2:e1133d987348cde98de23327994624a9cf91b5088ebd1416e0794250f46d46db",
+          "label": "find-beta.c",
+          "state": "done"
+        },
+        {
+          "key": "v2:b353884b112907e1dd58d7665eb10e4484762249227e73355d205368b5a743bc",
+          "label": "find-gamma.c",
+          "state": "done"
+        },
+        {
+          "key": "v2:ccc0996c76cf51be3b5f181ba6cc041dd7b089daed11d2b47eeda8fefead8f45",
+          "label": "find-delta.c",
+          "state": "done"
+        },
+        {
+          "key": "v2:1b0cc8d2e149c4859a70c3a1b72a14ebdd6494b34c9b26a9b735f65044602527",
+          "label": "fix-leak",
+          "state": "done"
+        },
+        {
+          "key": "v2:2aabb3914c44566cd8e8d8efc1f8c777bef6d899258f61e2a3955606727746b3",
+          "label": "fix-null-deref",
+          "state": "done"
+        },
+        {
+          "key": "v2:70eee60b0b651caeac286308ea1f4bbf4f67920c0bc8fb0e32733d78b1a64d34",
+          "label": "fix-off-by-one",
+          "state": "done"
+        },
+        {
+          "key": "v2:3234f541341b98f9e25432022cbff68a6dc20827f4f518341811a2e25949521f",
+          "label": "fix-race",
+          "state": "done"
+        }
+      ],
+      "calls": [
+        {
+          "label": "find-alpha.c",
+          "promptHash": "a856e2d01bbc3e78",
+          "prompt": "List the defects in the synthetic source file alpha.c.",
+          "opts": {
+            "label": "find-alpha.c",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "defects": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "defects"
+              ]
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "find-beta.c",
+          "promptHash": "bde7e4b599e6fee7",
+          "prompt": "List the defects in the synthetic source file beta.c.",
+          "opts": {
+            "label": "find-beta.c",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "defects": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "defects"
+              ]
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "find-gamma.c",
+          "promptHash": "e0a5115d30d366a6",
+          "prompt": "List the defects in the synthetic source file gamma.c.",
+          "opts": {
+            "label": "find-gamma.c",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "defects": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "defects"
+              ]
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "find-delta.c",
+          "promptHash": "75edf0ef758c4f81",
+          "prompt": "List the defects in the synthetic source file delta.c.",
+          "opts": {
+            "label": "find-delta.c",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "defects": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "defects"
+              ]
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "fix-leak",
+          "promptHash": "75ff13efb56d63f1",
+          "prompt": "Propose a one-line fix for the defect \"leak\".",
+          "opts": {
+            "label": "fix-leak"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "fix-null-deref",
+          "promptHash": "38f37a0ba8e4c333",
+          "prompt": "Propose a one-line fix for the defect \"null-deref\".",
+          "opts": {
+            "label": "fix-null-deref"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "fix-off-by-one",
+          "promptHash": "2d56c25201d5b955",
+          "prompt": "Propose a one-line fix for the defect \"off-by-one\".",
+          "opts": {
+            "label": "fix-off-by-one"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "fix-race",
+          "promptHash": "2821ff14015f9648",
+          "prompt": "Propose a one-line fix for the defect \"race\".",
+          "opts": {
+            "label": "fix-race"
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 0,
+        "to": 17
+      }
+    }
+  ]
+}

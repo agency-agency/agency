@@ -260,6 +260,12 @@ importers:
 
   packages/core: {}
 
+  packages/experimental/wfc-harness:
+    dependencies:
+      '@factory-floor/workflow':
+        specifier: workspace:*
+        version: link:../../workflow
+
   packages/floor:
     dependencies:
       '@deepseek-ai/schemastery':

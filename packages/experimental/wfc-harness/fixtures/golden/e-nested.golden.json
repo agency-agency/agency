@@ -1,0 +1,137 @@
+{
+  "fixture": "e-nested",
+  "title": "nested workflow() one level",
+  "generatedBy": "reference (@factory-floor/workflow)",
+  "runs": [
+    {
+      "status": "completed",
+      "result": {
+        "brief": "[[brief]] answer 6a1b24e32c93",
+        "research": {
+          "topic": "tidal clocks",
+          "facts": [
+            "[[child-history]] answer cc22fad97eb8",
+            "[[child-status]] answer 5cfbb91ff327"
+          ],
+          "summary": "[[child-summary]] answer 1a8de835d83d"
+        },
+        "report": {
+          "headline": "[[report]] $.headline 14d4b13a",
+          "confidence": "medium",
+          "sections": [
+            "[[report]] $.sections[0] b3fb3b26",
+            "[[report]] $.sections[1] d2b0d2bb"
+          ]
+        }
+      },
+      "logs": [],
+      "invocations": [
+        {
+          "key": "v2:e269aef012bf185f39b426e2dca84c544fc81bc71850e936ccf050d396437d80",
+          "label": "brief",
+          "state": "done"
+        },
+        {
+          "key": "v2:29f0455010121be0cb56a004cac73bb416882ebd6f555b34bb776dae771e5f24",
+          "label": "child-history",
+          "state": "done"
+        },
+        {
+          "key": "v2:ab5df949b2dc2cba7b63ffefb50b2ef3f602f3207c6a2fcc77918245ac424d21",
+          "label": "child-status",
+          "state": "done"
+        },
+        {
+          "key": "v2:dabaa3d819f9e71667c20b03c2723b60cef5225e128fa87d50627b5b4e0afe50",
+          "label": "child-summary",
+          "state": "done"
+        },
+        {
+          "key": "v2:d5404d7b8f41a878b5b5ea3e153e0b65cf75e4e1fcdaf3030062c07db16d60e7",
+          "label": "report",
+          "state": "done"
+        }
+      ],
+      "calls": [
+        {
+          "label": "brief",
+          "promptHash": "6869687b487344e2",
+          "prompt": "Write a two-line brief on the synthetic topic tidal clocks.",
+          "opts": {
+            "label": "brief"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "child-history",
+          "promptHash": "14a8ebda6850e4c0",
+          "prompt": "Collect the history facts about tidal clocks. Brief:\n[[brief]] answer 6a1b24e32c93",
+          "opts": {
+            "label": "child-history"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "child-status",
+          "promptHash": "2521bf708936fe1f",
+          "prompt": "Collect the status facts about tidal clocks. Brief:\n[[brief]] answer 6a1b24e32c93",
+          "opts": {
+            "label": "child-status"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "child-summary",
+          "promptHash": "07a4fc4b2adea08e",
+          "prompt": "Summarize these facts in one paragraph: [[child-history]] answer cc22fad97eb8 | [[child-status]] answer 5cfbb91ff327",
+          "opts": {
+            "label": "child-summary"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "report",
+          "promptHash": "5a5c8708640e6c19",
+          "prompt": "Write the report on tidal clocks from this research:\n{\"topic\":\"tidal clocks\",\"facts\":[\"[[child-history]] answer cc22fad97eb8\",\"[[child-status]] answer 5cfbb91ff327\"],\"summary\":\"[[child-summary]] answer 1a8de835d83d\"}",
+          "opts": {
+            "label": "report",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "headline": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high"
+                  ]
+                },
+                "sections": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "required": [
+                "headline",
+                "confidence",
+                "sections"
+              ]
+            }
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 0,
+        "to": 11
+      }
+    }
+  ]
+}
