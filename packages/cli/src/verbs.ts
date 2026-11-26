@@ -272,9 +272,18 @@ export const VERBS: readonly Verb[] = [
     },
     timeoutMs: call => flag(call.values, 'wait') ? Math.max(CALL_TIMEOUT_MS, ((count(call.values, 'timeout') ?? 600) + 15) * 1000) : CALL_TIMEOUT_MS,
     summary: 'A guarded send to one of the floor\'s workers: a program blocked on a question refuses it (exit 9).' }),
-  rpc({ name: 'adopt', group: WORKERS, synopsis: '<terminal> --as <name>', args: [1, 1], method: 'worker.adopt',
-    options: { as: { type: 'string', value: '<name>', help: 'The standing worker it becomes (required).' } },
-    params: call => ({ terminal: call.positionals[0], as: required(call.values, 'as') }),
+  rpc({ name: 'adopt', group: WORKERS, synopsis: '<terminal> --as <name> [--role brain|worker] [--recipe <name>] [--force]', args: [1, 1],
+    method: 'worker.adopt',
+    options: { as: { type: 'string', value: '<name>', help: 'The standing worker it becomes (required).' },
+      role: { type: 'string', value: 'brain|worker', help: 'Its role when no standing entry of that name sets one (default worker).' },
+      recipe: { type: 'string', value: '<name>', help: 'The recipe it is recorded under when no standing entry of that name sets one.' },
+      force: { type: 'boolean', help: 'Adopt a terminal labelled owner=… (a person\'s own terminal) anyway.' } },
+    params: call => {
+      const role = text(call.values, 'role')
+      if (role !== undefined && role !== 'brain' && role !== 'worker') throw new UsageError('--role takes brain or worker')
+      return { terminal: call.positionals[0], as: required(call.values, 'as'), ...role ? { role } : {}, ...optional(call.values, 'recipe'),
+        ...flag(call.values, 'force') ? { force: true } : {} }
+    },
     summary: 'Bind an existing hc terminal as a standing worker.' }),
   rpc({ name: 'discover', group: WORKERS, synopsis: '', args: [0, 0], method: 'worker.discover',
     summary: 'hc terminals the floor has not bound.', notes: [NOT_BUILT] }),

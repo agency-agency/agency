@@ -149,6 +149,8 @@ const REQUESTS: [string[], string, unknown][] = [
   [['read', 'fl-w', '--lines', '20'], 'worker.read', { worker: 'fl-w', lines: 20 }],
   [['send', 'fl-w', 'go', 'on', '--if', 'idle', '--wait', '--timeout', '30'], 'worker.send', { worker: 'fl-w', text: 'go on', wait: true, if: 'idle', timeout: 30 }],
   [['adopt', 'abc', '--as', 'helper'], 'worker.adopt', { terminal: 'abc', as: 'helper' }],
+  [['adopt', 'abc', '--as', 'brain', '--role', 'brain', '--recipe', 'claude', '--force'], 'worker.adopt',
+    { terminal: 'abc', as: 'brain', role: 'brain', recipe: 'claude', force: true }],
   [['eval', 'ls'], 'eval.ls', undefined],
   [['eval', 'read', 'e1'], 'eval.read', { evalId: 'e1' }],
   [['eval', 'decide', 'e1', '--accept', '--title', 'hello', '--scope', 'say hi', '--reason', 'asked', '--recipe', 'fake', '--rule', 'r1', '--rule', 'r2'],
@@ -273,7 +275,7 @@ describe('exit codes', () => {
     [['eval', 'decide', 'e1', '{bad']], [['eval', 'decide', 'e1', '[1]']], [['eval', 'decide', 'e1', '{"kind":"ignore"}', '--reason', 'x']],
     [['eval', 'decide', 'e1', '--ignore', '--title', 't', '--reason', 'x']], [['eval', 'decide', 'e1', '--accept', '--title', 't', '--reason', 'x']],
     [['ticket', 'ls', '--limit', '0']], [['read', 'w', '--lines', 'many']], [['send', 'w', 'x', '--if', 'sometimes']], [['up', '--plan', '--fresh']],
-    [['workflow', 'start', 'f.js', '--args', '{nope']], [['adopt', 'abc']],
+    [['workflow', 'start', 'f.js', '--args', '{nope']], [['adopt', 'abc']], [['adopt', 'abc', '--as', 'x', '--role', 'boss']],
   ])('%j is a usage error: exit 2, nothing sent', async argv => {
     const ran = await agency(argv)
     expect(ran.code).toBe(2)

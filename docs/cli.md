@@ -182,7 +182,7 @@ Control method: `worker.send`.
 ### `agency adopt`
 
 ```
-agency adopt <terminal> --as <name>
+agency adopt <terminal> --as <name> [--role brain|worker] [--recipe <name>] [--force]
 ```
 
 Bind an existing hc terminal as a standing worker.
@@ -190,6 +190,9 @@ Bind an existing hc terminal as a standing worker.
 Control method: `worker.adopt`.
 
 - `--as <name>`: The standing worker it becomes (required).
+- `--role brain|worker`: Its role when no standing entry of that name sets one (default worker).
+- `--recipe <name>`: The recipe it is recorded under when no standing entry of that name sets one.
+- `--force`: Adopt a terminal labelled owner=… (a person's own terminal) anyway.
 
 ### `agency discover`
 
