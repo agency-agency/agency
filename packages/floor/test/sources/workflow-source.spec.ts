@@ -99,6 +99,8 @@ describe('workflow Source: nodes admitted by their run', () => {
 
     const status = h.runs.abort(run, 'a person changed their mind')
     expect(status.state).toBe('failed')
+    // The nodes whose Tickets the abort stopped say so, not `ticket` (which reads as still working).
+    expect(status.nodes.map(node => node.state)).toEqual(['stopped', 'stopped'])
     expect(h.run(run)).toMatchObject({ state: 'failed', error: 'aborted: a person changed their mind' })
     expect(h.stopTicket.mock.calls.map(([ticket]) => ticket).sort()).toEqual(open)
     for (const id of open) expect(h.store.tickets.get(id)!.ended?.outcome).toBe('stopped')

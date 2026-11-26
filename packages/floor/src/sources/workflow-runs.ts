@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-runs.ts
-// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK).
+// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK); a node of an ended run whose Ticket ended reads `stopped` (H3).
 /**
  * Starts, drives, resumes and reports workflow runs: each run is the interpreter over its pinned script and a `TicketBackend`.
  * The runs go through the floor's workflow contract, the `workflowEngine` service: the Source is its provider, and a run
@@ -46,9 +46,10 @@ export interface RunTrace { run_id: string; lines: JournalLine[] }
  * A held or unavailable node waits, and is offered again once its Trigger is requeued. A node answered from the journal on a
  * resume is `done` or `null` as its line says. Its latest Trigger and its Ticket, when the Store has them, come with every
  * state but `waiting`; a held or unavailable node also gives when its Decision was recorded and why, and an offered node in an
- * Eval when that Eval started.
+ * Eval when that Eval started. A node whose run ended while its Ticket worked (an abort stops that Ticket) is `stopped` once
+ * the Ticket has ended, as no result or failure of it is journaled then.
  */
-export type NodeState = 'waiting' | 'offered' | 'held' | 'unavailable' | 'ticket' | 'done' | 'null'
+export type NodeState = 'waiting' | 'offered' | 'held' | 'unavailable' | 'ticket' | 'stopped' | 'done' | 'null'
 export interface NodeStatus {
   node: string; label?: string; phase?: string; trigger_id?: string; ticket_id?: string; state: NodeState; decided_at?: string; reason?: string
   offered_since?: string
@@ -438,7 +439,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
       if (journal.results.has(started.key)) return [{ ...traced, state: 'done' }]
       if (journal.lastFailed.has(started.key)) return [{ ...traced, state: 'null' }]
       if (!latest) return [{ ...head, state: 'waiting' }]
-      if (ticket) return [{ ...traced, state: 'ticket' }]
+      if (ticket) return [{ ...traced, state: run.state !== 'running' && ticket.ended ? 'stopped' : 'ticket' }]
       const { state, decision, since } = untaken(source, latest.trigger, latest.thread)
       return [{ ...traced, state, ...decision && { decided_at: decision.at, reason: reasonText(decision.reason) },
         ...since !== undefined && { offered_since: since } }]
