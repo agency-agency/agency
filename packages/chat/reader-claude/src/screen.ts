@@ -132,17 +132,20 @@ export function claudeScreenAnswer(screen: string, opts: ScreenAnswerOptions = {
 // Claude Code draws a permission dialog (`Do you want to proceed?` over `❯ 1. Yes`, `2. …`, `3. No …`) or a question
 // dialog (numbered choices, `Enter to select · … · Esc to cancel`) in place of its input box, before hc's OSC 7501 word
 // says `blocked`; an Enter typed then answers the dialog's default. The send queue reads the screen once just before it
-// types and refuses when this sees one. Not measured against a real 2.1.33x dialog screen tonight: the shapes are
-// Claude Code's dialog texts as known, plus fake-claude's `Do you want to proceed? (y/n)`. Unknown dialog wording is
-// not seen.
+// types and refuses when this sees one. Checked against one real 2.1.331 Bash permission dialog and one idle screen
+// (send's test/fixtures/real-*-2.1.331.txt); the other shapes are Claude Code's dialog texts as known, plus
+// fake-claude's `Do you want to proceed? (y/n)`. Unknown dialog wording is not seen.
 
 /** How many rows above the screen's last non-blank row a dialog is looked for. */
 export const DIALOG_ROWS = 30
 
 /** The dialog's question: `Do you want to proceed?`, `Do you want to make this edit to x.ts?`, `Would you like to…?`. */
 const DIALOG_ASK = /^(?:Do you want\b|Do you trust\b|Would you like\b)[^?]*\?/
-/** A numbered choice, the one under the cursor marked `❯`: `❯ 1. Yes`, `  2. Yes, and don't ask again …`. */
-const DIALOG_CHOICE = /^(?:[❯›>]\s*)?\d+\.\s+\S/
+/**
+ * The numbered choice under the dialog's cursor: `❯ 1. Yes` (its other choices, `  2. Yes, and don't ask again …`,
+ * have no mark). Every real Claude dialog draws it (receipts/FXB/real-dialog-053758.txt); a bare `1. …` list does not
+ * make a dialog, since an answer can end with a question over one (review-FX-landed finding 1).
+ */
 const DIALOG_CURSOR = /^[❯›>]\s*\d+\.\s+\S/
 /** A picker's key hint: `Enter to select · ↑/↓ to navigate · Esc to cancel`. */
 const DIALOG_HINT = /\bEnter to (?:select|confirm|submit)\b|\bEsc to (?:cancel|exit)\b/i
@@ -184,9 +187,11 @@ export function claudeScreenDialog(screen: string): boolean {
   // e2e run: fake-claude leaves its answered `(y/n)` line on the screen, above the tool output and `> `)
   const answeredAfter = (i: number) => rows.slice(i + 1).some((row) =>
     ANSWER.test(row) || TOOL_OUTPUT.test(row) || (PROMPT.test(row) && !DIALOG_CURSOR.test(row)))
+  // the question needs the cursor on a choice under it (or fake-claude's `(y/n)`): a bare numbered list under a
+  // question is an answer's, when no `❯` prompt row is drawn after it (the box in bash mode, no box, a wrapped draft)
   const ask = rows.findLastIndex((row) => DIALOG_ASK.test(row))
   if (ask !== -1 && !answeredAfter(ask)
-    && (DIALOG_YN.test(rows[ask]!) || rows.slice(ask + 1).some((row) => DIALOG_CHOICE.test(row)))) return true
+    && (DIALOG_YN.test(rows[ask]!) || rows.slice(ask + 1).some((row) => DIALOG_CURSOR.test(row)))) return true
   const cursor = rows.findLastIndex((row) => DIALOG_CURSOR.test(row))
   return cursor !== -1 && !answeredAfter(cursor) && rows.some((row) => DIALOG_HINT.test(row))
 }

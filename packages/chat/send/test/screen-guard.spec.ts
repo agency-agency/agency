@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { claudeScreenDialog } from '@factory-floor/chat-reader-claude'
-import { SCREEN_READ_TIMEOUT_MS, SETTLE_MS } from '../src/queue.ts'
+import { SCREEN_READ_TIMEOUT_MS, SETTLE_MS, type SendQueueOptions } from '../src/queue.ts'
 import { flush, harness } from './helpers.ts'
 
 const W = 'cc2'
@@ -36,15 +36,16 @@ const DIALOG = [
 ].join('\n')
 
 /** A harness whose Claude worker is guarded, whose hc answers terminal.read with `screen.text` and replies to sends. */
-function guarded(opts: { readDelay?: number; read?: 'hang' | 'fail' } = {}) {
+function guarded(opts: { readDelay?: number; read?: 'hang' | 'fail' } & Partial<SendQueueOptions> = {}) {
+  const { readDelay, read, ...over } = opts
   const screen = { text: PLAIN }
-  const h = harness({ dialogOf: (w) => (h.harnesses.get(w) ?? 'claude') === 'claude' ? claudeScreenDialog : undefined })
+  const h = harness({ dialogOf: (w) => (h.harnesses.get(w) ?? 'claude') === 'claude' ? claudeScreenDialog : undefined, ...over })
   h.hc.script = (call) => {
     if (call.method === 'terminal.read') {
-      if (opts.read === 'hang') return { outcome: { kind: 'hang' } }
-      if (opts.read === 'fail') return { outcome: { kind: 'fail', errKind: 'not_found' } }
+      if (read === 'hang') return { outcome: { kind: 'hang' } }
+      if (read === 'fail') return { outcome: { kind: 'fail', errKind: 'not_found' } }
       // the screen as it stands when the read is answered
-      return { outcome: { kind: 'reply', result: { get text() { return screen.text } } }, ...(opts.readDelay ? { delay: opts.readDelay } : {}) }
+      return { outcome: { kind: 'reply', result: { get text() { return screen.text } } }, ...(readDelay ? { delay: readDelay } : {}) }
     }
     return { outcome: { kind: 'reply' } }
   }
@@ -52,6 +53,14 @@ function guarded(opts: { readDelay?: number; read?: 'hang' | 'fail' } = {}) {
 }
 
 const reads = (h: ReturnType<typeof guarded>) => h.hc.calls.filter((c) => c.method === 'terminal.read')
+
+/** Node's unhandled rejections while a test runs (packages/boot/src/fail-loud.ts exits the floor on one). */
+function watchRejections(): { seen: unknown[]; stop(): void } {
+  const seen: unknown[] = []
+  const on = (err: unknown) => { seen.push(err) }
+  process.on('unhandledRejection', on)
+  return { seen, stop: () => { process.off('unhandledRejection', on) } }
+}
 
 describe('FXB screen guard before a send', () => {
   it('a plain screen sends: one terminal.read (lines 0), then terminal.send', async () => {
@@ -161,6 +170,47 @@ describe('FXB screen guard before a send', () => {
     expect(g.hc.sends()).toHaveLength(1)
   })
 
+  // review-FX-landed finding 2: the look runs in a promise nobody awaits, so a throw in it was an unhandled rejection,
+  // which packages/boot/src/fail-loud.ts treats as fatal (the floor exits), and the item stayed `sending` for good
+  it('a detector that throws is logged and the send goes without the look, as after a failed read; nothing is left unhandled', async () => {
+    const rejections = watchRejections()
+    try {
+      const logs: string[] = []
+      const h = guarded({ log: (m) => logs.push(m), dialogOf: () => () => { throw new RangeError('detector broke') } })
+      h.q.enqueue(W, { text: 'go', clientId: 'c1' })
+      await flush()
+      expect(rejections.seen).toEqual([])
+      expect(h.hc.calls.map((c) => c.method)).toEqual(['terminal.read', 'terminal.send'])
+      expect(h.stateOf(W, 'c1')).toBe('accepted')
+      expect(logs.some((m) => m.includes('screen guard threw'))).toBe(true)
+      // the queue goes on: the next press is looked at and sent too
+      h.q.enqueue(W, { text: 'and this', clientId: 'c2' })
+      await flush()
+      expect(h.hc.sends()).toHaveLength(2)
+      expect(h.stateOf(W, 'c2')).toBe('accepted')
+      expect(rejections.seen).toEqual([])
+    } finally {
+      rejections.stop()
+    }
+  })
+
+  it('a throw while sending after the look refuses the item, nothing typed; what is queued behind it goes back to the person', async () => {
+    const rejections = watchRejections()
+    try {
+      // mode auto asks wordOf only when it types (its `if: idle`); here that callback throws, after the screen was read
+      const h = guarded({ wordOf: () => { throw new TypeError('no word') } })
+      h.q.enqueue(W, { text: 'go', clientId: 'c1' })
+      h.q.enqueue(W, { text: 'then this', clientId: 'c2' })
+      await flush()
+      expect(rejections.seen).toEqual([])
+      expect(h.hc.calls.map((c) => c.method)).toEqual(['terminal.read'])
+      expect(h.q.receipt('c1')).toEqual({ clientId: 'c1', state: 'refused', reason: 'queue_error' })
+      expect(h.q.list(W).find((p) => p.clientId === 'c2')).toMatchObject({ state: 'held', reason: 'after-refused' })
+    } finally {
+      rejections.stop()
+    }
+  })
+
   it('a cancel cannot take back an item being looked at, and one clientId is still typed at most once', async () => {
     const h = guarded()
     h.setStatus(W, 'working')
@@ -205,5 +255,22 @@ describe('claudeScreenDialog', () => {
     expect(claudeScreenDialog('\nBash command\n  echo hi\n  Run echo hi\nDo you want to proceed? (y/n) \n  ⎿  ran: echo hi\n\n● Ran echo hi.\n\n> ')).toBe(false)
     expect(claudeScreenDialog(' Do you want to proceed?\n ❯ 1. Yes\n   2. No\n⏺ Bash(ls)\n  ⎿  a.ts')).toBe(false)
     expect(claudeScreenDialog('> ')).toBe(false)
+  })
+
+  // review-FX-landed finding 1: a `Do you want…?` question over a numbered list was read as a dialog whenever no `❯`
+  // prompt row came after it; a real dialog always has its cursor on a choice (`❯ 1. Yes`, the real 2.1.331 fixture)
+  it('an answer that asks over a numbered list is no dialog without a `❯` prompt under it', () => {
+    const rule = '─'.repeat(60)
+    const answer = ['⏺ Two ways to fix the build:', '', '  - pin the plugin', '  - drop it', '',
+      '  Do you want me to go on with one of these?', '  1. Pin the plugin', '  2. Drop the plugin', '']
+    // the input box in bash mode: `! ls` where `❯ ` would be
+    expect(claudeScreenDialog([...answer, rule, '! ls', rule, '  ! for bash mode'].join('\n'))).toBe(false)
+    // no input box drawn (the transcript view, ctrl+o)
+    expect(claudeScreenDialog(answer.join('\n'))).toBe(false)
+    // a draft in the input box that wraps to a question over a numbered line
+    expect(claudeScreenDialog(['⏺ Done.', '', rule, '❯ I rewrote the parser.', '  Do you want to keep it?', '  1. yes', rule,
+      '  ? for shortcuts'].join('\n'))).toBe(false)
+    // read right before, still right: the normal box under the answer
+    expect(claudeScreenDialog([...answer, rule, '❯ ', rule, '  ? for shortcuts'].join('\n'))).toBe(false)
   })
 })

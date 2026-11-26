@@ -485,50 +485,96 @@ export class SendQueue {
     item.state = 'sending'
     delete item.reason
     q.inFlight = item
-    void this.#looked(q, item, dialogOn)
+    // #looked catches its own throws (#lookThrew). This catch is for a throw from the log callback inside that
+    // handling: nobody awaits the look, and an unhandled rejection is fatal to the floor (packages/boot/src/fail-loud.ts)
+    this.#looked(q, item, dialogOn).catch(() => {})
   }
 
   async #looked(q: WorkerQueue, item: Item, dialogOn: (screen: string) => boolean): Promise<void> {
     const worker = item.worker
-    // the status can turn `working` again during the hold: wait out the newest start (bounded, a flapping status ends)
-    for (let round = 0; round < 5; round++) {
-      const since = this.#workingSince.get(worker)
-      const wait = since === undefined ? 0 : since + this.#settleMs - this.#now()
-      if (wait <= 0) break
-      await new Promise<void>((resolve) => this.#timers.set(resolve, wait))
-    }
-    const screen = await this.#readScreen(worker)
-    if (q.inFlight !== item || this.#byId.get(item.clientId) !== item || item.state !== 'sending') return
-    q.inFlight = undefined
-    const status = this.#statusOf(worker)
-    let refused: string | undefined
-    if (!this.#connected) {
-      this.#setHeld(item, 'disconnected')
-      this.#hold(q, 'disconnected')
-    } else if (item.mode === 'auto' && status === 'working') {
-      // a turn began during the hold: mode auto waits it out, as it would have before the look
-      item.state = 'queued'
-    } else if (status === 'blocked') refused = 'blocked'
-    else if (status === 'closed') refused = 'finished'
-    else if (screen !== undefined && dialogOn(screen)) refused = 'blocked'
-    else {
-      this.#dispatch(q, item)
+    /** terminal.send was called for the item: its answer settles it, whatever throws after. */
+    let sent = false
+    try {
+      // the status can turn `working` again during the hold: wait out the newest start (bounded, a flapping status ends)
+      for (let round = 0; round < 5; round++) {
+        const since = this.#workingSince.get(worker)
+        const wait = since === undefined ? 0 : since + this.#settleMs - this.#now()
+        if (wait <= 0) break
+        await new Promise<void>((resolve) => this.#timers.set(resolve, wait))
+      }
+      const screen = await this.#readScreen(worker)
+      if (q.inFlight !== item || this.#byId.get(item.clientId) !== item || item.state !== 'sending') return
+      q.inFlight = undefined
+      const status = this.#statusOf(worker)
+      let refused: string | undefined
+      if (!this.#connected) {
+        this.#setHeld(item, 'disconnected')
+        this.#hold(q, 'disconnected')
+      } else if (item.mode === 'auto' && status === 'working') {
+        // a turn began during the hold: mode auto waits it out, as it would have before the look
+        item.state = 'queued'
+      } else if (status === 'blocked') refused = 'blocked'
+      else if (status === 'closed') refused = 'finished'
+      else if (screen !== undefined && dialogOn(screen)) refused = 'blocked'
+      else {
+        this.#dispatch(q, item)
+        sent = true
+        this.#changed(worker)
+        return
+      }
+      if (refused !== undefined) {
+        item.state = 'refused'
+        item.reason = refused
+        this.#settle(item)
+        // FIFO, as after hc's own refusal: what was queued behind it goes back to the person
+        this.#hold(q, 'after-refused')
+        this.#prune(q)
+        // logged once the item is refused: a log callback that throws must not leave it to #lookThrew to send
+        this.#log('send refused before typing: the screen or status shows the worker is not taking input', {
+          worker, clientId: item.clientId, reason: refused, dialog: refused === 'blocked' && status !== 'blocked',
+        })
+      }
+      if (item.state !== 'queued') this.#pump(worker)
       this.#changed(worker)
-      return
+    } catch (err) {
+      this.#lookThrew(q, item, err, sent)
     }
-    if (refused !== undefined) {
-      this.#log('send refused before typing: the screen or status shows the worker is not taking input', {
-        worker, clientId: item.clientId, reason: refused, dialog: refused === 'blocked' && status !== 'blocked',
-      })
-      item.state = 'refused'
-      item.reason = refused
-      this.#settle(item)
-      // FIFO, as after hc's own refusal: what was queued behind it goes back to the person
-      this.#hold(q, 'after-refused')
-      this.#prune(q)
+  }
+
+  /**
+   * A throw inside the look: the dialog detector, a status, clock, timer or terminal callback (review-FX-landed
+   * finding 2). It is logged and the item settles; it is never left `sending`. An item not yet sent goes on as after a
+   * failed screen read: sent without the look, hc's own `blocked` check still holds. An item whose terminal.send step
+   * threw is refused `queue_error`: every step of #dispatch that can throw comes before its hc call, so nothing was
+   * typed, and what was queued behind it goes back to the person as after hc's own refusal. An item already sent or
+   * settled when the throw came is left as it is.
+   */
+  #lookThrew(q: WorkerQueue, item: Item, err: unknown, sent: boolean): void {
+    const worker = item.worker
+    let outcome = 'the item was already sent or settled; left as it is'
+    if (!sent && this.#byId.get(item.clientId) === item && item.state === 'sending') {
+      if (q.inFlight === item) q.inFlight = undefined
+      let again: unknown
+      if (!this.#dispatched.has(item.clientId) && q.inFlight === undefined) {
+        try {
+          this.#dispatch(q, item)
+          outcome = 'sending without the look'
+        } catch (e) {
+          again = e
+        }
+      }
+      if (outcome !== 'sending without the look') {
+        if (q.inFlight === item) q.inFlight = undefined
+        item.state = 'refused'
+        item.reason = 'queue_error'
+        this.#settle(item)
+        this.#hold(q, 'after-refused')
+        this.#prune(q)
+        outcome = `refused queue_error, nothing typed${again === undefined ? '' : ` (sending without the look threw too: ${String(again)})`}`
+      }
     }
-    if (item.state !== 'queued') this.#pump(worker)
     this.#changed(worker)
+    this.#log(`screen guard threw; ${outcome}`, { worker, clientId: item.clientId, error: String(err) })
   }
 
   /** The worker's visible screen (terminal.read lines 0), or undefined when the read fails or runs over. */
