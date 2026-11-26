@@ -4,6 +4,6 @@
 {"type":"started","key":"v2:4705feac349f1d7ef6baf83e44eb0136a0c19d3c167bf07d03561b18de248962","agentId":"wfc-a3","label":"review-printer","phase":"Review","cid":"c1:00fcdd25cb80099e062be3ec3693267245994a7a79f7e2446d79b9efdaf81372#1","lane":"e0.r1/1:2"}
 {"type":"started","key":"v2:fa4d0a622dd1e794eb6c91cb6e309dc002b1724b40a1204223adb264b4d0b523","agentId":"wfc-a4","label":"review-linker","phase":"Review","cid":"c1:f24be39d47a9599aa0119649ae05ef61c581ee64783c17d77c60b45bec23b64e#1","lane":"e0.r1/1:3"}
 {"type":"result","key":"v2:4705feac349f1d7ef6baf83e44eb0136a0c19d3c167bf07d03561b18de248962","agentId":"wfc-a3","result":{"verdict":"revise","score":3}}
-{"type":"result","key":"v2:b99279bc12761f27e7d068280aa9438d60b13fec186def8423c13d7b930d6d24","agentId":"wfc-a5","result":{"verdict":"approve","score":5}}
+{"type":"result","key":"v2:b99279bc12761f27e7d068280aa9438d60b13fec186def8423c13d7b930d6d24","agentId":"wfc-a2","result":{"verdict":"approve","score":5}}
 {"type":"result","key":"v2:2e7fb2a3dcea1f172af456959e23f6c00f46b097af75449f63d29f03b8c3d841","agentId":"wfc-a1","result":{"verdict":"revise","score":5}}
-{"type":"failed","key":"v2:fa4d0a622dd1e794eb6c91cb6e309dc002b1724b40a1204223adb264b4d0b523","agentId":"wfc-a7","error":"schema mismatch: /verdict must be equal to one of the allowed values; /score must be >= 1"}
+{"type":"failed","key":"v2:fa4d0a622dd1e794eb6c91cb6e309dc002b1724b40a1204223adb264b4d0b523","agentId":"wfc-a4","error":"schema mismatch: /verdict must be equal to one of the allowed values; /score must be >= 1"}

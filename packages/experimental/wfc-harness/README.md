@@ -104,6 +104,7 @@ for i, the same "no completed call again" plus the cross check from the referenc
 column (no dispatch after the abort, no answered result lost, status `cancelled`). A fixture passes when all its checks
 do. Logs are kept, not scored.
 
-The reference scores 5/5 on the core five and 8/9 on all nine: f's journal check finds that the interpreter mints an
-agentId per attempt and writes `started` on attempt 1 only, so a retried call's terminal line does not pair with its
-start (pinned as an `it.fails` in `test/extended.spec.ts`; `packages/workflow` is left byte-identical).
+The reference scores 5/5 on the core five and 9/9 on all nine. Before N1 it scored 8/9: f's journal check found that
+the interpreter minted an agentId per attempt and wrote `started` on attempt 1 only, so a retried call's terminal line
+did not pair with its start. N1 fixed it in `packages/workflow` (VENDORED.md difference 9) and regenerated the one
+golden it moved, `f-schema.journal.jsonl` (two agentIds); `test/extended.spec.ts` now checks it as a plain `it`.

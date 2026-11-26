@@ -8,6 +8,10 @@ The rest of this page is the verdict as WJ wrote it; its `workflow-cordis` paths
 **Since (I4, 26 Nov).** The yardstick has the four fixtures section 2 says it lacked. Section 6 scores every runner on
 them and the production path beside the variants. Sections 1 to 5 are unchanged.
 
+**Since (N1, 26 Nov).** Note 1 of section 6 is fixed: `packages/workflow` mints one agentId per call (VENDORED.md
+difference 9). The reference and the production path score 9/9, the production path in the floor's fixed modes 8/9
+(d, note 2), V2 and Y7 6/9 (f passes now). Section 6 keeps I4's scores as measured.
+
 Experimental. Plan P4, WP WJ (the judge), 26 Nov 2026. This page scores every variant of the overnight spike, says
 what each one proves, and recommends a direction for moving the workflow format "to actual Cordis". The direction
 keeps the vendored interpreter's cid and resume identity. Nothing here changes `packages/workflow`.

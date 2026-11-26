@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/interpreter.ts
-// Changed (factory-floor F2): `tokens` only when usage was measured, a `resumed` line on resume, maxAttempts doc.
+// Changed (factory-floor F2): `tokens` only when usage was measured, a `resumed` line on resume, maxAttempts doc; (N1) one agentId per call, not per attempt.
 /**
  * The interpreter: runs one workflow script against one Backend.
  *
@@ -530,11 +530,15 @@ async function runScript(
     let final: unknown = null;
     let failReason: string | undefined;
     let sessionId: string | undefined;
+    // One agentId per CALL, minted before its first attempt: a schema retry
+    // keeps it, so the `result` or `failed` line pairs with the `started` line
+    // (factory-floor N1: minting it per attempt left a retried call's terminal
+    // line naming another id than its start, wfc-harness fixture f-schema).
+    const agentId = o.newAgentId?.() ?? defaultAgentId();
+    rec.agentId = agentId;
     try {
       for (let attempt = 1; attempt <= shared.maxAttempts; attempt++) {
         rec.attempts = attempt;
-        const agentId = o.newAgentId?.() ?? defaultAgentId();
-        rec.agentId = agentId;
         // One `started` line per CALL, as in the harness: attempts are not journaled.
         if (attempt === 1) o.journal?.append({ type: "started", key, agentId, ...(label !== undefined && { label }), ...(phase !== undefined && { phase }), cid, ...(lane !== undefined && { lane }) });
         emit({ type: "agent_started", index, key, agentId, attempt });

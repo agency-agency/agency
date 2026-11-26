@@ -70,20 +70,19 @@ describe("the extended goldens pin what each fixture is for", () => {
     for (const id of ["g-content", "h-budget", "i-cancel"]) expect(validateJournal(journalText(loadGolden(id).journal)), id).toEqual([]);
   });
 
-  // The vendored interpreter mints an agentId per attempt but writes `started` on attempt 1 only, so a retried call's
-  // terminal line names the last attempt's id (packages/workflow interpreter.ts, the attempt loop). Claude Code pairs
-  // them (653 of 653 real terminal lines). packages/workflow stays byte-identical tonight; this turns green with the fix.
-  it.fails("f-schema: the reference's journal pairs a retried call's terminal line with its start", () => {
+  // The vendored interpreter minted an agentId per attempt but wrote `started` on attempt 1 only, so a retried call's
+  // terminal line named the last attempt's id (I4 found it here). Claude Code pairs them (653 of 653 real terminal
+  // lines). Fixed in packages/workflow (N1, VENDORED.md difference 9): the id is minted once per call.
+  it("f-schema: the reference's journal pairs a retried call's terminal line with its start", () => {
     expect(validateJournal(journalText(loadGolden("f-schema").journal))).toEqual([]);
   });
 });
 
 describe("the reference on the extended fixtures", () => {
-  it("passes g, h and i, and f on result and calls (its journal: the interpreter defect above)", async () => {
+  it("passes all four: f on result, journal and calls (its journal since the N1 fix to the interpreter)", async () => {
     const r = await wfcAccept(referenceRunner, { set: "extended" });
-    expect(r.fixtures.map((f) => [f.fixture, f.pass])).toEqual([["f-schema", false], ["g-content", true], ["h-budget", true], ["i-cancel", true]]);
-    expect(checks(r, "f-schema")).toEqual({ result: true, journal: false, calls: true });
-    expect(r.fixtures[0]!.journal.detail).toMatch(/result agentId wfc-a5 is not its start's wfc-a2/);
+    expect(r.fixtures.map((f) => [f.fixture, f.pass])).toEqual([["f-schema", true], ["g-content", true], ["h-budget", true], ["i-cancel", true]]);
+    expect(checks(r, "f-schema")).toEqual({ result: true, journal: true, calls: true });
   });
 
   it("a runner that ignores req.modes fails g (resumed by chained key) and h (no budget)", async () => {
@@ -109,6 +108,6 @@ describe("the reference on the extended fixtures", () => {
     expect(EXTENDED_FIXTURES.map((f) => f.id)).toEqual(["f-schema", "g-content", "h-budget", "i-cancel"]);
     const r = await wfcAccept(referenceRunner, { set: "all" });
     expect(r.total).toBe(9);
-    expect(r.passed).toBe(8);
+    expect(r.passed).toBe(9);
   });
 });

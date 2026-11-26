@@ -1,6 +1,6 @@
 // The factory-floor delta on the vendored interpreter (plan P2 F2, VENDORED.md): the `recipe` route with `pair` as
-// its alias, no `tokens` for an unmeasured call, the `resumed` journal line, the stale maxAttempts line, and the
-// bounded validator cache.
+// its alias, no `tokens` for an unmeasured call, the `resumed` journal line, the stale maxAttempts line, the
+// bounded validator cache, and (N1) one agentId per call across schema retries.
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { MockBackend, routeRecipe, type AgentCall, type AgentOutcome, type Backend } from "../src/backend.ts";
 import { main } from "../src/cli.ts";
 import { runWorkflow, type RunOptions } from "../src/interpreter.ts";
-import { FileJournal, MemoryJournal, parseJournal, splitRuns, type JournalEvent } from "../src/journal.ts";
+import { FileJournal, MemoryJournal, parseJournal, splitRuns, type JournalEvent, type RunEvent } from "../src/journal.ts";
 import { compileValidator, LruMap, VALIDATOR_CACHE_CAP, validatorCache } from "../src/jsonschema.ts";
 import { canonicalOpts, chainKey, contentHash } from "../src/key.ts";
 import { wf } from "./helpers.ts";
@@ -222,6 +222,31 @@ describe("maxAttempts", () => {
     const erroring = scripted(() => ({ error: "boom" }));
     const r2 = await runOf(`return await agent('a')`, { backend: erroring, maxAttempts: 3 });
     expect([r2.result, erroring.calls.length]).toEqual([null, 1]);
+  });
+});
+
+describe("one agentId per call, kept across schema retries (N1)", () => {
+  const SCHEMA = `{ type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' } }, additionalProperties: false }`;
+  const SCRIPT = `const heals = await agent('h', { label: 'heals', schema: ${SCHEMA} }); const never = await agent('n', { label: 'never', schema: ${SCHEMA} }); return [heals, never]`;
+
+  it("a retried call's result or failed line, its record row and every attempt's agent_started name the id of its started line", async () => {
+    let healsSeen = 0;
+    const backend = scripted((call) => (call.opts.label === "heals" && ++healsSeen > 1 ? { object: { ok: true } } : { object: { wrong: true } }));
+    let minted = 0;
+    const journal = new MemoryJournal();
+    const events: RunEvent[] = [];
+    const r = await runOf(SCRIPT, { backend, journal, maxAttempts: 3, newAgentId: () => `id${++minted}`, events: { emit: (e) => events.push(e) } });
+    expect(r.result).toEqual([{ ok: true }, null]);
+    expect(backend.calls.map((c) => [c.opts.label, c.attempt])).toEqual([["heals", 1], ["heals", 2], ["never", 1], ["never", 2], ["never", 3]]);
+    expect(minted).toBe(2);
+    expect(journal.events.filter((e) => e.type !== "launched").map((e) => [e.type, "agentId" in e ? e.agentId : undefined])).toEqual([
+      ["started", "id1"], ["result", "id1"], ["started", "id2"], ["failed", "id2"],
+    ]);
+    expect(r.calls.map((c) => c.agentId)).toEqual(["id1", "id2"]);
+    const started = events.filter((e): e is Extract<RunEvent, { type: "agent_started" }> => e.type === "agent_started");
+    expect(started.map((e) => [e.agentId, e.attempt])).toEqual([["id1", 1], ["id1", 2], ["id2", 1], ["id2", 2], ["id2", 3]]);
+    const rows = (r.record.workflowProgress as Record<string, unknown>[]).filter((row) => row.type === "workflow_agent");
+    expect(rows.map((row) => [row.agentId, row.attempt])).toEqual([["id1", 2], ["id2", 3]]);
   });
 });
 

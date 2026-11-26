@@ -9,15 +9,14 @@ afterEach(() => {
 });
 
 describe("the production path (workflow-engine in the floor Source's shape) on the yardstick", () => {
-  it("passes the core five and g, h, i; f fails on its journal only, the vendored interpreter's agentId per attempt", async () => {
+  it("passes all nine; f's journal since the N1 fix to the vendored interpreter (one agentId per call)", async () => {
     const r = await wfcAccept(runner, { set: "all" });
     expect(passes(r)).toEqual({
       "a-fanout": true, "b-pipeline": true, "c-dedup": true, "d-resume": true, "e-nested": true,
-      "f-schema": false, "g-content": true, "h-budget": true, "i-cancel": true,
+      "f-schema": true, "g-content": true, "h-budget": true, "i-cancel": true,
     });
     const f = r.fixtures.find((x) => x.fixture === "f-schema")!;
-    expect([f.result.ok, f.journal.ok, f.calls.ok]).toEqual([true, false, true]);
-    expect(f.journal.detail).toMatch(/is not its start's/);
+    expect([f.result.ok, f.journal.ok, f.calls.ok]).toEqual([true, true, true]);
   });
 
   it("cancels by disposing the run's fiber: run 1 settles cancelled, its journal frozen with step-s3 still open", async () => {

@@ -19,6 +19,7 @@ below, and each changed file says so in its second line.
 | Vendored into | `mecattaf/dsh-superagent-prototype` as `src/workflow`, 12 Nov 2026 (`5a1b900`) |
 | Fork delta | `169ae87` (15 Nov 2026, "Route workflow nodes to exact configured cloud worker pairs") |
 | Copied from | `dsh-superagent-prototype` `27e244b` (tag `floor-v2.7`), 26 Nov 2026, factory-floor WP F2 |
+| Local patch | `interpreter.ts`: one agentId per call, not per attempt (difference 9; factory-floor WP N1, 26 Nov 2026). The same defect is in Substrate `6e6a722` and in the superagent copy; the upstream patch is `receipts/N1/upstream.patch` in the overnight journal, not yet sent |
 | Source | `src/*.ts`, 10 files; Substrate has 2,376 lines, the superagent copy 2,378 |
 | Tests | the superagent's `tests/workflow/*` (Substrate's `test/helpers.ts` and 10 of its 11 test files), here in `test/` |
 
@@ -55,6 +56,17 @@ Added here (factory-floor F2, plan P2 §6 F2; Tom's fixes from 21 Nov, lineage L
    `VALIDATOR_CACHE_CAP` (64) entries; an evicted schema is compiled again on its next use (a few ms).
 8. **Lineage headers.** Every file starts with a `Derived from ...` line (`LINEAGE.md`), and a changed file with a
    second line naming the change.
+
+A local patch (factory-floor N1), a fix to a defect Substrate `6e6a722` also has:
+
+9. **One agentId per call.** The attempt loop minted a new agentId on every attempt but wrote the `started` line on
+   attempt 1 only, so a call retried after a schema mismatch or an empty answer ended on a `result` or `failed` line
+   (and a record row) naming its last attempt's id, not its start's. Claude Code pairs every terminal line with its
+   start (successor review r4: 653 of 653 measured lines), and the interpreter's own comment says the id stays the
+   one minted for the call. The id is now minted once, before the first attempt; every attempt's `agent_started`
+   event carries it with its own `attempt`. Keys, cids, results and resume were never affected. Found by the
+   wfc-harness fixture `f-schema` (I4); pinned in `test/floor-delta.spec.ts`. Until Substrate takes the patch, a
+   journal written here and one written by Substrate differ only in the agentId of a retried call's terminal line.
 
 ### What that means for journals shared with the superagent or the harness
 
@@ -126,7 +138,7 @@ for f in backend cli index interpreter journal jsonschema key meta replay sandbo
 done
 ```
 
-Every hunk must be one of the differences above. To update, copy from a newer Substrate commit, make the same
+Every hunk must be one of the differences above (difference 9 is a local patch: drop it once Substrate has the fix). To update, copy from a newer Substrate commit, make the same
 differences, and change the commits above and in `LINEAGE.md`. Do not pull Substrate's unmerged interpreter branches
 (`cp/parity-tally`, `cp/reverify-interp`, `hf/parity-tally`) without reading them first.
 
