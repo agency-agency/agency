@@ -6,6 +6,7 @@ No real transcript text is committed here (plan P3 §4 rule 6).
 |---|---|
 | `claude-api-error-2.1.321.jsonl` | Ovis's MIT fixture, byte for byte from `devswha/ovis` @ `741a7f1d` `server/fixtures/`: Claude Code 2.1.321 at an API rate limit (the answer record is the error, `isApiErrorMessage`). Licence: `third_party/ovis/LICENSE`. |
 | `claude-model-2.1.311.jsonl` | Ovis's MIT fixture, byte for byte from the same commit: Claude Code 2.1.311 running `/model` and `/effort` (their `local_command` answers). |
+| `golden/*.jsonl` | Eight scenarios made by `golden/gen.mjs` (made-up text, 2.1.33x shapes): an Edit then a failing Bash, a manual compact, a `/clear`, a prompt queued while working, an interrupted tool use, a Task subagent, an image block, an API error then a retry. `node golden/gen.mjs` rewrites them byte for byte; each has its projected page in `<name>.turns.json`, which `test/golden/golden.spec.ts` checks. |
 | `synthetic/*.jsonl` | Hand-made records in Claude Code's 2.1.33x shapes with made-up text, one file per rule group: a basic turn, meta rows and `/clear`, prompts queued while working, notices, bash mode, stop marks, peer messages and task notifications, settings, compaction. |
 
 The synthetic files were written by a throwaway generator and are now edited by hand. Every spec in `test/`
