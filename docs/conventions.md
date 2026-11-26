@@ -177,7 +177,7 @@ Restated from deepseek-ai/deepseek-harness@4b399c3 `AGENTS.md` (section Conventi
 | kv families | `hc-binding:<assignment>`, `worker-binding:<name>` (standing workers, the brain) |
 | Unit | `factory-floor.service` (dotfiles `home/factory-floor.nix`, `After=`/`Wants=hc-core.service`): runs `bin/agency-service`, which maps `FACTORY_FLOOR_{STATE_DIR,CONFIG_DIR,HOST,PORT,WORK_DIR}` onto the names below and execs `agency serve --profile floor`; exit 78 is a host config error, not restarted |
 | Service env | `AGENCY_FLOOR_STATE_DIR` (store `stateDir`), `AGENCY_FLOOR_CONFIG` (orchestrator `configPath`), `AGENCY_FLOOR_WEB_HOST`, `AGENCY_FLOOR_WEB_PORT` (webserver), `AGENCY_NODE`, `AGENCY_BIN`; read by the bundle rows (`!!js`), each falling back to the plugin's default |
-| Default profile | `@factory-floor/bundle-base` (`logger timer store hc orchestrator control source-direct source-workflow`, `source-scheduled` and `source-intent` disabled; required `store hc orchestrator control`), then `@factory-floor/bundle-web` (`webserver web`; required `webserver`) |
+| Default profile | `@factory-floor/bundle-base` (`logger timer store hc orchestrator control source-direct workflow-engine source-workflow`, `source-scheduled` and `source-intent` disabled; required `store hc orchestrator control`), then `@factory-floor/bundle-web` (`webserver web`; required `webserver`) |
 
 ## Safety in tests
 

@@ -147,6 +147,9 @@ importers:
       '@factory-floor/store':
         specifier: workspace:*
         version: link:../store
+      '@factory-floor/workflow-engine':
+        specifier: workspace:*
+        version: link:../workflow-engine
 
   packages/bundle-chat:
     dependencies:
