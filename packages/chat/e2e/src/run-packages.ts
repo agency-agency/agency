@@ -2,15 +2,15 @@
 // as the worker. Run it only through run-packages.mjs inside tools/hc-sandbox.sh, which sets HC_SANDBOX_ROOT and
 // HC_SOCKET. Nothing here starts a core, binds a port, or reads or writes outside the sandbox root.
 //
-// The packages it joins, as ChatService (C7) will: LineHc (C4) to $HC_SOCKET; StatusModel (C4) from events.subscribe;
-// claudeReader (C2) for the launch decoration, the binding and the decoder; ChatApprovals (C5) for --settings and the
-// held cards; SendQueue (C6) for every prompt. Exit 0 only when every step passed; 1 when one failed; 2 when refused.
+// The packages it joins, as ChatService (C7) does: hc-client (connectHc + hcLikeOf, the floor's one hc client) to
+// $HC_SOCKET; StatusModel (C4) from events.subscribe; claudeReader (C2) for the launch decoration, the binding and the
+// decoder; ChatApprovals (C5) for --settings and the held cards; SendQueue (C6) for every prompt. Exit 0 only when every step passed; 1 when one failed; 2 when refused.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { ChatApprovals, DENY_MESSAGE, GRACE_MS, RELAY_PATH, readVersion } from '@factory-floor/chat-approvals'
-import { LineHc } from '@factory-floor/chat-line-hc'
+import { hcLikeOf } from '@factory-floor/chat/hc-like'
 import { CHAT_CALLER, type ApprovalCard, type SendState } from '@factory-floor/chat-model/api'
 import type { HcEventLike, HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
 import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
@@ -19,6 +19,7 @@ import { entriesToTurns } from '@factory-floor/chat-model/project'
 import type { LaunchPlan, TranscriptRef } from '@factory-floor/chat-model/reader'
 import { CLAUDE_APP, createClaudeReader } from '@factory-floor/chat-reader-claude'
 import { SendQueue, prepareText } from '@factory-floor/chat-send'
+import { connectHc } from '@factory-floor/hc-client'
 import { StatusModel, markSeen, toWorkerCard, type StatusChange } from '@factory-floor/chat-status'
 
 import { TranscriptFollower } from './follower.ts'
@@ -112,7 +113,8 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   let hcVersion: string | undefined
   let shimVersion: string | null = null
 
-  const hc = new LineHc({ socket, onLog: (message: string, error?: unknown) => hcLog.push(`${message}${error ? ` ${String(error)}` : ''}`) })
+  const connection = connectHc({ socket, onEnd: (kind, message) => hcLog.push(`line ended: ${kind}: ${message}`) })
+  const hc = hcLikeOf(connection)
   // every terminal.send this run makes goes through here: the count per prompt is asserted at the end
   const counted: Pick<HcLike, 'call'> = {
     call: async <T = unknown>(method: string, params?: Record<string, unknown>, opts?: { timeoutMs?: number }): Promise<T> => {
@@ -184,7 +186,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   const check = run.check.bind(run)
 
   try {
-    await step('core: a private hc core answers on the plain transport', async () => {
+    await step('core: a private hc core answers hc-client on the framed transport', async () => {
       const status = await hc.call<{ version?: string }>('server.status')
       hcVersion = status?.version
       check(status?.version === '0.1.22', 'server.status: hc 0.1.22', { version: status?.version })
@@ -430,7 +432,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     if (address !== undefined && stateOfWorker()?.live) {
       try { await hc.call('terminal.kill', { terminal: address }) } catch { /* the core is going */ }
     }
-    hc.close()
+    connection.close()
     clearTimeout(watchdog)
   }
 

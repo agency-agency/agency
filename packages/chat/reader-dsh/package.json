@@ -14,7 +14,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@factory-floor/chat-model": "workspace:*"
+    "@factory-floor/chat-model": "workspace:*",
+    "@factory-floor/hc-client": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -2,8 +2,8 @@
 
 Status, turn, seen and alert policy for chat workers, derived **only** from OSC 7501 over hc events (plan P3, C4).
 Pure TypeScript: no I/O, no timers of its own (the alert scheduler takes an injected clock). Feed it from any
-`HcLike` (chat-model `hc-port.ts`): `LineHc` from `@factory-floor/chat-line-hc` today, the floor's hc service
-through C9's adapter later.
+`HcLike` (chat-model `hc-port.ts`): `hcLikeOf(connectHc())` from `@factory-floor/chat/hc-like`, or the floor's hc
+service through C9's adapter.
 
 ## Use
 
@@ -26,8 +26,8 @@ if (write) await hc.call(write.method, write.params)  // hc's labels event then 
 | Rule | Where |
 |---|---|
 | Status comes only from 7501: a program that never reported is `unknown`, whatever its title or foreground say | `worker.ts shownStatusOf`; `model.spec.ts` |
-| `error` (and any unknown word) is `unknown`, never `done` | `attention.ts knownStatus`; `attention.spec.ts`, `model.spec.ts` |
-| `done` iff turn > `herdr.seen`; without the label, turn > the turn first seen (else the program's own word stands) | `attention.ts shownStatusOfWord`; both specs |
+| `error` (and any unknown word) is `unknown`, never `done` | `words.ts knownStatus`; `attention.spec.ts`, `model.spec.ts` |
+| `done` iff turn > `herdr.seen`; without the label, turn > the turn first seen (else the program's own word stands) | hc-client `shownStatusOfWord` via `words.ts`; both specs |
 | A working → idle/done report is held (shown `working`) until the `turn` event: a turn decides done | `model.ts` (`held`); `model.spec.ts` |
 | Addresses with `/` (other machines) and events with `machine` are dropped | `model.ts`; `model.spec.ts` |
 | `finished` is `closed`; reason `killed` is `exited: false` | `model.ts`; `model.spec.ts` |
@@ -47,12 +47,20 @@ Decisions recorded in C4's receipt:
 
 | File | From |
 |---|---|
-| `src/attention.ts` | Ovis `shared/attention.ts` (port) |
-| `src/identity.ts` | Ovis `server/agent-identity.ts` (port, POSIX only) |
-| `src/worker.ts` | Ovis `server/herdr-core/snapshot.ts` (port) + `toWorkerCard`, `markSeen` |
-| `src/model.ts` | Ovis `server/herdr-core/core-model.ts` (port) |
+| `src/words.ts` | chat's word set (no `waiting`) and the worker-index groups over hc-client's `attention.ts` and `agent-identity.ts` (Ovis `shared/attention.ts`) |
+| `src/worker.ts` | the card mapping (`WorkerState`, `stateOf`, `toWorkerCard`, `markSeen`, `harnessOf`) over hc-client's `status.ts` (Ovis `server/herdr-core/snapshot.ts`) |
+| `src/model.ts` | Ovis `server/herdr-core/core-model.ts` (port); the one duplicate kept, see below |
 | `src/notify-policy.ts` | Ovis `shared/notify-policy.ts` (port) |
 | `src/alert-scheduler.ts` | Ovis `server/push.ts` (the timing only) |
 | `src/feed.ts` | own: model changes into the scheduler |
 
-`test/ovis-port/` is reserved for the fan-out's ported Ovis status specs (Y12).
+`test/ovis-port/` holds the fan-out's ported Ovis status specs (Y12).
+
+## One home for the Ovis rips (orchestrator resolution 14, X1)
+
+`@factory-floor/hc-client` is the only home of Ovis's attention, agent-identity and snapshot status helpers. This
+package imports them and keeps only what chat adds: its word set, the card mapping, the notify policy, the alert
+scheduler and `StatusModel`. `StatusModel` (`src/model.ts`) is the one remaining duplicate: hc-client's
+`core-model.ts` rips the same Ovis file. It stays tonight because it adds behaviour chat's page relies on (events
+before the first seed are held, a working → idle/done report is held until its turn event, the 7501 `app` sticks
+until hc clears the status). Rebasing it on `coreModel()` is left for later, under its 36 specs plus Y12's.

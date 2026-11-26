@@ -8,23 +8,26 @@
   "exports": {
     ".": "./src/index.ts",
     "./approvals": "./src/approvals.ts",
-    "./follower": "./src/follower.ts"
+    "./follower": "./src/follower.ts",
+    "./hc-like": "./src/hc-like.ts"
   },
-  "bin": { "chat-dev": "./bin/chat-dev.mjs" },
+  "bin": {
+    "chat-dev": "./bin/chat-dev.mjs"
+  },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@factory-floor/chat-approvals": "workspace:*",
-    "@factory-floor/chat-line-hc": "workspace:*",
     "@factory-floor/chat-model": "workspace:*",
     "@factory-floor/chat-reader-claude": "workspace:*",
     "@factory-floor/chat-reader-codex": "workspace:*",
     "@factory-floor/chat-reader-dsh": "workspace:*",
     "@factory-floor/chat-send": "workspace:*",
     "@factory-floor/chat-status": "workspace:*",
-    "@factory-floor/chat-web": "workspace:*"
+    "@factory-floor/chat-web": "workspace:*",
+    "@factory-floor/hc-client": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

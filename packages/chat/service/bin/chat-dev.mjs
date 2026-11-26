@@ -4,8 +4,9 @@
 //     serves one worker (named `file` unless --worker says otherwise), read-only and following; sends answer
 //     `refused: unavailable`. Needs no hc, no Cordis, no floor: the plan's minimal end state.
 //   node --experimental-transform-types packages/chat/service/bin/chat-dev.mjs --socket <hc socket> [--state-dir <dir>]
-//     serves a real hc core's workers through LineHc (it refuses a core outside tools/hc-sandbox.sh unless
-//     FF_CHAT_ALLOW_LIVE=1). With --state-dir the approval hub runs in <dir>/approvals; that needs the floor's run mode
+//     serves a real hc core's workers through hc-client (connectHc + hcLikeOf, the floor's one hc client). It refuses
+//     unless HC_SANDBOX_ROOT is set (tools/hc-sandbox.sh; hc-client then refuses the user's own core) or a person set
+//     FLOOR_ALLOW_LIVE_HC=1. With --state-dir the approval hub runs in <dir>/approvals; that needs the floor's run mode
 //     (chat-approvals uses a parameter property, which plain node cannot strip).
 // The bind address is always 127.0.0.1. Port 3082 belongs to the live floor and is refused. The client is built first
 // when dist/client has no manifest.
@@ -67,7 +68,7 @@ const pollMs = Number(values['poll-ms']) || 500
 const log = (line) => console.error(`chat-dev: ${line}`)
 
 let service
-let hc = null
+let connection = null
 if (values.file !== undefined) {
   const reader = readerOf(values.harness)
   if (!reader) {
@@ -84,13 +85,16 @@ if (values.file !== undefined) {
     log,
   })
 } else {
-  const { LineHc } = await import('@factory-floor/chat-line-hc')
-  try {
-    hc = new LineHc({ socket: resolve(values.socket), onLog: log })
-  } catch (error) {
-    console.error(`chat-dev: ${error.message}`)
+  const { connectHc, liveCoreRefused } = await import('@factory-floor/hc-client')
+  const { hcLikeOf } = await import('../src/hc-like.ts')
+  // a dev server reaches a sandboxed core only, unless a person said otherwise: inside the sandbox hc-client's own
+  // guard (liveCoreRefused) then refuses the user's default core as well
+  if (process.env.FLOOR_ALLOW_LIVE_HC !== '1' && !liveCoreRefused(process.env)) {
+    console.error('chat-dev: refusing --socket outside the hc sandbox: run it inside tools/hc-sandbox.sh (HC_SANDBOX_ROOT), or set FLOOR_ALLOW_LIVE_HC=1 for a live core')
     process.exit(2)
   }
+  connection = connectHc({ socket: resolve(values.socket), onEnd: (kind, message) => log(`hc line ended: ${kind}: ${message}`) })
+  const hc = hcLikeOf(connection)
   let approvals = null
   if (values['state-dir'] !== undefined) {
     try {
@@ -142,7 +146,7 @@ const stop = () => {
   server.close()
   server.closeAllConnections()
   void service.close().finally(() => {
-    try { hc?.close() } catch { /* already closed */ }
+    try { connection?.close() } catch { /* already closed */ }
     process.exit(0)
   })
   setTimeout(() => process.exit(0), 2000).unref()

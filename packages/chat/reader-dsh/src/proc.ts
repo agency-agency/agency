@@ -1,11 +1,12 @@
-// Derived from devswha/ovis@741a7f1d (MIT), server/foreground-job.ts
-// Changed: Linux only, without the darwin branch; it also carries processStartTicks (Ovis server/omp-process.ts),
-// processAlive (Ovis server/process-start.ts) and plain /proc readers for argv, environ and descriptors.
+// Derived from devswha/ovis@741a7f1d (MIT), server/omp-process.ts
+// Changed: processStartTicks (omp-process.ts), with processStartedAt and processAlive from Ovis server/process-start.ts,
+// Linux only, plus plain /proc readers for argv, environ and descriptors. The job lookup (Ovis server/foreground-job.ts)
+// is @factory-floor/hc-client's, re-exported here with its `sameGroup` option (X1, orchestrator resolution 14).
 // Read-only procfs probes for the readers. Nothing here writes, signals or spawns.
 import { readFileSync } from 'node:fs'
 import { readdir, readFile, readlink } from 'node:fs/promises'
 
-export interface JobProcess { pid: number; name: string; argv: string[] }
+export { jobProcessesBelow, type JobProcess, type JobProcessesOptions } from '@factory-floor/hc-client'
 
 /**
  * A process's start time in clock ticks after boot, /proc/<pid>/stat field 22. stat takes no mm
@@ -70,67 +71,4 @@ export async function processDescriptors(pid: number, max = 4096): Promise<{ fd:
     if (target) out.push({ fd, target })
   }
   return out
-}
-
-/**
- * past this many processes found, the Linux lookup goes no level deeper, but it ends the level it is
- * on, however wide: a terminal's foreground job, not a whole PC
- */
-const JOB_MAX = 256
-
-/** A Linux process's parent, group and command name from /proc/<pid>/stat; the name may hold spaces and parentheses. */
-async function linuxStat(pid: number): Promise<{ parent: number; group: number; name: string }> {
-  const text = await readFile(`/proc/${pid}/stat`, 'utf8')
-  const close = text.lastIndexOf(') ')
-  const fields = text.slice(close + 2).split(' ')
-  return { name: text.slice(text.indexOf('(') + 1, close), parent: Number(fields[1]), group: Number(fields[2]) }
-}
-
-/** The children of every thread of a Linux process (/proc/<pid>/task/<tid>/children). */
-async function linuxThreadChildren(pid: number): Promise<number[]> {
-  const tasks = await readdir(`/proc/${pid}/task`)
-  const lists = await Promise.all(tasks.map((task) => readFile(`/proc/${pid}/task/${task}/children`, 'utf8')))
-  return lists.flatMap((list) => list.split(' ').filter((word) => word !== '').map(Number))
-}
-
-/**
- * A thread that ended while it was read hands its children to another thread, maybe one read already:
- * the whole process is read once more, never only the threads that answered, or a child is lost.
- */
-async function linuxChildren(pid: number): Promise<number[]> {
-  return linuxThreadChildren(pid).catch(() => linuxThreadChildren(pid))
-}
-
-/**
- * The processes below `pid` in its foreground job (same process group), nearest first; null when they cannot be
- * read (`pid` gone, not Linux), which is no proof that none runs there. hc's `foreground` names only the job's first
- * process, so a launcher that runs the agent as its child hides it; the kernel answers the rest. With
- * `{ sameGroup: false }` every descendant counts: codex 0.169.0's TUI starts its rollout writer, a managed
- * `codex app-server` daemon, in a process group of its own (measured 26 Nov, C3).
- */
-export async function jobProcessesBelow(pid: number, opts: { sameGroup?: boolean } = {}): Promise<JobProcess[] | null> {
-  const sameGroup = opts.sameGroup ?? true
-  if (!Number.isSafeInteger(pid) || pid <= 0 || process.platform !== 'linux') return null
-  try {
-    const { group } = await linuxStat(pid)
-    const found: JobProcess[] = []
-    const seen = new Set<number>([pid])
-    let level = [pid]
-    while (level.length > 0 && found.length < JOB_MAX) {
-      const next: number[] = []
-      for (const parent of level) {
-        for (const child of await linuxChildren(parent).catch(() => [])) {
-          if (seen.has(child)) continue
-          seen.add(child)
-          const stat = await linuxStat(child).catch(() => null)
-          if (stat === null || (sameGroup && stat.group !== group)) continue
-          const argv = (await processArgv(child)) ?? []
-          found.push({ pid: child, name: stat.name, argv })
-          next.push(child)
-        }
-      }
-      level = next
-    }
-    return found
-  } catch { return null }
 }

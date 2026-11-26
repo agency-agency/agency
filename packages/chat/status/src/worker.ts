@@ -1,13 +1,15 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/snapshot.ts
-// Port (C4): onOtherMachine, isRecord, agyPlanReview, agentStatusOf, shownStatusOf, reportedFacts and foregroundOf as
-// functions of one worker's state (WorkerState) instead of a Herdr v1 pane; adds toWorkerCard and markSeen.
+// Port (C4): one worker's state (WorkerState) instead of a Herdr v1 pane, plus toWorkerCard and markSeen. X1: the
+// pure status helpers of snapshot.ts (onOtherMachine, isRecord, agyPlanReview, agentStatusOf, foregroundOf) are
+// @factory-floor/hc-client's, the one home of the Ovis rips (orchestrator resolution 14); this file keeps the card
+// mapping over them.
 //
 // One worker's state as hc's records and events tell it, and what the page shows of it.
 import type { WorkerCard } from '@factory-floor/chat-model/api'
 import type { HcForeground, HcStatus } from '@factory-floor/chat-model/hc-port'
 import type { HarnessId } from '@factory-floor/chat-model/reader'
-import { SEEN_LABEL, knownStatus, seenTurnOf, shownStatusOfWord } from './attention.ts'
-import { agentOf } from './identity.ts'
+import { agentStatusOf, agyPlanReview, foregroundOf as hcForegroundOf, isRecord, onOtherMachine, paneAgent } from '@factory-floor/hc-client'
+import { SEEN_LABEL, seenTurnOf, shownStatusOfWord } from './words.ts'
 
 type ShownStatus = WorkerCard['status']
 
@@ -47,28 +49,6 @@ export interface WorkerState {
   held: boolean
 }
 
-/** A terminal on another machine the core reaches is `machine/t7`; chat shows this core's own only. */
-export function onOtherMachine(address: string): boolean {
-  return address.includes('/')
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/**
- * agy reports `blocked` permission "Approve plan" when a turn ends on an artifact for review, while its input box takes
- * the reply as at any rest: that is a finished turn, not a dialog.
- */
-export function agyPlanReview(status: HcStatus | null | undefined): boolean {
-  return status?.app === 'antigravity' && status.state === 'blocked' && status.kind === 'permission' && status.msg === 'Approve plan'
-}
-
-/** A program's 7501 report in chat's words: error and unknown words are unknown, never done. */
-export function agentStatusOf(status: HcStatus | null | undefined) {
-  return agyPlanReview(status) ? 'done' : knownStatus(status?.state)
-}
-
 /** A 7501 record as hc sends it in a terminal record or a `status` event; null when it is none. */
 export function statusOf(value: unknown): HcStatus | null {
   if (!isRecord(value) || typeof value['state'] !== 'string') return null
@@ -81,17 +61,11 @@ export function statusOf(value: unknown): HcStatus | null {
   return out
 }
 
-/** hc's record of the process in front of a terminal; null for none or another shape. */
+/** hc's record of the process in front of a terminal (hc-client's foregroundOf), in chat's shape: argv defaults to its
+ * name alone, cwd to ''. null for none or another shape. */
 export function foregroundOf(value: unknown): HcForeground | null {
-  if (!isRecord(value) || typeof value['pid'] !== 'number' || typeof value['name'] !== 'string') return null
-  const argv = value['argv']
-  const cwd = value['cwd']
-  return {
-    pid: value['pid'],
-    name: value['name'],
-    argv: Array.isArray(argv) && argv.every((word) => typeof word === 'string') ? argv : [value['name']],
-    cwd: typeof cwd === 'string' ? cwd : '',
-  }
+  const front = hcForegroundOf(value)
+  return front && { pid: front.pid, name: front.name, argv: front.argv ?? [front.name], cwd: front.cwd ?? '' }
 }
 
 /** A terminal's labels as hc sends them, string values only. */
@@ -140,10 +114,10 @@ export function shownStatusOf(state: WorkerState): ShownStatus {
   return shownStatusOfWord(agentStatusOf(state.status), state.turn, state.labels, state.firstTurn)
 }
 
-/** The harness a worker runs, read from hc's facts (identity.ts agentOf). */
+/** The harness a worker runs, read from hc's facts (hc-client's paneAgent; the sticky `app` first). */
 export function harnessOf(state: WorkerState): HarnessId | null {
   const front = state.foreground
-  return agentOf({
+  return paneAgent({
     reported: state.status?.app ?? state.app,
     foreground: front?.argv.length ? front.argv : front?.name ? [front.name] : null,
     foregroundPid: front?.pid ?? null,

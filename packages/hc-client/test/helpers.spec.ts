@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { paneAgent, processAgent, reportedStatus } from '../src/agent-identity.ts'
-import { nestRows, rollupStatus, seenTurnOf, shownStatusOfWord } from '../src/attention.ts'
+import { knownStatus, nestRows, rollupStatus, seenTurnOf, shownStatusOfWord } from '../src/attention.ts'
 import { assertCompatible, check, FLOOR_USES } from '../src/compat.ts'
 import { configuredSocket, coreSocket, socketPathProblem } from '../src/endpoint.ts'
 import { HC_METHODS, HC_SCHEMA_VERSION } from '../src/hc-api.generated.ts'
@@ -42,6 +42,8 @@ describe('status', () => {
     expect(rollupStatus(['idle', 'working', 'done'])).toBe('done')
     expect(rollupStatus(['idle', 'blocked'])).toBe('blocked')
     expect(rollupStatus([undefined, 'error'])).toBe('unknown')
+    // a word that names an Object.prototype key is a word nobody knows, not the key's value
+    expect(['constructor', 'toString', '__proto__'].map((word) => knownStatus(word))).toEqual(['unknown', 'unknown', 'unknown'])
     expect(nestRows([{ id: 'b', p: 'a' }, { id: 'c' }, { id: 'a' }], (r) => r.id, (r) => r.p).map((r) => r.id)).toEqual(['a', 'b', 'c'])
   })
 

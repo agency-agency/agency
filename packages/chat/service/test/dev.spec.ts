@@ -53,10 +53,10 @@ describe('chat-dev', () => {
     expect(run(['--file', '/x.jsonl', '--harness', 'nope', '--port', '0']).status).toBe(2)
   })
 
-  it('refuses --socket outside the hc sandbox (LineHc never reaches a live core by accident)', () => {
+  it('refuses --socket outside the hc sandbox (chat-dev never reaches a live core by accident)', () => {
     const env: Record<string, string> = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: process.env['HOME'] ?? '/tmp' }
     const out = spawnSync(process.execPath, [BIN, '--socket', '/tmp/ffc7-no-such.sock', '--port', '0'], { encoding: 'utf8', env })
     expect(out.status).toBe(2)
-    expect(out.stderr).toMatch(/HC_SANDBOX_ROOT|FF_CHAT_ALLOW_LIVE|refus/)
+    expect(out.stderr).toMatch(/refusing --socket outside the hc sandbox/)
   })
 })

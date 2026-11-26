@@ -1,8 +1,9 @@
 // Derived from devswha/ovis@741a7f1d (MIT), shared/attention.test.ts
 // Port (C4): bun:test to vitest; the shown-state table and roll-up cases over chat's words (no `waiting`); the sidebar
-// grouping and fixture cases are not ported (that UI is not taken).
+// grouping and fixture cases are not ported (that UI is not taken). X1: the rules are hc-client's; these cases check
+// chat's word set over them (src/words.ts).
 import { describe, expect, it } from 'vitest'
-import { agentGroup, knownStatus, rollupStatus, SEEN_LABEL, seenTurnOf, shownStatusOfWord } from '../src/attention.ts'
+import { agentGroup, knownStatus, rollupStatus, SEEN_LABEL, seenTurnOf, shownStatusOfWord } from '../src/words.ts'
 
 describe('attention rules', () => {
   it('shown state table', () => {

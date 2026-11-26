@@ -12,7 +12,7 @@ import { ChatService, defaultReaders } from '@factory-floor/chat'
 import { chatApprovals } from '@factory-floor/chat/approvals'   // needs node --experimental-transform-types
 
 const chat = new ChatService({
-  hc,                                   // an HcLike: LineHc in the sandbox, hcAdapter(ctx.hc) in the floor (C9)
+  hc,                                   // an HcLike: hcLikeOf(connectHc()) on its own, hcAdapter(ctx.hc) in the floor (C9)
   readers: defaultReaders,              // claude, codex, dsh
   approvals: chatApprovals(),           // the hub in <stateDir>/approvals; null (the default) means no hub
   stateDir,
@@ -98,6 +98,15 @@ the last change folded into its page. The page is cut and the rev read in one st
 - `markSeen`: chat-status's `markSeen` write through `terminal.label`.
 - `interrupt`: `SendQueue.interrupt`.
 
+## One hc client (`hcLikeOf`)
+
+Chat talks to hc only through `@factory-floor/hc-client` (orchestrator resolution 15). `hcLikeOf(connection, {follow?})`
+(subpath `@factory-floor/chat/hc-like`, also in the index) turns an `HcConnection` into chat-model's `HcLike`:
+`call` is `connection.call`, whose errors are `HcError {kind, uncertain, hint}`; `subscribe` is `followEvents`, which
+hands a snapshot, then newer events with their `seq`, and after any gap calls `lost`, subscribes again with backoff
+and hands a fresh snapshot. `follow.params` is the `events.subscribe` filter. chat-dev `--socket` and chat-e2e use
+it on a connection of their own; the floor's chat plugin adapts `ctx.hc` instead, which wraps the same client.
+
 ## Launch (ctx.chat, plan §3.3)
 
 `prepareLaunch({harness?, argv, cwd, env, worker, argStart?, version?})` does three things:
@@ -120,8 +129,9 @@ node --experimental-transform-types packages/chat/service/bin/chat-dev.mjs --soc
 - `--file` is the plan's minimal end state. It serves one worker (`file` unless `--worker` names another) at
   `/chat/file`, read-only and following, and sends answer `refused: unavailable`. It needs no hc and runs under plain
   `node` (type stripping).
-- `--socket` serves a core's workers through `LineHc`. LineHc refuses unless `HC_SANDBOX_ROOT` is set (inside
-  `tools/hc-sandbox.sh`) or `FF_CHAT_ALLOW_LIVE=1`.
+- `--socket` serves a core's workers through hc-client (`connectHc` and `hcLikeOf`). It refuses unless
+  `HC_SANDBOX_ROOT` is set (inside `tools/hc-sandbox.sh`, where hc-client's own guard also refuses the user's default
+  core) or a person set `FLOOR_ALLOW_LIVE_HC=1`.
 - `--state-dir` adds the approval hub. It needs the floor's run mode, because chat-approvals has a constructor
   parameter property.
 - The server binds 127.0.0.1 only and refuses port 3082. It builds the client when `dist/client` has no manifest.
@@ -139,4 +149,5 @@ Sends carry `caller: 'floor:chat'` (`CHAT_CALLER`). This package re-exports `CHA
 | `test/follower.spec.ts` (10) | window and line boundary, appends and split lines, a missing file, truncation and rotation (new history id, stale cursor 409), a file gone and back, older chunks paged back to byte 0, read-only, stop |
 | `test/service.spec.ts` (30) | cards, unknown worker, name or address, label and pid binding, unbound worker, revs, the shared and lingering follower, a late transcript, rotation, the file worker, send and delivered, the enqueue dedupe, the re-read dedupe, the held working → done report, lost, never-retry, seen, interrupt, alerts, gone, the approvals port (cards, answer, release, forget, the /clear rebind, stop), prepareLaunch and bind |
 | `test/approvals.spec.ts` (5) | the real hub and relay: `--settings` in `<stateDir>/approvals`, allow, deny, release on leaving blocked, SessionStart(clear) rebind |
+| `test/hc-like.spec.ts` (2) | `hcLikeOf` over a stand-in `HcConnection`: calls with their timeout, errors keep kind and uncertain; subscribe params, snapshot, newer events with seq, lost and a fresh snapshot after a gap, stop closes the stream |
 | `test/dev.spec.ts` (3) | chat-dev `--file` served and followed over HTTP, 3082 and bad arguments refused, `--socket` refused outside the sandbox |
