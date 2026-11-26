@@ -6,6 +6,8 @@
 // tells the harness when its tool list changed; a call whose answer was lost is reported as possibly carried out, never
 // repeated.
 
+import { appendFileSync } from 'node:fs'
+
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
@@ -249,6 +251,13 @@ export class Bridge {
 export const MCP_USAGE = 'usage: agency mcp [--profile <name>] [--socket <path>]'
 
 /**
+ * A file the bridge also appends its link lines to, when set. A harness keeps a stdio server's stderr to itself: Claude
+ * Code 2.1.331 writes none of it to its MCP log or its `--debug-file` (measured, F21), so this is how a person or a test
+ * reads which caller the floor took the bridge for.
+ */
+export const MCP_LOG_ENV = 'AGENCY_MCP_LOG'
+
+/**
  * `agency mcp`: the bridge on stdio until the harness closes stdin. The socket is `--socket`, else `$AGENCY_FLOOR_SOCKET`,
  * else the profile's default under `$XDG_RUNTIME_DIR` (profile `floor` unless `--profile` names one).
  */
@@ -276,8 +285,15 @@ export async function runBridge(argv: readonly string[], options: { version: str
   const pick = (name: string) => { const value = env[name]; return value === undefined || value === '' ? undefined : value }
   const terminal = pick(ENV.terminal) ?? pick(ENV.worker)
   const tokenFile = pick(ENV.tokenFile)
-  const bridge = new Bridge({ socket, version: options.version, ...terminal ? { terminal } : {}, ...tokenFile ? { tokenFile } : {},
-    log: line => { process.stderr.write(`agency mcp: ${line}\n`) } })
+  const logFile = pick(MCP_LOG_ENV)
+  const log = (line: string) => {
+    process.stderr.write(`agency mcp: ${line}\n`)
+    if (logFile === undefined) return
+    try {
+      appendFileSync(logFile, `${new Date().toISOString()} agency mcp: ${line}\n`, { mode: 0o600 })
+    } catch { /* the log file is a convenience: the bridge works on without it */ }
+  }
+  const bridge = new Bridge({ socket, version: options.version, ...terminal ? { terminal } : {}, ...tokenFile ? { tokenFile } : {}, log })
   const done = new Promise<number>(resolve => {
     const stop = () => { void bridge.close().then(() => { resolve(0) }) }
     process.stdin.once('end', stop)

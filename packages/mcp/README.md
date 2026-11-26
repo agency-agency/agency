@@ -12,6 +12,7 @@ which Ticket they act on.
 | `HC_TERMINAL_ID` | sent as `hello.terminal`; when a harness does not pass it on, `AGENCY_WORKER` (the worker name) is sent instead |
 | `AGENCY_FLOOR_TOKEN_FILE` | the launch token, read with `O_NOFOLLOW` and sent as `hello.token` |
 | `AGENCY_NODE` | read by `bin/agency`: the node to run, so that the bridge starts without a nix shell |
+| `AGENCY_MCP_LOG` | optional: a file (0600) the bridge also appends its link lines to (`connected to <socket> as <role>: <n> tools`, `floor down: …`). A harness keeps a stdio server's stderr: Claude Code 2.1.331 shows none of it in its MCP log or `--debug-file` |
 
 ## Control methods it calls
 
