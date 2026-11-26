@@ -43,6 +43,11 @@ describe('examples/floor.jsonc', () => {
       expect(recipe.argv?.[0], name).toMatch(/^\//)
     }
     expect(machine.recipes.claude!.argv).toContain('{mcpConfig}')
+    // Claude's --allowedTools and --mcp-config take several values: a {brief} after them is read as one more (F21).
+    const claudeArgv = machine.recipes.claude!.argv!
+    const firstMany = claudeArgv.findIndex(arg => arg === '--allowedTools' || arg === '--mcp-config')
+    expect(claudeArgv.indexOf('{brief}')).toBeGreaterThan(0)
+    expect(claudeArgv.indexOf('{brief}')).toBeLessThan(firstMany)
     expect(machine.recipes.fake!.env).toHaveProperty('AGENCY_NODE')
   })
 })
