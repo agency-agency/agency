@@ -82,7 +82,7 @@ export function resolveHello(host: IdentityHost, params: unknown): { identity: C
   let identity: CallerIdentity
   let result: HelloResult
   if (match.kind === 'hc') {
-    const ticket = ticketOf(host.store, match.assignment)
+    const ticket = match.binding.ticket ?? ticketOf(host.store, match.assignment)
     if (ticket === undefined) throw refused(`worker ${match.binding.name} has no Ticket on this floor`)
     identity = { role: 'worker', worker: match.binding.name, ticket, assignment: match.assignment }
     result = { role: 'worker', worker: match.binding.name, ticket, assignment: match.assignment, recipe: match.binding.recipe, floor }

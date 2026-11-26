@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type {} from '@factory-floor/hc/service'
+import type { FloorRuntime } from '@factory-floor/floor/runtime-types'
 import { controlSocketPath } from './env.ts'
 import { installBuiltins } from './handlers/index.ts'
 import { resolveHello } from './handlers/identity.ts'
@@ -86,7 +87,8 @@ export async function startControl(options: ControlOptions): Promise<Control & {
 
 export async function apply(ctx: Context, config: Config): Promise<void> {
   try {
-    const floor = (ctx as unknown as { orchestrator: ControlFloor }).orchestrator
+    // The composition (F8) is the ControlFloor the handlers use: this assignment is the compile-time check that it still is.
+    const floor: ControlFloor = (ctx as unknown as { orchestrator: FloorRuntime }).orchestrator
     const hc: ControlHc = ctx.hc
     const control = await startControl({
       floor, hc, path: config.socket ?? controlSocketPath({ profile: config.profile }), idleNudgeMax: config.idleNudgeMax,
