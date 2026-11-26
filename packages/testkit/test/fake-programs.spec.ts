@@ -132,6 +132,12 @@ describe('fake brain', () => {
     expect(out.code).toBe(0)
   }, 10_000)
 
+  it('decides only the eval_id of a floor\'s card, which also names its trigger_id', async () => {
+    const card = '{"kind":"candidate","eval_id":"e9","trigger_id":"direct:abc","text":"x"}\n'
+    const out = await run(fakeBrainPath, [], card)
+    expect(out.log).toEqual(['eval decide e9 {"decision":"accept"}'])
+  }, 10_000)
+
   it('merges FAKE_BRAIN_OUTCOME into the outcome', async () => {
     const out = await run(fakeBrainPath, [], 'trigger_id: e3\n', { FAKE_BRAIN_OUTCOME: '{"title":"t"}' })
     expect(out.log).toEqual(['eval decide e3 {"title":"t","decision":"accept"}'])

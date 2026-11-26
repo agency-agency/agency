@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // fake-brain.mjs: the program that stands in for the brain worker in end-to-end tests.
 //
-// It reads candidate cards on stdin, finds eval ids, and decides each new id once.
+// It reads candidate cards on stdin, finds eval ids, and decides each new id once. A line that names an eval_id (the
+// floor's card also carries the trigger_id) decides only that; a line with only a trigger_id decides that.
 // A line containing FAKE:ignore is decided 'ignore'; every other new id is 'accept'.
 // A line exactly 'quit' exits 0.
 //
@@ -15,7 +16,7 @@ import { spawnSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
 
 const APP = 'fake-brain'
-const EVAL_ID = /\b(?:eval_id|evalId|trigger_id)["']?\s*[:=]\s*["']?([A-Za-z0-9][A-Za-z0-9_.:-]*)/g
+const EVAL_ID = /\b(eval_id|evalId|trigger_id)["']?\s*[:=]\s*["']?([A-Za-z0-9][A-Za-z0-9_.:-]*)/g
 
 const osc = (body) => {
   process.stdout.write(`\x1b]7501;${body}\x1b\\`)
@@ -71,8 +72,12 @@ osc(`state=idle:app=${APP}`)
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
 rl.on('line', (line) => {
   if (line === 'quit') process.exit(0)
-  for (const match of line.matchAll(EVAL_ID)) {
-    const id = match[1]
+  const matches = [...line.matchAll(EVAL_ID)]
+  // A floor's candidate card names its eval_id and its trigger_id: the Eval is the one to decide.
+  const named = matches.some((match) => match[1] !== 'trigger_id')
+  for (const match of matches) {
+    if (named && match[1] === 'trigger_id') continue
+    const id = match[2]
     if (decided.has(id)) continue
     decided.add(id)
     osc('state=working')
