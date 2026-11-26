@@ -14,8 +14,9 @@
 #                      i2-<time>.txt there.
 #   --sleep N          how long the first prompt's long command runs (default 25): the window in which Steer and
 #                      Queue+Cancel are pressed.
-#   --only interrupt   one haiku turn: the brief itself is the long command, and the page presses only Interrupt, Stop it
-#                      and reads Stopped (a retry of that step alone, inside the run's turn budget); no Ticket end.
+#   --only interrupt   one haiku turn: the brief itself is the long answer (a numbered list written with no tool), and the
+#                      page presses only Interrupt, Stop it and reads Stopped (a retry of that step alone, inside the
+#                      run's turn budget); no Ticket end.
 #   --fake             no subscription: the worker is packages/chat/e2e/fake-claude.mjs (one 20 s turn per prompt, Esc
 #                      stops it with Claude's stop mark) with a private CLAUDE_CONFIG_DIR; implies --only interrupt, and the
 #                      page types the first prompt itself (the fake takes no brief).
@@ -29,8 +30,9 @@
 # - Claude Code blocks a standalone `sleep N` ("Blocked: standalone sleep 25. To wait for a condition, use Monitor ...");
 #   haiku then ran it with run_in_background, which ends the turn at once while OSC 7501 keeps saying working ("1 shell
 #   still running"). An Interrupt then has no running turn to stop and the page waits for a stop mark that never comes.
-#   So the long command is `timeout N tail -f /dev/null`, asked for in the foreground, pre-allowed with Bash(timeout:*)
-#   and Bash(tail:*).
+#   So the long command of message 1 (Steer, Queue+Cancel) is `timeout N tail -f /dev/null`, asked for in the
+#   foreground, pre-allowed with Bash(timeout:*) and Bash(tail:*). The interrupted turn uses no tool at all (L1): its
+#   answer is a numbered list of 400 lines ending in LATE, one foreground turn that streams for well over 10 s.
 # - A steer typed into the running turn is queued by Claude (queue-operation enqueue: agent-queued) and taken in after
 #   the tool's result (delivered); haiku followed it (ONE, then STEERED).
 # - The page shows each turn's timestamp glued to its text ("…03:05:30.391ZONE"): read a reply from .prose, not the
@@ -41,9 +43,12 @@
 # Status (I2, 26 Nov): run 1 (the full run, with sleep) was green on Send, Steer, Queue+Cancel and the approval card
 # (the Ticket completed, the file was written); its reply check missed "ONE" (the textContent bug above, since fixed)
 # and its Interrupt met a backgrounded command. The one-turn retry (--only interrupt) never clicked: a syntax error in
-# the driver's page expression (fixed), and the run's six haiku turns were then spent. THE INTERRUPT STEP ON A REAL
-# CLAUDE IS UNPROVEN; --fake proved the same clicks through the floor, hc's interrupt and the stop mark (Stopped).
-# Receipts: the overnight journal's waves/I2.md and receipts/I2/.
+# the driver's page expression (fixed), and the run's six haiku turns were then spent. --fake proved the same clicks
+# through the floor, hc's interrupt and the stop mark (Stopped). L1 (26 Nov 04:27) made the interrupted turn a text-only
+# list and ran --only interrupt on haiku (Claude Code 2.1.331), green: Stop it 5 s into the turn, the line read
+# sending -> sent -> stopped 0.2 s later from the reader's stop mark, 9 list lines and no LATE, hc's status working then
+# idle. The full run with the list prompt has not run on Claude. Receipts: the overnight journal's waves/I2.md,
+# waves/L1.md, receipts/I2/, receipts/L1/.
 #
 # Outside ~/.local/bin/runtime-test it records the live user units (hc-*, dshd*, herdr*) and the entries of the real
 # /run/user/<uid>/{herdr-core,agency-floor}, runs itself inside the wrapper (through scripts/with-node), and afterwards
@@ -93,7 +98,7 @@ while [ "$#" -gt 0 ]; do
     --only) only="$2"; shift 2 ;;
     --fake) fake=1; only=interrupt; shift ;;
     --inner) inner=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,69p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,74p' "$self"; exit 0 ;;
     *) echo "chat-browser: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -387,8 +392,10 @@ note "ok: floor $floor_id follows core $core_id on web port $web_port; recipe cl
 note ""
 note "== step 4: agency say the brief; a person accepts it with --recipe claude-i2"
 if [ "$only" = interrupt ]; then
-  task='I2 browser proof, the interrupt step. Use the Bash tool, in the foreground (not in the background), to run exactly this '
-  task+='command: timeout 90 tail -f /dev/null  (it is pre-allowed). Then reply with exactly the word LATE. '
+  # No tool (L1): the turn is the answer itself, so nothing can be put in the background (chat-buttons.mjs PROMPT_INTERRUPT).
+  task='I2 browser proof, the interrupt step. Use no tool at all in this session. Reply directly in the chat with a numbered list '
+  task+='of 400 lines, numbered 1 to 400, one per line: the number, then a different short sentence of about ten words about an '
+  task+='animal. Write every line in full, never shorten or skip. After line 400, write the word LATE on a line of its own. '
   task+='Never call orchestrator_report in this session.'
 else
   task='I2 browser proof. This is a session of several messages, which will be typed to you one at a time from a chat page. '
@@ -462,6 +469,10 @@ if grep -qF 'queued send that the person cancels' "$root/body"; then
     || { snap_ok=0; note "FAIL: the cancelled text is in a turn of the snapshot"; }
 fi
 [ "$snap_ok" = 1 ] && note "ok: no turn of the snapshot holds the cancelled text"
+# The page's Stopped comes from the reader's stop mark: the projection holds a lone user-role notice from it (L1).
+stop_turns=$(jq '[.conversation.turns[]? | select(.role == "user" and (.parts | length) == 1 and .parts[0].kind == "notice" and .parts[0].source == "stopped")] | length' "$root/body" 2>/dev/null || echo 0)
+if [ "${stop_turns:-0}" -ge 1 ]; then note "ok: the snapshot holds $stop_turns stop notice(s) (the reader's stop mark: a lone user-role notice, source stopped)"
+else snap_ok=0; note "FAIL: the snapshot holds no stop notice from the reader (the interrupt left no stop mark in the transcript)"; fi
 kept=$(hc get "$address" 2>/dev/null | jq -c '{state, exit_code, reason}' 2>/dev/null || true)
 note "\$ hc get $address   -> ${kept:-gone}"
 

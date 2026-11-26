@@ -14,7 +14,9 @@
 //   3 Queue a send while it still runs (Send reads Queue), then Cancel it before it is typed: the text comes back
 //     into the empty box, and it never reaches the transcript;
 //   4 the reply of step 1 appears;
-//   5 Interrupt: a prompt that runs sleep 90; Interrupt asks first (Stop it / Keep going), Stop it, the line reads Stopped;
+//   5 Interrupt: a prompt whose answer is a long numbered list written with no tool (a foreground turn of a minute);
+//     Interrupt asks first (Stop it / Keep going), Stop it, the line reads Stopped from the reader's stop mark (never
+//     the 'ended' fallback: nothing was running), and the turn never reaches its closing word LATE;
 //   6 a prompt that needs a Bash command that is not pre-allowed: the approval card shows, Allow is clicked, the
 //     command ran (the file exists, checked by the shell) and the worker reports ready (the Ticket's end is the shell's).
 // A screenshot is saved at each step into --out (NN-<step>.png), with report.json (every check, the states seen, the
@@ -74,8 +76,14 @@ const PROMPT_SEND = `I2 browser proof, message 1. Use the Bash tool, in the fore
   + '(it is pre-allowed; it waits and then exits 124, which is expected). When it has finished, reply with exactly the word ONE and nothing else.'
 const PROMPT_STEER = 'I2 steer: after the word ONE, also write the word STEERED.'
 const PROMPT_CANCEL = 'I2 queued send that the person cancels before it is typed (never sent).'
-const PROMPT_INTERRUPT = `I2 browser proof, message 3. Use the Bash tool, in the foreground (not in the background), to run exactly this command: ${longCommand(90)}  `
-  + '(it is pre-allowed). Then reply with exactly the word LATE.'
+// The interrupted turn writes text and calls no tool (L1, 26 Nov): a Bash command can be put in the background by Claude
+// Code or the model, and then the turn ends at once while OSC 7501 still says working (I2 run 1). A long numbered list
+// keeps the one foreground turn streaming for well over 10 s; it ends with LATE, so a turn that was not stopped shows it.
+// tests/e2e/chat-browser.sh --only interrupt gives the same task as the brief.
+const LIST_LINES = 400
+const PROMPT_INTERRUPT = `I2 browser proof, message 3. Use no tool for this message. Reply directly in the chat with a numbered list of ${LIST_LINES} `
+  + `lines, numbered 1 to ${LIST_LINES}, one per line: the number, then a different short sentence of about ten words about an animal. `
+  + `Write every line in full, never shorten or skip. After line ${LIST_LINES}, write the word LATE on a line of its own.`
 const PROMPT_APPROVE = `I2 browser proof, message 4, the last one. Use the Bash tool to run exactly this command: echo i2 > ${file}  `
   + '(do not use the Write tool for it). Then call the orchestrator_report tool with state ready and summary: '
   + `ran echo i2 > ${file}. Do nothing else.`
@@ -199,28 +207,46 @@ async function step(name, fn) {
 }
 
 
-/** Interrupt on a running turn: the confirm, Stop it, the line reads Stopped; the turn never answers LATE. */
+/** The phases the interrupt line walks through after Stop it, in order (report.states.interrupt). */
+const trackPhase = (v) => {
+  const seen = states('interrupt')
+  const phase = v.phase || '(none)'
+  if (seen.at(-1) !== phase) seen.push(phase)
+}
+/** How long the worker has worked on the long answer when Interrupt is pressed: it is streaming by then. */
+const INTERRUPT_AFTER_MS = 5_000
+
+/**
+ * Interrupt on a running turn: the confirm, Stop it, the line reads Stopped from the stop mark (the 'ended' fallback,
+ * "nothing was running to stop", is a failure here), and the turn never answers LATE.
+ */
 async function interruptRunning() {
-  let v = await until((x) => working(x) || x.approvals.length > 0, 'the worker working on the long command', 30_000)
+  let v = await until((x) => working(x) || x.approvals.length > 0, 'the worker working on the long answer', 60_000)
   if (await allowUnexpected(v, 'interrupt')) v = await until(working, 'working after the unexpected card', 30_000)
-  // let the model start its sleep, so the interrupt stops a running tool
-  if (!first) {
-    try {
-      await until((x) => x.turns.some((t) => t.cls.includes('assistant') && /tail -f/.test(t.text)) || !working(x), 'the long tool part', 15_000)
-    } catch { log('no "tail -f" tool part in the turns after 15 s; pressing Interrupt on the working turn anyway') }
-  }
-  await sleep(1_500)
+  const workingAt = ms()
+  report.interrupt = { workingAt }
+  // the model is streaming its list (or still thinking) by now; either way the turn is in the foreground
+  await sleep(INTERRUPT_AFTER_MS)
   v = await view()
   if (!working(v)) throw Object.assign(new Error('the worker stopped working before Interrupt was pressed'), { view: v })
+  report.interrupt.workingMsAtClick = ms() - workingAt
   await page.click('button.interrupt')
   v = await view()
   check(v.confirmHidden === false && v.interruptHidden === true, 'Interrupt asks first: Stop it / Keep going', { confirmHidden: v.confirmHidden, interruptHidden: v.interruptHidden })
   await shot('interrupt-confirm')
   await page.click('button.interrupt-confirm')
-  v = await until((x) => x.phase === 'stopped', 'the line reading Stopped', 30_000, 100)
-  check(/Stopped/.test(v.stop), `the line reads "${v.stop}"`, v.stop)
+  report.interrupt.confirmedAt = ms()
+  trackPhase(await view())
+  await shot('interrupt-sent')
+  v = await until((x) => { trackPhase(x); return x.phase === 'stopped' || x.phase === 'ended' }, 'the line reading Stopped (or the ended fallback)', 30_000, 100)
+  report.interrupt.lineAt = ms()
+  check(v.phase === 'stopped' && /Stopped/.test(v.stop), `the line reads "${v.stop}"`, { phase: v.phase, stop: v.stop })
+  check(!states('interrupt').includes('ended'), `the line never took the 'ended' fallback: ${states('interrupt').join(' -> ')}`, states('interrupt'))
   v = await until(settled, 'the worker settled after the interrupt', 30_000)
+  report.interrupt.settledStatus = v.status
   check(!v.turns.some((t) => t.cls.includes('assistant') && /\bLATE\b/.test(t.prose)), 'the interrupted turn never answered LATE', null)
+  const listed = v.turns.filter((t) => t.cls.includes('assistant')).map((t) => t.prose).join('\n')
+  report.interrupt.partialAnswer = listed.slice(0, 200)
   await shot('stopped')
 }
 
