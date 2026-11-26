@@ -95,14 +95,14 @@ export const chatKind: SourceKind<ChatConfig> = {
 /**
  * A person's chat message as the chat kind's Trigger: in `chatId` (direct when `direct`), from `sender`, addressed when it
  * mentions the agent or is direct, on the Thread of its topic root (`rootId`, else the message itself); `parentId` names
- * the message it answers.
+ * the message it answers; `at` defaults to now.
  */
 export function chatTrigger(input: { messageId: string; chatId: string; sender: string; text: string; direct?: boolean; mentioned?: boolean;
-  rootId?: string; parentId?: string; human?: boolean }): Trigger {
+  rootId?: string; parentId?: string; human?: boolean; at?: string }): Trigger {
   const direct = input.direct ?? false, mentioned = input.mentioned ?? false
   const addressed = direct ? { addressed: 'direct' as const } : mentioned ? { addressed: 'mention' as const } : {}
   return { id: chatTriggerId(input.messageId), source: CHAT_SOURCE, threads: [{ source: CHAT_SOURCE, id: `${input.chatId}:${input.rootId ?? input.messageId}` }],
-    actor: { source: CHAT_SOURCE, id: input.sender }, human: input.human ?? true, at: new Date().toISOString(), text: input.text, ...addressed,
+    actor: { source: CHAT_SOURCE, id: input.sender }, human: input.human ?? true, at: input.at ?? new Date().toISOString(), text: input.text, ...addressed,
     channel: chatChannel(input.chatId, input.messageId, direct),
     meta: { chatId: input.chatId, direct, mentioned, ...input.parentId ? { parentId: input.parentId } : {} } }
 }

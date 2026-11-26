@@ -265,7 +265,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/test/sources/workflow-host.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/workflow.ts` | port | the workflow half, on `test/fixture.ts`; no seeded settings, the run admits its nodes (F10) |
 | `packages/floor/test/sources/workflow-source.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-zero-dispatch.spec.ts` | port | the Source-level zero-dispatch case, beside F10's run-node, resume, abort and tool cases (F10) |
 | `packages/floor/test/fixture.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/workflow.ts` | port | renamed: any Source, no seeded settings, the test as the brain, a stand-in executor with N slots, restart on the same Store (F5) |
-| `packages/floor/test/lifted/followups.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/followups.spec.ts` | pending | Z7 |
+| `packages/floor/test/lifted/followups.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/followups.spec.ts` | port | over the composition (`testFloor`) and the chat test kind, the test as the brain; the model-turn case dropped, listed in the file (Z7) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/github-read.spec.ts` | dropped | no GitHub Source |
 | `packages/floor/test/lifted/health.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/health.spec.ts` | port | on the composition (`testFloor`) with a stand-in brain for `relay` and `notice` and a probe Source kind for replies (Z8) |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/http.spec.ts` | pending | F16 |
