@@ -55,7 +55,7 @@ describe('the example profile', () => {
     expect(err).toBe('')
     expect(code).toBe(0)
     const rows = JSON.parse(out) as { id: string; name: string; disabled?: boolean; config?: unknown }[]
-    expect(rows.map(row => row.id)).toEqual(['logger', 'timer', 'store', 'hc', 'orchestrator', 'control', 'source-direct',
+    expect(rows.map(row => row.id)).toEqual(['logger', 'timer', 'store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct',
       'source-workflow', 'source-scheduled', 'source-intent', 'webserver', 'web'])
     expect(rows.find(row => row.id === 'source-scheduled')!.disabled).toBe(false)
     expect(rows.find(row => row.id === 'source-intent')!.disabled).toBe(true)

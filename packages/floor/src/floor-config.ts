@@ -1,7 +1,7 @@
 /**
  * The host config, `floor.jsonc` (default `~/.config/agency/factory-floor/floor.jsonc`, never in dotfiles), read once at
  * start into the `Machine` every module reads: the owner, the recipes workers run under, the worker defaults and the bounds
- * of an assessment. Blocks other parts own (the executor's tunables, the standing workers) stay in `raw` for them; this
+ * of an assessment, and the standing workers (`standing`). Blocks other parts own (the executor's tunables) stay in `raw` for them; this
  * reader refuses only what it reads. Nothing here is a secret: env values are recorded with each terminal.
  */
 import { readFileSync } from 'node:fs'
@@ -10,7 +10,8 @@ import { isAbsolute, join } from 'node:path'
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
 import { z } from 'zod'
 import { LIMITS } from './limits.ts'
-import type { Machine, Recipe } from './machine.ts'
+import { isValidName } from './executor/names.ts'
+import type { Machine, Recipe, StandingWorker } from './machine.ts'
 
 /** Where the floor reads its host config when the row names none. */
 export const DEFAULT_CONFIG_PATH = join(homedir(), '.config', 'agency', 'factory-floor', 'floor.jsonc')
@@ -41,6 +42,24 @@ export const RecipeSchema: z.ZodType<Recipe, unknown> = z.object({
   caveat: z.string().default(''),
 }).strict().refine(recipe => recipe.argv !== undefined || recipe.template !== undefined, 'A recipe needs argv or a template')
 
+/** One standing worker as `floor.jsonc` states it (`machine.ts` `StandingWorker`). */
+export const StandingWorkerSchema: z.ZodType<StandingWorker, unknown> = z.object({
+  name: z.string().refine(isValidName, 'An hc terminal name: 1-32 of [a-z0-9-_.], starting alphanumeric, not id-shaped'),
+  role: z.enum(['brain', 'worker']).default('worker'),
+  recipe: z.string().min(1),
+  cwd: Absolute.optional(),
+  resume: z.array(z.string()).min(1).refine(argv => argv.some(arg => arg.includes('{sessionId}')), 'A resume argv holds {sessionId}').optional(),
+}).strict()
+/** The standing workers: unique names, at most one brain, which comes first. */
+export const StandingSchema = z.array(StandingWorkerSchema).default([]).superRefine((workers, ctx) => {
+  const names = new Set<string>()
+  for (const [index, worker] of workers.entries()) {
+    if (names.has(worker.name)) ctx.addIssue({ code: 'custom', message: `the standing worker ${worker.name} is named twice`, path: [index, 'name'] })
+    names.add(worker.name)
+  }
+  if (workers.filter(worker => worker.role === 'brain').length > 1) ctx.addIssue({ code: 'custom', message: 'at most one standing worker is the brain' })
+}).transform(workers => [...workers.filter(worker => worker.role === 'brain'), ...workers.filter(worker => worker.role !== 'brain')])
+
 /** The blocks of `floor.jsonc` this reader owns; any other top-level block is left to its part. */
 export const FloorConfigSchema = z.object({
   owner: z.object({ id: z.string().trim().min(1), name: z.string().trim().min(1).optional() }).strict(),
@@ -53,9 +72,15 @@ export const FloorConfigSchema = z.object({
   promptMaxChars: z.number().int().min(LIMITS.promptMaxChars.min).max(LIMITS.promptMaxChars.max).default(100_000),
   admissionContextMaxPages: z.number().int().min(LIMITS.admissionContextMaxPages.min).max(LIMITS.admissionContextMaxPages.max).default(10),
   admissionContextTimeoutMs: z.number().int().min(LIMITS.admissionContextTimeoutMs.min).max(LIMITS.admissionContextTimeoutMs.max).default(15_000),
+  standing: StandingSchema,
 }).loose().superRefine((config, ctx) => {
   if (!Object.hasOwn(config.recipes, config.defaultRecipe)) {
     ctx.addIssue({ code: 'custom', message: `defaultRecipe ${config.defaultRecipe} names no recipe`, path: ['defaultRecipe'] })
+  }
+  for (const [index, worker] of config.standing.entries()) {
+    if (!Object.hasOwn(config.recipes, worker.recipe)) {
+      ctx.addIssue({ code: 'custom', message: `the standing worker ${worker.name} names no recipe ${worker.recipe}`, path: ['standing', index, 'recipe'] })
+    }
   }
 })
 
@@ -75,9 +100,9 @@ export function floorConfig(text: string, stateDir: string, path = 'floor.jsonc'
     const issues = parsed.error.issues.map(issue => `${issue.path.join('.') || '(top)'}: ${issue.message}`).join('; ')
     throw new FloorConfigError(`${path} is not a floor config: ${issues}`)
   }
-  const { owner, recipes, defaultRecipe, cwd, env, passEnv, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs } = parsed.data
+  const { owner, recipes, defaultRecipe, cwd, env, passEnv, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs, standing } = parsed.data
   const machine: Machine = { stateDir, lockWaitMs: 0, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs,
-    owner: owner.name ? { id: owner.id, name: owner.name } : { id: owner.id }, recipes, defaultRecipe, cwd, env, passEnv }
+    owner: owner.name ? { id: owner.id, name: owner.name } : { id: owner.id }, recipes, defaultRecipe, cwd, env, passEnv, standing }
   return { machine, raw: raw as Record<string, unknown> }
 }
 
