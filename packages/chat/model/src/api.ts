@@ -83,6 +83,15 @@ export type ChatEvent =
   | { type: 'alert'; alert: Alert }
   | { type: 'gone' }
 
+/**
+ * The index's stream (GET /chat/api/events, plan P3 C13): every card first (`workers`, again after any reconnect of hc),
+ * then each card that changed, and a worker whose terminal is gone.
+ */
+export type WorkersEvent =
+  | { type: 'workers'; workers: WorkerCard[] }
+  | { type: 'worker'; worker: WorkerCard }
+  | { type: 'gone'; worker: string }
+
 export interface ChatApi {
   workers(): WorkerCard[]
   /** `before` is the opaque paging cursor of a previous answer (ConversationResponse.cursor). */
@@ -93,6 +102,8 @@ export interface ChatApi {
   interrupt(worker: string): Promise<void>
   answer(worker: string, approvalId: string, decision: 'allow' | 'deny'): Promise<void>
   markSeen(worker: string): Promise<void>
+  /** Every worker's card, then each change (C13). Optional: without it the index polls `workers()`. Returns the unsubscribe. */
+  followWorkers?(onEvent: (e: WorkersEvent) => void): () => void
 }
 
 export const CHAT_MESSAGE_MAX = 20_000, TOOL_OUTPUT_CHARS = 4_000, TRANSCRIPT_WINDOW_BYTES = 16 * 1024 * 1024,

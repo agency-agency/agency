@@ -119,6 +119,39 @@ For a wrapper (`node fake-claude.mjs …`), pass `harness: 'claude'`, `argStart:
 `floor.chat.config` through `terminal.label`. Neither call ever throws into the caller: on failure the input comes back
 and the failure is logged.
 
+## Adoption: workers the floor did not launch (C13, `src/adopt.ts`)
+
+A person can start an agent by hand in any terminal of the core (Mod+Enter, then `claude`). It has no
+`--session-id`, no private `--settings` and no `floor.chat.*` labels. The service still binds it:
+- `adopt()` asks each reader that takes the worker as hc shows it (7501 `app`, foreground argv, launch argv) with hc's
+  foreground pid. Then it asks with each process of the foreground job below that pid, nearest first, at most 16.
+  The job comes from hc-client's `jobProcessesBelow`, which reads /proc, keeps to the same process group and starts
+  no process. hc's `foreground` names only the job's first process, so under `sh -c`, a launcher script or npx the
+  agent is below it. Claude's locate then reads the agent's own `sessions/<pid>.json`.
+- Once a transcript is found, the service writes `floor.chat.*` through `terminal.label`. It does this only when the
+  labels do not already say that session (`labelsToWrite`), so a floor-launched worker's labels are left alone. Any
+  later reader of the core, or this service after a restart, then binds from the labels.
+- Adoption runs lazily when a page opens, as binding always did. It also runs eagerly, with no page: when a terminal is
+  created or changes, or hc reports a new process in front, and a reader takes what runs there (no /proc read before
+  that). Attempts are spaced by 250 ms. A change inside that gap gets one deferred try, so a quick turn is not missed.
+  `adopt: {eager: false}` turns the eager path off, and `adopt: {jobs}` replaces the /proc walk in specs.
+- A new agent in front of an adopted terminal is adopted afresh, skipping the old session label. Adopted means the
+  service wrote the labels itself. This covers a person who quit `claude` and typed it again. Only a program a reader
+  knows by its argv counts here, not the sticky 7501 app.
+- A Claude started by hand is found only once its transcript exists, which is after its first prompt. Before that its
+  card shows `bound: false`, and sends to it still work.
+
+## The index stream (`followWorkers`, C13)
+
+`followWorkers(onEvent)` is the index page's one subscription (`GET /chat/api/events`):
+- first `{type: 'workers', workers}`, every card;
+- then `{type: 'worker', worker}` for each card that changed (status, turn, seen, binding);
+- `{type: 'gone', worker}` when a terminal is removed.
+
+A snapshot or a lost connection to hc sends one whole list, not each card. A `herdr.seen` written by any client
+(this page's POST seen, or the Herdr app) comes back as hc's labels event, so the index loses its unseen mark
+everywhere at once.
+
 ## chat-dev
 
 ```
@@ -150,4 +183,6 @@ Sends carry `caller: 'floor:chat'` (`CHAT_CALLER`). This package re-exports `CHA
 | `test/service.spec.ts` (30) | cards, unknown worker, name or address, label and pid binding, unbound worker, revs, the shared and lingering follower, a late transcript, rotation, the file worker, send and delivered, the enqueue dedupe, the re-read dedupe, the held working → done report, lost, never-retry, seen, interrupt, alerts, gone, the approvals port (cards, answer, release, forget, the /clear rebind, stop), prepareLaunch and bind |
 | `test/approvals.spec.ts` (5) | the real hub and relay: `--settings` in `<stateDir>/approvals`, allow, deny, release on leaving blocked, SessionStart(clear) rebind |
 | `test/hc-like.spec.ts` (2) | `hcLikeOf` over a stand-in `HcConnection`: calls with their timeout, errors keep kind and uncertain; subscribe params, snapshot, newer events with seq, lost and a fresh snapshot after a gap, stop closes the stream |
+| `test/adopt.spec.ts` (12) | `adopt()`: the foreground first; the job walk under a wrapper, nearest first; an agent known by its program alone; only the labelled harness; a throwing locate; `maxProcesses`; `labelsToWrite`. The service: adoption on page open with one label write; eager adoption with no page; adoption after the first record; one deferred try after the gap; a floor-launched worker's labels left alone; a new agent adopted afresh. `followWorkers`: the whole list, each change, seen written here or elsewhere, lost and snapshot as whole lists, gone |
+| `test/adopt.rt.spec.ts` (1, runtime) | `./check-runtime packages/chat/service/test/adopt.rt.spec.ts`: a private core, one fake-claude launched the floor's way and one by hand under `sh -c`; the page sends to the hand-started worker, which is adopted (pid below `sh`), labelled and shown; the index puts its unseen finish first; POST seen writes `herdr.seen` = turn and the index hears it back |
 | `test/dev.spec.ts` (3) | chat-dev `--file` served and followed over HTTP, 3082 and bad arguments refused, `--socket` refused outside the sandbox |

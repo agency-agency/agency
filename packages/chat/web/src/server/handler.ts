@@ -1,8 +1,9 @@
 // createChatHandler: the whole /chat surface of plan P3 §3.3 as one node:http handler over a ChatApi.
-//   GET  /chat/                         index (plain links)
+//   GET  /chat/                         index: every worker, blocked first, live over /chat/api/events (C13)
 //   GET  /chat/<worker>                 the page (CSP of §3.3)
 //   GET  /chat/_/<asset>                hashed client files from dist/client
 //   GET  /chat/api/workers              WorkerCard[]
+//   GET  /chat/api/events               SSE of WorkersEvent for the index: all cards, then each change (C13)
 //   GET  /chat/api/<worker>/snapshot    ChatSnapshot (?before=<cursor>&limit=<n>); a stale cursor is 409
 //   GET  /chat/api/<worker>/events      SSE of ChatEvent, id = rev, heartbeat every 15 s
 //   POST /chat/api/<worker>/send|interrupt|seen, /chat/api/<worker>/approvals/<id>
@@ -14,6 +15,7 @@ import { errorStatus } from '../errors.ts'
 import { DEFAULT_ASSETS_DIR, readManifest, serveAsset } from './assets.ts'
 import { CHAT_CSP, checkLoopback, checkPost, checkSameOrigin, drain, readJsonBody } from './guard.ts'
 import type { GuardOptions, Refusal } from './guard.ts'
+import { openWorkersStream } from './index-stream.ts'
 import { indexPage, notFoundPage, workerPage } from './page.ts'
 import { openEventStream } from './sse.ts'
 
@@ -24,6 +26,8 @@ export interface ChatHandlerOptions extends GuardOptions {
   assetsDir?: string
   /** SSE heartbeat period. Default 15 s. */
   heartbeatMs?: number
+  /** The index stream's poll of a ChatApi without followWorkers. Default 2 s. */
+  indexPollMs?: number
   log?: (msg: string) => void
 }
 
@@ -198,6 +202,13 @@ export function createChatHandler(api: ChatApi, opts: ChatHandlerOptions = {}): 
         } catch (err) {
           return failed(res, err, 'workers')
         }
+      }
+      // GET /chat/api/events: the index's stream
+      if (rest.length === 1 && rest[0] === 'events') {
+        if (method !== 'GET') return methodNotAllowed(res, 'GET')
+        const same = checkSameOrigin(req)
+        if (same) return refuse(res, same)
+        return openWorkersStream(api, req, res, { ...opts, ...(opts.indexPollMs !== undefined ? { pollMs: opts.indexPollMs } : {}) })
       }
       const [name, action, ...tail] = rest
       if (name === undefined || name === '' || action === undefined) return sendJson(res, 404, { error: 'not_found' })

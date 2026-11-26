@@ -35,12 +35,14 @@ describe('pages', () => {
     expect(r.body).not.toMatch(/<script>|<style>| on\w+=/)
   })
 
-  it('lists the workers with their status as plain links on GET /chat/', async () => {
+  it('lists the workers with their status as plain links on GET /chat/, blocked first (C13 order)', async () => {
     const r = await call(srv.port, { path: '/chat/' })
     expect(r.status).toBe(200)
     expect(r.headers['content-security-policy']).toBe(EXACT_CSP)
-    expect(r.body).toContain('<a href="/chat/demo">demo</a> done · claude · turn 26 · unseen')
-    expect(r.body).toContain('<a href="/chat/busy">busy</a> blocked (permission)')
+    expect(r.body).toContain('<a href="/chat/demo">demo</a> <span class="line">done · claude · turn 26 · unseen')
+    expect(r.body).toContain('<a href="/chat/busy">busy</a> <span class="line">blocked (permission)')
+    expect(r.body.indexOf('/chat/busy')).toBeLessThan(r.body.indexOf('/chat/demo'))
+    // a client built before C13 has no index script in its manifest: the list stays plain links
     expect(r.body).not.toContain('<script')
     expect((await call(srv.port, { path: '/chat' })).status).toBe(200)
   })

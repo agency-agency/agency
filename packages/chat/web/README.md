@@ -14,11 +14,13 @@ const dispose = mountChat(ctx.webServer, api)                  // registers the 
 ```
 
 Options: `base` (default `/chat`), `assetsDir` (default this package's `dist/client`), `heartbeatMs` (15 000),
-`allowedHosts` (Host values accepted besides the loopback names), `log`.
+`indexPollMs` (2 000; the index stream's poll of a ChatApi without `followWorkers`), `allowedHosts` (Host values
+accepted besides the loopback names), `log`.
 
 | Route | What |
 |---|---|
-| `GET /chat/` | the workers with their status, as plain links |
+| `GET /chat/` | the index (C13): every worker as a link with its status, blocked kind and unseen mark. Order: blocked, done unseen, working, idle, then unknown and closed. Server-painted, then kept live by `client/index.ts` (the manifest's `index` entry) |
+| `GET /chat/api/events` | the index's SSE (C13): `event: ready`, then `WorkersEvent`s: all cards, each changed card, `gone`. From `ChatApi.followWorkers`; a ChatApi without it is polled every `indexPollMs` |
 | `GET /chat/<worker>` | the page: a `#chat` shell with `data-base` and `data-worker`; CSP of §3.3, `X-Frame-Options: DENY` |
 | `GET /chat/_/<asset>` | a flat file name from `dist/client` (hashed names are cached immutable); anything else 404 |
 | `GET /chat/api/workers` | `WorkerCard[]` |
@@ -55,7 +57,11 @@ on a larger rev marks itself stale and refetches the snapshot. It also refetches
   prose is shown as plain text and the page says so.
 - `src/client/` is the pure logic, covered by Node specs: `reducer.ts` (`applyEvent`, `applyEarlier`, the page's own
   sends), `rows.ts` (one Row per turn), `view.ts` (the words the page shows), `work-blocks.ts` and `chat-rows.ts`
-  (ripped from Ovis), `words-options.ts` and `markdown-html.ts`.
+  (ripped from Ovis), `words-options.ts`, `markdown-html.ts`, and `index-page.ts` (the index order, its words, the
+  `WorkersEvent` reducer and payload check; the server's first paint uses the same order).
+- `client/index.ts` is the index page's script. It is a second esbuild entry, so the worker page's bundle does not
+  grow. It keeps one row per worker and moves a row only when its rank changes. The tab title counts the blocked
+  workers plus the unseen finishes. Opening a worker's page and reading to the end posts seen, which writes `herdr.seen`.
 - Only assistant prose goes through Words, and only through the formatted path (`createDomRenderer` in the page,
   `createHtmlRenderer` in Node) with `WORDS_OPTIONS`: never core `renderToHtml`, never `allowedHtml`. Tool input and
   output, thinking, prompts, notices and approval bodies are `textContent`.

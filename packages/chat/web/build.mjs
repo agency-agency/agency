@@ -15,7 +15,7 @@ export async function buildClient({ outDir = OUT, minify = true, quiet = false }
   await mkdir(outDir, { recursive: true })
   const result = await build({
     absWorkingDir: ROOT,
-    entryPoints: { main: 'client/main.ts', chat: 'client/chat.css' },
+    entryPoints: { main: 'client/main.ts', index: 'client/index.ts', chat: 'client/chat.css' },
     bundle: true,
     format: 'esm',
     splitting: true,
@@ -37,7 +37,7 @@ export async function buildClient({ outDir = OUT, minify = true, quiet = false }
     if (!hit) throw new Error(`build: no output for client/${name}`)
     return path.basename(hit[0])
   }
-  const manifest = { js: entry('main.ts'), css: entry('chat.css'), builtAt: new Date().toISOString() }
+  const manifest = { js: entry('main.ts'), css: entry('chat.css'), index: entry('index.ts'), builtAt: new Date().toISOString() }
   await writeFile(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
   const sizes = Object.fromEntries(outputs.filter(([f]) => !f.endsWith('.map')).map(([f, o]) => [path.basename(f), o.bytes]))
   return { manifest, sizes }

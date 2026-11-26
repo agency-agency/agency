@@ -44,3 +44,8 @@ details > summary { cursor: pointer; }
 .note { font-size: 0.85rem; opacity: 0.8; }
 
 #chat-index .workers { padding-left: 1.2rem; }
+#chat-index li { margin: 0.2rem 0; }
+#chat-index li[data-status='blocked'] .line { color: #b45309; font-weight: 600; }
+#chat-index li[data-status='working'] .line { color: #1d4ed8; }
+#chat-index li[data-unseen='true'] > a { font-weight: 700; }
+#chat-index li[data-status='closed'], #chat-index li[data-status='unknown'] { opacity: 0.6; }

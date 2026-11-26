@@ -17,9 +17,14 @@
 //   (re)opened file or a cleared history is a `replace` carrying the newest page only. Its user/message and
 //   inbox/op enqueue events are the send queue's delivery evidence.
 // - send goes through the SendQueue (never a blind retry); answer through the hub; markSeen writes herdr.seen.
+// - A worker the floor did not launch is adopted (C13, ./adopt.ts): its reader is asked with hc's foreground pid, then
+//   with the pids of the job below it, and the floor.chat.* labels are written once a transcript is found. Adoption is
+//   also tried eagerly, without a page, when a terminal changes and a reader takes what runs in it. A new agent in front
+//   of an adopted terminal (the person quit claude and started it again) is adopted afresh.
+// - followWorkers is the index's one stream: every card once, then each card that changed, and `gone`.
 import { basename } from 'node:path'
 
-import type { Alert, ChatApi, ChatEvent, ChatSnapshot, SendReceipt, TurnChange, WorkerCard } from '@factory-floor/chat-model/api'
+import type { Alert, ChatApi, ChatEvent, ChatSnapshot, SendReceipt, TurnChange, WorkerCard, WorkersEvent } from '@factory-floor/chat-model/api'
 import { CHAT_CALLER } from '@factory-floor/chat-model/api'
 import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
 import type { HcEventLike, HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
@@ -41,6 +46,7 @@ import {
 } from '@factory-floor/chat-status'
 import { ChatError, UnknownWorkerError } from '@factory-floor/chat-web'
 
+import { adopt, labelsToWrite, readersFor, type AdoptOptions } from './adopt.ts'
 import { TranscriptFollower, type FollowReason, type FollowerInfo } from './follower.ts'
 
 /** What the service needs of the approval hub: chat-approvals' ChatApprovals, or a test double. */
@@ -93,6 +99,8 @@ export interface ChatServiceOptions {
   /** Every alert, besides the `alert` event to the worker's pages. */
   onAlert?: (alert: Alert) => void
   send?: Pick<SendQueueOptions, 'timeoutMs' | 'timers'>
+  /** Adopting workers the floor did not launch (C13). `eager` (true): try without a page, when a terminal changes. */
+  adopt?: AdoptOptions & { eager?: boolean }
   log?: (line: string) => void
 }
 
@@ -133,6 +141,8 @@ interface Binding {
   ref: TranscriptRef
   /** The terminal it was bound on; a new terminal under the name is a new binding. */
   address?: string
+  /** Set when this service adopted it (it wrote the labels): hc's foreground pid then, to see a new agent replace it. */
+  adoptedFront?: number | null
 }
 
 interface Entry {
@@ -144,6 +154,8 @@ interface Entry {
   /** Locate without the session label: the labelled session is over (a /clear). */
   skipSessionLabel?: boolean
   retry?: ReturnType<typeof setTimeout>
+  /** An eager adoption put off by the locate gap (one at a time). */
+  adoptLater?: ReturnType<typeof setTimeout>
   follower?: TranscriptFollower
   linger?: ReturnType<typeof setTimeout>
   listeners: Set<(e: ChatEvent) => void>
@@ -179,6 +191,11 @@ export class ChatService implements ChatApi {
   /** Refs from prepareLaunch and bind, by worker name, until the terminal shows up (and after). */
   readonly #launched = new Map<string, TranscriptRef>()
   readonly #files = new Map<string, FileWorker>()
+  readonly #adopt: AdoptOptions & { eager: boolean }
+  /** The index pages' listeners (followWorkers). */
+  readonly #watchers = new Set<(e: WorkersEvent) => void>()
+  /** While a snapshot or a lost is applied, the index gets one whole list at the end instead of each card. */
+  #batching = false
   #connected = false
   #closed = false
   #unsubscribe: (() => void) | undefined
@@ -204,6 +221,7 @@ export class ChatService implements ChatApi {
       },
     })
     for (const file of opts.files ?? []) this.#files.set(file.worker, file)
+    this.#adopt = { ...opts.adopt, eager: opts.adopt?.eager ?? true }
 
     const hooks: ApprovalHooks = {
       stateDir: opts.stateDir ?? '',
@@ -326,6 +344,14 @@ export class ChatService implements ChatApi {
     if (write) await this.#hc.call(write.method, write.params)
   }
 
+  /** The index's stream: every card at once (`workers`), then each card that changed and each worker gone. */
+  followWorkers(onEvent: (e: WorkersEvent) => void): () => void {
+    if (this.#closed) throw new ChatError('unavailable', 'the chat service is closed')
+    this.#watchers.add(onEvent)
+    this.#tell(onEvent, { type: 'workers', workers: this.workers() })
+    return () => { this.#watchers.delete(onEvent) }
+  }
+
   // ---- ctx.chat's launch side (plan P3 §3.3) --------------------------------------------------------------------------
 
   /**
@@ -409,12 +435,14 @@ export class ChatService implements ChatApi {
   async close(): Promise<void> {
     if (this.#closed) return
     this.#closed = true
+    this.#watchers.clear()
     try { this.#unsubscribe?.() } catch { /* already gone */ }
     this.#alerts.dispose()
     const stops: Promise<void>[] = []
     for (const entry of this.#entries.values()) {
       if (entry.linger !== undefined) clearTimeout(entry.linger)
       if (entry.retry !== undefined) clearTimeout(entry.retry)
+      if (entry.adoptLater !== undefined) clearTimeout(entry.adoptLater)
       if (entry.follower) stops.push(entry.follower.stop())
       entry.follower = undefined
     }
@@ -429,7 +457,13 @@ export class ChatService implements ChatApi {
     const changes = this.#model.seed(terminals, seq)
     this.#connected = true
     feedAlerts(this.#alerts, this.#model, changes, { seed: true })
-    this.#applyChanges(changes)
+    this.#batching = true
+    try {
+      this.#applyChanges(changes)
+    } finally {
+      this.#batching = false
+    }
+    this.#indexAll()
     // the model is current again before the queue hears hc is back (statusOf is read fresh)
     this.#sends?.connection(true)
     for (const entry of this.#entries.values()) if (entry.listeners.size > 0) this.#emitCard(entry.key)
@@ -448,6 +482,11 @@ export class ChatService implements ChatApi {
         if (event.type === 'restarted') void this.#rebind(key, 'the terminal restarted')
       }
     }
+    // a new process in front may be a new agent, though the card shows no change (C13)
+    if (event.type === 'foreground' && typeof event.terminal === 'string') {
+      const state = this.#model.get(event.terminal)
+      if (state) this.#adoptSoon(keyOf(state))
+    }
   }
 
   #onLost(why: string): void {
@@ -456,6 +495,7 @@ export class ChatService implements ChatApi {
     this.#connected = false
     this.#sends?.connection(false)
     for (const entry of this.#entries.values()) if (entry.listeners.size > 0) this.#emitCard(entry.key)
+    this.#indexAll()
   }
 
   #applyChanges(changes: readonly StatusChange[]): void {
@@ -469,6 +509,7 @@ export class ChatService implements ChatApi {
           }
           this.#emitCard(key)
           this.#relocateSoon(key)
+          this.#adoptSoon(key)
           break
         }
         case 'removed': {
@@ -479,6 +520,7 @@ export class ChatService implements ChatApi {
           } else {
             this.#emit(key, { type: 'gone' })
             this.#drop(key)
+            if (!this.#batching) for (const watcher of [...this.#watchers]) this.#tell(watcher, { type: 'gone', worker: key })
           }
           break
         }
@@ -487,11 +529,13 @@ export class ChatService implements ChatApi {
           if (change.previous === 'blocked' && change.shown !== 'blocked') this.#approvals?.release(key, 'status left blocked')
           this.#emitCard(key)
           this.#relocateSoon(key)
+          this.#adoptSoon(key)
           break
         }
         case 'updated':
           this.#emitCard(key)
           this.#relocateSoon(key)
+          this.#adoptSoon(key)
           break
         case 'finished':
           this.#approvals?.forget(key)
@@ -521,16 +565,23 @@ export class ChatService implements ChatApi {
     }
     if (!state) return
     const probe = probeOf(entry.key, state, entry.skipSessionLabel === true)
-    const reader = this.#pickReader(state, probe)
-    if (!reader) return
+    const labelled = state.labels[CHAT_LABELS.harness]
+    const input = { readers: this.#readers, probe, launchArgv: state.argv, ...(labelled ? { harness: labelled } : {}) }
+    if (readersFor(input.readers, probe, input.launchArgv, input.harness).length === 0) return
     entry.lastLocate = this.#now()
-    const located = reader.locate(probe)
-      .then((ref) => {
-        if (!ref || entry.binding || this.#closed) return
-        this.#setBinding(entry, { reader, ref, address: state.address })
+    const located = adopt(input, this.#adopt)
+      .then((found) => {
+        if (!found || entry.binding || this.#closed) return
+        const { reader, ref } = found
+        // the labels are written when they do not say this transcript yet: a hand-started worker, or a /clear
+        const write = labelsToWrite(this.#model.find(entry.key)?.labels ?? state.labels, ref)
+        this.#setBinding(entry, { reader, ref, address: state.address, ...(write ? { adoptedFront: probe.pid ?? null } : {}) })
         if (entry.skipSessionLabel) {
           entry.skipSessionLabel = false
           this.#launched.delete(entry.key)
+        }
+        if (write) {
+          this.#log(`adopted ${entry.key}: ${ref.harness} session ${ref.sessionId} (pid ${found.pid ?? '?'}, ${found.via})`)
           void this.#writeLabels(entry.key, ref).catch((error) => this.#log(`labels of ${entry.key}: ${String(error)}`))
         }
       })
@@ -563,7 +614,7 @@ export class ChatService implements ChatApi {
     this.#log(`rebinding ${key}: ${why}`)
     // the launch's own ref is over only when it is the binding being dropped (a newer launch keeps its own)
     if (sameRef(entry.binding?.ref, this.#launched.get(key))) this.#launched.delete(key)
-    entry.skipSessionLabel = why === 'the agent cleared its context'
+    entry.skipSessionLabel = why === 'the agent cleared its context' || why === 'a new agent is in front of the terminal'
     const old = entry.follower
     entry.binding = undefined
     entry.follower = undefined
@@ -601,10 +652,42 @@ export class ChatService implements ChatApi {
     await this.#hc.call('terminal.label', { terminal: this.#model.find(worker)?.address ?? worker, labels })
   }
 
-  #pickReader(state: WorkerState, probe: WorkerProbe): HarnessReader | undefined {
+  /**
+   * Adoption without a page (C13): a terminal changed, nothing binds it yet and a reader takes what runs in it (no
+   * /proc read before that). Spaced by LOCATE_GAP_MS. A new agent in front of an adopted terminal is adopted afresh.
+   */
+  #adoptSoon(key: string): void {
+    if (!this.#adopt.eager || this.#closed || this.#files.has(key)) return
+    const state = this.#model.find(key)
+    if (!state || !state.live) return
+    const existing = this.#entries.get(key)
+    const bound = existing?.binding
+    if (bound) {
+      if (bound.adoptedFront === undefined) return
+      const front = state.foreground?.pid ?? null
+      if (front === null || front === bound.adoptedFront) return
+      // only a program a reader knows by its argv: the sticky 7501 app may still be the agent that just left
+      const { app: _app, ...probe } = probeOf(key, state, true)
+      if (readersFor(this.#readers, probe).length === 0) return
+      void this.#rebind(key, 'a new agent is in front of the terminal')
+      return
+    }
+    if (this.#launched.has(key) || existing?.locating) return
+    if (existing?.lastLocate !== undefined && this.#now() - existing.lastLocate < LOCATE_GAP_MS) {
+      // a change inside the gap (a quick turn: working, then done) still gets its try, once the gap is over
+      if (existing.adoptLater === undefined) {
+        existing.adoptLater = setTimeout(() => {
+          existing.adoptLater = undefined
+          if (this.#entries.get(key) === existing) this.#adoptSoon(key)
+        }, LOCATE_GAP_MS)
+        existing.adoptLater.unref?.()
+      }
+      return
+    }
+    const probe = probeOf(key, state, existing?.skipSessionLabel === true)
     const labelled = state.labels[CHAT_LABELS.harness]
-    if (labelled) return this.#readerOf(labelled)
-    return this.#readers.find((r) => r.detect(probe) || (state.argv.length > 0 && r.detect({ ...probe, argv: state.argv })))
+    if (readersFor(this.#readers, probe, state.argv, labelled || undefined).length === 0) return
+    void this.#bindIfNeeded(this.#entry(key))
   }
 
   #readerOf(harness: string): HarnessReader | undefined {
@@ -701,6 +784,7 @@ export class ChatService implements ChatApi {
     this.#entries.delete(key)
     if (entry.linger !== undefined) clearTimeout(entry.linger)
     if (entry.retry !== undefined) clearTimeout(entry.retry)
+    if (entry.adoptLater !== undefined) clearTimeout(entry.adoptLater)
     void entry.follower?.stop()
     if (sameRef(entry.binding?.ref, this.#launched.get(key))) this.#launched.delete(key)
   }
@@ -770,10 +854,33 @@ export class ChatService implements ChatApi {
   }
 
   #emitCard(key: string): void {
+    this.#indexCard(key)
     const entry = this.#entries.get(key)
     if (!entry || entry.listeners.size === 0) return
     const card = this.#card(key)
     if (card) this.#emit(key, { type: 'worker', worker: card })
+  }
+
+  /** One card to every index page (not while a snapshot or a lost is applied: those send the whole list). */
+  #indexCard(key: string): void {
+    if (this.#watchers.size === 0 || this.#batching) return
+    const card = this.#card(key)
+    if (!card) return
+    for (const watcher of [...this.#watchers]) this.#tell(watcher, { type: 'worker', worker: card })
+  }
+
+  #indexAll(): void {
+    if (this.#watchers.size === 0) return
+    const workers = this.workers()
+    for (const watcher of [...this.#watchers]) this.#tell(watcher, { type: 'workers', workers })
+  }
+
+  #tell(watcher: (e: WorkersEvent) => void, event: WorkersEvent): void {
+    try {
+      watcher(event)
+    } catch (error) {
+      this.#log(`an index listener threw: ${String(error)}`)
+    }
   }
 
   #emit(key: string, event: ChatEvent): void {

@@ -2,6 +2,7 @@
 export * from './reducer.ts'
 export * from './rows.ts'
 export * from './view.ts'
+export * from './index-page.ts'
 export * from './work-blocks.ts'
 export * from './chat-rows.ts'
 export { WORDS_OPTIONS } from './words-options.ts'

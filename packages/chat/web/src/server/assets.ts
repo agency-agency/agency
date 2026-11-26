@@ -11,6 +11,8 @@ export const DEFAULT_ASSETS_DIR = fileURLToPath(new URL('../../dist/client/', im
 export interface ClientManifest {
   js: string
   css: string
+  /** The index page's script (C13); absent in a client built before it. */
+  index?: string
   builtAt?: string
 }
 
@@ -45,7 +47,13 @@ export function readManifest(dir: string): ClientManifest | undefined {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<ClientManifest>
     if (typeof parsed.js !== 'string' || typeof parsed.css !== 'string') return undefined
     if (!isServableName(parsed.js) || !isServableName(parsed.css)) return undefined
-    const manifest: ClientManifest = { js: parsed.js, css: parsed.css, ...(parsed.builtAt ? { builtAt: parsed.builtAt } : {}) }
+    const index = typeof parsed.index === 'string' && isServableName(parsed.index) ? parsed.index : undefined
+    const manifest: ClientManifest = {
+      js: parsed.js,
+      css: parsed.css,
+      ...(index ? { index } : {}),
+      ...(parsed.builtAt ? { builtAt: parsed.builtAt } : {}),
+    }
     cached = { dir, mtimeMs, manifest }
     return manifest
   } catch {
