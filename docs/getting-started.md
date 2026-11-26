@@ -355,6 +355,7 @@ The second group is about the floor itself.
    unit's profile is under `~/.local/state/factory-floor`, so set `AGENCY_FLOOR_HOME=~/.local/state/factory-floor` for
    either command. A serving floor recomposes by itself when the profile's bundle list changes.
 8. **`herdr-core ls --json` rows carry no labels.** Find a floor worker with `herdr-core ls --label floor.ticket=<id>`,
-   then read its labels with `herdr-core get <address>`.
+   then read its labels with `herdr-core get <address>`. `tests/e2e/live-smoke.sh --socket <floor.sock>` does that for
+   one fake Ticket on a running floor (`--private` runs it on a core and floor of its own).
 9. **No brain stands on the live floor.** Every candidate waits for `agency eval decide`. `standing` in `floor.jsonc` and
    `agency up` bring one up (the commented `standing` block in `packages/service/examples/floor.jsonc`).
