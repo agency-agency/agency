@@ -1,6 +1,6 @@
-// The page-level end-to-end run (plan P3 C11): ChatService (C7) over LineHc on a private hc core, behind chat-web's
-// createChatHandler (C8) on node:http at 127.0.0.1 port 0, with fake-claude (C10) as the worker, launched through
-// prepareLaunch and bind. Run it only through page/run-page.mjs inside tools/hc-sandbox.sh.
+// The page-level end-to-end run (plan P3 C11): ChatService (C7) over hc-client (hcLikeOf, X1) on a private hc core,
+// behind chat-web's createChatHandler (C8) on node:http at 127.0.0.1 port 0, with fake-claude (C10) as the worker,
+// launched through prepareLaunch and bind. Run it only through page/run-page.mjs inside tools/hc-sandbox.sh.
 //
 // After the launch everything goes over HTTP, as the page does it: the page and its CSP, the SSE stream (folded by the
 // page's own pure reducer), POST send, the approval card and POST allow, POST seen, and the guards. Then a headless
@@ -14,8 +14,11 @@ import { basename, join, relative } from 'node:path'
 
 import { CHAT_LABELS, ChatService, SEEN_LABEL } from '@factory-floor/chat'
 import { chatApprovals } from '@factory-floor/chat/approvals'
-import { LineHc } from '@factory-floor/chat-line-hc'
-import type { ApprovalCard, ChatEvent, ChatSnapshot, SendReceipt, SendState, WorkerCard } from '@factory-floor/chat-model/api'
+import { hcLikeOf } from '@factory-floor/chat/hc-like'
+import { connectHc } from '@factory-floor/hc-client'
+import {
+  CHAT_CALLER, type ApprovalCard, type ChatEvent, type ChatSnapshot, type SendReceipt, type SendState, type WorkerCard,
+} from '@factory-floor/chat-model/api'
 import type { HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
 import type { ConversationPart, ConversationTurn } from '@factory-floor/chat-model/protocol'
 import { createClaudeReader } from '@factory-floor/chat-reader-claude'
@@ -27,7 +30,7 @@ import { FAKE_CLAUDE, WORKER, sandboxRefusal } from '../src/run-packages.ts'
 import { Page, findChromium, launchChromium, type Browser, type CdpEvent } from './cdp.ts'
 import { POST_HEADERS, http, openSse, type SseMessage, type SseStream } from './http.ts'
 
-const CALLER = 'ff:chat'
+const CALLER = CHAT_CALLER
 const RUN_LIMIT_MS = 240_000
 const RESERVED_PORT = 3082
 /** The plan's CSP string (P3 §3.3), written out so a drift in CHAT_CSP fails here too. */
@@ -151,15 +154,16 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   let buffered: ChatEvent[] = []
   let sseErrors = 0
 
-  const lineHc = new LineHc({ socket, onLog: (message: string, error?: unknown) => hcLog.push(`${message}${error ? ` ${String(error)}` : ''}`) })
+  const connection = connectHc({ socket, onEnd: (kind, message) => hcLog.push(`line ended: ${kind}: ${message}`) })
+  const direct = hcLikeOf(connection)
   // every terminal.send the service makes goes through here: the count per prompt is asserted at the end
   const hc: HcLike = {
     call: async <T = unknown>(method: string, params?: Record<string, unknown>, opts?: { timeoutMs?: number }): Promise<T> => {
-      if (method !== 'terminal.send') return lineHc.call<T>(method, params, opts)
+      if (method !== 'terminal.send') return direct.call<T>(method, params, opts)
       const entry: (typeof sendCalls)[number] = { at: run.ms(), text: String(params?.['text']), params: { ...params } }
       sendCalls.push(entry)
       try {
-        const reply = await lineHc.call<T>(method, params, opts)
+        const reply = await direct.call<T>(method, params, opts)
         entry.outcome = 'replied'
         return reply
       } catch (error) {
@@ -167,7 +171,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
         throw error
       }
     },
-    subscribe: (handlers) => lineHc.subscribe(handlers),
+    subscribe: (handlers) => direct.subscribe(handlers),
   }
 
   const onSse = (m: SseMessage): void => {
@@ -215,8 +219,8 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   const check = run.check.bind(run)
 
   try {
-    await step('core: a private hc core answers on the plain transport', async () => {
-      const status = await lineHc.call<{ version?: string }>('server.status')
+    await step('core: a private hc core answers hc-client on the framed transport', async () => {
+      const status = await direct.call<{ version?: string }>('server.status')
       hcVersion = status?.version
       check(status?.version === '0.1.22', 'server.status: hc 0.1.22', { version: status?.version })
     })
@@ -232,7 +236,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       check(typeof manifest?.js === 'string' && typeof manifest.css === 'string', 'manifest names the hashed js and css', manifest)
     })
 
-    await step('serve: ChatService over LineHc behind createChatHandler on 127.0.0.1, port 0', async () => {
+    await step('serve: ChatService over hc-client (hcLikeOf) behind createChatHandler on 127.0.0.1, port 0', async () => {
       service = new ChatService({
         hc, readers: [reader], approvals: chatApprovals({ runtimeDir: null }), stateDir, caller: CALLER,
         log: (line) => serviceLog.push(line),
@@ -276,13 +280,13 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
         'the binding names <CLAUDE_CONFIG_DIR>/projects/<projectDir(cwd)>/<session>.jsonl', prepared.binding && relative(root, prepared.binding.path))
       if (!prepared.binding) throw new Error('prepareLaunch gave no binding')
       binding = prepared.binding
-      const t = await lineHc.call<HcTerminalLike>('terminal.run', {
+      const t = await direct.call<HcTerminalLike>('terminal.run', {
         argv: prepared.argv, cwd, env: prepared.env, name: WORKER, caller: CALLER, size: { cols: 120, rows: 40 },
       })
       address = t['address'] as string | undefined
       check(typeof address === 'string' && t['state'] === 'live', 'a live terminal', { address, state: t['state'] })
       await service!.bind(WORKER, prepared.binding)
-      const got = await lineHc.call<HcTerminalLike>('terminal.get', { terminal: address })
+      const got = await direct.call<HcTerminalLike>('terminal.get', { terminal: address })
       check(got.labels?.[CHAT_LABELS.harness] === 'claude' && got.labels[CHAT_LABELS.session] === session && got.labels[CHAT_LABELS.config] === configDir,
         `bind wrote ${CHAT_LABELS.harness}, ${CHAT_LABELS.session} and ${CHAT_LABELS.config}`, got.labels && Object.keys(got.labels))
     })
@@ -373,7 +377,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       const r = await post('seen', {})
       check(r.status === 200, 'POST seen: 200', r.json)
       const t = await untilAsync(async () => {
-        const got = await lineHc.call<HcTerminalLike>('terminal.get', { terminal: address })
+        const got = await direct.call<HcTerminalLike>('terminal.get', { terminal: address })
         return got.labels?.[SEEN_LABEL] !== undefined ? got : undefined
       }, 'the seen label')
       check(t.labels?.[SEEN_LABEL] === String(t.turn), `terminal.get: ${SEEN_LABEL} = turn`, { seen: t.labels?.[SEEN_LABEL], turn: t.turn })
@@ -501,7 +505,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
 
         // 4. Seen: the page marks the worker seen itself when it is visible and scrolled to the end
         const seen = await untilAsync(async () => {
-          const got = await lineHc.call<HcTerminalLike>('terminal.get', { terminal: address })
+          const got = await direct.call<HcTerminalLike>('terminal.get', { terminal: address })
           return got.status?.state === 'done' && got.labels?.[SEEN_LABEL] === String(got.turn) ? got : undefined
         }, 'the page to write herdr.seen = turn', 15_000, 200)
         check(seen.labels?.[SEEN_LABEL] === String(seen.turn), `the page wrote ${SEEN_LABEL} = turn by itself`, { seen: seen.labels?.[SEEN_LABEL], turn: seen.turn })
@@ -530,7 +534,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       const prompts = ['say hello', 'run echo hi', ...(browser ? ['say from the page', 'run echo page'] : [])]
       const per = prompts.map((text) => sendCalls.filter((c) => c.text === text).length)
       check(sendCalls.length === prompts.length && per.every((n) => n === 1), 'one terminal.send per prompt', { calls: sendCalls.length, per })
-      check(sendCalls.every((c) => c.params['force'] === undefined && c.params['caller'] === CALLER && c.params['wait'] === false), 'no force, caller ff:chat, wait false')
+      check(sendCalls.every((c) => c.params['force'] === undefined && c.params['caller'] === CALLER && c.params['wait'] === false), 'no force, caller floor:chat, wait false')
       check(sendCalls.every((c) => c.outcome === 'replied'), 'hc answered every send', sendCalls.map((c) => c.outcome))
       const states = [...pendingPath.entries()].map(([id, path]) => ({ id, path }))
       check(states.length === prompts.length && states.every((s) => s.path.at(-1) === 'delivered' && !s.path.includes('uncertain') && !s.path.includes('refused')),
@@ -539,7 +543,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
 
     await step('close: terminal.kill shows closed over SSE; nothing was installed outside the hub folder', async () => {
       const t0 = run.ms()
-      await lineHc.call('terminal.kill', { terminal: address })
+      await direct.call('terminal.kill', { terminal: address })
       await until(() => statusPath.find((s) => s.at >= t0 && s.status === 'closed'), 'a worker event: closed')
       check(card()?.status === 'closed', 'the page state shows closed')
       const config = filesUnder(configDir)
@@ -556,10 +560,10 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     }
     if (service) await service.close().catch(() => {})
     try {
-      const t = address !== undefined ? await lineHc.call<HcTerminalLike>('terminal.get', { terminal: address }) : undefined
-      if (t && t['state'] === 'live') await lineHc.call('terminal.kill', { terminal: address })
+      const t = address !== undefined ? await direct.call<HcTerminalLike>('terminal.get', { terminal: address }) : undefined
+      if (t && t['state'] === 'live') await direct.call('terminal.kill', { terminal: address })
     } catch { /* the core is going */ }
-    lineHc.close()
+    connection.close()
     clearTimeout(watchdog)
   }
 

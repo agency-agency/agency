@@ -2,8 +2,8 @@
 
 Status, turn, seen and alert policy for chat workers, derived **only** from OSC 7501 over hc events (plan P3, C4).
 Pure TypeScript: no I/O, no timers of its own (the alert scheduler takes an injected clock). Feed it from any
-`HcLike` (chat-model `hc-port.ts`): `LineHc` from `@factory-floor/chat-line-hc` today, the floor's hc service
-through C9's adapter later.
+`HcLike` (chat-model `hc-port.ts`): `hcLikeOf(connectHc())` from `@factory-floor/chat/hc-like`, or the floor's hc
+service through C9's adapter.
 
 ## Use
 

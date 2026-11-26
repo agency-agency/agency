@@ -1,5 +1,6 @@
-// The only view of hc that chat code needs (plan P3 §3.2, written by C0). Every chat package takes an HcLike; the floor's
-// hc service is adapted to it by C9 (hcAdapter), and until then Track A uses its own LineHc (C4).
+// The only view of hc that chat code needs (plan P3 §3.2, written by C0). Every chat package takes an HcLike. There is
+// one hc client (orchestrator resolution 15): the floor's hc service is adapted to it by C9 (hcAdapter(ctx.hc)), and a
+// process of its own uses hcLikeOf(connectHc()) from @factory-floor/chat/hc-like; both ride @factory-floor/hc-client.
 //
 // Checked on 26 Nov 2026 against herdr-core v0.1.22 `schema/hc.openrpc.json` (components.schemas Terminal, Status,
 // Foreground; info.version 0.1.22, identical to `released.openrpc.json` for these three) and `schema/README.md`

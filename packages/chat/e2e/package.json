@@ -20,12 +20,12 @@
   "dependencies": {
     "@factory-floor/chat": "workspace:*",
     "@factory-floor/chat-approvals": "workspace:*",
-    "@factory-floor/chat-line-hc": "workspace:*",
     "@factory-floor/chat-model": "workspace:*",
     "@factory-floor/chat-reader-claude": "workspace:*",
     "@factory-floor/chat-send": "workspace:*",
     "@factory-floor/chat-status": "workspace:*",
-    "@factory-floor/chat-web": "workspace:*"
+    "@factory-floor/chat-web": "workspace:*",
+    "@factory-floor/hc-client": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

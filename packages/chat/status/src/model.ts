@@ -4,7 +4,8 @@
 // are dropped.
 //
 // The status model: what hc's snapshot and events say of a core's terminals, as WorkerStates, and what changed, as
-// change records. Pure: the caller feeds it from any HcLike (LineHc, or the floor's hc service through C9's adapter).
+// change records. Pure: the caller feeds it from any HcLike (hcLikeOf over hc-client, or the floor's hc service
+// through C9's adapter).
 import type { WorkerCard } from '@factory-floor/chat-model/api'
 import type { HcEventLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
 import { foregroundOf, isRecord, labelsOf, onOtherMachine, shownStatusOf, stateOf, statusOf, toWorkerCard, type WorkerState } from './worker.ts'

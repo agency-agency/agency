@@ -101,7 +101,6 @@ The workspace now covers the chat packages:
 | `reader-codex/` | `@factory-floor/chat-reader-codex` | C3 | Codex rollout decoder and binding |
 | `reader-dsh/` | `@factory-floor/chat-reader-dsh` | C3 | dsh v4 session log decoder and binding |
 | `status/` | `@factory-floor/chat-status` | C4 | status, turn, seen and alert policy from OSC 7501 |
-| `line-hc/` | `@factory-floor/chat-line-hc` | C4 | minimal plain-mode hc line client (`LineHc`), until the floor's hc service lands |
 | `approvals/` | `@factory-floor/chat-approvals` | C5 | approval hub, relay, Claude per-launch `--settings` PermissionRequest hook |
 | `send/` | `@factory-floor/chat-send` | C6 | per-worker send queue over `terminal.send`, never a blind retry |
 | `web/` | `@factory-floor/chat-web` | C8 | `/chat/<worker>` page, routes, SSE, `createChatHandler`, `mountChat` |

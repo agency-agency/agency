@@ -32,7 +32,7 @@ It refuses before it opens any socket when any of these holds:
 - `XDG_RUNTIME_DIR` has a systemd user manager or a D-Bus socket;
 - the socket is outside the private runtime dir.
 
-`LineHc` adds its own guard on top.
+hc-client adds its own guard on top: with `HC_SANDBOX_ROOT` set it refuses the user's default core (`live_core_refused`).
 
 The report goes to `$HC_SANDBOX_ROOT/logs/report.json`. It holds:
 - every step and check;
@@ -59,7 +59,7 @@ scripts/with-node pnpm --filter @factory-floor/chat-e2e run typecheck
 ## What each step proves
 
 The run wires the packages the way ChatService (C7) will:
-- `LineHc` (C4) on `$HC_SOCKET`;
+- hc-client (`connectHc` + `hcLikeOf` from `@factory-floor/chat/hc-like`, the floor's one hc client) on `$HC_SOCKET`;
 - a `StatusModel` (C4) fed from `events.subscribe`;
 - `claudeReader` (C2) for the launch, the binding and the decoder;
 - `ChatApprovals` (C5) for `--settings` and the held cards;
@@ -69,7 +69,7 @@ A status that leaves `blocked` calls `approvals.release`, as the C5 handoff says
 
 | Step | What it proves |
 |---|---|
-| core | `server.status` answers 0.1.22 on the plain transport, on the sandbox session's socket |
+| core | `server.status` answers 0.1.22 to hc-client (framed transport), on the sandbox session's socket |
 | subscribe | the first snapshot seeds the model (an empty core, seq 0) |
 | launch | `claudeReader.decorateLaunch` puts `--session-id <uuid>` right after argv0. The ref names `<CLAUDE_CONFIG_DIR>/projects/<projectDir(cwd)>/<uuid>.jsonl`. The version gate runs `claude --version` (a shim that execs fake-claude) and gets 2.1.331, writing nothing. `approvals.decorateLaunch` adds `--settings <hub file>`. The file's PermissionRequest hook runs the relay in exec form (`<node> approval-relay.mjs --socket … --launch-file …`), and the file is 0600 in the hub folder |
 | run | `terminal.run` starts it. `terminal.label` writes `floor.chat.harness`, `floor.chat.session` and `floor.chat.config`, and `locate` by those labels gives the launch's transcript |
@@ -105,7 +105,7 @@ It lasts about 9 s and ends with `run-page: all passed: 14/14 steps`. The exit c
 run-packages's (it reuses `sandboxRefusal`).
 
 What it joins:
-- `ChatService` (C7) over `LineHc` on `$HC_SOCKET`, with `createClaudeReader` and `chatApprovals({ runtimeDir: null })`
+- `ChatService` (C7) over hc-client (`connectHc` + `hcLikeOf`, X1) on `$HC_SOCKET`, with `createClaudeReader` and `chatApprovals({ runtimeDir: null })`
   in `$HC_SANDBOX_ROOT/state/chat`.
 - `createChatHandler` (C8) on `node:http`, bound to `127.0.0.1` port 0 (never 3082).
 - fake-claude launched as a wrapper: `prepareLaunch({ harness: 'claude', argv: [node, fake-claude.mjs], argStart: 2,
@@ -127,7 +127,7 @@ After the launch the run uses HTTP only, as the page does. The SSE stream is fol
 | seen | `POST seen`; `terminal.get` shows `herdr.seen` = turn; a worker event shows idle, seen = turn |
 | guards | no `x-ff-chat`: 403; a foreign Origin: 403; `text/plain`: 415; a foreign Host: 403; an unknown worker: 404; none of them sends |
 | browser | headless Chromium (the newest `/nix/store/*-chromium-1*`, or `FF_E2E_CHROMIUM`) over the DevTools protocol on a pipe, viewport 1100x1400. The page renders the conversation, with the answer through Words. Typing in the composer and clicking Send gives one `terminal.send`, `li.send.delivered` and the answer. A `run` shows `article.approval` with Allow and Deny (screenshot `C11-approval.png`); clicking Allow gives the tool result. The page writes `herdr.seen` itself. No exception, no console error, no CSP violation. The DOM is dumped (`C11-page.dom.html`) and the page photographed (`C11-page.png`) |
-| sends | one `terminal.send` per prompt (4), no `force`, caller `ff:chat`; every prompt delivered, none uncertain |
+| sends | one `terminal.send` per prompt (4), no `force`, caller `floor:chat`; every prompt delivered, none uncertain |
 | close | `terminal.kill` shows closed over SSE; the config dir holds only the transcript; no `settings.json` under HOME |
 
 The browser is driven over the protocol, not by `--dump-dom --screenshot --virtual-time-budget`. C8 measured two
