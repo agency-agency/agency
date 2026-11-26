@@ -6,7 +6,7 @@
 // shown (dropped), rev = state.rev + 1 applies, and a larger rev means events were lost: the state is marked `stale`
 // and the page refetches the snapshot. A `replace` marks it stale too (YT property gap 1, fix (a)).
 import type {
-  Alert, ApprovalCard, ChatEvent, ChatSnapshot, PendingSend, SendReceipt, TurnChange, WorkerCard,
+  Alert, ApprovalCard, ChatEvent, ChatSnapshot, LivePreview, PendingSend, SendReceipt, TurnChange, WorkerCard,
 } from '@factory-floor/chat-model/api'
 import type { ConversationResponse, ConversationTurn } from '@factory-floor/chat-model/protocol'
 import { appendChatRowSlots, createChatRowSlots, prependChatRowSlots } from './chat-rows.ts'
@@ -34,6 +34,11 @@ export interface ViewState {
   /** The worker is gone: the stream ended and nothing more will come. */
   gone: boolean
   incarnation: number
+  /**
+   * N3: what the worker's screen shows of the answer it is writing, until the transcript's turn lands. The server
+   * clears it (a `live` null) right after the conversation event that lands the same text.
+   */
+  live: LivePreview | null
 }
 
 function scopeOf(worker: WorkerCard, conversation: Omit<ConversationResponse, 'turns'>, incarnation: number): ChatRowScope {
@@ -60,6 +65,7 @@ export function fromSnapshot(snap: ChatSnapshot, incarnation = 0, local: readonl
     stale: false,
     gone: false,
     incarnation,
+    live: snap.live ?? null,
   }
 }
 
@@ -113,8 +119,10 @@ export function applyEvent(state: ViewState, ev: ChatEvent): ViewState {
     case 'alert':
       if (state.alerts.length > 0 && same(state.alerts.at(-1), ev.alert)) return state
       return { ...state, alerts: [...state.alerts, ev.alert].slice(-ALERTS_KEPT) }
+    case 'live':
+      return same(ev.live, state.live) ? state : { ...state, live: ev.live }
     case 'gone':
-      return { ...state, gone: true }
+      return { ...state, gone: true, live: null }
     default:
       return state
   }

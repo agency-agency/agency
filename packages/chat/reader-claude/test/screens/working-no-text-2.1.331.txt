@@ -1,0 +1,18 @@
+ ▐▛███▛█   Claude Code v2.1.331
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   /tmp/ff-overnight/real-claude-cwd-2
+❯ {"note":"You are one worker that the agency floor started in an hc terminal. Work in the current directory. Messages
+  from the floor may reach you while you work. When the work is done, or you are blocked, report it with agency report
+  <state> <summary> (state ready, blocked, failed or dropped), or the orchestrator_report tool where you have it: your
+  report ends the assignment, and exiting without one fails it. Earlier attempts of this ticket were given
+  earlier_inputs. If the task asks for a JSON-only result, your ready summary is that JSON value and nothing
+  else.","ticket_id":"e6adbc870c62f1ec11c6c87fe9bfc89b","title":"claude hello","attempt":1,"trigger":{"trigger_id":"dir
+  ect:2ac7c8e2832872c1","from":"tom","at":"2026-11-26T02:18:01.054Z","text":"Create a file named
+  hello-20261126-031754.txt in the current directory whose whole content is the single line: hello from claude. Then
+  call the orchestrator_report tool with state ready and summary: wrote hello-20261126-031754.txt. Do nothing else."}}
+✽ Flambéing…
+                                                                                                    ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents

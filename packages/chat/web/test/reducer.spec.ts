@@ -183,3 +183,24 @@ describe('paging and sends', () => {
     expect(headerLine(unbound)).toContain('no transcript bound')
   })
 })
+
+describe('applyEvent: live (N3)', () => {
+  it('a snapshot carries the preview shown now; none is null', () => {
+    expect(base().live).toBeNull()
+    expect(fromSnapshot(snap([], 1, { live: { text: '1. one', at: 5 } })).live).toEqual({ text: '1. one', at: 5 })
+  })
+
+  it('a live event sets and clears the preview; an equal one keeps the same state', () => {
+    const s = base()
+    const shown = applyEvent(s, { type: 'live', live: { text: 'so far', at: 7 } })
+    expect(shown.live).toEqual({ text: 'so far', at: 7 })
+    expect(applyEvent(shown, { type: 'live', live: { text: 'so far', at: 7 } })).toBe(shown)
+    expect(applyEvent(shown, { type: 'live', live: null }).live).toBeNull()
+  })
+
+  it('a conversation change leaves it to the server (its clear follows when the same text landed); gone clears it', () => {
+    const shown = applyEvent(base(), { type: 'live', live: { text: 'so far', at: 7 } })
+    expect(applyEvent(shown, conv(6, { verb: 'append', turns: [t('user', 'c')] })).live).toEqual({ text: 'so far', at: 7 })
+    expect(applyEvent(shown, { type: 'gone' }).live).toBeNull()
+  })
+})
