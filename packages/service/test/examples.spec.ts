@@ -66,6 +66,15 @@ describe('examples/floor.jsonc', () => {
     expect(allowed[0]).toBe('Read')
     expect(allowed.slice(1).sort()).toEqual(BRAIN_TOOLS.map(name => `mcp__orchestrator__${name}`).sort())
     expect(machine.standing).toEqual([])
+    // dsh on Gufo (H1): the fleet wrapper refuses `tui`; headless answers no approval prompt; the model row ships here.
+    const dshArgv = machine.recipes.dsh!.argv!
+    expect(dshArgv.slice(0, 4)).toEqual(['/run/current-system/sw/bin/env', 'DSH_KEY_SLOT=99', expect.stringMatching(/\/dsh$/), 'headless'])
+    expect(dshArgv).not.toContain('tui')
+    expect(dshArgv.join(' ')).toContain('--approval-policy never')
+    const patch = dshArgv[dshArgv.indexOf('--patch') + 1]!
+    expect(patch).toMatch(/\/packages\/service\/examples\/dsh-gufo\.patch\.yml$/)
+    expect(readFileSync(example('dsh-gufo.patch.yml'), 'utf8')).toMatch(/id: agent-default-model\n {2}config:\n {4}model: qwen3\.8-flash-next\n {4}provider: gufo\n {4}reasoningEffort: !!js undefined/)
+    expect(machine.recipes.dsh!.env).toHaveProperty('AGENCY_NODE')
     // The step recipe runs a promoted protocol step (F33).
     expect(machine.recipes['chats-link-check']).toMatchObject({ step: true, argv: [expect.stringMatching(/\/steps\/link$/), '--check'] })
   })
