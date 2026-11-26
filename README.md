@@ -98,10 +98,11 @@ Several packages have a README of their own: `boot`, `hc`, `hc-client`, `mcp`, `
 | `./check-runtime` | Every `*.rt.spec.ts` and `tests/e2e`, one file at a time, inside `~/.local/bin/runtime-test`. Each starts a private hc core and never touches the live one. |
 | `tests/e2e/proof.sh` | The whole floor through the CLI on a private core: Intent → candidate → accept → hc terminal with `floor.*` labels → the worker's own `agency report ready` → Ticket completed. Then `say`, a person's closure, the standing fake brain deciding a card, a 3-node workflow with no Eval per node, the panel, and a clean SIGTERM. |
 | `tests/e2e/drills/run.sh` | Seven drills: core restart and holder loss (cut), the closure reasons, a floor `kill -9` (restart), exits without a report, a blocked worker, silence and nudges, CONWIP holds |
+| `tests/e2e/lifecycle.sh` | A person's verbs after the accept: `ticket retry` (and `--recipe`), `ticket handoff`, `ticket block` and `resolve`, `workflow abort` of a run whose nodes never report, and `ps --all` listing every ended worker. |
 | `tests/e2e/claude-worker.sh` | One real Claude Code (haiku) worker through the floor on a private core. It is manual: it spends a model turn, so no spec runs it. |
 
 What was run on 26 Nov 2026, the night of the first build:
-- The proof and all seven drills passed under `./check-runtime`.
+- The proof, all seven drills and the lifecycle proof passed under `./check-runtime`.
 - One real Claude Code 2.1.331 worker completed its Ticket with its own `orchestrator_report`.
 - The floor went live on the NAS as `factory-floor.service` against the declared hc 0.1.22 core. There, fake and
   real haiku Tickets completed, and an approval card was allowed through the chat page's API.
