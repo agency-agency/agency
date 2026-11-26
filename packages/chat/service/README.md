@@ -13,7 +13,7 @@ import { chatApprovals } from '@factory-floor/chat/approvals'   // needs node --
 
 const chat = new ChatService({
   hc,                                   // an HcLike: hcLikeOf(connectHc()) on its own, hcAdapter(ctx.hc) in the floor (C9)
-  readers: defaultReaders,              // claude, codex, dsh
+  readers: defaultReaders,              // claude, codex, dsh, opencode
   approvals: chatApprovals(),           // the hub in <stateDir>/approvals; null (the default) means no hub
   stateDir,
 })
@@ -29,7 +29,7 @@ Options:
 | Option | Default | Meaning |
 |---|---|---|
 | `hc` | none | The core. Without one, the service serves only `files`. |
-| `readers` | `[]` | The harness readers, tried in order (`defaultReaders` is `[claude, codex, dsh]`). |
+| `readers` | `[]` | The harness readers, tried in order (`defaultReaders` is `[claude, codex, dsh, opencode]`). |
 | `approvals` | none | A port (`decorateLaunch`, `cards`, `answer`, `release`, `forget`, `stop`), or a factory given the service's hooks. |
 | `stateDir` | `''` | The service's own folder. `chatApprovals()` puts the hub in `<stateDir>/approvals`. |
 | `caller` | `'floor:chat'` | hc's ledger name for sends. |

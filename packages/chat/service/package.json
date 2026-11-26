@@ -24,6 +24,7 @@
     "@factory-floor/chat-reader-claude": "workspace:*",
     "@factory-floor/chat-reader-codex": "workspace:*",
     "@factory-floor/chat-reader-dsh": "workspace:*",
+    "@factory-floor/chat-reader-opencode": "workspace:*",
     "@factory-floor/chat-send": "workspace:*",
     "@factory-floor/chat-status": "workspace:*",
     "@factory-floor/chat-web": "workspace:*",

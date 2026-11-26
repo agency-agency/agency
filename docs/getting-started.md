@@ -252,7 +252,7 @@ record Triggers, but evaluation, launches and replies wait.
 ## 9. Add a recipe
 
 A recipe is a block under `"recipes"` in `~/.config/agency/factory-floor/floor.jsonc`. Copy one from
-`packages/service/examples/floor.jsonc` (fake, shell, claude, codex, dsh), give it a new name and keep `argv[0]`
+`packages/service/examples/floor.jsonc` (fake, shell, claude, codex, dsh, opencode), give it a new name and keep `argv[0]`
 absolute. A second fake recipe, for example:
 
 ```jsonc

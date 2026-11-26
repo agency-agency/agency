@@ -108,7 +108,7 @@ The workspace now covers the chat packages:
 | `plugin/` | `@factory-floor/chat-plugin` | C9 | the Cordis plugin `chat`: `ctx.chat`, the hc adapter, page mount, launch call-site |
 | `e2e/` | `@factory-floor/chat-e2e` | C10, C11, C12 | fake-claude, package-level and page-level runs in the hc sandbox, the real-Claude proof |
 | `reader-pi/` | `@factory-floor/chat-reader-pi` | Y1 | pi transcript decoder |
-| `reader-opencode/` | `@factory-floor/chat-reader-opencode` | Y2 | opencode transcript decoder |
+| `reader-opencode/` | `@factory-floor/chat-reader-opencode` | Y2 | opencode session decoder, and the binding to its SQLite store through a row export (I3) |
 | `reader-agy/` | `@factory-floor/chat-reader-agy` | Y3 | agy transcript decoder |
 | `reader-grok/` | `@factory-floor/chat-reader-grok` | Y4 | grok transcript decoder |
 | `text/` | `@factory-floor/chat-text` | Y5 | conversation as plain terminal text |

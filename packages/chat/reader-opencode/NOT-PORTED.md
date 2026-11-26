@@ -6,10 +6,10 @@ and `opencodeTurns`, restated as journal events over an exported row stream (Y2,
 
 ## Not ported
 
-- **The store.** `opencodeDatabasePath`, `withStore`, `sessionView`, the SQLite queries, the 2.4 `session_part`
-  split content, the 1.x `session`/`message`/`part` adapter (`adaptMessage1`), `/undo` reverts
-  (`session_v2.revert`) and the busy and unusable store handling. The decoder never opens a database; the
-  row export that feeds it is the binding task's.
+- **Most of the store.** `withStore`, `sessionView`, the 2.4 `session_part` split content, `/undo` reverts
+  (`session_v2.revert`, 1.x `session.revert`) and the busy and unusable store handling. `src/store.ts` (I3) ports
+  `opencodeDatabasePath`, `storeFlavor`, the 1.x load and `adaptMessage1`, and reads a 2.x store's `session_message`
+  rows as they are, read-only through node:sqlite. The decoder still never opens a database: the export feeds it.
 - **Paging and windows.** `pageStart`, `OPENCODE_WINDOW_BYTES`, prompt-counted pages, cursors and history ids,
   and the parsed-record and page caches. The journal's own paging (chat-model) applies instead.
 - **Session metadata.** `sessionMetadata` (the footer's model, reasoning variant and context use, and dropping the
@@ -27,8 +27,12 @@ and `opencodeTurns`, restated as journal events over an exported row stream (Y2,
   16 000-character notice cut: the projection in chat-model does these from the journal.
 - **The HTTP service and the screen.** `opencode-native.ts` (the service client), `opencodeFreshSession` and the
   start-screen test, `opencodeSessionsTitled` and terminal titles.
-- **Binding.** `opencodeSessionId` and locating a worker's session: `opencodeReader.locate` answers `undefined`
-  until the binding task exports rows and names the stream.
+- **Binding through Herdr.** `opencodeSessionId` reads Herdr's `agent_session`; hc has none. `locateOpencode` (I3)
+  binds from the floor.chat.* labels, else from the store the process's environment names (`XDG_DATA_HOME`,
+  `OPENCODE_DB`) and the first top-level session created in its folder since the process started (never a guess
+  between two). It then keeps an export: an NDJSON file of changed row snapshots under `AGENCY_CHAT_EXPORT_DIR`
+  (default `<tmpdir>/agency-chat-<uid>/opencode`), polled every 500 ms until two looks after the process ends. A new
+  export of a session starts a fresh file, so a follower of an old one starts over.
 - **Live chunks.** An unsettled assistant snapshot is kept in state but not shown as `assistant/live-chunk` rows.
 
 ## Decisions (where the packet left room)

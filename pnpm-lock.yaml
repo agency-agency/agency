@@ -492,6 +492,9 @@ importers:
       '@factory-floor/chat-reader-dsh':
         specifier: workspace:*
         version: link:../reader-dsh
+      '@factory-floor/chat-reader-opencode':
+        specifier: workspace:*
+        version: link:../reader-opencode
       '@factory-floor/chat-send':
         specifier: workspace:*
         version: link:../send
