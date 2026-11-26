@@ -1,0 +1,75 @@
+// The standing-worker methods (F18) on a real socket: `worker.adopt`, `up` and `down` answer the person with the floor's
+// `Standing`; an adopted brain proves itself with its launch token; the brain and workers may not call `up`; the cut
+// methods (`worker.discover`, `worker.handover`) answer not_found.
+import { afterEach, describe, expect, it } from 'vitest'
+import { KV } from '@factory-floor/store'
+import { Standing } from '../../floor/src/app/standing.ts'
+import { ControlError, readToken } from '../src/index.ts'
+import { installStanding } from '../src/handlers/standing.ts'
+import { controlFloor, MASTER, type ControlFixture } from './floor.ts'
+
+let fx: ControlFixture | undefined
+let uninstall: (() => void) | undefined
+afterEach(async () => {
+  const errors = fx?.errors ?? []
+  uninstall?.(); uninstall = undefined
+  await fx?.close(); fx = undefined
+  expect(errors).toEqual([])
+})
+
+async function failure(call: Promise<unknown>): Promise<ControlError> {
+  const error = await call.then(() => undefined, (caught: unknown) => caught)
+  expect(error).toBeInstanceOf(ControlError)
+  return error as ControlError
+}
+
+async function setup() {
+  const f = fx = await controlFloor()
+  const standing = new Standing({
+    store: f.h.store, machine: { ...f.floor.machine, standing: [{ name: 'brain', role: 'brain', recipe: 'claude' }] }, masterId: MASTER,
+    hc: f.fake, socket: f.control.path, brief: () => 'brief', launch: (launch, run) => run(launch), log: { info: () => {}, warn: () => {} },
+  })
+  uninstall = installStanding(f.control, standing)
+  const terminal = await f.fake.run({ argv: ['claude'], cwd: '/', env: {}, labels: {}, name: 'by-hand', outlive_parent: true, no_parent: true, no_notify: true })
+  return { f, standing, terminal }
+}
+
+describe('standing methods', () => {
+  it('adopts a terminal as the brain for the person, which then says hello as the brain with its token', async () => {
+    const { f, terminal } = await setup()
+    const person = await f.connect()
+    const adopted = await person.call<{ worker: string; role: string; tokenFile: string; env: Record<string, string> }>('worker.adopt',
+      { terminal: terminal.address, as: 'brain' })
+    expect(adopted).toMatchObject({ worker: 'brain', role: 'brain', recipe: 'claude', address: terminal.address })
+    expect(adopted.env).toMatchObject({ AGENCY_FLOOR_SOCKET: f.control.path, AGENCY_WORKER: 'brain', AGENCY_FLOOR_TOKEN_FILE: adopted.tokenFile })
+    const brain = await f.connect()
+    expect(await brain.call('hello', { terminal: terminal.address, token: await readToken(adopted.tokenFile) }))
+      .toMatchObject({ role: 'brain', worker: 'brain', recipe: 'claude', floor: { id: MASTER } })
+    expect((await failure(brain.call('up', { mode: 'plan' }))).kind).toBe('forbidden')
+    expect(await person.call('status')).toMatchObject({ brain: { worker: 'brain', address: terminal.address, live: true } })
+    expect(await person.call('up', { mode: 'plan' })).toEqual([expect.objectContaining({ worker: 'brain', restore: 'resumed', action: 'planned' })])
+  })
+
+  it('refuses malformed params and a person\'s terminal without force, and answers not_found for the cut methods', async () => {
+    const { f } = await setup()
+    const person = await f.connect()
+    const toms = await f.fake.run({ argv: ['fish'], cwd: '/', env: {}, labels: { owner: 'tom' }, name: 'toms', outlive_parent: true, no_parent: true, no_notify: true })
+    expect((await failure(person.call('worker.adopt', { terminal: toms.address, as: 'brain' }))).kind).toBe('forbidden')
+    expect((await failure(person.call('worker.adopt', { terminal: 't404', as: 'brain' }))).kind).toBe('not_found')
+    expect((await failure(person.call('up', { mode: 'sideways' }))).kind).toBe('invalid_params')
+    expect((await failure(person.call('down', {}))).kind).toBe('invalid_params')
+    expect((await failure(person.call('worker.discover'))).kind).toBe('not_found')
+    expect((await failure(person.call('worker.handover', { worker: 'brain', to: 'x' }))).kind).toBe('not_found')
+    expect(await person.call('worker.adopt', { terminal: toms.address, as: 'brain', force: true })).toMatchObject({ worker: 'brain' })
+  })
+
+  it('takes the standing workers down for the person: an adopted brain is released, its binding removed', async () => {
+    const { f, terminal } = await setup()
+    const person = await f.connect()
+    await person.call('worker.adopt', { terminal: terminal.address, as: 'brain' })
+    expect(await person.call('down', { reason: 'night over' })).toEqual([{ worker: 'brain', role: 'brain', action: 'released', address: terminal.address }])
+    expect(f.h.store.get(KV.workers.binding('brain'))).toBeUndefined()
+    expect(f.fake.peek(terminal.address).state).toBe('live')
+    expect(await person.call('status')).toMatchObject({ brain: null })
+  })
+})
