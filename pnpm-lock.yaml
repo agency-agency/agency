@@ -723,7 +723,20 @@ importers:
         specifier: workspace:*
         version: link:../store
 
-  packages/service: {}
+  packages/service:
+    devDependencies:
+      '@factory-floor/control':
+        specifier: workspace:*
+        version: link:../control
+      '@factory-floor/floor':
+        specifier: workspace:*
+        version: link:../floor
+      '@factory-floor/hc-client':
+        specifier: workspace:*
+        version: link:../hc-client
+      '@factory-floor/testkit':
+        specifier: workspace:*
+        version: link:../testkit
 
   packages/store:
     dependencies:
