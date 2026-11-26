@@ -128,8 +128,6 @@ What was run on 26 Nov 2026, the night of the first build:
   except Deny and an interrupt during a tool call. A streamed answer shows only when its text ends or the turn stops.
 - **Workflow budget.** `agency workflow start --budget <tokens>` is passed to the interpreter, but it cannot be reached
   yet: the floor's workers report no tokens, so no call is refused.
-- **Interpreter.** The vendored interpreter mints a new agentId on each retry, so a retried call's result line does not
-  pair with its start. The one-line fix is not applied; `packages/workflow` stays byte-identical to its donor.
 - **Status model.** chat-status's `StatusModel` and hc-client's `coreModel` still each model a core's terminals. The
   dedupe is on branch `wp/K2`, not landed.
 
