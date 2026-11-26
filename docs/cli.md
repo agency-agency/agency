@@ -1,0 +1,480 @@
+# agency CLI
+
+<!-- Generated from the verb table (packages/cli/src/verbs.ts) by packages/cli/scripts/docs.ts; edit the table, not this file. -->
+
+Every verb is one call on the floor's control socket (line-delimited JSON-RPC, plan P2 §2.7). The CLI never changes
+hc itself: only `attach` runs hc, and only to attach.
+
+- **Socket.** `--socket <path>`, else `$AGENCY_FLOOR_SOCKET`, else `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock`
+  (`--profile`, default `floor`).
+- **Output.** Plain aligned text; `--json` prints the floor's answer as it came. An error is one line on stderr
+  (a JSON object with `--json`).
+- **Identity.** Inside a terminal the floor launched (`$AGENCY_FLOOR_TOKEN_FILE` set, with `$HC_TERMINAL_ID` or
+  `$AGENCY_WORKER`), every verb first says `hello` with that terminal and its launch token, and the floor decides the
+  role: a worker on its Ticket, or the brain. Anywhere else the CLI is the floor's person (the socket is 0600 in a
+  0700 directory, the same trust as hc's own socket).
+- **Exit codes** (as hc): usage 2, not_found 3, unavailable 5, invalid_params 6, blocked 9, conflict 10, forbidden 13, anything else 1.
+  A call that got no answer may have been carried out; the CLI says so and never repeats it.
+- **Not built yet.** `discover` and `handover` call methods that no handler answers yet (not_found, exit 3);
+  `relay --watch` is not built: read events with `agency view recent`.
+
+## Process verbs
+
+- `agency serve --profile <name|dir> [--patch <file>]... [--require <id>]... [--dump-config]`: Run the floor: the Cordis service with its profile's bundles.
+- `agency --dump-config --profile <name|dir> [--patch <file>]...`: Print the composed entry rows as JSON, without starting.
+- `agency mcp [--profile <name>] [--socket <path>]`: The stdio MCP bridge a harness in a worker's terminal starts.
+- `agency --version`: Print the version.
+
+## Floor
+
+### `agency status`
+
+```
+agency status
+```
+
+Pause state, hc, the brain, the web port, Ticket counts, CONWIP use and holds, health.
+
+Control method: `status`.
+
+### `agency pause`
+
+```
+agency pause --reason <text>
+```
+
+Pause processing: Sources still record Triggers; evaluation, launches and replies wait.
+
+Control method: `pause`.
+
+- `--reason <text>`: Why (required).
+
+### `agency resume`
+
+```
+agency resume [--reason <text>]
+```
+
+Resume processing.
+
+Control method: `resume`.
+
+- `--reason <text>`: Why.
+
+### `agency up`
+
+```
+agency up [--existing|--plan|--fresh]
+```
+
+Bring the standing workers (the brain first) up.
+
+Control method: `up`.
+
+- `--existing`: Restore the standing workers that are there (the default).
+- `--plan`: Only print what up would do.
+- `--fresh`: Start a standing worker fresh where it cannot be restored.
+
+### `agency down`
+
+```
+agency down --reason <text>
+```
+
+Take the standing workers down.
+
+Control method: `down`.
+
+- `--reason <text>`: Why (required).
+
+### `agency whoami`
+
+```
+agency whoami
+```
+
+Who the floor takes this connection to be: the person, a worker on its Ticket, or the brain.
+
+Control method: `whoami`.
+
+### `agency say`
+
+```
+agency say <text>... [--to <ticket>]
+```
+
+Tell the floor something as its owner (a direct Trigger), or a Ticket with --to.
+
+Control method: `say`.
+
+`bin/floor-say` is the same verb: `floor-say <text>...`.
+
+- `--to <ticket>`: Tell this Ticket's worker instead of the floor.
+
+### `agency view`
+
+```
+agency view <name> [--sql] [--limit <n>]
+```
+
+A named view as a table: needs-me, running, parked, held, recent.
+
+Control method: `view`.
+
+- `--sql`: Print the view's SQL instead of running it.
+- `--limit <n>`: At most this many rows.
+
+## Workers
+
+### `agency ps`
+
+```
+agency ps [--all]
+```
+
+The floor's workers: each binding joined with its hc terminal.
+
+Control method: `ps`.
+
+- `--all`: Include the ended workers.
+
+### `agency attach`
+
+```
+agency attach <worker> [--read-only]
+```
+
+Attach this terminal to a worker's hc terminal; Ctrl+\ detaches and leaves it running.
+
+Control method: `ps`.
+
+Finds the worker through `ps`, then runs `$HC_BIN attach <address>` (default `herdr-core`) with a cleaned environment, so a core it might start inherits no tokens. Exits with hc's code.
+
+- `--read-only`: Watch without typing (hc attach --observe).
+
+### `agency read`
+
+```
+agency read <worker> [--lines <n>]
+```
+
+The screen of one of the floor's workers.
+
+Control method: `worker.read`.
+
+- `--lines <n>`: The last this many lines.
+
+### `agency send`
+
+```
+agency send <worker> <text>... [--wait] [--if idle|working] [--force] [--timeout <s>]
+```
+
+A guarded send to one of the floor's workers: a program blocked on a question refuses it (exit 9).
+
+Control method: `worker.send`.
+
+- `--wait`: Wait until the worker has taken the text.
+- `--if idle|working`: Send only while the worker shows this status.
+- `--force`: Send although the worker's program is blocked on a question.
+- `--timeout <s>`: How long --wait waits, in seconds.
+
+### `agency adopt`
+
+```
+agency adopt <terminal> --as <name>
+```
+
+Bind an existing hc terminal as a standing worker.
+
+Control method: `worker.adopt`.
+
+- `--as <name>`: The standing worker it becomes (required).
+
+### `agency discover`
+
+```
+agency discover
+```
+
+hc terminals the floor has not bound.
+
+Control method: `worker.discover`.
+
+No handler answers this method yet, so the floor answers not_found (exit 3).
+
+### `agency handover`
+
+```
+agency handover <worker> --to <name>
+```
+
+Hand a standing worker over to a successor.
+
+Control method: `worker.handover`.
+
+No handler answers this method yet, so the floor answers not_found (exit 3).
+
+- `--to <name>`: The successor (required).
+
+## Candidates
+
+### `agency eval ls`
+
+```
+agency eval ls
+```
+
+The candidates waiting for a decision, oldest first.
+
+Control method: `eval.ls`.
+
+### `agency eval read`
+
+```
+agency eval read <eval>
+```
+
+One candidate in full, by its Eval id.
+
+Control method: `eval.read`.
+
+### `agency eval decide`
+
+```
+agency eval decide <eval> (--accept --title <t> --scope <s> [--recipe <r>] | --ignore | --unavailable | --stop <ticket>) --reason <text> | <eval> <outcome-json>
+```
+
+Decide a candidate: accept it as a Ticket, ignore it, record it unavailable, or stop a Ticket.
+
+Control method: `eval.decide`.
+
+The JSON form passes the outcome as it is (`{"kind":"accept","title":…,"scope":…,"reason":…}`); `decision` is read as `kind`, the testkit fake brain's spelling.
+
+- `--accept`: Accept the candidate as a Ticket.
+- `--ignore`: Ignore it.
+- `--unavailable`: Record that it cannot be done now.
+- `--stop <ticket>`: Stop the Ticket it names.
+- `--reason <text>`: Why (required).
+- `--title <text>`: The Ticket's title (with --accept).
+- `--scope <text>`: What the work is and is not (with --accept).
+- `--recipe <name>`: The recipe its worker runs under (with --accept).
+- `--name <name>`: The worktree name (with --accept; default from the title).
+- `--note <text>`: A note for the worker (with --accept).
+- `--rule <rule>`: A Policy rule the accept rests on (with --accept; repeatable).
+
+## Tickets
+
+### `agency ticket ls`
+
+```
+agency ticket ls [--open] [--limit <n>]
+```
+
+Tickets, newest first.
+
+Control method: `ticket.ls`.
+
+- `--open`: Open Tickets only.
+- `--limit <n>`: At most this many (default 100).
+
+### `agency ticket show`
+
+```
+agency ticket show <id>
+```
+
+One Ticket with its hc binding and its events.
+
+Control method: `ticket.show`.
+
+### `agency ticket note`
+
+```
+agency ticket note <id> <text>...
+```
+
+Give an open Ticket's worker a fact, as context.
+
+Control method: `ticket.note`.
+
+### `agency ticket retry`
+
+```
+agency ticket retry <id> [--recipe <name>]
+```
+
+Retry a Ticket whose worker reported failed or blocked.
+
+Control method: `ticket.retry`.
+
+- `--recipe <name>`: Run the retry under this recipe.
+
+### `agency ticket close`
+
+```
+agency ticket close <id> --reason <reason> [--target <t>]
+```
+
+End a Ticket with a closure reason.
+
+Control method: `ticket.close`.
+
+A missing or unknown reason, or a missing target, is refused before the floor is asked: invalid_params, exit 6.
+
+- `--reason <reason>`: Why it ends (required): no-follow-on, superseded, denied, canceled, escalation, handed_off_to.
+- `--target <t>`: The successor, who it went up to, or the new owner (superseded, escalation, handed_off_to need one).
+
+### `agency ticket handoff`
+
+```
+agency ticket handoff <id> --to <recipe>
+```
+
+End the current Assignment and run the Ticket under another recipe.
+
+Control method: `ticket.handoff`.
+
+- `--to <recipe>`: The recipe the Ticket runs under next (required).
+
+### `agency ticket block`
+
+```
+agency ticket block <id> --on <what> --why <text>
+```
+
+Mark a Ticket blocked on something, for a person; its worker is told.
+
+Control method: `ticket.block`.
+
+- `--on <what>`: What it waits on (required).
+- `--why <text>`: Why (required).
+
+### `agency ticket resolve`
+
+```
+agency ticket resolve <id> [<answer>...]
+```
+
+Clear a Ticket's open question; an answer is told to its worker.
+
+Control method: `ticket.resolve`.
+
+### `agency report`
+
+```
+agency report <state> <summary>... [--human-action <text>] [--question-for <trigger>] [--reply-to <trigger>]
+```
+
+A worker reports on its own Ticket: progress, ready, blocked, failed or dropped.
+
+Control method: `report`.
+
+It says hello with `$HC_TERMINAL_ID` (else `$AGENCY_WORKER`) and the token in `$AGENCY_FLOOR_TOKEN_FILE` first. Outside a worker's terminal it exits 13 without connecting.
+
+- `--human-action <text>`: What a person must do (required with blocked).
+- `--question-for <trigger>`: The Trigger whose asker the question is for.
+- `--reply-to <trigger>`: The Trigger this report answers.
+
+## Workflow runs
+
+### `agency workflow start`
+
+```
+agency workflow start <script> [--cwd <dir>] [--args <json>] [--recipe <name>] [--max-agents <n>]
+```
+
+Start a workflow run of a script: each agent() call becomes a node Ticket with no Eval.
+
+Control method: `workflow.start`.
+
+- `--cwd <dir>`: The directory every node works in (default: here).
+- `--args <json>`: The value the script reads as args.
+- `--recipe <name>`: The nodes' default recipe.
+- `--max-agents <n>`: The run's lifetime cap on agent() calls (default 1000).
+
+### `agency workflow status`
+
+```
+agency workflow status [<run>]
+```
+
+One run's state, or the newest runs.
+
+Control method: `workflow.status`.
+
+### `agency workflow ls`
+
+```
+agency workflow ls
+```
+
+The newest runs.
+
+Control method: `workflow.ls`.
+
+### `agency workflow trace`
+
+```
+agency workflow trace <run>
+```
+
+One run's journal.
+
+Control method: `workflow.trace`.
+
+### `agency workflow abort`
+
+```
+agency workflow abort <run> [--reason <text>]
+```
+
+End a run: its open node Tickets stop.
+
+Control method: `workflow.abort`.
+
+- `--reason <text>`: Why.
+
+## Recipes
+
+### `agency recipe ls`
+
+```
+agency recipe ls
+```
+
+The recipes workers run under.
+
+Control method: `recipe.ls`.
+
+### `agency recipe show`
+
+```
+agency recipe show <name>
+```
+
+One recipe.
+
+Control method: `recipe.show`.
+
+### `agency recipe check`
+
+```
+agency recipe check [<name>]
+```
+
+Check each recipe against hc (its template) and the host (its directory).
+
+Control method: `recipe.check`.
+
+Exits 1 when a recipe has a problem.
+
+### `agency recipe reload`
+
+```
+agency recipe reload
+```
+
+Read the recipes from floor.jsonc again.
+
+Control method: `recipe.reload`.

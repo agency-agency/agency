@@ -1,0 +1,411 @@
+// The verb table of the agency CLI (plan P2 F15, §2.7): each verb's words, usage, options, the control method it calls,
+// how its flags become the method's params, and how its answer reads as text. OpenRig's `rig` verb set is the concept
+// (`LINEAGE.md`); no code of it is used.
+import { isAbsolute, resolve } from 'node:path'
+import { ControlError, type ConwipHeld, type HelloResult, type StatusResult, type ViewAnswer } from '@factory-floor/control'
+import { CLOSURE_REASONS, ClosureError, validateClosure } from '@factory-floor/floor/closure'
+import { attach, attachTarget, type PsRow } from './attach.ts'
+import { CALL_TIMEOUT_MS, UsageError, count, required, text, type OptionSpec, type Values, type Verb, type VerbCall } from './cli.ts'
+import { cell, fields, oneLine, plain, table } from './format.ts'
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const words = (positionals: readonly string[], from: number): string => positionals.slice(from).join(' ')
+const flag = (values: Values, name: string): boolean => values[name] === true
+
+/** A verb that is one call: `params` from the command line, the answer through `human`. */
+function rpc<R>(spec: Omit<Verb, 'run' | 'method'> & {
+  method: string
+  params?(call: VerbCall): unknown
+  human?(result: R, call: VerbCall): string
+  timeoutMs?(call: VerbCall): number
+}): Verb {
+  return {
+    ...spec,
+    run: async call => {
+      const params = spec.params?.(call)
+      const result = await call.call<R>(spec.method, params, spec.timeoutMs ? { timeoutMs: spec.timeoutMs(call) } : {})
+      call.print(result, (answer: R) => (spec.human ?? plain)(answer, call))
+      return 0
+    },
+  }
+}
+
+const reasonOpt = (help: string): OptionSpec => ({ type: 'string', value: '<text>', help })
+
+// --- human forms -------------------------------------------------------------------------------------------------
+
+/** One CONWIP hold as `status` prints it: a hold means its cap is full, so it reads `<cap>/<cap>`. */
+export function heldLine(hold: ConwipHeld): string {
+  return `${hold.assignment}${hold.ticket ? ` (ticket ${hold.ticket})` : ''} held by cap ${hold.axis}:${hold.subject} ${hold.cap}/${hold.cap}`
+}
+
+export function statusText(status: StatusResult): string {
+  const { counts, conwip, hc, brain } = status
+  return fields([
+    ['paused', status.paused ? 'yes' : 'no'],
+    ['hc', hc.connected ? `connected, core ${hc.core ?? '?'}${hc.version ? ` (hc ${hc.version})` : ''}` : `not connected${hc.why ? `: ${hc.why}` : ''}`],
+    ['brain', brain ? `${brain.worker} ${brain.status ?? 'no status'}, ${brain.live ? 'live' : 'not live'}` : 'none'],
+    ['web', status.web.port === null ? 'off' : `port ${status.web.port}`],
+    ['tickets', `${counts.open} open, ${counts.running} running, ${counts.evaluating} evaluating, ${counts.needsMe} need me`],
+    ['conwip', conwip.max === null ? `${conwip.used} in use, no cap reported` : `${conwip.used}/${conwip.max} in use`],
+    ...conwip.held.map(hold => ['held', heldLine(hold)] as const),
+    ...status.health.map(item => ['health', `${item.name} ${item.state}${item.detail ? `: ${oneLine(item.detail, 100)}` : ''}`] as const),
+  ])
+}
+
+interface WorkerRow extends PsRow { role: string; recipe: string; ticket?: string; hc: { state: string; status: string | null } | null }
+
+function psText(rows: WorkerRow[]): string {
+  if (!rows.length) return 'no workers'
+  return table(['WORKER', 'ROLE', 'STATE', 'HC', 'TICKET', 'RECIPE', 'ADDRESS'], rows.map(row => [row.worker, row.role, row.state,
+    row.hc ? row.hc.status ?? row.hc.state : 'gone', cell(row.ticket), row.recipe, row.address]))
+}
+
+function whoamiText(hello: HelloResult): string {
+  return fields([['role', hello.role], ['worker', hello.worker], ['ticket', hello.ticket], ['assignment', hello.assignment],
+    ['recipe', hello.recipe], ['floor', `${hello.floor.id} (agency ${hello.floor.version})`]])
+}
+
+interface CandidateTrigger { id: string; source: string; at: string; text: string }
+interface CandidateRow { evalId: string; thread: string; strength: string; startedAt?: string; deadline?: string; delivered?: string
+  policyVersion?: string; triggers: CandidateTrigger[]; tickets: { id: string; title: string }[] }
+
+function evalLsText(rows: CandidateRow[]): string {
+  if (!rows.length) return 'no candidates wait'
+  return table(['EVAL', 'STRENGTH', 'STARTED', 'TRIGGERS', 'TEXT'], rows.map(row => [row.evalId, row.strength, cell(row.startedAt),
+    String(row.triggers.length), oneLine(row.triggers[0]?.text ?? '', 60)]))
+}
+
+function evalReadText(row: CandidateRow): string {
+  const head = fields([['eval', row.evalId], ['thread', row.thread], ['strength', row.strength], ['policy', row.policyVersion],
+    ['started', row.startedAt], ['deadline', row.deadline], ['delivered', row.delivered],
+    ...row.tickets.map(ticket => ['ticket', `${ticket.id} ${ticket.title}`] as const)])
+  const triggers = row.triggers.map(trigger => `trigger ${trigger.id} (${trigger.source}, ${trigger.at})\n${trigger.text.replace(/^/gm, '  ')}`)
+  return [head, ...triggers].join('\n\n')
+}
+
+interface TicketRow { id: string; title: string; stage: string; action?: string; assignment?: { id: string; state: string }
+  report?: { state: string; summary: string }; attention?: string; updatedAt: string }
+
+function ticketLsText(rows: TicketRow[]): string {
+  if (!rows.length) return 'no tickets'
+  return table(['TICKET', 'STAGE', 'ASSIGNMENT', 'REPORT', 'UPDATED', 'TITLE'], rows.map(row => [row.id,
+    row.action ? `${row.stage}/${row.action}` : row.stage, row.assignment ? `${row.assignment.id} ${row.assignment.state}` : '-',
+    cell(row.report?.state), row.updatedAt, oneLine(row.title, 60)]))
+}
+
+interface TicketShow { ticket: Record<string, unknown> & { id: string; title: string }; binding?: Record<string, unknown>
+  events: { seq: number; at: string; type: string }[] }
+
+function ticketShowText(shown: TicketShow): string {
+  const { ticket, binding } = shown
+  const assignments = Array.isArray(ticket.assignments) ? ticket.assignments.filter(isRecord) : []
+  const last = assignments.at(-1)
+  const report = last && isRecord(last.report) ? last.report : undefined
+  const head = fields([['ticket', ticket.id], ['title', ticket.title], ['ended', ticket.ended === undefined ? undefined : cell(ticket.ended)],
+    ['attention', isRecord(ticket.attention) ? cell(ticket.attention.question) : undefined],
+    ['assignment', last ? `${cell(last.id)} ${cell(last.state)} (${assignments.length} in all)` : undefined],
+    ['report', report ? `${cell(report.state)}: ${cell(report.summary)}` : undefined],
+    ['worker', binding ? `${cell(binding.name)} ${cell(binding.address)} ${cell(binding.state)}` : undefined],
+    ['recipe', binding ? cell(binding.recipe) : undefined]])
+  if (!shown.events.length) return head
+  return `${head}\n\n${table(['SEQ', 'AT', 'EVENT'], shown.events.map(event => [String(event.seq), event.at, event.type]))}`
+}
+
+function viewText(answer: ViewAnswer, call: VerbCall): string {
+  if (flag(call.values, 'sql')) return answer.sql
+  if (!answer.rows.length) return `${answer.name}: no rows`
+  return table(answer.columns, answer.rows.map(row => row.map(value => cell(value))))
+}
+
+interface RecipeRow { name: string; harness: string; model?: string; maxWorkers?: number; use_when?: string; default: boolean }
+
+function recipeLsText(rows: RecipeRow[]): string {
+  if (!rows.length) return 'no recipes'
+  return table(['RECIPE', 'HARNESS', 'MODEL', 'MAX', 'DEFAULT', 'USE WHEN'], rows.map(row => [row.name, row.harness, cell(row.model),
+    cell(row.maxWorkers), row.default ? 'yes' : '', oneLine(row.use_when ?? '', 60)]))
+}
+
+// --- the outcome of `eval decide` --------------------------------------------------------------------------------
+
+const KIND_FLAGS = ['accept', 'ignore', 'unavailable', 'stop'] as const
+const ACCEPT_FLAGS = ['title', 'scope', 'recipe', 'name', 'note', 'rule'] as const
+
+/**
+ * The outcome `eval decide` sends: the JSON positional as given, or one built from the flags. In the JSON form
+ * `decision` is read as `kind` (the testkit fake brain's spelling). The floor validates either.
+ */
+export function outcomeOf(values: Values, raw: string | undefined): Record<string, unknown> {
+  const kinds = KIND_FLAGS.filter(name => values[name] !== undefined && values[name] !== false)
+  if (raw !== undefined) {
+    if (kinds.length || ACCEPT_FLAGS.some(name => values[name] !== undefined) || values.reason !== undefined) {
+      throw new UsageError('give the outcome as JSON or as flags, not both')
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      throw new UsageError(`the outcome is not JSON: ${raw}`)
+    }
+    if (!isRecord(parsed)) throw new UsageError('the outcome JSON must be an object, such as {"kind":"ignore","reason":"…"}')
+    if (parsed.kind === undefined && typeof parsed.decision === 'string') {
+      const { decision, ...rest } = parsed
+      return { kind: decision, ...rest }
+    }
+    return parsed
+  }
+  if (kinds.length !== 1) throw new UsageError('give one of --accept, --ignore, --unavailable or --stop <ticket>, or the outcome as JSON')
+  const kind = kinds[0]!
+  if (kind !== 'accept') {
+    const stray = ACCEPT_FLAGS.filter(name => values[name] !== undefined)
+    if (stray.length) throw new UsageError(`${stray.map(name => `--${name}`).join(', ')} only go with --accept`)
+  }
+  const reason = required(values, 'reason')
+  switch (kind) {
+    case 'accept': {
+      const rules = Array.isArray(values.rule) ? values.rule.filter(rule => typeof rule === 'string') : []
+      return { kind, title: required(values, 'title'), scope: required(values, 'scope'), reason,
+        ...optional(values, 'recipe'), ...optional(values, 'name'), ...optional(values, 'note'), ...rules.length ? { rules } : {} }
+    }
+    case 'stop': return { kind, ticketId: required(values, 'stop'), reason }
+    default: return { kind, reason }
+  }
+}
+
+function optional(values: Values, name: string): Record<string, string> {
+  const value = text(values, name)
+  return value === undefined ? {} : { [name]: value }
+}
+
+/** Refuses a closure the floor would refuse, before connecting: `invalid_params`, exit 6. */
+function closureParams(id: string, values: Values): { id: string; reason: string; target?: string } {
+  const reason = text(values, 'reason')
+  const target = text(values, 'target')
+  try {
+    validateClosure(reason, target)
+  } catch (error) {
+    if (error instanceof ClosureError) throw new ControlError('invalid_params', error.message, { data: { code: error.code } })
+    throw error
+  }
+  return { id, reason: reason!, ...target === undefined ? {} : { target } }
+}
+
+// --- the table ---------------------------------------------------------------------------------------------------
+
+const FLOOR = 'floor'
+const WORKERS = 'workers'
+const CANDIDATES = 'candidates'
+const TICKETS = 'tickets'
+const WORKFLOWS = 'workflow runs'
+const RECIPES = 'recipes'
+
+const NOT_BUILT = 'No handler answers this method yet, so the floor answers not_found (exit 3).'
+
+export const VERBS: readonly Verb[] = [
+  rpc<StatusResult>({ name: 'status', group: FLOOR, synopsis: '', args: [0, 0], method: 'status', human: statusText,
+    summary: 'Pause state, hc, the brain, the web port, Ticket counts, CONWIP use and holds, health.' }),
+  rpc<{ paused: boolean }>({ name: 'pause', group: FLOOR, synopsis: '--reason <text>', args: [0, 0], method: 'pause',
+    options: { reason: reasonOpt('Why (required).') },
+    params: call => ({ reason: required(call.values, 'reason') }), human: r => r.paused ? 'paused' : 'running',
+    summary: 'Pause processing: Sources still record Triggers; evaluation, launches and replies wait.' }),
+  rpc<{ paused: boolean }>({ name: 'resume', group: FLOOR, synopsis: '[--reason <text>]', args: [0, 0], method: 'resume',
+    options: { reason: reasonOpt('Why.') }, params: call => ({ ...optional(call.values, 'reason') }),
+    human: r => r.paused ? 'paused' : 'running', summary: 'Resume processing.' }),
+  rpc({ name: 'up', group: FLOOR, synopsis: '[--existing|--plan|--fresh]', args: [0, 0], method: 'up',
+    options: { existing: { type: 'boolean', help: 'Restore the standing workers that are there (the default).' },
+      plan: { type: 'boolean', help: 'Only print what up would do.' },
+      fresh: { type: 'boolean', help: 'Start a standing worker fresh where it cannot be restored.' } },
+    params: call => {
+      const modes = (['existing', 'plan', 'fresh'] as const).filter(mode => flag(call.values, mode))
+      if (modes.length > 1) throw new UsageError('give one of --existing, --plan, --fresh')
+      return { mode: modes[0] ?? 'existing' }
+    },
+    summary: 'Bring the standing workers (the brain first) up.' }),
+  rpc({ name: 'down', group: FLOOR, synopsis: '--reason <text>', args: [0, 0], method: 'down', options: { reason: reasonOpt('Why (required).') },
+    params: call => ({ reason: required(call.values, 'reason') }), summary: 'Take the standing workers down.' }),
+  rpc<HelloResult>({ name: 'whoami', group: FLOOR, synopsis: '', args: [0, 0], method: 'whoami', human: whoamiText,
+    summary: 'Who the floor takes this connection to be: the person, a worker on its Ticket, or the brain.' }),
+  rpc({ name: 'say', group: FLOOR, synopsis: '<text>... [--to <ticket>]', args: [1, Infinity], method: 'say',
+    options: { to: { type: 'string', value: '<ticket>', help: 'Tell this Ticket\'s worker instead of the floor.' } },
+    params: call => ({ text: words(call.positionals, 0), ...optional(call.values, 'to') }),
+    summary: 'Tell the floor something as its owner (a direct Trigger), or a Ticket with --to.',
+    notes: ['`bin/floor-say` is the same verb: `floor-say <text>...`.'] }),
+  rpc<ViewAnswer>({ name: 'view', group: FLOOR, synopsis: '<name> [--sql] [--limit <n>]', args: [1, 1], method: 'view',
+    options: { sql: { type: 'boolean', help: 'Print the view\'s SQL instead of running it.' },
+      limit: { type: 'string', value: '<n>', help: 'At most this many rows.' } },
+    params: call => {
+      const limit = count(call.values, 'limit')
+      return { name: call.positionals[0], ...flag(call.values, 'sql') ? { sql: true } : {}, ...limit ? { limit } : {} }
+    },
+    human: viewText, summary: 'A named view as a table: needs-me, running, parked, held, recent.' }),
+
+  rpc<WorkerRow[]>({ name: 'ps', group: WORKERS, synopsis: '[--all]', args: [0, 0], method: 'ps',
+    options: { all: { type: 'boolean', help: 'Include the ended workers.' } },
+    params: call => flag(call.values, 'all') ? { all: true } : {}, human: psText,
+    summary: 'The floor\'s workers: each binding joined with its hc terminal.' }),
+  {
+    name: 'attach', group: WORKERS, synopsis: '<worker> [--read-only]', args: [1, 1], method: 'ps',
+    options: { 'read-only': { type: 'boolean', help: 'Watch without typing (hc attach --observe).' } },
+    summary: 'Attach this terminal to a worker\'s hc terminal; Ctrl+\\ detaches and leaves it running.',
+    notes: ['Finds the worker through `ps`, then runs `$HC_BIN attach <address>` (default `herdr-core`) with a cleaned environment, so a core it might start inherits no tokens. Exits with hc\'s code.'],
+    run: async call => {
+      const row = attachTarget(await call.call<WorkerRow[]>('ps', {}), call.positionals[0]!)
+      return attach(call.io, row, flag(call.values, 'read-only'))
+    },
+  },
+  rpc<{ text: string }>({ name: 'read', group: WORKERS, synopsis: '<worker> [--lines <n>]', args: [1, 1], method: 'worker.read',
+    options: { lines: { type: 'string', value: '<n>', help: 'The last this many lines.' } },
+    params: call => { const lines = count(call.values, 'lines'); return { worker: call.positionals[0], ...lines ? { lines } : {} } },
+    human: r => r.text, summary: 'The screen of one of the floor\'s workers.' }),
+  rpc({ name: 'send', group: WORKERS, synopsis: '<worker> <text>... [--wait] [--if idle|working] [--force] [--timeout <s>]', args: [2, Infinity],
+    method: 'worker.send',
+    options: { wait: { type: 'boolean', help: 'Wait until the worker has taken the text.' },
+      if: { type: 'string', value: 'idle|working', help: 'Send only while the worker shows this status.' },
+      force: { type: 'boolean', help: 'Send although the worker\'s program is blocked on a question.' },
+      timeout: { type: 'string', value: '<s>', help: 'How long --wait waits, in seconds.' } },
+    params: call => {
+      const when = text(call.values, 'if')
+      if (when !== undefined && when !== 'idle' && when !== 'working') throw new UsageError('--if takes idle or working')
+      const timeout = count(call.values, 'timeout')
+      return { worker: call.positionals[0], text: words(call.positionals, 1), ...flag(call.values, 'wait') ? { wait: true } : {},
+        ...when ? { if: when } : {}, ...flag(call.values, 'force') ? { force: true } : {}, ...timeout ? { timeout } : {} }
+    },
+    timeoutMs: call => flag(call.values, 'wait') ? Math.max(CALL_TIMEOUT_MS, ((count(call.values, 'timeout') ?? 600) + 15) * 1000) : CALL_TIMEOUT_MS,
+    summary: 'A guarded send to one of the floor\'s workers: a program blocked on a question refuses it (exit 9).' }),
+  rpc({ name: 'adopt', group: WORKERS, synopsis: '<terminal> --as <name>', args: [1, 1], method: 'worker.adopt',
+    options: { as: { type: 'string', value: '<name>', help: 'The standing worker it becomes (required).' } },
+    params: call => ({ terminal: call.positionals[0], as: required(call.values, 'as') }),
+    summary: 'Bind an existing hc terminal as a standing worker.' }),
+  rpc({ name: 'discover', group: WORKERS, synopsis: '', args: [0, 0], method: 'worker.discover',
+    summary: 'hc terminals the floor has not bound.', notes: [NOT_BUILT] }),
+  rpc({ name: 'handover', group: WORKERS, synopsis: '<worker> --to <name>', args: [1, 1], method: 'worker.handover',
+    options: { to: { type: 'string', value: '<name>', help: 'The successor (required).' } },
+    params: call => ({ worker: call.positionals[0], to: required(call.values, 'to') }),
+    summary: 'Hand a standing worker over to a successor.', notes: [NOT_BUILT] }),
+
+  rpc<CandidateRow[]>({ name: 'eval ls', group: CANDIDATES, synopsis: '', args: [0, 0], method: 'eval.ls', human: evalLsText,
+    summary: 'The candidates waiting for a decision, oldest first.' }),
+  rpc<CandidateRow>({ name: 'eval read', group: CANDIDATES, synopsis: '<eval>', args: [1, 1], method: 'eval.read',
+    params: call => ({ evalId: call.positionals[0] }), human: evalReadText, summary: 'One candidate in full, by its Eval id.' }),
+  rpc<{ kind: string; ticketId?: string; evalId: string }>({ name: 'eval decide', group: CANDIDATES,
+    synopsis: '<eval> (--accept --title <t> --scope <s> [--recipe <r>] | --ignore | --unavailable | --stop <ticket>) --reason <text> | <eval> <outcome-json>',
+    args: [1, 2], method: 'eval.decide',
+    options: { accept: { type: 'boolean', help: 'Accept the candidate as a Ticket.' },
+      ignore: { type: 'boolean', help: 'Ignore it.' },
+      unavailable: { type: 'boolean', help: 'Record that it cannot be done now.' },
+      stop: { type: 'string', value: '<ticket>', help: 'Stop the Ticket it names.' },
+      reason: reasonOpt('Why (required).'),
+      title: { type: 'string', value: '<text>', help: 'The Ticket\'s title (with --accept).' },
+      scope: { type: 'string', value: '<text>', help: 'What the work is and is not (with --accept).' },
+      recipe: { type: 'string', value: '<name>', help: 'The recipe its worker runs under (with --accept).' },
+      name: { type: 'string', value: '<name>', help: 'The worktree name (with --accept; default from the title).' },
+      note: { type: 'string', value: '<text>', help: 'A note for the worker (with --accept).' },
+      rule: { type: 'string', value: '<rule>', multiple: true, help: 'A Policy rule the accept rests on (with --accept; repeatable).' } },
+    params: call => ({ evalId: call.positionals[0], outcome: outcomeOf(call.values, call.positionals[1]) }),
+    human: r => `decided ${r.evalId}: ${r.kind}${r.ticketId ? `, ticket ${r.ticketId}` : ''}`,
+    summary: 'Decide a candidate: accept it as a Ticket, ignore it, record it unavailable, or stop a Ticket.',
+    notes: ['The JSON form passes the outcome as it is (`{"kind":"accept","title":…,"scope":…,"reason":…}`); `decision` is read as `kind`, the testkit fake brain\'s spelling.'] }),
+
+  rpc<TicketRow[]>({ name: 'ticket ls', group: TICKETS, synopsis: '[--open] [--limit <n>]', args: [0, 0], method: 'ticket.ls',
+    options: { open: { type: 'boolean', help: 'Open Tickets only.' }, limit: { type: 'string', value: '<n>', help: 'At most this many (default 100).' } },
+    params: call => { const limit = count(call.values, 'limit'); return { ...flag(call.values, 'open') ? { open: true } : {}, ...limit ? { limit } : {} } },
+    human: ticketLsText, summary: 'Tickets, newest first.' }),
+  rpc<TicketShow>({ name: 'ticket show', group: TICKETS, synopsis: '<id>', args: [1, 1], method: 'ticket.show',
+    params: call => ({ id: call.positionals[0] }), human: ticketShowText, summary: 'One Ticket with its hc binding and its events.' }),
+  rpc<{ ticket: string; undelivered: number }>({ name: 'ticket note', group: TICKETS, synopsis: '<id> <text>...', args: [2, Infinity],
+    method: 'ticket.note', params: call => ({ id: call.positionals[0], text: words(call.positionals, 1) }),
+    human: r => `noted on ${r.ticket}; ${r.undelivered} undelivered`, summary: 'Give an open Ticket\'s worker a fact, as context.' }),
+  rpc<{ ticket: string; assignment: string; recipe?: string }>({ name: 'ticket retry', group: TICKETS, synopsis: '<id> [--recipe <name>]',
+    args: [1, 1], method: 'ticket.retry', options: { recipe: { type: 'string', value: '<name>', help: 'Run the retry under this recipe.' } },
+    params: call => ({ id: call.positionals[0], ...optional(call.values, 'recipe') }),
+    human: r => `retried ${r.ticket}: assignment ${r.assignment}${r.recipe ? ` under ${r.recipe}` : ''}`,
+    summary: 'Retry a Ticket whose worker reported failed or blocked.' }),
+  rpc<{ ticket: string; ended?: unknown }>({ name: 'ticket close', group: TICKETS, synopsis: '<id> --reason <reason> [--target <t>]', args: [1, 1],
+    method: 'ticket.close',
+    options: { reason: { type: 'string', value: '<reason>', help: `Why it ends (required): ${CLOSURE_REASONS.join(', ')}.` },
+      target: { type: 'string', value: '<t>', help: 'The successor, who it went up to, or the new owner (superseded, escalation, handed_off_to need one).' } },
+    params: call => closureParams(call.positionals[0]!, call.values),
+    human: r => `closed ${r.ticket}${isRecord(r.ended) && r.ended.reason ? `: ${cell(r.ended.reason)}` : ''}`,
+    summary: 'End a Ticket with a closure reason.',
+    notes: ['A missing or unknown reason, or a missing target, is refused before the floor is asked: invalid_params, exit 6.'] }),
+  rpc<{ ticket: string; assignment: string; recipe: string }>({ name: 'ticket handoff', group: TICKETS, synopsis: '<id> --to <recipe>', args: [1, 1],
+    method: 'ticket.handoff', options: { to: { type: 'string', value: '<recipe>', help: 'The recipe the Ticket runs under next (required).' } },
+    params: call => ({ id: call.positionals[0], to: required(call.values, 'to') }),
+    human: r => `handed ${r.ticket} to recipe ${r.recipe}: assignment ${r.assignment}`,
+    summary: 'End the current Assignment and run the Ticket under another recipe.' }),
+  rpc<{ ticket: string; attention: { question: string } }>({ name: 'ticket block', group: TICKETS, synopsis: '<id> --on <what> --why <text>',
+    args: [1, 1], method: 'ticket.block',
+    options: { on: { type: 'string', value: '<what>', help: 'What it waits on (required).' }, why: reasonOpt('Why (required).') },
+    params: call => ({ id: call.positionals[0], on: required(call.values, 'on'), why: required(call.values, 'why') }),
+    human: r => `blocked ${r.ticket}: ${r.attention.question}`, summary: 'Mark a Ticket blocked on something, for a person; its worker is told.' }),
+  rpc<{ ticket: string; resolved: string }>({ name: 'ticket resolve', group: TICKETS, synopsis: '<id> [<answer>...]', args: [1, Infinity],
+    method: 'ticket.resolve',
+    params: call => ({ id: call.positionals[0], ...call.positionals.length > 1 ? { text: words(call.positionals, 1) } : {} }),
+    human: r => `resolved ${r.ticket}: ${r.resolved}`, summary: 'Clear a Ticket\'s open question; an answer is told to its worker.' }),
+  rpc<{ ticket: string; state: string }>({ name: 'report', group: TICKETS, identity: 'worker',
+    synopsis: '<state> <summary>... [--human-action <text>] [--question-for <trigger>] [--reply-to <trigger>]', args: [2, Infinity], method: 'report',
+    options: { 'human-action': { type: 'string', value: '<text>', help: 'What a person must do (required with blocked).' },
+      'question-for': { type: 'string', value: '<trigger>', help: 'The Trigger whose asker the question is for.' },
+      'reply-to': { type: 'string', value: '<trigger>', help: 'The Trigger this report answers.' } },
+    params: call => {
+      const human = text(call.values, 'human-action')
+      const question = text(call.values, 'question-for')
+      const reply = text(call.values, 'reply-to')
+      return { state: call.positionals[0], summary: words(call.positionals, 1), ...human === undefined ? {} : { human_action: human },
+        ...question === undefined ? {} : { question_for_trigger_id: question }, ...reply === undefined ? {} : { reply_to_trigger_id: reply } }
+    },
+    human: r => `reported ${r.state} on ticket ${r.ticket}`,
+    summary: 'A worker reports on its own Ticket: progress, ready, blocked, failed or dropped.',
+    notes: ['It says hello with `$HC_TERMINAL_ID` (else `$AGENCY_WORKER`) and the token in `$AGENCY_FLOOR_TOKEN_FILE` first. Outside a worker\'s terminal it exits 13 without connecting.'] }),
+
+  rpc({ name: 'workflow start', group: WORKFLOWS, synopsis: '<script> [--cwd <dir>] [--args <json>] [--recipe <name>] [--max-agents <n>]',
+    args: [1, 1], method: 'workflow.start',
+    options: { cwd: { type: 'string', value: '<dir>', help: 'The directory every node works in (default: here).' },
+      args: { type: 'string', value: '<json>', help: 'The value the script reads as args.' },
+      recipe: { type: 'string', value: '<name>', help: 'The nodes\' default recipe.' },
+      'max-agents': { type: 'string', value: '<n>', help: 'The run\'s lifetime cap on agent() calls (default 1000).' } },
+    params: call => {
+      const raw = text(call.values, 'args')
+      let args: unknown
+      if (raw !== undefined) {
+        try {
+          args = JSON.parse(raw)
+        } catch {
+          throw new UsageError(`--args is not JSON: ${raw}`)
+        }
+      }
+      const script = call.positionals[0]!
+      const cwd = text(call.values, 'cwd')
+      const maxAgents = count(call.values, 'max-agents')
+      return { script: isAbsolute(script) ? script : resolve(call.io.cwd, script), cwd: cwd === undefined ? call.io.cwd : resolve(call.io.cwd, cwd),
+        ...raw === undefined ? {} : { args }, ...optional(call.values, 'recipe'), ...maxAgents ? { max_agents: maxAgents } : {} }
+    },
+    timeoutMs: () => 5 * CALL_TIMEOUT_MS,
+    summary: 'Start a workflow run of a script: each agent() call becomes a node Ticket with no Eval.' }),
+  rpc({ name: 'workflow status', group: WORKFLOWS, synopsis: '[<run>]', args: [0, 1], method: 'workflow.status',
+    params: call => call.positionals[0] === undefined ? {} : { run: call.positionals[0] }, summary: 'One run\'s state, or the newest runs.' }),
+  rpc({ name: 'workflow ls', group: WORKFLOWS, synopsis: '', args: [0, 0], method: 'workflow.ls', summary: 'The newest runs.' }),
+  rpc({ name: 'workflow trace', group: WORKFLOWS, synopsis: '<run>', args: [1, 1], method: 'workflow.trace',
+    params: call => ({ run: call.positionals[0] }), summary: 'One run\'s journal.' }),
+  rpc({ name: 'workflow abort', group: WORKFLOWS, synopsis: '<run> [--reason <text>]', args: [1, 1], method: 'workflow.abort',
+    options: { reason: reasonOpt('Why.') }, params: call => ({ run: call.positionals[0], ...optional(call.values, 'reason') }),
+    summary: 'End a run: its open node Tickets stop.' }),
+
+  rpc<RecipeRow[]>({ name: 'recipe ls', group: RECIPES, synopsis: '', args: [0, 0], method: 'recipe.ls', human: recipeLsText,
+    summary: 'The recipes workers run under.' }),
+  rpc({ name: 'recipe show', group: RECIPES, synopsis: '<name>', args: [1, 1], method: 'recipe.show',
+    params: call => ({ name: call.positionals[0] }), summary: 'One recipe.' }),
+  {
+    name: 'recipe check', group: RECIPES, synopsis: '[<name>]', args: [0, 1], method: 'recipe.check',
+    summary: 'Check each recipe against hc (its template) and the host (its directory).', notes: ['Exits 1 when a recipe has a problem.'],
+    run: async call => {
+      const rows = await call.call<{ name: string; ok: boolean; problems: string[] }[]>('recipe.check',
+        call.positionals[0] === undefined ? {} : { name: call.positionals[0] })
+      call.print(rows, (answer: typeof rows) => table(['RECIPE', 'OK', 'PROBLEMS'],
+        answer.map(row => [row.name, row.ok ? 'yes' : 'no', row.problems.join('; ') || '-'])))
+      return rows.every(row => row.ok) ? 0 : 1
+    },
+  },
+  rpc({ name: 'recipe reload', group: RECIPES, synopsis: '', args: [0, 0], method: 'recipe.reload',
+    summary: 'Read the recipes from floor.jsonc again.' }),
+]

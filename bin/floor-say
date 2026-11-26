@@ -1,0 +1,5 @@
+#!/bin/sh
+# floor-say: tell the floor something as its owner; the same as `agency say <text>...`.
+set -eu
+self=$(readlink -f "$0")
+exec "$(dirname "$self")/agency" say "$@"

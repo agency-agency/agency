@@ -1,0 +1,49 @@
+// Human output of the agency CLI: plain aligned text, two spaces between columns, no colour and no trailing blanks.
+// `--json` bypasses all of it and prints the floor's answer as it came.
+
+/** A value as one table cell: `-` for nothing, compact JSON for anything structured. */
+export function cell(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '-'
+  if (typeof value === 'string') return oneLine(value)
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return JSON.stringify(value)
+}
+
+/** The first line of `text`, cut to `max` characters with an ellipsis. */
+export function oneLine(text: string, max = Infinity): string {
+  const first = text.split(/\r?\n/, 1)[0] ?? ''
+  const line = first.length < text.trimEnd().length ? `${first}…` : first
+  return line.length > max ? `${line.slice(0, Math.max(0, max - 1))}…` : line
+}
+
+/** Rows under a header, each column as wide as its widest cell; the last column is not padded. */
+export function table(header: readonly string[], rows: readonly (readonly string[])[]): string {
+  const widths = header.map((title, column) => Math.max(title.length, ...rows.map(row => (row[column] ?? '').length)))
+  const line = (row: readonly string[]) => row.map((value, column) => column === row.length - 1 ? value : value.padEnd(widths[column]!)).join('  ').trimEnd()
+  return [line(header), ...rows.map(line)].join('\n')
+}
+
+/** `label  value` lines with the labels aligned; a pair whose value is undefined is left out. */
+export function fields(pairs: readonly (readonly [string, string | undefined])[]): string {
+  const shown = pairs.filter((pair): pair is readonly [string, string] => pair[1] !== undefined)
+  const width = Math.max(0, ...shown.map(([label]) => label.length))
+  return shown.map(([label, value]) => `${label.padEnd(width)}  ${value}`.trimEnd()).join('\n')
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * Any answer in plain text, for the verbs whose answer the floor's parts shape (up, down, adopt, send, the workflow runs):
+ * an object as aligned fields, a list of objects as a table over their keys, anything else as itself.
+ */
+export function plain(value: unknown): string {
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '(none)'
+    if (!value.every(isRecord)) return value.map(cell).join('\n')
+    const keys = [...new Set(value.flatMap(item => Object.keys(item)))]
+    return table(keys, value.map(item => keys.map(key => cell(item[key]))))
+  }
+  if (isRecord(value)) return fields(Object.entries(value).map(([key, item]) => [key, cell(item)] as const))
+  if (value === undefined || value === null) return 'ok'
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}

@@ -1,14 +1,12 @@
 // agency: the factory-floor CLI entry, run by bin/agency.
 // F4 dispatches --version, serve and --dump-config (the launcher lives in @factory-floor/boot); F13 adds mcp, the MCP
-// bridge a harness starts; F15 adds the verbs.
+// bridge a harness starts; every other verb is a call on the floor's control socket (cli.ts, verbs.ts; F15).
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { runServe, SERVE_USAGE, type Installation } from '@factory-floor/boot'
-
-const USAGE = `usage: agency --version
-       ${SERVE_USAGE.replace(/^usage: /, '')}
-       agency --dump-config --profile <name|dir> [--patch <file>]...
-       agency mcp [--profile <name>] [--socket <path>]`
+import { runServe, type Installation } from '@factory-floor/boot'
+import { processIo, runVerbs } from './cli.ts'
+import { usage } from './help.ts'
+import { VERBS } from './verbs.ts'
 
 const ANCHOR = fileURLToPath(new URL('../package.json', import.meta.url))
 
@@ -28,7 +26,8 @@ async function main(argv: readonly string[]): Promise<number | undefined> {
       return 0
     case '--help':
     case '-h':
-      process.stdout.write(`${USAGE}\n`)
+    case 'help':
+      process.stdout.write(`${usage(VERBS).all()}\n`)
       return 0
     case 'serve':
       return runServe(rest, installation)
@@ -37,8 +36,7 @@ async function main(argv: readonly string[]): Promise<number | undefined> {
     case 'mcp':
       return (await import('@factory-floor/mcp')).runBridge(rest, { version: version() })
     default:
-      process.stderr.write(`${USAGE}\n`)
-      return 2
+      return runVerbs(argv, processIo(), VERBS, usage(VERBS))
   }
 }
 
