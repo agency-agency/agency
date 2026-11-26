@@ -6,6 +6,8 @@
 //   FAKE:silent          no report; every stdin line goes working then idle
 //   FAKE:exit0           exit 0 without reporting
 //   FAKE:blocked         ask a question, wait for one stdin line, then report ready
+//   FAKE:hold            stay working until one stdin line arrives, then report ready (a test that must see the worker
+//                        working releases it: the worker leaves working on the test's word, never on a clock)
 //   FAKE:crash           write to stderr and exit 1
 //   FAKE:summary=<text>  use <text> as the report summary (up to the end of its line)
 // A brief that holds JSON (the floor's brief, in argv or in its file) is read as its string values, each starting a line.
@@ -22,7 +24,7 @@ import { createInterface } from 'node:readline'
 
 const APP = 'fake-worker'
 const STEP = Number(process.env.FAKE_WORKER_STEP_MS ?? 200)
-const MARKER = /FAKE:(fail|silent|exit0|blocked|crash)\b/
+const MARKER = /FAKE:(fail|silent|exit0|blocked|crash|hold)\b/
 const SUMMARY = /FAKE:summary=([^\r\n]*)/
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -167,6 +169,14 @@ async function main() {
     osc('state=working')
     await sleep(STEP)
     if (report('ready', `${summary} (answer: ${answer})`)) osc('state=done')
+    await stayAlive()
+  } else if (marker === 'hold') {
+    process.stdout.write('HOLD working until one line arrives\n')
+    const line = await nextLine()
+    if (line === undefined) return
+    process.stdout.write(`released: ${line}\n`)
+    osc('state=working')
+    if (report('ready', summary)) osc('state=done')
     await stayAlive()
   } else if (marker === 'fail') {
     if (report('failed', summary)) osc('state=error')

@@ -91,6 +91,17 @@ describe('fake worker', () => {
     expect(out.log).toEqual(['report ready fake worker finished (answer: yes)'])
   }, 10_000)
 
+  it('stays working on FAKE:hold until one stdin line arrives, then reports ready', async () => {
+    const held = await worker('FAKE:hold')
+    expect(held.log).toEqual([])
+    expect(bodies(held)).toEqual(['state=working:app=fake-worker'])
+    expect(held.stdout).toContain('HOLD working until one line arrives')
+    const released = await worker('FAKE:hold', 'go on\n')
+    expect(released.log).toEqual(['report ready fake worker finished'])
+    expect(bodies(released).slice(0, 3)).toEqual(['state=working:app=fake-worker', 'state=working', 'state=done'])
+    expect(released.stdout).toContain('released: go on')
+  }, 10_000)
+
   it('takes the summary from FAKE:summary=', async () => {
     const out = await worker('FAKE:summary=all good')
     expect(out.log).toEqual(['report ready all good'])
