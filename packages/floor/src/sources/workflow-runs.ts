@@ -443,8 +443,9 @@ export class WorkflowRuns implements WorkflowToolRuns {
    * The tokens the workers of a node's Ticket used, from each Assignment's transcript (`workerUsage`): the sum of those known,
    * as a budget is better charged too little than not at all; undefined when none is known. A Ticket that ended first waits
    * for its workers to end, at most `usageWaitSeconds`: the worker's report ends the Ticket from inside a turn whose last
-   * responses it has not written yet (measured on haiku: 236 of the turn's 404 output tokens are in the transcript at the
-   * report, all 404 once the worker ended, 2.3 s later). A Ticket still open (a failed or blocked report) is read at once. The
+   * response it has not written yet (the recorded haiku turn, reader-claude's usage.spec.ts: an at-once read of the
+   * transcript at the report, as `ChatService.usage` reads it, charges 334 of the turn's 404 output tokens; all 404 once
+   * the worker ended, 2.3 s later). A Ticket still open (a failed or blocked report) is read at once. The
    * usage of a worker that ended goes on its hc binding too, where `nodeUsage` and the run's status read it. A listener that
    * throws is logged and counts as unknown.
    */

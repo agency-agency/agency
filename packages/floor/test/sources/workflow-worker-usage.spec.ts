@@ -82,22 +82,22 @@ describe('a node\'s tokens on its run\'s budget', () => {
     const { h, script, directory } = start(); await h.started
     const started = h.runs.startRun({ script, cwd: directory, budget: 1000 })
     await running(h, 'one')
-    bind(h, 'one', directory, { inputTokens: 4, outputTokens: 236 }, 'ended')
+    bind(h, 'one', directory, { inputTokens: 4, outputTokens: 334 }, 'ended')
     await h.report('one', 'a')
     await running(h, 'two')
     bind(h, 'two', directory, { inputTokens: 2, outputTokens: 70 }, 'ended')
     await h.report('two', 'b')
     await until(() => h.run(started.run_id)?.state === 'completed')
-    expect(h.run(started.run_id)?.result).toEqual({ one: 'a', two: 'b', refused: 'none', spent: 306, remaining: 694 })
+    expect(h.run(started.run_id)?.result).toEqual({ one: 'a', two: 'b', refused: 'none', spent: 404, remaining: 596 })
   })
 
   it('waits for a worker still in the turn of its report, then reads the turn it finished writing', async () => {
     const { h, script, directory } = start({ config: { usageWaitSeconds: { get: () => 30 } } }); await h.started
-    const started = h.runs.startRun({ script, cwd: directory, budget: 300 })
+    const started = h.runs.startRun({ script, cwd: directory, budget: 350 })
     await running(h, 'one')
-    // At the report's instant the transcript holds 236 of the turn's output tokens (the recorded haiku turn, reader-claude's
+    // At the report's instant the transcript holds 334 of the turn's output tokens (the recorded haiku turn, reader-claude's
     // usage.spec.ts); the worker ends, and the transcript holds all 404, a moment later.
-    const { assignment, transcript } = bind(h, 'one', directory, { inputTokens: 4, outputTokens: 236 })
+    const { assignment, transcript } = bind(h, 'one', directory, { inputTokens: 4, outputTokens: 334 })
     await h.report('one', 'first answer')
     await new Promise(resolve => setTimeout(resolve, 300))
     expect(h.run(started.run_id)?.state).toBe('running')
@@ -109,15 +109,15 @@ describe('a node\'s tokens on its run\'s budget', () => {
 
   it('reads at once with usageWaitSeconds 0, and charges what the transcript holds then', async () => {
     const { h, script, directory } = start(); await h.started
-    const started = h.runs.startRun({ script, cwd: directory, budget: 300 })
+    const started = h.runs.startRun({ script, cwd: directory, budget: 350 })
     await running(h, 'one')
-    const { assignment } = bind(h, 'one', directory, { inputTokens: 4, outputTokens: 236 })
+    const { assignment } = bind(h, 'one', directory, { inputTokens: 4, outputTokens: 334 })
     await h.report('one', 'a')
     await running(h, 'two')
     bind(h, 'two', directory, { inputTokens: 1, outputTokens: 1 })
     await h.report('two', 'b')
     await until(() => h.run(started.run_id)?.state === 'completed')
-    expect(h.run(started.run_id)?.result).toMatchObject({ refused: 'none', spent: 237 })
+    expect(h.run(started.run_id)?.result).toMatchObject({ refused: 'none', spent: 335 })
     // A worker that had not ended keeps no usage on its binding: what was read is not final.
     expect(h.store.get(KV.hc.binding(assignment))?.usage).toBeUndefined()
   })

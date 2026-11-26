@@ -83,7 +83,11 @@ export interface CoreTerminal {
   /**
    * The last turn that ended at rest, which the done rule reads. hc counts a turn each time the status leaves `working`,
    * so a prompt (`blocked`) counts one too; the person answers it, and a rest straight after the answer (a deny's
-   * `idle`) ends no turn of its own. A record carries no word for its last turn: read from one, it is the turn.
+   * `idle`) ends no turn of its own. An explicit `done` straight after the prompt does end it (an allow the program
+   * never reported `working` after). A record carries no word for its last turn: read from one, it is the turn. So the
+   * prompt rule holds only while this model saw the prompt's `turn` event: on first sight of a blocked terminal, or a
+   * seed after a gap (`missed`, a new subscription) that holds both the prompt and its answer, the record's turn is
+   * taken as a rest, and a deny there shows done.
    */
   restTurn: number
   foreground: CoreForeground | null
@@ -281,7 +285,11 @@ export function coreModel({ firstTurn, observeSeen, labels: filterLabels }: Core
         // a turn ends with this status, then the `turn` event that counts it: whether it is done is decided there
         // (a second rest report before that turn event waits too)
         const held = (before.held || before.status?.state === 'working') && (word === 'idle' || word === 'done')
+        // the program's own `done` straight after a prompt (an allow it never reported `working` after) ends the
+        // prompt's turn at rest; a deny's `idle` does not (C12)
+        const doneAfterPrompt = before.status?.state === 'blocked' && !agyPlanReview(before.status) && status?.state === 'done' && before.turn > before.restTurn
         const next = update(before, {
+          ...(doneAfterPrompt ? { restTurn: before.turn } : {}),
           status,
           app: status === null ? null : (status.app ?? before.app),
           reported: typeof data['reported'] === 'boolean' ? data['reported'] : before.reported,

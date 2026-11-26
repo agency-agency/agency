@@ -131,8 +131,10 @@ What was run on 26 Nov 2026, the night of the first build:
   tunables and the other blocks need a restart, and running workers keep the argv they started with.
 - **Chat page.** Its buttons are clicked in headless Chromium against a real haiku worker (`tests/e2e/chat-browser.sh`),
   except Deny and an interrupt during a tool call. A streamed answer shows only when its text ends or the turn stops.
-- **Workflow budget.** `agency workflow start --budget <tokens>` is passed to the interpreter, but it cannot be reached
-  yet: the floor's workers report no tokens, so no call is refused.
+- **Workflow budget.** `agency workflow start --budget <tokens>` charges each node its Claude workers' transcript
+  tokens, and a call made once the budget is spent is refused. It is checked between calls only: a node in flight, a
+  worker that never reports, a `parallel()` fan-out admitted before the first charge, Task subagents and every harness
+  but Claude are not bounded or not counted (`docs/concepts.md` §7 item 6).
 - **Status model.** chat-status's `StatusModel` and hc-client's `coreModel` still each model a core's terminals. The
   dedupe is on branch `wp/K2`, not landed.
 

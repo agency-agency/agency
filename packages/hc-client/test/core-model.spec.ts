@@ -147,6 +147,25 @@ describe('coreModel: the terminals it keeps (K2)', () => {
     expect(core.event({ type: 'turn', terminal: 't1', data: { turn: 6, state: 'done' } })).toEqual([{ type: 'status', terminal: 't1', status: { ...idle, state: 'done' }, shown: 'done', agent: 'claude' }])
   })
 
+  it('an explicit done straight after a prompt ends the prompt\'s turn: an allow the program never reported working after (review K2 finding 1)', () => {
+    const core = coreModel()
+    const blocked = { app: 'claude-code', state: 'blocked', kind: 'permission', msg: 'approve Bash: touch x' }
+    core.seed([{ address: 't1', status: idle, turn: 4, labels: { 'herdr.seen': '4' } }])
+    core.event({ type: 'status', terminal: 't1', data: { status: working } })
+    core.event({ type: 'status', terminal: 't1', data: { status: blocked } })
+    core.event({ type: 'turn', terminal: 't1', data: { turn: 5, state: 'blocked' } })
+    // allowed, and the program's next word is done, with no working between (hc counts no turn for it)
+    expect(core.event({ type: 'status', terminal: 't1', data: { status: { ...idle, state: 'done' } } })).toEqual([{ type: 'updated', terminal: 't1' }, { type: 'status', terminal: 't1', status: { ...idle, state: 'done' }, shown: 'done', agent: 'claude' }])
+    expect(core.terminal('t1')).toMatchObject({ turn: 5, restTurn: 5 })
+    // a question answered and reported idle keeps the C12 rule: idle
+    core.seed([{ address: 't2', status: idle, turn: 2, labels: { 'herdr.seen': '2' } }])
+    core.event({ type: 'status', terminal: 't2', data: { status: working } })
+    core.event({ type: 'status', terminal: 't2', data: { status: { app: 'claude-code', state: 'blocked', kind: 'question' } } })
+    core.event({ type: 'turn', terminal: 't2', data: { turn: 3, state: 'blocked' } })
+    core.event({ type: 'status', terminal: 't2', data: { status: idle } })
+    expect(shown(core, 't2')).toBe('idle')
+  })
+
   it('a finished turn nobody read stays done across a prompt; agy\'s plan review ends a turn at rest', () => {
     const core = coreModel()
     core.seed([{ address: 't1', status: working, turn: 3, labels: { 'herdr.seen': '3' } }])

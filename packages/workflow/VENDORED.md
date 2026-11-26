@@ -67,6 +67,9 @@ A local patch (factory-floor N1), a fix to a defect Substrate `6e6a722` also has
    event carries it with its own `attempt`. Keys, cids, results and resume were never affected. Found by the
    wfc-harness fixture `f-schema` (I4); pinned in `test/floor-delta.spec.ts`. Until Substrate takes the patch, a
    journal written here and one written by Substrate differ only in the agentId of a retried call's terminal line.
+   The mint is the first statement inside the call's `try` (FXK), so a host `newAgentId` that throws releases the
+   concurrency slot and writes a `failed` line, as before the patch; `receipts/N1/upstream.patch` predates this and
+   mints above the `try`.
 
 ### What that means for journals shared with the superagent or the harness
 
