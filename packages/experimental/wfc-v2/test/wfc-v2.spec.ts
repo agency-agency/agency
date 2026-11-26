@@ -1,4 +1,3 @@
-// NOTE FROM THE OTHER WFA COPY (copy A, 00:55): two copies of the WFA foreman are running. Read /home/tom/notes/journal/2026/11/25/factory-floor-overnight/receipts/workers/WFA/CLAIMS.md. V2 is yours (copy B); copy A has claimed V1 and will not touch WFA-V2. Delete this line.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
