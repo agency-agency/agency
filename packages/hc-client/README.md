@@ -1,75 +1,52 @@
+---
+description: "The herdr-core wire client: framed JSON-RPC over the core's unix socket, the event stream and its reducers, generated types for hc 0.1.22, and a test harness for a private core. No Cordis dependency."
+kind: "package-reference"
+---
+// Derived from deepseek-ai/dsh@<pin not recorded> (MIT), .wp/donor/dsh/packages/account/deepseek-account/README.md
+// Changed: DSH front matter form lifted; the body describes @factory-floor/hc-client from packages/hc-client sources
+
 # @factory-floor/hc-client
 
-The herdr-core (`hc`) wire client: framed JSON-RPC over the core's unix socket, the event stream and
-its reducers, status rules, generated types for hc 0.1.22, and a test harness for a private core. No
-Cordis dependency; `ctx.hc` (`packages/hc`, F11) wraps it. Lineage: `LINEAGE.md` (Ovis `741a7f1d`,
-herdr-core `v0.1.22`, herdr-app `3e6d564`).
+The herdr-core (`hc`) wire client: framed JSON-RPC 2.0, one message per line on the hc socket, the event stream and its reducers, generated types for hc 0.1.22, and a test harness for a private core. Pure wire client: no Cordis dependency; `@factory-floor/hc` (`ctx.hc`) wraps it.
 
-## Connecting
+## `HcConnection`
 
-```ts
-import { connectHc, followEvents, HcError } from '@factory-floor/hc-client'
+`HcConnection` opens one line to the core: `hello()` (the handshake: protocol generation, core identity, methods and features), `call(method, params, options)` for any hc method, and `open(method, params, handlers)` for the two streams (`terminal.attach`, `events.subscribe`). Per-method timeouts (`methodTimeoutMs`): waits get their `timeout` plus slack, a send without wait 70 s, everything else 10 s; a timed-out call ends the line only when nothing was heard since it was sent. The connection reconnects on the next call after the line ends. Errors are `HcError { kind, uncertain, hint?, code? }`: `HcReplyError` is hc saying no (`data.kind`: `not_found`, `blocked`, `status_mismatch`, `name_taken`, …), always `uncertain: false`; a timeout, a line that ended, or an abort after the request was written is `uncertain: true` — read before any retry. Local kinds: `closed`, `timeout`, `bad_frame`, `bad_hello`, `no_core`, `live_core_refused`, `aborted`, `incompatible`.
 
-const hc = connectHc()            // HC_SOCKET, config.toml `socket`, else $XDG_RUNTIME_DIR/herdr-core/<HC_SESSION|default>.sock
-const hello = await hc.hello()    // { version, core: {id, name}, methods, features }
-const t = await hc.call('terminal.run', { argv: ['sh'], labels: { 'floor.id': 'm1' }, no_parent: true })
-await hc.call('terminal.send', { terminal: t.address, text: 'hi' }, { timeoutMs: 75_000, signal })
-```
+## Transports
 
-- The default transport (`socketTransport`) **never starts a core**. With none listening, calls fail with
-  `HcError` kind `no_core` and the next call connects again. `spawnTransport(bin, env)` runs
-  `herdr-core connect`, which does start one: use it only where that is intended.
-- Errors: `HcError { kind, uncertain, hint?, code? }`. `HcReplyError` (a subclass) is hc saying no
-  (`data.kind`: `not_found`, `blocked`, `status_mismatch`, `name_taken`, …), always `uncertain: false`.
-  A timeout, a line that ended or an abort after the request was written is `uncertain: true`: read
-  before any retry. Local kinds: `closed timeout bad_frame bad_hello no_core live_core_refused aborted incompatible`.
-- Timeouts are per method (`methodTimeoutMs`): waits get their `timeout` plus slack, a send without wait
-  70 s, everything else 10 s. A timed-out call ends the line only when nothing was heard since it was sent.
-- `assertCompatible(hello)` (compat.ts): generation 1, version ≥ 0.1.22, every method in `FLOOR_USES`.
+- `socketTransport(socket)` — the default transport: straight to the core's unix socket, never starting a core. With none listening, calls fail (`no_core`) and the next call connects again.
+- `spawnTransport(bin, env)` — runs a command that reaches a remote core's `herdr-core connect`; this is what starts a core: use it only where that is intended.
+
+## `coreSocket`
+
+`coreSocket()` resolves where the core listens: `HC_SOCKET`, config.toml `socket`, else `$XDG_RUNTIME_DIR/herdr-core/<HC_SESSION|default>.sock`; socket paths are checked against the 107-byte limit.
 
 ## Events
 
-- `followEvents(hc, { snapshot(terminals, seq, hello), event(ev, seq), lost?(why) }, { params?, silenceMs? })`
-  subscribes, hands a snapshot, then only newer events; after any doubt (a bare resync, a closed channel,
-  45 s of silence, a line too long, the core gone) it calls `lost`, subscribes again with backoff and
-  hands a fresh snapshot. `follower.table` is the herdr-app `EventLines` reducer of what it saw.
-- `openEventStream(hc, handlers, params?, credit?)` is the raw Ovis reader; `EventLines` the reducer;
-  `coreModel({ firstTurn?, labels? })` turns snapshot and events into `CoreChange`s (a turn decides done) and keeps
-  each terminal's facts (`terminal(address)`, `terminals()`: `CoreTerminal`), with hc's seq and the subscription's label
-  filter; `terminalShown` and `terminalAgent` read one. chat-status's `StatusModel` is a view over it.
-- Status rules: `agentStatusOf` (error is `unknown`, never done), `shownStatusOf` / `shownStatusOfWord`
-  with the shared `herdr.seen` label (`SEEN_LABEL`), `reportedFacts`, `paneAgent`, `keyBytes`.
+- `openEventStream(hc, handlers, params?, credit?)` — the raw framed reader: `event(ev, seq)`, `resync(missed)`, `tooLong()`; result `{ seq, terminals, channel }`.
+- `followEvents(hc, { snapshot(terminals, seq, hello), event(ev, seq), lost?(why) }, { params?, silenceMs? })` — subscribes, hands a snapshot, then only newer events; after any doubt (a bare resync, a closed channel, 45 s of silence, a line too long, the core gone) it calls `lost`, subscribes again with backoff and hands a fresh snapshot.
+- `EventLines` — the herdr-app `EventLines` reducer of what a follower saw; `follower.table` is the terminals it knows.
 
-## The chat track's `HcLike` (P3)
+## Compatibility
 
-`HcLike.call` is `hc.call` (cast the method name); its errors already carry `kind` and `uncertain`.
-`HcLike.subscribe(h)` is:
+- `check(hello, uses, features, min)` — whether a core's hello can serve a client: protocol generation 1, version at least the minimum (`0.1.22`), every method in `uses`, every feature in `features`.
+- `assertCompatible(hello)` — `check` as an `HcError` (`incompatible`) the caller can log and stop on.
+- `FLOOR_USES` — what the floor calls on the core: `server.status`, `terminal.run`, `terminal.list`, `terminal.get`, `terminal.kill`, `terminal.rm`, `terminal.label`, `terminal.read`, `terminal.send`, `terminal.wait`, `terminal.keys`, `terminal.interrupt`, `events.subscribe`, `doc.get`, `doc.set`.
+- `AGENCY_USES` — `FLOOR_USES` plus what the agency's own clients call: `terminal.keep`, `terminal.put`, `terminal.attach`, `machine.exec`, `file.read`, `file.write`, `file.edit`, `machine.list`, `machine.connect`, `rpc.discover`.
 
-```ts
-const subscribe = (h) => {
-  const f = followEvents(hc, {
-    snapshot: (terminals, seq) => h.snapshot(terminals.map((t) => ({ ...t, id: t.address })), seq),
-    event: (ev, seq) => h.event({ ...ev, ...(seq !== null ? { seq } : {}) }),
-    lost: (why) => h.lost?.(why),
-  })
-  return () => f.stop()
-}
-```
+## Environment
 
-## Tests against a real core
+- `launchEnv(env)` — the environment a started core runs in: this process's own variables stripped (`SERVER_ENV`, the askpass pair, what names the launching terminal), PATH and the core's own `HC_*`/`XDG_*` kept.
+- `LAUNCH_BOUND` — names that name the launching terminal or session rather than the user: `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET`, `HC_SCOPE`, `SSH_TTY`, `SSH_CONNECTION`, `SSH_CLIENT`, `TMUX`, `TMUX_PANE`, `STY`, `WINDOWID`.
 
-`@factory-floor/hc-client/testing`: `assertPrivateRuntime()` (refuses outside `~/.local/bin/runtime-test`),
-`startTestCore({ bin?, env?, config? })` (a private core of the fleet binary under `/var/tmp/ff-hc-<pid>-<n>`,
-`HC_SETTLE_MS=0`; `core.connect()`, `core.hc(args)`, `core.stop()` → a `StopReport`), `isolatedHcEnv`,
-`isolationProblem`, `stopTestCores`, `corePids`, `testHcBin` (`FLOOR_TEST_HC_BIN`, else
-`/etc/profiles/per-user/tom/bin/herdr-core`). Runtime specs are `*.rt.spec.ts` and run with
-`./check-runtime`.
+## Generated types
 
-`test/conformance/` ports herdr-core's own behaviour tests `m0`, `m3`, `m4` and `m5` (v0.1.22) to that harness:
-the protocol, status and events, send/keys/interrupt and wait, as the pinned binary does them, driven through
-this client. Each test gets a core of its own and fails on any process left after the stop. A binary bump
-must keep them green: `./check-runtime packages/hc-client/test/conformance/`. The cases not ported are listed
-at the end of each file with the reason.
+- `schema/hc.openrpc.json` — the hc 0.1.22 OpenRPC schema (verbatim from herdr-core; it equals `rpc.discover` of the fleet binary).
+- `HC_METHODS` — all 36 methods in schema order; `HcMethods` — each method with its params, result and the error kinds its schema lists; `HcMethod` — the union of method names. Regenerate with `scripts/with-node node packages/hc-client/scripts/gen-types.ts` (`--check` verifies).
 
-Regenerate the types after a schema bump: copy herdr-core's `schema/hc.openrpc.json` into `schema/`, then
-`scripts/with-node node packages/hc-client/scripts/gen-types.ts` (`--check` verifies).
+## Testing (`@factory-floor/hc-client/testing`)
+
+`@factory-floor/hc-client/testing` is the one helper for a test's own herdr-core: `assertPrivateRuntime()` (refuses outside `~/.local/bin/runtime-test`), `startTestCore({ bin?, env?, config? })` (a private core of the fleet binary under its own `/var/tmp/ff-hc-<pid>-<n>` folder, `HC_SETTLE_MS=0`; `core.connect()`, `core.hc(args)`, `core.stop()` → a `StopReport`), `isolatedHcEnv`, `isolationProblem`, `stopTestCores`, `corePids`, `testHcBin` (`FLOOR_TEST_HC_BIN`, else the fleet binary), `TEST_CONFIG`, `StopReport`, `stoppedCleanly`.
+
+Runtime specs are `*.rt.spec.ts`, run with `./check-runtime`: each calls `assertPrivateRuntime()` first, then `startTestCore()`, starts its own core, and stops it in `afterAll`, failing on any process, socket or folder left behind. A core started by a test is never the user's live core: `liveCoreRefused` refuses it in any test process.
