@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/workflow/workflow/src/index.ts
-// Changed: the abstract WorkflowEngine made concrete over a pluggable WorkflowProvider (one per context); emitWorkflowEvent and the listener-error rendering kept.
+// Changed: the abstract WorkflowEngine made concrete over a pluggable WorkflowProvider (one per context); emitWorkflowEvent and the listener-error rendering kept; a caller-supplied run id, and a repeated start of an open run returns that run (WK).
 import { randomUUID } from 'node:crypto'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type {
@@ -61,6 +61,8 @@ function toResultInfo(result: WorkflowResult): WorkflowResultInfo {
 class WorkflowEngine extends Service {
   private provider: WorkflowProvider | undefined = undefined
   private readonly openRuns = new Map<string, WorkflowRun>()
+  /** The open runs whose result has settled: a start naming one of them starts a new run under its id. */
+  private readonly settledRuns = new WeakSet<WorkflowRun>()
 
   constructor(ctx: Context) {
     super(ctx, 'workflowEngine')
@@ -100,8 +102,18 @@ class WorkflowEngine extends Service {
     return [...this.openRuns.values()]
   }
 
+  /**
+   * Starts a run on the registered provider, or settles it at once with `NO_PROVIDER`. The run is named `request.id` when the
+   * caller mints its ids, else a fresh UUID. A start naming a run that is still open and has not settled is already started:
+   * it returns that run, and neither starts the provider again nor emits anything. One that names a settled open run starts a
+   * new run under that id, which replaces the settled one in `runs()`.
+   * @throws TypeError when `request.id` is the empty string.
+   */
   start(request: WorkflowStartRequest): WorkflowRun {
-    const id = randomUUID()
+    if (request.id === '') throw new TypeError('workflowEngine: a run id must not be empty')
+    const already = request.id === undefined ? undefined : this.openRuns.get(request.id)
+    if (already && !this.settledRuns.has(already)) return already
+    const id = request.id ?? randomUUID()
     const info: WorkflowRunInfo = { id, meta: request.meta }
     let agentsStarted = 0
     const activeAgents = new Map<number, WorkflowAgentInfo>()
@@ -137,6 +149,7 @@ class WorkflowEngine extends Service {
         }
       }
       settled = true
+      this.settledRuns.add(run)
       removeAbortListener()
 
       const finalResult: WorkflowResult = cancelRequested
@@ -168,7 +181,8 @@ class WorkflowEngine extends Service {
     }
 
     const dispose = (): void => {
-      this.openRuns.delete(id)
+      // A later run under the same id may have replaced this one; detach only this run.
+      if (this.openRuns.get(id) === run) this.openRuns.delete(id)
     }
 
     this.emitWorkflowEvent('workflow/start', info)

@@ -117,7 +117,8 @@ The workspace now covers the chat packages:
 | `cli/` | `@factory-floor/chat-cli` | Y21 | `ls`, `show`, `send`, `url`, `seen` verbs over the chat HTTP API |
 
 Experimental packages of this plan live in `packages/experimental/`:
-- `workflow-cordis/` is `@factory-floor/workflow-cordis` (Y7).
+- Y7's `workflow-cordis/` became the floor's workflow contract: it moved to `packages/workflow-engine/`, as
+  `@factory-floor/workflow-engine` (WK).
 - `interpreter-cordis/` is `@factory-floor/interpreter-cordis` (Y27).
 - Plan P3 also placed hc-typegen there (Y6). The orchestrator dropped Y6: the floor track does it as F3.
 

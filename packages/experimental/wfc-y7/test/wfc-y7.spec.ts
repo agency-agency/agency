@@ -1,10 +1,10 @@
 import { Context } from "@deepseek-ai/cordis";
 import { FakeBackend, fixtureById, loadScript, resolveFixtureWorkflow, scoreTable, wfcAccept } from "@factory-floor/wfc-harness";
 import { parseJournal, type Backend, type JournalEvent, type RunResult } from "@factory-floor/workflow";
-import { WorkflowEngine, type WorkflowAgentEndInfo, type WorkflowResultInfo } from "@factory-floor/workflow-cordis";
+import { engineMeta, WorkflowEngine, type WorkflowAgentEndInfo, type WorkflowResultInfo } from "@factory-floor/workflow-engine";
 import { afterEach, describe, expect, it } from "vitest";
 import { ABORTED, interpreterProvider } from "../src/provider.ts";
-import { engineMeta, runner } from "../src/wfc-runner.ts";
+import { runner } from "../src/wfc-runner.ts";
 
 let root: Context | undefined;
 afterEach(async () => {

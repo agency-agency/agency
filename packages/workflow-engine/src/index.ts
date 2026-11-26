@@ -17,3 +17,4 @@ export type {
   WorkflowStopReason,
 } from './types.ts'
 export { default as WorkflowEngine } from './engine.ts'
+export { engineMeta, engineSink } from './interpreter.ts'

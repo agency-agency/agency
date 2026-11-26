@@ -5,23 +5,11 @@
  */
 import { Context } from "@deepseek-ai/cordis";
 import type { VariantRunner, WfcRunOutcome, WfcRunRequest } from "@factory-floor/wfc-harness";
-import { extractMeta, parseJournal, type RunResult } from "@factory-floor/workflow";
-import { WorkflowEngine, type WorkflowMeta } from "@factory-floor/workflow-cordis";
+import { parseJournal, type RunResult } from "@factory-floor/workflow";
+import { engineMeta, WorkflowEngine } from "@factory-floor/workflow-engine";
 import { interpreterProvider } from "./provider.ts";
 
 export const CONCURRENCY = 8;
-
-/** The engine's meta for a script, from the interpreter's own parse of it (the provider does not re-check it). */
-export function engineMeta(script: string): WorkflowMeta {
-  const { meta } = extractMeta(script);
-  return {
-    name: meta.name,
-    description: meta.description,
-    ...(meta.phases !== undefined && {
-      phases: meta.phases.map((p) => ({ title: p.title, ...(p.detail !== undefined && { detail: p.detail }) })),
-    }),
-  };
-}
 
 export const runner: VariantRunner = {
   name: "wfc-y7 workflow-cordis engine + vendored interpreter",
