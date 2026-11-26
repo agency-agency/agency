@@ -117,3 +117,7 @@ export { floorConfig, readFloorConfig, FloorConfigError, FloorConfigSchema, Reci
 export type * from './runtime-types.ts'
 export type { Machine, Owner, Recipe } from './machine.ts'
 export type { ExecutorPort } from './executor/port.ts'
+export { HcExecutor, LaunchRefused, InfraFailure, BINDING, INFRA, type HcExecutorHost, type HcExecutorOptions, type HeldLaunch } from './executor/hc-executor.ts'
+export { executorTunables, ExecutorTunablesSchema, DEFAULT_TUNABLES, recipeProblems, CREDENTIAL_ENV, PLACEHOLDERS, type ExecutorTunables } from './executor/recipes.ts'
+export { verdictOf, settlementOf, INFRA_VERDICTS, type Reading, type Settlement } from './executor/verdict.ts'
+export { IDLE_NUDGE } from './executor/nudge.ts'

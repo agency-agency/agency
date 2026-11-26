@@ -37,10 +37,10 @@ export interface HcFloorOptions {
 }
 
 /** A FakeHc subscription as the `hc` service's `subscribe` hands it to a consumer (snapshot, events, lost). */
-export function followFake(hc: FakeHc, handlers: HcFeedHandlers): () => void {
+export function followFake(hc: FakeHc, handlers: HcFeedHandlers, masterId = MASTER): () => void {
   let close: (() => void) | undefined
   let gone = false
-  void hc.subscribe({ labels: floorFilter(MASTER) }, item => {
+  void hc.subscribe({ labels: floorFilter(masterId) }, item => {
     if (gone || item.type === 'heartbeat') return
     if (item.type === 'missed') handlers.snapshot(item.terminals, item.seq)
     else if (item.type === 'closed') handlers.lost?.(item.why)
