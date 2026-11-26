@@ -8,7 +8,7 @@ shell, Claude Code). The worker reports `ready`, and the Ticket ends.
 This page gives ten steps you can paste, each with what it prints. `scripts/demo` runs the same ten steps with the fake
 recipe and prints `PASS` per step (see [Run the demo](#run-the-demo)). A command marked `# live only` is one the demo
 does not run: it is interactive, it costs a real model turn, or it changes the live floor's unit or config. Expected
-output is from a demo run (`receipts/getting-started/`). Ids differ on every run, and long ids are cut here with `…`.
+output is from a demo run on a private floor (26 Nov 2026). Ids differ on every run, and long ids are cut here with `…`.
 
 ## What runs where (NAS)
 
@@ -287,8 +287,8 @@ journalctl --user -u factory-floor -n 50   # live only
 ## Run the demo
 
 ```sh
-scripts/demo --private --transcript receipts/demo.txt
-scripts/demo --socket /run/user/1000/agency-floor/floor.sock --transcript receipts/demo-live.txt   # live only
+scripts/demo --private --transcript /tmp/demo.txt
+scripts/demo --socket /run/user/1000/agency-floor/floor.sock --transcript /tmp/demo-live.txt   # live only
 ```
 
 - **`--private`** runs inside `~/.local/bin/runtime-test`. It starts its own hc core and its own floor there, with
