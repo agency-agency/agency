@@ -1,6 +1,7 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/dshd-config.ts
 // Changed: the dshd block became the hc executor's tunables (floor.jsonc `executor`); pairs became recipes, whose argv
-// placeholders, credential refusal, CONWIP caps and launch snapshot live here; no dshd command, prefix or profile.
+// placeholders, credential refusal, CONWIP caps and launch snapshot live here; no dshd command, prefix or profile; a step
+// recipe (`step.ts`) gets no brief appended.
 /**
  * What the hc executor reads of the host config: its tunables (the `executor` block of `floor.jsonc`), and how a recipe
  * (`machine.ts` `Recipe`) becomes the argv and environment of one worker's terminal. Nothing here reads a file, the
@@ -10,6 +11,7 @@ import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import type { RecipeSnapshot } from '@factory-floor/store'
 import type { Machine, Recipe } from '../machine.ts'
+import { isStep, stepShapeProblems } from './step.ts'
 
 /** An environment name that looks like a credential: no recipe copies one into a worker, whose environment hc records. */
 export const CREDENTIAL_ENV = /KEY|PASSWORD|SECRET|TOKEN/i
@@ -104,11 +106,11 @@ export interface BriefArg {
 /**
  * The argv of a recipe's worker before the launch waterfall: a template's `[template, brief]` (hc types the template body
  * and the brief once the program is ready), else the recipe's argv with `{brief}`, `{briefFile}`, `{worker}` and
- * `{mcpConfig}` filled, and the brief appended when the argv names neither brief placeholder. `{sessionId}` is left for
- * `finishArgv`.
+ * `{mcpConfig}` filled, and the brief appended when the argv names neither brief placeholder and the recipe is not a step
+ * (whose argv is its whole command). `{sessionId}` is left for `finishArgv`.
  * @throws when the recipe has neither argv nor template, names an unknown placeholder, or needs a file it was not given.
  */
-export function recipeArgv(recipe: Pick<Recipe, 'template' | 'argv'>, brief: BriefArg, values: { worker: string; mcpConfig?: string }): string[] {
+export function recipeArgv(recipe: Pick<Recipe, 'template' | 'argv' | 'step'>, brief: BriefArg, values: { worker: string; mcpConfig?: string }): string[] {
   if (recipe.argv === undefined) {
     if (recipe.template === undefined) throw new Error('a recipe needs argv or a template')
     return [recipe.template, brief.text]
@@ -118,7 +120,7 @@ export function recipeArgv(recipe: Pick<Recipe, 'template' | 'argv'>, brief: Bri
   if (used.includes('mcpConfig') && values.mcpConfig === undefined) throw new Error('the recipe reads {mcpConfig}, but no MCP config was written for the worker')
   const filled = fillArgv(recipe.argv, { brief: brief.text, worker: values.worker,
     ...brief.file !== undefined ? { briefFile: brief.file } : {}, ...values.mcpConfig !== undefined ? { mcpConfig: values.mcpConfig } : {} })
-  return used.includes('brief') || used.includes('briefFile') ? filled : [...filled, brief.text]
+  return used.includes('brief') || used.includes('briefFile') || isStep(recipe) ? filled : [...filled, brief.text]
 }
 
 /**
@@ -168,5 +170,6 @@ export function recipeProblems(name: string, recipe: Recipe, machine: Pick<Machi
   try { passEnvOf(machine, recipe) } catch (error) { problems.push(`${name}: ${(error as Error).message}`) }
   for (const key of Object.keys(recipe.env)) if (CREDENTIAL_ENV.test(key)) problems.push(`${name}: env ${key} looks like a credential, which hc would record`)
   if (recipe.maxWorkers !== undefined && (!Number.isInteger(recipe.maxWorkers) || recipe.maxWorkers < 1)) problems.push(`${name}: maxWorkers must be a positive integer`)
+  for (const problem of stepShapeProblems(recipe)) problems.push(`${name}: ${problem}`)
   return problems
 }

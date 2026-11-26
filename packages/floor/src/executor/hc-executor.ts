@@ -1,7 +1,8 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/dshd.ts
 // Changed: each Assignment runs as one hc terminal on HcPort instead of a dshd unit: it takes Inputs (guarded sends), ends
 // on the worker's own report, watches from hc events with a terminal.get poll as fallback, nudges an idle worker, admits
-// launches by CONWIP (floor and recipe caps, rules R1-R6), spends a separate infrastructure budget, and sweeps at boot.
+// launches by CONWIP (floor and recipe caps, rules R1-R6), spends a separate infrastructure budget, and sweeps at boot; a
+// step recipe's worker (`step.ts`) ends on its exit instead, with its output tail as the report.
 /**
  * The hc executor: every Assignment is one worker, an hc terminal that runs a recipe's harness in the Ticket's directory
  * with the brief as its first message. Launches, deliveries, watches, nudges, stops and removals are durable effects, so a
@@ -10,7 +11,8 @@
  * The normal end is the worker's report (`agency report`): the Engine ends the Assignment, and `stop` then queues the
  * terminal's stop and removal. A terminal that ends first is settled by the verdict table (`verdict.ts`): a task failure
  * is a `failed` report (the agent budget), while a cut, lost or never-started worker is interrupted and relaunched
- * (the infrastructure budget, counted per Ticket in `hc-infra:`), never the other way round.
+ * (the infrastructure budget, counted per Ticket in `hc-infra:`), never the other way round. A step recipe's worker is the
+ * exception: it never reports, so its own exit is its report (`step.ts`), read with the tail of what it printed.
  *
  * CONWIP: a launch is admitted only when the floor cap (settings `executor.maxWorkers`) and its recipe's cap
  * (`maxWorkers`) have slack; a held launch throws `Later` naming the binding cap and waits without expiring (R1). Only
@@ -24,7 +26,7 @@ import { key, latestAssignment, liveTicket, runningAssignment, waitsForPerson, t
 import { issueToken, revokeToken, workerEnv } from '@factory-floor/control'
 import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, HcPortError, HcStatusMismatch, HcUnavailable,
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
-import { KV, Later, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type Store } from '@factory-floor/store'
+import { KV, Later, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
 import type { BrainInbox } from '../app/brain-inbox.ts'
 import { reportRelay } from '../app/notices.ts'
 import { executionRoot } from '../app/execution-environment.ts'
@@ -41,6 +43,7 @@ import { DEFAULT_TUNABLES, finishArgv, passEnvOf, placeholdersOf, recipeArgv, re
   type ExecutorTunables } from './recipes.ts'
 import { selectRecipe } from './route.ts'
 import { WorkerSlots } from './slots.ts'
+import { DEFAULT_TAIL_LINES, isStep, outputTail, stepFile, stepLabel, stepReport, type StepOutput } from './step.ts'
 import { endFacts, infraSummary, settlementOf, verdictOf, type EndFacts } from './verdict.ts'
 
 declare module '@factory-floor/store' {
@@ -71,6 +74,8 @@ const REFUSED_KINDS = new Set(['invalid_params', 'invalid_template', 'config', '
 /** Extra labels a Trigger may ask for: the floor's own namespace, never a key the floor sets itself. */
 const EXTRA_LABEL = /^floor\.[a-z0-9._-]+$/
 const OWN_LABELS = new Set<string>([LABEL.id, LABEL.ticket, LABEL.assignment, LABEL.recipe, LABEL.worker, LABEL.role])
+/** Ends a step reaches by itself, which its output tail reports (`step.ts`). */
+const STEP_ENDS: ReadonlySet<HcVerdict> = new Set<HcVerdict>(['completed', 'task-failed', 'killed'])
 
 /** A launch that cannot succeed as configured, such as an unknown recipe or a missing directory: recorded failed, not retried. */
 export class LaunchRefused extends Error {}
@@ -485,6 +490,7 @@ export class HcExecutor implements ExecutorPort {
     const cwd = this.namedDirectory(ticket) ?? ticket.execution?.directory ?? machine.cwd
     if (cwd === ticket.execution?.directory && cwd.startsWith(executionRoot(this.host.settings(), machine.stateDir))) await mkdir(cwd, { recursive: true })
     await this.directory(cwd)
+    const step = isStep(recipe) ? await this.stepOf(recipeName, recipe) : undefined
     const inputIds = [...ticket.undelivered]
     const messages = (ids: string[]) => ids.flatMap(id => {
       const input = ticket.inputs.find(item => item.id === id)
@@ -530,9 +536,13 @@ export class HcExecutor implements ExecutorPort {
     Object.assign(labels, floorLabels({ masterId: this.host.masterId, ticket: ticket.id, assignment: assignment.id, recipe: recipeName, worker, role: 'worker' }))
     const request: HcRunRequest = { argv, cwd, env, labels, name: worker, outlive_parent: true, no_parent: true, no_notify: true }
     const binding: HcBinding = { executor: 'hc', core, name: worker, ticket: ticket.id, recipe: recipeName, harness: recipe.harness, cwd,
-      frozen: snapshotOf(recipe, argv, env), state: 'launching', launchedAt: this.iso(), inputIds, tokenSha256: token.sha256 }
+      frozen: snapshotOf(recipe, argv, env), state: 'launching', launchedAt: this.iso(), inputIds, tokenSha256: token.sha256, ...step ? { step } : {} }
     const launch: WorkerLaunch = { argv, env, cwd, recipe: recipeName, harness: recipe.harness, worker, assignment: assignment.id, binding: {} }
     return { request, binding, launch }
+  }
+  /** The promoted step a step recipe runs, with its sha256; a missing or non-executable file refuses the launch. */
+  private async stepOf(recipeName: string, recipe: Recipe): Promise<StepRecord> {
+    try { return await stepFile(recipe.argv![0]!) } catch (error) { throw new LaunchRefused(`recipe ${recipeName}: ${message(error)}`) }
   }
   /** Logs once that `passEnv` left PATH entries under the Nix store out of a worker's environment (see `inherited`). */
   private storePathsLeft(entries: string[]): void {
@@ -617,6 +627,12 @@ export class HcExecutor implements ExecutorPort {
     if (!ticket || !running || !ticket.undelivered.length) return
     const binding = store.get(BINDING(running.id))
     if (!binding || binding.state === 'launching' || !binding.address) throw new Later('The worker is still launching')
+    if (binding.step) {
+      // A step reads no input: typing into it could answer a prompt of its own. The Inputs wait for the next worker.
+      store.atomic(() => { this.host.engine.deliveryFailed(ticketId, running.id, `worker ${binding.name} runs the step ${stepLabel(binding.step!.program)}, `
+        + 'which takes no input; its exit ends this assignment, and a retry gives the next worker these messages') })
+      return
+    }
     if (binding.state === 'ended') {
       store.atomic(() => { this.host.engine.deliveryFailed(ticketId, running.id, `worker ${binding.name} has ended (${binding.ended?.verdict ?? 'ended'}); retry the ticket to start a new worker`) })
       return
@@ -697,7 +713,21 @@ export class HcExecutor implements ExecutorPort {
       return
     }
     this.pendingLooks.delete(assignmentId)
-    this.settle(ticketId, assignmentId, reading, endFacts(terminal))
+    const output = binding.step && STEP_ENDS.has(reading) ? await this.stepOutput(ticketId, assignmentId, binding) : undefined
+    this.settle(ticketId, assignmentId, reading, endFacts(terminal), output)
+  }
+  /**
+   * The tail of what a step printed, read from its ended terminal before anything removes it; undefined when its Assignment
+   * no longer runs its Ticket (nothing would report it). A core out of reach waits; another failed read is said in the report.
+   */
+  private async stepOutput(ticketId: string, assignmentId: string, binding: HcBinding): Promise<StepOutput | undefined> {
+    const ticket = this.host.store.tickets.get(ticketId)
+    if (!ticket || !current(ticket, assignmentId)) return undefined
+    const lines = this.host.machine.recipes[binding.recipe]?.tailLines ?? DEFAULT_TAIL_LINES
+    try { return { tail: outputTail(await this.hc.read(binding.address!, lines), lines) } } catch (error) {
+      if (error instanceof HcNoCore || error instanceof HcUnavailable) throw new Later(`hc is not reachable: ${error.message}`)
+      return { unread: message(error) }
+    }
   }
   /** Records what a running worker's terminal shows now (see `watch`). */
   private observe(ticketId: string, assignmentId: string, terminal: HcTerminal): void {
@@ -721,7 +751,8 @@ export class HcExecutor implements ExecutorPort {
         const ticket = store.tickets.get(ticketId)
         if (ticket && current(ticket, assignmentId)) this.host.engine.turnEnded(ticketId, assignmentId)
       }
-      if (next.idleSince !== undefined && (next.nudges ?? 0) < this.tunables.idleNudgeMax && !this.host.effects.pending('hc-nudge', assignmentId)) {
+      // A step is never reminded: the reminder would be typed into its input.
+      if (!next.step && next.idleSince !== undefined && (next.nudges ?? 0) < this.tunables.idleNudgeMax && !this.host.effects.pending('hc-nudge', assignmentId)) {
         this.host.effects.enqueue('hc-nudge', assignmentId, { ticketId, assignmentId })
       }
     })
@@ -760,9 +791,10 @@ export class HcExecutor implements ExecutorPort {
   /**
    * Records how a worker ended on its binding and, while its Assignment still runs its live Ticket, tells the Engine in the
    * same transaction (`verdict.ts`): a task failure is a failed report (agent budget), a cut, lost or never-started worker
-   * an interrupt that relaunches it (infrastructure budget). A binding that ended meanwhile stays as it is.
+   * an interrupt that relaunches it (infrastructure budget). A step's own end is its report, with its `output` (`step.ts`).
+   * A binding that ended meanwhile stays as it is.
    */
-  private settle(ticketId: string, assignmentId: string, verdict: HcVerdict, end: EndFacts = {}): void {
+  private settle(ticketId: string, assignmentId: string, verdict: HcVerdict, end: EndFacts = {}, output?: StepOutput): void {
     const { store } = this.host
     let ended: HcBinding | undefined
     store.atomic(() => {
@@ -772,6 +804,12 @@ export class HcExecutor implements ExecutorPort {
       store.set(BINDING(assignmentId), ended)
       const ticket = store.tickets.get(ticketId)
       if (!ticket || !current(ticket, assignmentId)) { if (ticket && !liveTicket(ticket)) this.removeLater(ticketId); return }
+      const stepped = binding.step && output ? stepReport(verdict, binding.name, binding.step, end, output) : undefined
+      if (stepped) {
+        store.delete(INFRA(ticketId))
+        this.report(ticketId, stepped, binding.name)
+        return
+      }
       const settlement = settlementOf(verdict, binding.name, end)
       if (settlement.kind === 'interrupt') {
         if (!this.spendInfra(ticketId, settlement.why)) this.host.engine.assignmentInterrupted(ticketId, assignmentId)

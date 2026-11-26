@@ -11,6 +11,7 @@ import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
 import { z } from 'zod'
 import { LIMITS } from './limits.ts'
 import { isValidName } from './executor/names.ts'
+import { isStep, stepShapeProblems } from './executor/step.ts'
 import type { Machine, Recipe, StandingWorker } from './machine.ts'
 
 /** Where the floor reads its host config when the row names none. */
@@ -38,9 +39,15 @@ export const RecipeSchema: z.ZodType<Recipe, unknown> = z.object({
   maxWorkers: z.number().int().min(1).optional(),
   keep: z.boolean().optional(),
   reportsStatus: z.boolean().default(false),
+  step: z.boolean().optional(),
+  tailLines: z.number().int().min(1).max(2000).optional(),
   use_when: z.string().default(''),
   caveat: z.string().default(''),
 }).strict().refine(recipe => recipe.argv !== undefined || recipe.template !== undefined, 'A recipe needs argv or a template')
+  .superRefine((recipe, ctx) => {
+    for (const problem of stepShapeProblems(recipe)) ctx.addIssue({ code: 'custom', message: problem })
+    if (recipe.tailLines !== undefined && !isStep(recipe)) ctx.addIssue({ code: 'custom', message: 'tailLines is read only by a step recipe (step: true)' })
+  })
 
 /** One standing worker as `floor.jsonc` states it (`machine.ts` `StandingWorker`). */
 export const StandingWorkerSchema: z.ZodType<StandingWorker, unknown> = z.object({

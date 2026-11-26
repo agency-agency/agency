@@ -81,6 +81,22 @@
       "use_when": "Work a person does by hand in a terminal the floor opened and tracks.",
       "caveat": "Nothing happens until a person attaches; the idle nudge types into the shell, so keep idleNudgeSeconds high."
     },
+    "chats-link-check": {
+      "harness": "shell",
+      // A step recipe: its program is a promoted protocol step, <protocol>/steps/<name>, run with exactly this argv (no
+      // brief is appended; {briefFile} and {worker} may be named). It is not a harness: nothing is typed into it and no
+      // report is expected. Its exit ends the Assignment: exit 0 is a `ready` report whose summary is the last tailLines
+      // lines it printed (a workflow node's answer: agent(..., { recipe: "chats-link-check" })), anything else a `failed`
+      // report with them. The launch refuses a step that is missing or not executable and records its sha256 on the
+      // worker's binding (`agency ticket show`), as a protocol receipt names it. HOST: the protocol's path.
+      "step": true,
+      "argv": ["/home/tom/.agency/protocols/chats/steps/link", "--check"],
+      "tailLines": 20,
+      "reportsStatus": false,
+      "maxWorkers": 1,
+      "use_when": "A workflow node or Ticket that only checks the chats protocol's links (`steps/link --check` ends `unlinked: 0`).",
+      "caveat": "A step reads no input and changes only what the step itself changes; a relaunch after a cut runs it again."
+    },
     "claude": {
       "harness": "claude",
       "model": "sonnet",

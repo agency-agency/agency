@@ -29,8 +29,8 @@ const temp = () => { const dir = mkdtempSync(join(tmpdir(), 'ff-service-')); scr
 describe('examples/floor.jsonc', () => {
   const { machine, raw } = floorConfig(readFileSync(example('floor.jsonc'), 'utf8'), '/tmp/ff-state', 'examples/floor.jsonc')
 
-  it('is a floor config with the five recipes, each one launchable as written', () => {
-    expect(Object.keys(machine.recipes).sort()).toEqual(['claude', 'codex', 'dsh', 'fake', 'shell'])
+  it('is a floor config with the six recipes, each one launchable as written', () => {
+    expect(Object.keys(machine.recipes).sort()).toEqual(['chats-link-check', 'claude', 'codex', 'dsh', 'fake', 'shell'])
     expect(machine.recipes[machine.defaultRecipe]).toBeDefined()
     expect(executorTunables(raw)).toMatchObject({ resumeDelaySeconds: 300, idleNudgeMax: 2, infraAttempts: 5 })
     for (const [name, recipe] of Object.entries(machine.recipes)) {
@@ -49,6 +49,8 @@ describe('examples/floor.jsonc', () => {
     expect(claudeArgv.indexOf('{brief}')).toBeGreaterThan(0)
     expect(claudeArgv.indexOf('{brief}')).toBeLessThan(firstMany)
     expect(machine.recipes.fake!.env).toHaveProperty('AGENCY_NODE')
+    // The step recipe runs a promoted protocol step (F33).
+    expect(machine.recipes['chats-link-check']).toMatchObject({ step: true, argv: [expect.stringMatching(/\/steps\/link$/), '--check'] })
   })
 })
 

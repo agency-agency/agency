@@ -3,6 +3,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
+import { isStep, stepFile, stepShapeProblems } from '@factory-floor/floor/executor/step'
 import { LABEL, type HcTerminal } from '@factory-floor/hc'
 import { ControlError } from '../wire.ts'
 import type { ControlFloor, HandlerDeps } from './port.ts'
@@ -72,7 +73,7 @@ export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler
       const { name } = parse(CheckSchema, params)
       const names = name === undefined ? Object.keys(floor.machine.recipes) : [name]
       const templates = hc.state.connected ? new Set((await hc.port.templates()).map(template => template.name)) : undefined
-      return names.map(item => {
+      return Promise.all(names.map(async item => {
         const recipe = recipeOf(item)
         const problems: string[] = []
         if (!recipe.argv?.length && !recipe.template) problems.push('neither argv nor template')
@@ -80,8 +81,12 @@ export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler
         if (recipe.template && !templates) problems.push(`template ${recipe.template} unchecked: hc is not connected`)
         const cwd = cwdProblem(recipe.cwd)
         if (cwd) problems.push(cwd)
+        // A step recipe's program must be a promoted steps/<name> that is there and executable, as its launch checks.
+        const step = stepShapeProblems(recipe)
+        problems.push(...step)
+        if (isStep(recipe) && !step.length) await stepFile(recipe.argv![0]!).catch((error: unknown) => { problems.push((error as Error).message) })
         return { name: item, ok: problems.length === 0, problems }
-      })
+      }))
     },
   }
 }

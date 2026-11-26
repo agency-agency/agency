@@ -477,7 +477,7 @@ export const VERBS: readonly Verb[] = [
     params: call => ({ name: call.positionals[0] }), summary: 'One recipe.' }),
   {
     name: 'recipe check', group: RECIPES, synopsis: '[<name>]', args: [0, 1], method: 'recipe.check',
-    summary: 'Check each recipe against hc (its template) and the host (its directory).', notes: ['Exits 1 when a recipe has a problem.'],
+    summary: 'Check each recipe against hc (its template) and the host (its directory; for a step recipe, its promoted steps/<name>, which must be there and executable).', notes: ['Exits 1 when a recipe has a problem.'],
     run: async call => {
       const rows = await call.call<{ name: string; ok: boolean; problems: string[] }[]>('recipe.check',
         call.positionals[0] === undefined ? {} : { name: call.positionals[0] })
