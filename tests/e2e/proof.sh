@@ -19,7 +19,8 @@
 #      the core's HC_SOCKET) and waits for `agency status`;
 #   3. `agency eval ls` shows the Intent's candidate; a person accepts it with `agency eval decide --accept --recipe fake`;
 #   4. the Ticket's Assignment runs: one terminal on the private core carries the floor.* labels and an fl-… name, and
-#      `agency ps` shows its worker working;
+#      `agency ps` shows its worker working. Each such worker's text carries FAKE:hold, so it stays working until the proof
+#      has seen all of that and releases it with `agency send <worker> … --if working`: no step races a worker's clock;
 #   5. the fake worker runs the real `agency report ready …` with its launch token; the Ticket completes, the terminal is
 #      removed, and `agency view recent` holds trigger.received … ticket.ended. Then the same for `agency say` accepted
 #      through the JSON form the fake brain types; a person's closure (`agency ticket close --reason canceled`) of a
@@ -46,7 +47,7 @@ while [ "$#" -gt 0 ]; do
     --transcript) transcript="$2"; shift 2 ;;
     --keep) keep=1; shift ;;
     --inner) inner=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,34p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,33p' "$self"; exit 0 ;;
     *) echo "proof: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -79,6 +80,11 @@ if [ "$inner" = 0 ] && ! inside; then
   [ -x "$wrapper" ] || { echo "proof: $wrapper is missing; the proof never runs against the live runtime" >&2; exit 1; }
   units() { systemctl --user list-units 'hc-*' 'dshd*' 'herdr*' --all --no-legend --plain --no-pager 2>&1 || true; }
   entries() { find "/run/user/$uid/herdr-core" "/run/user/$uid/agency-floor" -maxdepth 1 -printf '%p %y %i %T@\n' 2>/dev/null | sort || true; }
+  # The live floor (factory-floor.service) owns the real agency-floor/ entries: its manager may restart it while the proof
+  # runs, which makes a new socket there. Its InvocationID and MainPID say whether that happened.
+  live_floor() { systemctl --user show factory-floor.service -p InvocationID -p MainPID 2>/dev/null | sort | paste -sd' ' || true; }
+  # Whether the live floor's own process (MainPID $1) listens on the real control socket.
+  live_listens() { [ "${1:-0}" != 0 ] && ss -xlpn 2>/dev/null | grep -F " /run/user/$uid/agency-floor/floor.sock " | grep -qF "pid=$1,"; }
   root=$(mktemp -d /var/tmp/ff-e2e-XXXXXX)
   chmod 0700 "$root"
   if [ -n "$transcript" ]; then : >"$transcript"; fi
@@ -86,6 +92,7 @@ if [ "$inner" = 0 ] && ! inside; then
   note "proof: root $root; the steps run inside $wrapper"
   units_before=$(units)
   entries_before=$(entries)
+  live_before=$(live_floor)
   note "proof: live user units before (hc-*, dshd*, herdr*):"
   note "$(printf '%s\n' "$units_before" | sed 's/^/  /')"
   note "proof: entries of the real /run/user/$uid/{herdr-core,agency-floor} before:"
@@ -101,11 +108,19 @@ if [ "$inner" = 0 ] && ! inside; then
   left=$(marked "$root" | tr '\n' ' ')
   units_after=$(units)
   entries_after=$(entries)
+  live_after=$(live_floor)
+  live_pid=$(sed -n 's/.*MainPID=\([0-9]*\).*/\1/p' <<<"$live_after")
   bad=0
   if [ -n "$left" ]; then note "LEAK: processes of the test tree still run on the host: $left"; bad=1; else note "ok: no process on the host carries $MARK=$root"; fi
   if [ "$units_after" = "$units_before" ]; then note "ok: the live user units are identical before and after"; else
     note "CHANGED: the live user units differ:"; note "$(diff <(printf '%s\n' "$units_before") <(printf '%s\n' "$units_after") || true)"; bad=1; fi
-  if [ "$entries_after" = "$entries_before" ]; then note "ok: the real /run/user/$uid/{herdr-core,agency-floor} entries are identical before and after"; else
+  if [ "$entries_after" = "$entries_before" ]; then note "ok: the real /run/user/$uid/{herdr-core,agency-floor} entries are identical before and after"
+  elif [ "$(grep -v "^/run/user/$uid/agency-floor" <<<"$entries_after")" = "$(grep -v "^/run/user/$uid/agency-floor" <<<"$entries_before")" ] \
+    && [ "$live_after" != "$live_before" ] && live_listens "$live_pid"; then
+    note "ok: the real /run/user/$uid/herdr-core entries are identical; agency-floor/ changed because its manager restarted the live floor"
+    note "  during the proof ($live_before -> $live_after), whose MainPID $live_pid listens on the new socket:"
+    note "$(diff <(printf '%s\n' "$entries_before") <(printf '%s\n' "$entries_after") | sed 's/^/  /' || true)"
+  else
     note "CHANGED: the real /run/user/$uid entries differ:"; note "$(diff <(printf '%s\n' "$entries_before") <(printf '%s\n' "$entries_after") || true)"; bad=1; fi
   if [ "$keep" = 0 ]; then rm -rf -- "$root"; else note "proof: kept $root"; fi
   if [ "$code" = 0 ] && [ "$bad" = 0 ]; then note "PROOF OK"; exit 0; fi
@@ -231,7 +246,7 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "argv": ["$node", "$fake_worker", "{brief}"],
       "reportsStatus": true,
       "maxWorkers": 2,
-      "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "4000" },
+      "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "1500" },
       "use_when": "the end-to-end proof",
       "caveat": "does no work: it reports ready with its summary marker"
     },
@@ -259,6 +274,7 @@ cat >"$floor/agency/.agency/intent/hello.md" <<'MD'
 # Say hello
 
 Write one hello line, and nothing else.
+FAKE:hold until the proof has seen this worker working
 MD
 note "host: $floor/config/floor.jsonc (recipe fake = node $fake_worker {brief}; recipe fake-brain = node $fake_brain, the standing brain; AGENCY_BIN=$repo/bin/agency)"
 note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, agencyRoot $floor/agency, every 2 s)"
@@ -308,7 +324,7 @@ assignment_runs() {
   note "\$ agency ticket show $ticket --json   -> binding $(jq -c '.binding | {state, name, address, recipe, core}' "$root/show.json")"
   [[ "$worker" =~ ^fl-[a-z0-9-]+-${ticket:0:12}-a1$ ]] && [ "${#worker}" -le 32 ] || fail "worker name '$worker' is not fl-<words>-${ticket:0:12}-a1 within 32 characters"
   [ "$(jq -r .binding.core "$root/show.json")" = "$core_id" ] || fail "the binding names another core"
-  # First, while the worker is still in its working step: the hc checks below are fast, the CLI calls are not.
+  # The worker holds in its working step (FAKE:hold) until the release below.
   until_true "agency ps showing $worker working" 20 working
   note "\$ agency ps --json   -> $(jq -c --arg w "$worker" '.[] | select(.worker == $w) | {worker, address, recipe, ticket, state, hc}' "$root/ps.json")"
   note "ok: agency ps shows $worker working"
@@ -325,6 +341,13 @@ assignment_runs() {
     and .labels["floor.recipe"] == "fake" and .labels["floor.worker"] == $w and .labels["floor.role"] == "worker"' <<<"$labels" >/dev/null \
     || fail "the terminal's labels or name are not the floor's"
   note "ok: one terminal $address on core $core_id, named $worker, labelled floor.id floor.ticket floor.assignment floor.recipe floor.worker floor.role"
+  # The worker holds (FAKE:hold) until it is typed one line, so everything above was seen while it ran; the floor types the
+  # release only while hc shows it working. From here the worker reports on its own.
+  local sent
+  sent=$(ag send "$worker" 'the proof has seen you working: report' --if working --json) || fail "agency send --if working to $worker failed"
+  jq -e --arg w "$worker" --arg a "$address" '.worker == $w and .address == $a and .status == "working"' <<<"$sent" >/dev/null \
+    || fail "agency send did not type into $worker while it showed working: $sent"
+  note "ok: agency send typed the release into $worker while hc showed it working"
 }
 
 ticket_ends() {
@@ -370,7 +393,7 @@ note "ok: view recent, oldest first, for this Ticket's thread: $(jq -r --arg t "
 
 note ""
 note "== step 5b: agency say, accepted in the JSON form the fake brain types; the same life"
-said=$(ag say 'write the second hello line' --json)
+said=$(ag say 'write the second hello line. FAKE:hold until the proof has seen it working' --json)
 say_trigger=$(jq -r .trigger <<<"$said")
 until_true "the say candidate" 30 candidate_for "$say_trigger"
 eval_id=$(jq -r --arg want "$say_trigger" '.[] | select(any(.triggers[]; .id == $want)) | .evalId' "$root/evals.json")
@@ -416,7 +439,7 @@ brain_up() { agq status --json >"$root/status.json" && jq -e '.brain.live == tru
 until_true "the brain live in agency status" 30 brain_up
 note "\$ agency status --json   -> brain $(jq -c .brain "$root/status.json")"
 note "\$ hc get $brain_address   -> $(hc get "$brain_address" | jq -c '{name, state, labels}')"
-said=$(ag say 'brain, take this one' --json)
+said=$(ag say 'brain, take this one. FAKE:hold until the proof has seen its worker working' --json)
 brain_trigger=$(jq -r .trigger <<<"$said")
 brain_ticket=''
 brain_decided() {
