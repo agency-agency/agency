@@ -3,18 +3,9 @@
 Each gap is one `it.fails` case. It passes while the gap is there and starts failing once the gap is fixed. When it
 fails, turn it into a plain `it` and drop the row below.
 
-1. **An uncertain send error can read as a refusal.** Case: `errors.spec.ts`, "an uncertain send error is a 5xx
-   whatever its kind (never shown as refused)".
-   - `errorStatus` (`src/errors.ts`) maps by `code`, hc `kind` or class name, and never reads `uncertain`.
-   - So an error `{kind: 'conflict' | 'not_found' | 'bad_request' | 'unknown_worker', uncertain: true}` thrown by
-     `ChatApi.send` answers 409, 404 or 400.
-   - The page (`client/main.ts`) shows any 4xx answer to a send as *refused*: the text stays in the box and the person
-     may send it again. Only a 5xx is shown as *uncertain, not retried*.
-   - Measured: `conflict: expected 409 to be greater than or equal to 500`.
-   - Today this is latent. hc-client sets `uncertain` only on line failures, whose kinds (`closed`, `timeout`,
-     `aborted`, `no_core`) are not in the table, so they already answer 500. A passing case pins that.
-   - Fix for the chat-web owner (C14): in `errorStatus`, or in the send branch of the handler, answer 5xx when the
-     thrown value has `uncertain === true`, whatever its kind.
+No open gap. Row 1 (an uncertain send error whose kind is a mapped 4xx word answered 4xx, which the page shows as
+refused) was fixed in C14: `errorStatus` answers 500 for any error with `uncertain === true`, and the case in
+`errors.spec.ts` is a plain `it`.
 
 Everything else in `test/contract/` passes against `main` at `68bc159`:
 - the guards, on every POST route;

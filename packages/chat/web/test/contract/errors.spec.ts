@@ -144,9 +144,8 @@ describe('send outcomes', () => {
     }
   })
 
-  // GAPS.md 1: errorStatus reads code and kind but never `uncertain`, so an uncertain error whose kind is a mapped
-  // 4xx word answers 4xx, which the page shows as refused.
-  it.fails('an uncertain send error is a 5xx whatever its kind (never shown as refused)', async () => {
+  // Was GAPS.md 1 (an uncertain error whose kind is a mapped 4xx word answered 4xx); errorStatus reads `uncertain` since C14.
+  it('an uncertain send error is a 5xx whatever its kind (never shown as refused)', async () => {
     for (const kind of ['conflict', 'not_found', 'bad_request', 'unknown_worker']) {
       const { r } = await postWith('send', hcError(kind, true), '/chat/api/demo/send')
       expect(r.status, kind).toBeGreaterThanOrEqual(500)

@@ -38,9 +38,15 @@ const STATUS: Record<string, number> = {
   unavailable: 503,
 }
 
-/** The status and the public error word for anything a ChatApi threw. Anything unknown is a 500 'internal'. */
+/**
+ * The status and the public error word for anything a ChatApi threw. Anything unknown is a 500 'internal'.
+ * An error marked `uncertain: true` (hc may have typed the text before it failed) is a 500 whatever its code or kind:
+ * the page shows a 4xx send answer as refused, with the text still in the box to send again, and that would be a
+ * second send of text that may already be in the terminal (YT contract gap 1, fixed in C14).
+ */
 export function errorStatus(err: unknown): { status: number; error: string } {
-  const e = (typeof err === 'object' && err !== null ? err : {}) as { code?: unknown; kind?: unknown; name?: unknown }
+  const e = (typeof err === 'object' && err !== null ? err : {}) as { code?: unknown; kind?: unknown; name?: unknown; uncertain?: unknown }
+  if (e.uncertain === true) return { status: 500, error: 'internal' }
   const named = e.name === 'HistoryChangedError' ? 'history_changed' : e.name === 'UnknownWorkerError' ? 'unknown_worker' : undefined
   for (const word of [e.code, e.kind, named]) {
     if (typeof word === 'string' && word in STATUS) return { status: STATUS[word]!, error: word }
