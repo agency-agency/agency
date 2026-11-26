@@ -2,6 +2,7 @@
 // decision on a candidate (the `orchestrator` service's `assessor`); the hc side is what the `hc` service shows.
 import type { Decision } from '@factory-floor/core'
 import type { HcPort, HcTerminal } from '@factory-floor/hc'
+import type { ExecutorPort } from '@factory-floor/floor/executor/port'
 import type { FloorRuntime, WorkerView } from '@factory-floor/floor/runtime-types'
 
 /** A person's decision on a candidate, validated by the floor's assessor (`QueueAssessor.decideFromPerson`). */
@@ -11,9 +12,11 @@ export interface PersonDecisions {
 }
 
 /** The parts of the `orchestrator` service the handlers use. */
-export interface ControlFloor extends Pick<FloorRuntime, 'masterId' | 'machine' | 'store' | 'engine' | 'executor' | 'health'
+export interface ControlFloor extends Pick<FloorRuntime, 'masterId' | 'machine' | 'store' | 'engine' | 'health'
   | 'tools' | 'settings' | 'paused' | 'receive' | 'sources'> {
   readonly assessor: PersonDecisions
+  /** The slots in use, the CONWIP holds, and the recipe change of a retry or a handoff. */
+  readonly executor: Pick<ExecutorPort, 'activeCount' | 'conwip' | 'reroute'>
   /** The workers by binding; `all` adds the ended ones. */
   readonly workers: { list(options?: { all?: boolean }): WorkerView[]; get(nameOrAddress: string): WorkerView | undefined }
 }
