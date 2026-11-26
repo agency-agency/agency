@@ -85,9 +85,14 @@ export class ChatLaunches {
     }
   }
 
-  /** Decorates one launch in place. A recipe that reads `{sessionId}` always leaves with `launch.binding.sessionId`. */
+  /**
+   * Decorates one launch in place. A recipe that reads `{sessionId}` always leaves with `launch.binding.sessionId`. A
+   * resumed launch (the floor set `launch.binding.sessionId` and argv holds `--resume`, as a `rebuilt` standing worker
+   * does) keeps its session: no `--session-id` is added, and its transcript is that session's.
+   */
   async decorate(launch: WorkerLaunch): Promise<void> {
     const holds = launch.argv.some((arg) => arg.includes(SESSION_PLACEHOLDER))
+    const resumed = launch.binding.sessionId !== undefined && resumes(launch.argv) ? launch.binding.sessionId : undefined
     try {
       const harness = this.#harnesses.includes(launch.harness) ? launch.harness : undefined
       const prepared = await this.#chat.prepareLaunch({
@@ -95,10 +100,14 @@ export class ChatLaunches {
         ...(harness !== undefined ? { harness } : {}),
         ...(harness !== undefined && isNodeWrapper(launch.argv) ? { argStart: 2 } : {}),
       })
-      launch.argv = prepared.argv
+      launch.argv = resumed !== undefined ? withoutAddedSessionId(launch.argv, prepared.argv) : prepared.argv
       launch.env = prepared.env
       let ref = prepared.binding
-      if (holds) {
+      if (resumed !== undefined) {
+        // the thread the floor resumes is the one to read; a ref the reader made for a session of its own is not
+        ref = ref?.sessionId === resumed ? ref : undefined
+        if (!ref && harness === 'claude') ref = this.#claudeRef(launch, resumed)
+      } else if (holds) {
         // The reader leaves an argv that already names a session alone, so the ref of a `{sessionId}` recipe is ours.
         const sessionId = ref?.sessionId ?? launch.binding.sessionId ?? this.#uuid()
         launch.binding.sessionId = sessionId
@@ -140,6 +149,22 @@ export class ChatLaunches {
     const configDir = defaultConfigDir(launch.env, this.#home)
     return { harness: 'claude', path: transcriptPath(configDir, launch.cwd, sessionId), sessionId, configDir, cwd: launch.cwd }
   }
+}
+
+/** Whether argv resumes a harness thread (`--resume x`, `--resume=x`, `-r x`), before any `--`. */
+export function resumes(argv: readonly string[]): boolean {
+  for (const arg of argv) {
+    if (arg === '--') return false
+    if (arg === '--resume' || arg.startsWith('--resume=') || arg === '-r') return true
+  }
+  return false
+}
+
+/** `after` with a `--session-id <id>` pair that `before` did not hold taken out again. */
+function withoutAddedSessionId(before: readonly string[], after: string[]): string[] {
+  if (before.includes('--session-id')) return after
+  const at = after.indexOf('--session-id')
+  return at < 0 ? after : [...after.slice(0, at), ...after.slice(at + 2)]
 }
 
 function message(error: unknown): string {
