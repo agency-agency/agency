@@ -1,0 +1,26 @@
+{
+  "name": "@agency/commands-socket",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local Unix socket server for the command table.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/schemastery": "catalog:",
+    "@agency/commands": "workspace:*",
+    "@agency/rpc": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

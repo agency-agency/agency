@@ -1,0 +1,20 @@
+{
+  "name": "@agency/paths",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Home path expansion and XDG directory helpers.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

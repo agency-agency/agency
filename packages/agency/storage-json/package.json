@@ -1,0 +1,26 @@
+{
+  "name": "@agency/storage-json",
+  "version": "0.1.0",
+  "private": true,
+  "description": "JSON file storage backend.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/schemastery": "catalog:",
+    "@agency/storage": "workspace:*",
+    "@agency/error": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

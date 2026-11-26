@@ -1,0 +1,25 @@
+{
+  "name": "@agency/storage",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Storage hub, backend registry, and conformance contract.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contract": "./test/contract.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@agency/error": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

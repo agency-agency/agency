@@ -99,6 +99,360 @@ importers:
         specifier: 'catalog:'
         version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
 
+  packages/agency/agencies:
+    dependencies:
+      '@agency/commands':
+        specifier: workspace:*
+        version: link:../commands
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/atomic-write:
+    dependencies:
+      '@agency/error':
+        specifier: workspace:*
+        version: link:../error
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/bundle-core:
+    dependencies:
+      '@agency/agencies':
+        specifier: workspace:*
+        version: link:../agencies
+      '@agency/commands':
+        specifier: workspace:*
+        version: link:../commands
+      '@agency/commands-socket':
+        specifier: workspace:*
+        version: link:../commands-socket
+      '@agency/inventory':
+        specifier: workspace:*
+        version: link:../inventory
+      '@agency/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@agency/storage-json':
+        specifier: workspace:*
+        version: link:../storage-json
+      '@deepseek-ai/cordis-plugin-logger-console':
+        specifier: 'catalog:'
+        version: 1.1.0(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/cordis-plugin-timer':
+        specifier: 'catalog:'
+        version: 1.2.0(@deepseek-ai/cordis@4.1.0)
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/cli:
+    dependencies:
+      '@agency/agencies':
+        specifier: workspace:*
+        version: link:../agencies
+      '@agency/bundle-core':
+        specifier: workspace:*
+        version: link:../bundle-core
+      '@agency/commands':
+        specifier: workspace:*
+        version: link:../commands
+      '@agency/commands-socket':
+        specifier: workspace:*
+        version: link:../commands-socket
+      '@agency/inventory':
+        specifier: workspace:*
+        version: link:../inventory
+      '@agency/rpc':
+        specifier: workspace:*
+        version: link:../rpc
+      '@agency/scaffold':
+        specifier: workspace:*
+        version: link:../scaffold
+      '@agency/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@agency/storage-domain':
+        specifier: workspace:*
+        version: link:../storage-domain
+      '@agency/storage-json':
+        specifier: workspace:*
+        version: link:../storage-json
+      '@agency/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@deepseek-ai/cordis-plugin-logger-console':
+        specifier: 'catalog:'
+        version: 1.1.0(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/cordis-plugin-timer':
+        specifier: 'catalog:'
+        version: 1.2.0(@deepseek-ai/cordis@4.1.0)
+      '@factory-floor/boot':
+        specifier: workspace:*
+        version: link:../../boot
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/cmdline:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/commands:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/commands-socket:
+    dependencies:
+      '@agency/commands':
+        specifier: workspace:*
+        version: link:../commands
+      '@agency/rpc':
+        specifier: workspace:*
+        version: link:../rpc
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/error:
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/inventory:
+    dependencies:
+      '@agency/commands':
+        specifier: workspace:*
+        version: link:../commands
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: 'catalog:'
+        version: 1.1.0(@deepseek-ai/cordis@4.1.0)
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/paths:
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/rpc:
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/scaffold:
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/storage:
+    dependencies:
+      '@agency/error':
+        specifier: workspace:*
+        version: link:../error
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/storage-domain:
+    dependencies:
+      '@agency/error':
+        specifier: workspace:*
+        version: link:../error
+      '@agency/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+      zod:
+        specifier: 'catalog:'
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/storage-json:
+    dependencies:
+      '@agency/error':
+        specifier: workspace:*
+        version: link:../error
+      '@agency/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/storage-sqlite:
+    dependencies:
+      '@agency/error':
+        specifier: workspace:*
+        version: link:../error
+      '@agency/storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+    devDependencies:
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
   packages/boot:
     dependencies:
       '@deepseek-ai/cordis':

@@ -1,0 +1,40 @@
+{
+  "name": "@agency/bundle-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The core bundle: logger, timer, commands, commands-socket, storage, storage-json, agencies and inventory, as one patch layer.",
+  "license": "MIT",
+  "type": "module",
+  "agency": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "cordis.patch.yml"
+  ],
+  "exports": {
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis-plugin-logger-console": "catalog:",
+    "@deepseek-ai/cordis-plugin-timer": "catalog:",
+    "@agency/storage": "workspace:*",
+    "@agency/storage-json": "workspace:*",
+    "@agency/agencies": "workspace:*",
+    "@agency/commands": "workspace:*",
+    "@agency/commands-socket": "workspace:*",
+    "@agency/inventory": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

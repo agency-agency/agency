@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - packages/agency/*
   - packages/chat/*
   - packages/experimental/*
   - experimental/*

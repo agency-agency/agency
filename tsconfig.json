@@ -5,6 +5,8 @@
     "packages/*/src/**/*",
     "packages/*/test/**/*",
     "packages/*/scripts/**/*",
+    "packages/agency/*/src/**/*",
+    "packages/agency/*/test/**/*",
     "packages/chat/*/src/**/*",
     "packages/chat/*/test/**/*",
     "packages/chat/*/scripts/**/*",
