@@ -29,6 +29,9 @@
 # - dsh-bwrap mounts a tmpfs over /tmp: a checkout under /tmp (a worktree) is hidden from the worker's bash, so the recipe
 #   then lists it in sandbox-policy's additionalWritableRoots (headless --add-dir is refused: the fleet policy's
 #   sandbox-policy row drops headlessStartup), which makes it writable to the worker: the run fails if its git status moved;
+# - dsh headless exits as soon as it has answered, right after its report: its terminal was gone within 2 s, before the
+#   next look at the page (run at 03:50). The run's recipe sets "keep": true, so the ended terminal stays in the core and
+#   the ended conversation is read from /chat/ after the Ticket's end; the script then removes it (hc rm);
 # - the process hc sees in front is node renamed `dsh` (`dsh --expose-internals …/@deepseek-ai/dsh/lib/bin.js --profile
 #   headless …`), which reader-dsh's isDshProcess takes since this WP.
 #
@@ -46,11 +49,11 @@
 #      accept with that recipe;
 #   5. watches the worker: each second the Ticket, `hc get` (status, floor.* and floor.chat.* labels, the foreground argv)
 #      and GET /chat/api/<worker>/snapshot (turns, source, bound); a failed or blocked report ends the attempt;
-#   6. the Ticket ends completed by the worker's own ready report, hello.txt holds one line, the terminal is removed; the
+#   6. the Ticket ends completed by the worker's own ready report, hello.txt holds one line, the terminal is kept ended; the
 #      chat plugin bound the worker (floor.chat.harness=dsh, floor.chat.session = the session in the private DSH_HOME,
 #      floor.chat.config = that DSH_HOME), a snapshot had turns from dsh-transcript, and one of them holds the report
 #      command; reader-dsh's corpus check reads the session log with no malformed, unknown or refused record; the dsh
-#      process carried no provider key name but the public GUFO_API_KEY;
+#      process carried no provider key name but the public GUFO_API_KEY; then the kept terminal is removed;
 #   7. SIGTERM ends the floor with 0; the core stops; no process of the test tree is left.
 # It exits 0 only when every step held. Each run is one dsh session on Gufo; no spec runs it (./check-runtime never needs
 # strix-coordinator).
@@ -72,7 +75,7 @@ while [ "$#" -gt 0 ]; do
     --keep) keep=1; shift ;;
     --seconds) attempt_seconds="$2"; shift 2 ;;
     --inner) inner=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,56p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,59p' "$self"; exit 0 ;;
     *) echo "dsh-worker: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -334,6 +337,7 @@ cat >"$floor/config/floor.jsonc" <<JSON
                $patches_json"--approval-policy", "never", "{brief}"],
       "env": { "DSH_HOME": "$dshhome", "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node" },
       "reportsStatus": false,
+      "keep": true,
       "maxWorkers": 1,
       "use_when": "the dsh-on-Gufo end-to-end run",
       "caveat": "one headless dsh task on Gufo; it reports by running agency report with its bash tool"
@@ -445,6 +449,20 @@ if [ "$ended" = 0 ]; then
   fail "Ticket $ticket did not end within ${attempt_seconds}s of its accept"
 fi
 note "+$((SECONDS - accepted_at))s Ticket $ticket ended: $(jq -c .ticket.ended "$root/show.json")"
+# The ended conversation, from the kept terminal: the page reads it from the floor.chat.* labels once dsh has exited.
+report_part() { jq -e '[.conversation.turns[].parts[]? | select(.kind == "tool") | (.input // "") | strings | select(test("report ready"))] | length >= 1' "$1" >/dev/null 2>&1; }
+ended_read() {
+  local code
+  code=$(curl -sS -m 3 -o "$root/snap.json" -w '%{http_code}' "http://127.0.0.1:$web_port/chat/api/$worker/snapshot" 2>>"$root/curl.err" || echo 000)
+  [ "$code" = 200 ] && report_part "$root/snap.json" && cp "$root/snap.json" "$root/snapshot-ended.json"
+}
+until_true "a snapshot of the ended $worker holding its report call" 30 ended_read
+# The call is on the page; its result may come a look later (the follower reads the log's last records after dsh exits).
+answered() { jq -e '[.conversation.turns[].parts[]? | select(.kind == "tool") | select((.input // "") | test("report ready")) | (.output // "") | select(test("reported ready"))] | length >= 1' "$root/snapshot-ended.json" >/dev/null 2>&1; }
+for _ in 1 2 3 4 5 6 7 8 9 10; do answered && break; sleep 1; ended_read || true; done
+answered && note "ok: the page shows the report call's result (reported ready)" || note "note: the page shows the report call, not yet its result, 10 s after the end"
+cp "$root/snapshot-ended.json" "$root/snapshot-max.json"
+note "+$((SECONDS - accepted_at))s GET /chat/api/$worker/snapshot after the end: $(jq -c '{turns: (.conversation.turns | length), source: .conversation.source, bound: .worker.bound, status: .worker.status, rev}' "$root/snapshot-ended.json")"
 
 # ---------------------------------------------------------------- 6. the evidence
 note ""
@@ -452,9 +470,9 @@ note "== step 6: the Ticket, hello.txt, the chat page's binding and turns, the s
 note "\$ agency ticket show $ticket --json   -> ended $(jq -c .ticket.ended "$root/show.json"), report $(jq -c '.ticket.assignments[-1].report' "$root/show.json")"
 [ "$(jq -r .ticket.ended.outcome "$root/show.json")" = completed ] || fail "Ticket $ticket ended $(jq -c .ticket.ended "$root/show.json"), not completed"
 [ "$(jq -r '.ticket.assignments[-1].report.state' "$root/show.json")" = ready ] || fail "the last Assignment has no ready report"
-removed() { hc ls --all >"$root/terminals.json" && jq -e --arg a "$address" 'all(.terminals[]; .address != $a)' "$root/terminals.json" >/dev/null; }
-until_true "the removal of terminal $address" 30 removed
-note "ok: Ticket $ticket completed on a ready report; terminal $address is gone from the private core"
+kept=$(hc get "$address" 2>/dev/null | jq -c '{state, finished: (.finished // null), labels: (.labels // {} | with_entries(select(.key | startswith("floor.chat."))))}' 2>/dev/null || true)
+[ -n "$kept" ] && [ "$(jq -r .state <<<"$kept")" != live ] || fail "terminal $address is not kept ended (keep: true): ${kept:-gone}"
+note "ok: Ticket $ticket completed on a ready report; terminal $address is kept ended: $kept"
 [ -f "$cwd/hello.txt" ] || fail "$cwd/hello.txt does not exist"
 note "\$ cat $cwd/hello.txt   -> $(head -c 200 "$cwd/hello.txt" | jq -Rsc .) ($(wc -l <"$cwd/hello.txt") newline(s), $(wc -c <"$cwd/hello.txt") bytes)"
 [ "$(grep -c . "$cwd/hello.txt")" = 1 ] || fail "hello.txt does not hold exactly one line"
@@ -502,6 +520,11 @@ if [ -f "$root/repo-status-before" ]; then
   cmp -s "$root/repo-status-before" "$root/repo-status-after" || fail "the checkout $repo changed while the worker could write it: $(diff "$root/repo-status-before" "$root/repo-status-after" | head -5)"
   note "ok: the checkout's git status is unchanged after the run"
 fi
+
+note "\$ hc rm $address   -> $(hc rm "$address" | jq -c . 2>/dev/null)"
+removed() { hc ls --all >"$root/terminals.json" && jq -e --arg a "$address" 'all(.terminals[]; .address != $a)' "$root/terminals.json" >/dev/null; }
+until_true "the removal of terminal $address" 15 removed
+note "ok: the kept terminal $address is removed from the private core"
 
 kill "$events_pid" 2>/dev/null || true
 wait "$events_pid" 2>/dev/null || true
