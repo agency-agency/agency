@@ -14,10 +14,6 @@ Each item is an `it.fails` case in this directory, named after its Ovis case.
    times separate across background notifications"). The same cause: an `isMeta` "Background command ... failed"
    row leads into a new reply, which joins the previous card; "Two books are available." becomes commentary and the
    12:02 end time is lost.
-3. **The API error text is shown as "Error: API Error: ..."** (`claude-api-error.spec.ts`, "shows the API error Claude
-   Code recorded as a failed request, not as its answer"). The decoder puts the recorded text in
-   `assistant/attempt.detail`; chat-model's projection prefixes `Error: `, and Claude's own text already starts with
-   `API Error:`. Cosmetic; drop the prefix when the detail already names an error.
-4. **No plan file.** Ovis shows the plan Claude wrote to `<config>/plans/<slug>.md` (claude-plan.test.ts, five cases,
+3. **No plan file.** Ovis shows the plan Claude wrote to `<config>/plans/<slug>.md` (claude-plan.test.ts, five cases,
    NOT-PORTED). reader-claude reads no plan file, so plan mode's plan is not on the page. A read-only addition to
    binding.ts if wanted (refuse any slug that leaves `plans/`).

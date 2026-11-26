@@ -369,7 +369,7 @@ export function foldEvent(s: FoldState, ev: JournalEvent): void {
     case 'assistant/attempt': {
       const d = ev.data
       if (d.outcome !== 'api-error' && d.outcome !== 'failed') return
-      addParts(s, ev, [{ kind: 'text', text: `Error: ${d.detail ?? 'the model request failed'}`, failed: true }])
+      addParts(s, ev, [{ kind: 'text', text: failedText(d.detail, 'the model request failed'), failed: true }])
       return
     }
 
@@ -555,7 +555,7 @@ export function foldEvent(s: FoldState, ev: JournalEvent): void {
           delete text.phase
           touch(s, s.open)
         } else {
-          addParts(s, ev, [{ kind: 'text', text: `Error: ${d.detail ?? 'the turn failed'}`, failed: true }])
+          addParts(s, ev, [{ kind: 'text', text: failedText(d.detail, 'the turn failed'), failed: true }])
         }
       }
       const closing = s.open !== null ? s.turns[s.open] : undefined
@@ -647,4 +647,16 @@ export function projectEntries(entries: readonly JournalEntry[]): Projection {
 /** The cards of a journal window's entries (plan P3 C1 step 1). */
 export function entriesToTurns(entries: readonly JournalEntry[]): ConversationTurn[] {
   return projectEntries(entries).turns
+}
+
+/** A detail that already names an error before its first colon ("API Error: 529 …", "rate_limit_error: …"). */
+const NAMES_ERROR = /^[^:\n]{0,40}error\s*:/i
+
+/**
+ * The text of a failed request or turn: "Error: " and the recorded error, or the recorded error as it is when it
+ * already names one (Claude Code records "API Error: …"; Y14, Y19 showed "Error: API Error: …").
+ */
+export function failedText(detail: string | undefined, fallback: string): string {
+  const text = detail ?? fallback
+  return NAMES_ERROR.test(text) ? text : `Error: ${text}`
 }

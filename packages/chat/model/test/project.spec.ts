@@ -1,6 +1,7 @@
 // One spec per mapping rule of project.ts: journal entries in, Ovis cards out. Synthetic text only.
 import { describe, expect, it } from 'vitest'
 import { entriesToTurns, projectEntries, TOOL_OUTPUT_CHARS } from '../src/index.ts'
+import { failedText } from '../src/project.ts'
 import type { ConversationPart, JournalEntry } from '../src/index.ts'
 import { J, iso, text } from './helpers/journal.ts'
 
@@ -326,6 +327,18 @@ describe('turn/end and failures', () => {
       j.e('assistant/attempt', { turn: 1, step: 2, outcome: 'no-response' }),
     ])
     expect(turns.map(t => t.parts)).toEqual([[{ kind: 'text', text: 'Error: 529 overloaded', failed: true }]])
+  })
+
+  it('adds no second "Error:" to a recorded error that already names one (Claude Code\'s "API Error: …")', () => {
+    const j = new J()
+    const turns = entriesToTurns([
+      j.start(1), j.e('assistant/attempt', { turn: 1, step: 1, outcome: 'api-error', detail: 'API Error: 529 Overloaded.' }),
+      j.start(2), j.say(2, [{ kind: 'tool-use', callId: 'x', name: 'Bash' }]), j.end(2, 'error', 'rate_limit_error: slow down'),
+    ])
+    expect(turns[0]?.parts).toEqual([{ kind: 'text', text: 'API Error: 529 Overloaded.', failed: true }])
+    expect(turns[1]?.parts[1]).toEqual({ kind: 'text', text: 'rate_limit_error: slow down', failed: true })
+    expect([failedText('Error: x', 'f'), failedText('Request failed: 500', 'f'), failedText(undefined, 'the turn failed')])
+      .toEqual(['Error: x', 'Error: Request failed: 500', 'Error: the turn failed'])
   })
 
   it('adds a notice for aborted, blocked and max-tokens ends, and nothing for forked', () => {
