@@ -63,5 +63,11 @@ const subscribe = (h) => {
 `/etc/profiles/per-user/tom/bin/herdr-core`). Runtime specs are `*.rt.spec.ts` and run with
 `./check-runtime`.
 
+`test/conformance/` ports herdr-core's own behaviour tests `m0`, `m3`, `m4` and `m5` (v0.1.22) to that harness:
+the protocol, status and events, send/keys/interrupt and wait, as the pinned binary does them, driven through
+this client. Each test gets a core of its own and fails on any process left after the stop. A binary bump
+must keep them green: `./check-runtime packages/hc-client/test/conformance/`. The cases not ported are listed
+at the end of each file with the reason.
+
 Regenerate the types after a schema bump: copy herdr-core's `schema/hc.openrpc.json` into `schema/`, then
 `scripts/with-node node packages/hc-client/scripts/gen-types.ts` (`--check` verifies).
