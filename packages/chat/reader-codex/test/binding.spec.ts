@@ -168,7 +168,7 @@ describe('locateCodex', () => {
 
   it('binds a labelled thread first, and the thread a resume names before the header fallback', async () => {
     const labelled = rollout(T2, Date.parse('2025-05-05T05:05:05Z'))
-    expect(await locateCodex(probe({ labels: { 'ff.chat.session': T2, 'ff.chat.config': home } }), fake(Date.now()))).toMatchObject({ kind: 'bound', by: 'label', ref: { path: labelled, sessionId: T2 } })
+    expect(await locateCodex(probe({ labels: { 'floor.chat.session': T2, 'floor.chat.config': home } }), fake(Date.now()))).toMatchObject({ kind: 'bound', by: 'label', ref: { path: labelled, sessionId: T2 } })
     const resumed = rollout(T1, Date.parse('2025-06-06T06:06:06Z'))
     const argv = [...CODEX_ARGV, 'resume', T1]
     expect(await locateCodex(probe({ argv }), fake(Date.now(), argv))).toMatchObject({ kind: 'bound', by: 'resume', ref: { path: resumed } })

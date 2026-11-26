@@ -88,7 +88,7 @@ try {
   }
 
   // 4. a throwaway 7501 worker, followed through the status model
-  const run = await hc.call('terminal.run', { argv: [SH, '-c', WORKER], name: 'smoke-w', cwd: process.env.HC_SANDBOX_ROOT, labels: { 'ff.smoke': '1' }, caller: 'ff:chat', size: { cols: 100, rows: 30 } })
+  const run = await hc.call('terminal.run', { argv: [SH, '-c', WORKER], name: 'smoke-w', cwd: process.env.HC_SANDBOX_ROOT, labels: { 'floor.smoke': '1' }, caller: 'floor:chat', size: { cols: 100, rows: 30 } })
   const A = run.address
   check(/^t\d+$/.test(A) && run.state === 'live', 'terminal.run: a live terminal', { address: A, state: run.state })
   await until(() => model.get(A) && toWorkerCard(model.get(A)).status === 'idle', 'the worker to report idle')
@@ -101,14 +101,14 @@ try {
   check(!('id' in rec) && !('finished' in rec), 'real Terminal record has no `id` and no `finished` object (C0 corrections 1 and 2)')
   check(typeof rec.turn === 'number' && rec.status?.state === 'idle' && rec.status?.app === 'ff-smoke' && rec.reported === true, 'record: turn, status {state, app}, reported', { turn: rec.turn, status: rec.status, reported: rec.reported })
 
-  await hc.call('terminal.send', { terminal: A, text: 'go', if: 'idle', caller: 'ff:chat' })
+  await hc.call('terminal.send', { terminal: A, text: 'go', if: 'idle', caller: 'floor:chat' })
   await until(() => toWorkerCard(model.get(A)).status === 'blocked', 'blocked')
   const blocked = toWorkerCard(model.get(A))
   check(blocked.blockedKind === 'permission' && blocked.msg === 'smoke: allow it?' && blocked.turn === 1 && blocked.harness === 'ff-smoke',
     'card while blocked: kind permission, msg decoded, turn 1, harness from the first report\'s app',
     { blockedKind: blocked.blockedKind, msg: blocked.msg, turn: blocked.turn, harness: blocked.harness ?? null })
 
-  await hc.call('terminal.send', { terminal: A, text: 'yes', force: true, caller: 'ff:chat' })
+  await hc.call('terminal.send', { terminal: A, text: 'yes', force: true, caller: 'floor:chat' })
   await until(() => toWorkerCard(model.get(A)).status === 'done', 'done')
   const done = toWorkerCard(model.get(A))
   check(done.turn === 2 && done.unseen === true && done.seenTurn === null, 'card at done: turn 2, unseen, no seen label', { turn: done.turn, unseen: done.unseen })

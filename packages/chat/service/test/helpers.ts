@@ -121,7 +121,7 @@ export function claudeHome(cwd = '/work/proj') {
     procRoot,
     cwd,
     path,
-    labels: (session = SID) => ({ 'ff.chat.harness': 'claude', 'ff.chat.session': session, 'ff.chat.config': configDir }),
+    labels: (session = SID) => ({ 'floor.chat.harness': 'claude', 'floor.chat.session': session, 'floor.chat.config': configDir }),
     /** Writes (or replaces) a transcript. */
     write(lines: string, session = SID): string {
       const p = path(session)

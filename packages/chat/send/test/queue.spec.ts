@@ -10,20 +10,20 @@ const W = 'cc2'
 const seen = (text: string, ts: number) => ({ kind: 'user-message' as const, textKey: textKey(text), ts })
 
 describe('the call', () => {
-  it('is one terminal.send with the terminal, the text, caller ff:chat, wait false, if idle and a 75 s timeout', () => {
+  it('is one terminal.send with the terminal, the text, caller floor:chat, wait false, if idle and a 75 s timeout', () => {
     const { q, hc } = harness()
     const p = q.enqueue(W, { text: 'hello', clientId: 'a' })
     expect(p.state).toBe('sending')
     expect(hc.calls).toHaveLength(1)
     expect(hc.send().method).toBe('terminal.send')
-    expect(hc.send().params).toEqual({ terminal: W, text: 'hello', caller: 'ff:chat', wait: false, if: 'idle' })
+    expect(hc.send().params).toEqual({ terminal: W, text: 'hello', caller: 'floor:chat', wait: false, if: 'idle' })
     expect(hc.send().opts).toEqual({ timeoutMs: SEND_TIMEOUT_MS })
   })
 
   it('has no if in mode steer, and never force', () => {
     const { q, hc } = harness()
     q.enqueue(W, { text: 'go left', clientId: 'a', mode: 'steer' })
-    expect(hc.send().params).toEqual({ terminal: W, text: 'go left', caller: 'ff:chat', wait: false })
+    expect(hc.send().params).toEqual({ terminal: W, text: 'go left', caller: 'floor:chat', wait: false })
     expect('force' in hc.send().params).toBe(false)
   })
 

@@ -92,7 +92,7 @@ describe('cards', () => {
 })
 
 describe('binding and following', () => {
-  it('binds lazily by the ff.chat labels on the first snapshot and shows the transcript', async () => {
+  it('binds lazily by the floor.chat labels on the first snapshot and shows the transcript', async () => {
     const { hc, home, service } = setup()
     home.write(turnLines('List the files.', 'Two files.'))
     hc.snapshot([term({ labels: home.labels() })])
@@ -215,7 +215,7 @@ describe('binding and following', () => {
 })
 
 describe('status, send and seen', () => {
-  it('sends with terminal.send (caller ff:chat, wait false, if idle) and marks the send delivered from the transcript', async () => {
+  it('sends with terminal.send (caller floor:chat, wait false, if idle) and marks the send delivered from the transcript', async () => {
     const { hc, home, service } = setup()
     home.write(turnLines('Earlier.', 'Yes.'))
     hc.snapshot([term({ labels: home.labels() })])
@@ -223,7 +223,7 @@ describe('status, send and seen', () => {
     await service.snapshot('w1')
     const receipt = await service.send('w1', { text: 'Reply with PONG.', clientId: 'c-pong' })
     expect(['sending', 'accepted']).toContain(receipt.state)
-    expect(hc.of('terminal.send')[0]?.params).toEqual({ terminal: 't1', text: 'Reply with PONG.', caller: 'ff:chat', wait: false, if: 'idle' })
+    expect(hc.of('terminal.send')[0]?.params).toEqual({ terminal: 't1', text: 'Reply with PONG.', caller: 'floor:chat', wait: false, if: 'idle' })
     await waitFor(() => r.events.some((e) => e.type === 'pending' && e.pending[0]?.state === 'accepted'))
     home.append(userLine('Reply with PONG.') + assistantLine('PONG') + turnEndLine())
     const delivered = await waitFor(() => r.events.find((e) => e.type === 'pending' && e.pending[0]?.state === 'delivered'))
@@ -399,7 +399,7 @@ describe('approvals', () => {
     await waitFor(() => service.info('w1')?.binding?.sessionId === SID2 || undefined)
     await waitFor(() => r.conversation().some((e) => e.type === 'conversation' && e.change.verb === 'replace' && texts(e.change.turns).includes('After clear.')))
     const label = hc.of('terminal.label').at(-1)
-    expect(label?.params).toMatchObject({ terminal: 't1', labels: { 'ff.chat.session': SID2, 'ff.chat.harness': 'claude' } })
+    expect(label?.params).toMatchObject({ terminal: 't1', labels: { 'floor.chat.session': SID2, 'floor.chat.harness': 'claude' } })
     expect(texts((await service.snapshot('w1')).conversation.turns)).toEqual(['After clear.', 'New.'])
   })
 
@@ -449,12 +449,12 @@ describe('prepareLaunch and bind', () => {
     expect(await service.prepareLaunch({ ...given, argStart: 5 })).toEqual({ argv: ['claude'], env: { A: '1' } })
   })
 
-  it('bind writes the ff.chat labels and the worker is bound to that ref when it shows up', async () => {
+  it('bind writes the floor.chat labels and the worker is bound to that ref when it shows up', async () => {
     const { hc, home, service } = setup()
     const out = await service.prepareLaunch({ argv: ['claude'], cwd: home.cwd, env: { CLAUDE_CONFIG_DIR: home.configDir }, worker: 'w1' })
     const ref = out.binding as TranscriptRef
     await service.bind('w1', ref)
-    expect(hc.of('terminal.label')[0]?.params).toEqual({ terminal: 'w1', labels: { 'ff.chat.harness': 'claude', 'ff.chat.session': ref.sessionId, 'ff.chat.config': home.configDir } })
+    expect(hc.of('terminal.label')[0]?.params).toEqual({ terminal: 'w1', labels: { 'floor.chat.harness': 'claude', 'floor.chat.session': ref.sessionId, 'floor.chat.config': home.configDir } })
     home.write(turnLines('Launched.', 'Bound.'), ref.sessionId)
     hc.snapshot([term()])
     const snap = await service.snapshot('w1')

@@ -73,7 +73,7 @@ it('sends chat text through the guarded terminal path when a custom dsh agent ha
   const { q, hc, harnesses } = harness()
   harnesses.set(W, 'dsh')
   q.enqueue(W, { text: 'hello dsh', clientId: 'a' })
-  expect(hc.send().params).toEqual({ terminal: W, text: 'hello dsh', caller: 'ff:chat', wait: false, if: 'idle' })
+  expect(hc.send().params).toEqual({ terminal: W, text: 'hello dsh', caller: 'floor:chat', wait: false, if: 'idle' })
   hc.send().resolve({ turn: 1 })
   await flush()
   expect(q.receipt('a')?.state).toBe('accepted')

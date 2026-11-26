@@ -11,7 +11,7 @@ it('sends /plan where herdr reports no session for the pane, as herdr-core does'
   harnesses.set(W, 'codex')
   q.enqueue(W, { text: '/plan', clientId: 'a' })
   expect(hc.calls.map((c) => c.method)).toEqual(['terminal.send'])
-  expect(hc.send().params).toMatchObject({ terminal: W, text: '/plan', caller: 'ff:chat' })
+  expect(hc.send().params).toMatchObject({ terminal: W, text: '/plan', caller: 'floor:chat' })
   hc.send().resolve({ turn: 1 })
   await flush()
   expect(q.receipt('a')?.state).toBe('accepted')

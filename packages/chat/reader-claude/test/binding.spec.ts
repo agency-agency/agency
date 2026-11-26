@@ -93,14 +93,14 @@ describe('session file', () => {
 describe('locate', () => {
   it('takes the floor\'s labels first, even before the file exists', async () => {
     const cfg = join(root, 'cfg')
-    const ref = await locateClaude({ worker: 'w1', id: 't1', cwd: '/w/x', labels: { 'ff.chat.session': SESSION, 'ff.chat.config': cfg } }, { home: root, procRoot: join(root, 'proc') })
+    const ref = await locateClaude({ worker: 'w1', id: 't1', cwd: '/w/x', labels: { 'floor.chat.session': SESSION, 'floor.chat.config': cfg } }, { home: root, procRoot: join(root, 'proc') })
     expect(ref).toEqual({ harness: 'claude', path: transcriptPath(cfg, '/w/x', SESSION), sessionId: SESSION, configDir: cfg, cwd: '/w/x' })
   })
 
   it('finds a labelled session in another project dir when the cwd moved', async () => {
     const cfg = join(root, 'cfg')
     const path = transcript(cfg, '/w/started-here', SESSION)
-    const ref = await locateClaude({ worker: 'w1', id: 't1', cwd: '/w/now-here', labels: { 'ff.chat.session': SESSION, 'ff.chat.config': cfg } }, { home: root })
+    const ref = await locateClaude({ worker: 'w1', id: 't1', cwd: '/w/now-here', labels: { 'floor.chat.session': SESSION, 'floor.chat.config': cfg } }, { home: root })
     expect(ref?.path).toBe(path)
   })
 

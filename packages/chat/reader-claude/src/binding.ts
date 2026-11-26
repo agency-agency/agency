@@ -6,12 +6,8 @@ import { constants } from 'node:fs'
 import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
 import type { TranscriptRef, WorkerProbe } from '@factory-floor/chat-model/reader'
-
-/** Labels the floor writes when it binds a worker to its transcript (plan P3 §3.1). */
-export const LABEL_SESSION = 'ff.chat.session'
-export const LABEL_CONFIG = 'ff.chat.config'
-export const LABEL_HARNESS = 'ff.chat.harness'
 
 const MAX_PROJECT_NAME = 200
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -133,8 +129,8 @@ export async function findTranscript(configDir: string, sessionId: string, cwds:
 export interface LocateOptions { env?: NodeJS.ProcessEnv; home?: string; procRoot?: string }
 
 /**
- * Where a worker's Claude transcript is. First the binding labels the floor wrote at launch (ff.chat.session and
- * ff.chat.config); then the session file of the foreground pid, with the config dir from that process's own
+ * Where a worker's Claude transcript is. First the binding labels the floor wrote at launch (floor.chat.session and
+ * floor.chat.config); then the session file of the foreground pid, with the config dir from that process's own
  * CLAUDE_CONFIG_DIR, else ~/.claude. A labelled session whose file does not exist yet still answers its expected
  * path: Claude creates it at the first prompt. Read-only.
  */
@@ -142,9 +138,9 @@ export async function locateClaude(probe: WorkerProbe, opts: LocateOptions = {})
   const home = opts.home ?? homedir()
   const procRoot = opts.procRoot ?? '/proc'
   const labels = probe.labels ?? {}
-  const labelled = labels[LABEL_SESSION]
+  const labelled = labels[CHAT_LABELS.session]
   if (isSessionId(labelled)) {
-    const configDir = labels[LABEL_CONFIG] || defaultConfigDir(opts.env ?? {}, home)
+    const configDir = labels[CHAT_LABELS.config] || defaultConfigDir(opts.env ?? {}, home)
     const found = await findTranscript(configDir, labelled, [probe.cwd])
     const path = found ?? (probe.cwd ? transcriptPath(configDir, probe.cwd, labelled) : undefined)
     if (path) return { harness: 'claude', path, sessionId: labelled, configDir, ...(probe.cwd ? { cwd: probe.cwd } : {}) }

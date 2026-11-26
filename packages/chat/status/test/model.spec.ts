@@ -152,11 +152,11 @@ describe('StatusModel: the plan rules', () => {
   })
 
   it('a label filter: a terminal that stops matching leaves, one that starts matching arrives with its record', () => {
-    const model = new StatusModel({ labels: { 'ff.floor': '1' } })
-    model.seed([term('t1', { labels: { 'ff.floor': '1' } }), term('t9', { labels: {} })], 0)
+    const model = new StatusModel({ labels: { 'floor.id': '1' } })
+    model.seed([term('t1', { labels: { 'floor.id': '1' } }), term('t9', { labels: {} })], 0)
     expect(model.workers().map((state) => state.address)).toEqual(['t1'])
-    expect(model.apply(ev('labels', 't1', { labels: { 'ff.floor': '2' } }))).toEqual([{ type: 'removed', terminal: 't1', worker: 't1' }])
-    expect(model.apply(ev('labels', 't5', { labels: { 'ff.floor': '1' }, record: term('t5', { labels: { 'ff.floor': '1' } }) }))).toEqual([{ type: 'created', terminal: 't5', worker: 't5' }])
+    expect(model.apply(ev('labels', 't1', { labels: { 'floor.id': '2' } }))).toEqual([{ type: 'removed', terminal: 't1', worker: 't1' }])
+    expect(model.apply(ev('labels', 't5', { labels: { 'floor.id': '1' }, record: term('t5', { labels: { 'floor.id': '1' } }) }))).toEqual([{ type: 'created', terminal: 't5', worker: 't5' }])
   })
 
   it('find: an address, else the live terminal of that name, else the newest finished one', () => {
@@ -174,7 +174,7 @@ describe('StatusModel: the plan rules', () => {
     model.seed([], 0)
     const fw = (state: string, more = {}) => st(state, { app: 'fake-worker', ...more })
     const run = [
-      { type: 'created', terminal: 't1', seq: 1, data: term('t1', { name: 'w1', labels: { 'ff.floor': '1' } }) },
+      { type: 'created', terminal: 't1', seq: 1, data: term('t1', { name: 'w1', labels: { 'floor.id': '1' } }) },
       { type: 'status', terminal: 't1', seq: 2, data: { status: fw('idle'), records: {}, reported: true } },
       { type: 'foreground', terminal: 't1', seq: 3, data: { pid: 27, name: 'sh', argv: ['sh', 'worker'], cwd: '/r' } },
       { type: 'status', terminal: 't1', seq: 4, data: { status: fw('working', { title: 'task-1' }), records: {}, reported: true } },

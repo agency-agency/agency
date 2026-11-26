@@ -7,6 +7,7 @@ export * from './decoder-base.ts'
 export * from './reader.ts'
 export * from './hc-port.ts'
 export * from './api.ts'
+export * from './labels.ts'
 // C1: the journal-to-card projection, the incremental projector, paging, hc notes and tool summaries.
 export * from './limits.ts'
 export * from './ask-questions.ts'

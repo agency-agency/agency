@@ -32,7 +32,7 @@ Options:
 | `readers` | `[]` | The harness readers, tried in order (`defaultReaders` is `[claude, codex, dsh]`). |
 | `approvals` | none | A port (`decorateLaunch`, `cards`, `answer`, `release`, `forget`, `stop`), or a factory given the service's hooks. |
 | `stateDir` | `''` | The service's own folder. `chatApprovals()` puts the hub in `<stateDir>/approvals`. |
-| `caller` | `'ff:chat'` | hc's ledger name for sends. |
+| `caller` | `'floor:chat'` | hc's ledger name for sends. |
 | `files` | `[]` | Workers served from a transcript file alone: read-only, with sends refused (chat-dev `--file`). |
 | `follow` | `pollMs` 500, `watch` true, `windowBytes` 16 MiB, `lingerMs` 30000, `relocateMs` 2000 | Follower tuning. The specs turn the watch off and poll fast. |
 | `alerts`, `onAlert` | Ovis timing | AlertScheduler options. Every alert also goes to the worker's pages as an `alert` event. |
@@ -53,10 +53,10 @@ The model's changes feed:
 
 **Binding.** A worker is bound lazily, on its first snapshot or follow. The service tries these in order:
 1. the launch's own ref (`prepareLaunch` or `bind`);
-2. the reader named by the `ff.chat.harness` label;
+2. the reader named by the `floor.chat.harness` label;
 3. the first reader whose `detect` takes the terminal (the 7501 `app`, or the foreground or launch argv).
 
-Then it calls that reader's `locate(probe)`, which reads the `ff.chat.session` and `ff.chat.config` labels first,
+Then it calls that reader's `locate(probe)`, which reads the `floor.chat.session` and `floor.chat.config` labels first,
 then the foreground pid. The probe's pid is hc's foreground pid. A worker with no transcript still has a card
 (`bound: false`) and can be sent to. While a page follows it, locate is retried every `relocateMs` and on its status
 changes.
@@ -106,8 +106,8 @@ the last change folded into its page. The page is cut and the rev read in one st
 - it returns `{argv, env, binding}`.
 
 For a wrapper (`node fake-claude.mjs …`), pass `harness: 'claude'`, `argStart: 2` and `version`. The reader then sees
-`claude` in the agent's place. `bind(worker, ref)` records the ref and writes `ff.chat.harness`, `ff.chat.session` and
-`ff.chat.config` through `terminal.label`. Neither call ever throws into the caller: on failure the input comes back
+`claude` in the agent's place. `bind(worker, ref)` records the ref and writes `floor.chat.harness`, `floor.chat.session` and
+`floor.chat.config` through `terminal.label`. Neither call ever throws into the caller: on failure the input comes back
 and the failure is logged.
 
 ## chat-dev
@@ -128,9 +128,9 @@ node --experimental-transform-types packages/chat/service/bin/chat-dev.mjs --soc
 
 ## Labels
 
-The service writes `ff.chat.*`, because the readers as landed read that namespace. Orchestrator resolution 16 renames
-it to `floor.chat.*`. That rename belongs to the reconciliation WP (X1), which must move `src/labels.ts` and the
-readers' constants together.
+`bind` writes chat-model's `CHAT_LABELS` (`floor.chat.harness`, `floor.chat.session`, `floor.chat.config`), the
+namespace every reader's `locate` reads first (orchestrator resolution 16). The read bit is the shared `herdr.seen`.
+Sends carry `caller: 'floor:chat'` (`CHAT_CALLER`). This package re-exports `CHAT_LABELS` and `SEEN_LABEL`.
 
 ## Specs
 

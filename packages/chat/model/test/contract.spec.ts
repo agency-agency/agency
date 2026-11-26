@@ -3,7 +3,7 @@
 // survives a JSON round trip. Synthetic text only.
 import { describe, expect, it } from 'vitest'
 import {
-  CHAT_CALLER, CHAT_MESSAGE_MAX, JOURNAL_FORMAT, JournalWindow, LineDecoder, MAX_TURNS, PAGE_OPTIONS, PAGE_PROMPTS,
+  CHAT_CALLER, CHAT_LABELS, CHAT_MESSAGE_MAX, JOURNAL_FORMAT, JournalWindow, LineDecoder, MAX_TURNS, PAGE_OPTIONS, PAGE_PROMPTS,
   SEEN_LABEL, TOOL_OUTPUT_CHARS, TRANSCRIPT_WINDOW_BYTES, emptyStats, paginate, textKey,
 } from '../src/index.ts'
 import type {
@@ -65,7 +65,7 @@ const toyReader: HarnessReader<ToyState> = {
     return { plan: { ...plan, argv: [...plan.argv, '--session-id', sessionId] }, ref }
   },
   locate: async (p: WorkerProbe) => {
-    const id = p.labels?.['ff.chat.session']
+    const id = p.labels?.[CHAT_LABELS.session]
     return id === undefined ? undefined : { harness: 'toy', path: `/fixtures/${id}.jsonl`, sessionId: id }
   },
   createDecoder: (checkpoint?: ToyState) => (checkpoint ? new ToyDecoder(checkpoint) : ToyDecoder.fresh('toy:s1')),
@@ -77,7 +77,7 @@ describe('HarnessReader', () => {
     expect(toyReader.detect({ worker: 'w1', id: 't7', argv: ['fish'] })).toBe(false)
     const out = toyReader.decorateLaunch!({ argv: ['toy-agent'], env: {}, cwd: '/w' }, { worker: 'w1' })
     expect(out.plan.argv).toEqual(['toy-agent', '--session-id', out.ref!.sessionId])
-    expect(await toyReader.locate({ worker: 'w1', id: 't7', labels: { 'ff.chat.session': 's1' } }))
+    expect(await toyReader.locate({ worker: 'w1', id: 't7', labels: { 'floor.chat.session': 's1' } }))
       .toEqual({ harness: 'toy', path: '/fixtures/s1.jsonl', sessionId: 's1' })
     expect(await toyReader.locate({ worker: 'w1', id: 't7' })).toBeUndefined()
   })
@@ -138,7 +138,7 @@ describe('HcLike', () => {
     // The fields terminal.list returns in herdr-core v0.1.22 (schema `required` plus what chat reads).
     const t7: HcTerminalLike = {
       address: 't7', name: 'cc2', argv: ['claude'], cwd: '/w', state: 'live', created_ms: 1, screen: 'exact',
-      cols: 120, rows: 40, pid: 4242, title: 'claude', turn: 3, labels: { 'ff.floor': 'main', [SEEN_LABEL]: '2' },
+      cols: 120, rows: 40, pid: 4242, title: 'claude', turn: 3, labels: { 'floor.id': 'main', [SEEN_LABEL]: '2' },
       status: { state: 'blocked', kind: 'permission', msg: 'Bash', progress: null, app: 'claude-code' },
       status_ms: 5, reported: true, records: {}, foreground: { pid: 4242, name: 'claude', argv: ['claude'], cwd: '/w' },
       reason: null, exit_code: null, signal: null, finished_ms: null, parent: null, template: null, keep: false,
@@ -265,7 +265,9 @@ describe('ChatApi', () => {
     expect({ CHAT_MESSAGE_MAX, TOOL_OUTPUT_CHARS, TRANSCRIPT_WINDOW_BYTES, PAGE_PROMPTS, MAX_TURNS, SEEN_LABEL, CHAT_CALLER })
       .toEqual({
         CHAT_MESSAGE_MAX: 20_000, TOOL_OUTPUT_CHARS: 4_000, TRANSCRIPT_WINDOW_BYTES: 16_777_216, PAGE_PROMPTS: 50,
-        MAX_TURNS: 100, SEEN_LABEL: 'herdr.seen', CHAT_CALLER: 'ff:chat',
+        MAX_TURNS: 100, SEEN_LABEL: 'herdr.seen', CHAT_CALLER: 'floor:chat',
       })
+    // orchestrator resolution 16: chat's labels sit in the floor's namespace; the read bit stays Herdr's
+    expect(CHAT_LABELS).toEqual({ harness: 'floor.chat.harness', session: 'floor.chat.session', config: 'floor.chat.config' })
   })
 })

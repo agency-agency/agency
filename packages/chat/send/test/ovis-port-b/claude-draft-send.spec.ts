@@ -13,6 +13,6 @@ it('Send it clears the still-present named draft once then prompts once: factory
   hc.send().resolve({ turn: 1 })
   await flush()
   expect(hc.calls.map((c) => c.method)).toEqual(['terminal.send'])
-  expect(hc.send().params).toEqual({ terminal: W, text: 'named draft', caller: 'ff:chat', wait: false, if: 'idle' })
+  expect(hc.send().params).toEqual({ terminal: W, text: 'named draft', caller: 'floor:chat', wait: false, if: 'idle' })
   expect(q.receipt('a')?.state).toBe('accepted')
 })

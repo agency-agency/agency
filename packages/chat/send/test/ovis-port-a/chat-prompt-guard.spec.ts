@@ -12,7 +12,7 @@ it("sends a chat message to the pane's agent with a guard asked right before her
   harnesses.set(W, 'pi')
   q.enqueue(W, { text: 'hello', clientId: 'a' })
   expect(hc.sends()).toHaveLength(1)
-  expect(hc.send().params).toEqual({ terminal: W, text: 'hello', caller: 'ff:chat', wait: false, if: 'idle' })
+  expect(hc.send().params).toEqual({ terminal: W, text: 'hello', caller: 'floor:chat', wait: false, if: 'idle' })
   expect('force' in hc.send().params).toBe(false)
 })
 
