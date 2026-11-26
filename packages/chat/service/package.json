@@ -1,0 +1,34 @@
+{
+  "name": "@factory-floor/chat",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ChatService: the chat API over hc, the harness readers, a transcript follower, the status model, the send queue and the approval hub; plus the chat-dev server.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./approvals": "./src/approvals.ts",
+    "./follower": "./src/follower.ts"
+  },
+  "bin": { "chat-dev": "./bin/chat-dev.mjs" },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-approvals": "workspace:*",
+    "@factory-floor/chat-line-hc": "workspace:*",
+    "@factory-floor/chat-model": "workspace:*",
+    "@factory-floor/chat-reader-claude": "workspace:*",
+    "@factory-floor/chat-reader-codex": "workspace:*",
+    "@factory-floor/chat-reader-dsh": "workspace:*",
+    "@factory-floor/chat-send": "workspace:*",
+    "@factory-floor/chat-status": "workspace:*",
+    "@factory-floor/chat-web": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
