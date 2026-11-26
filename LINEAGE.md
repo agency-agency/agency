@@ -288,11 +288,13 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-source.spec.tsx` | pending | F16, Z15: the panel |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-trigger.spec.tsx` | pending | F16, Z15: the panel |
 | `packages/floor/test/lifted/passes.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/passes.spec.ts` | near-verbatim | no `configured` gate; a `direct` Trigger (Z8) |
-| `packages/floor/test/lifted/policy.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/policy.spec.ts` | pending | Z7 |
+| `packages/floor/test/lifted/policy.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/policy.spec.ts` | port | the Policy's generic cases over the chat and tracker test kinds; 7 migration and kind-specific cases dropped, listed in the file (Z7) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/prompt-config.spec.ts` | dropped | its cases run through the DSH Runtime; Z8 ports `prompts.spec.ts` |
 | `packages/floor/test/lifted/prompts.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/prompts.spec.ts` | near-verbatim | no setup wait, no bundled Source skills; `AGENCY_*` variables; a Store with the floor settings (Z8) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/queue.spec.ts` | dropped | the DSH Session queue |
-| `packages/floor/test/lifted/registry.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/registry.spec.ts` | pending | Z7 |
+| `packages/floor/test/lifted/registry.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/registry.spec.ts` | port | every case over the chat and tracker test kinds; image, Feishu-label and lark-cli assertions dropped, listed in the file (Z7) |
+| `packages/floor/test/lifted/chat-kind.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/feishu.ts` | port | a network-free chat-shaped test kind: scope, reply check, admission rows, search terms, reply parent and Policy part only (Z7) |
+| `packages/floor/test/lifted/tracker-kind.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github.ts` | port | a network-free tracker-shaped test kind: config defaults, receiving scopes, admission rows, search and Policy part only (Z7) |
 | `packages/floor/test/lifted/retry-health.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/retry-health.spec.ts` | near-verbatim | a model message as a plain `RetryHealthEvent` literal, no DSH llm or session packages (Z8) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/role-models.spec.ts` | dropped | no role models |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime-concurrency.spec.ts` | dropped | dsh worker Sessions, their background jobs and subagents; the hc executor's specs (F9) cover launch slots and the floor's own concurrency (F8) |
