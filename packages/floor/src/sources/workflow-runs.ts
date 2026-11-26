@@ -272,8 +272,9 @@ export class WorkflowRuns implements WorkflowToolRuns {
       ...run.maxAgents !== undefined && { maxAgents: run.maxAgents },
     }).catch((error: unknown) => ({ status: 'failed' as const, result: null, error: String(error) }))
       .then(result => {
+        // A run parked by a stop or an abort is no longer driven here; an abort has already let its entry go.
+        if (this.driving.get(run.id) === own) this.driving.delete(run.id)
         if (signal.aborted) return
-        this.driving.delete(run.id)
         this.finish(run.id, result)
         this.reportHealth()
       })
