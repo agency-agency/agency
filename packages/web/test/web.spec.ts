@@ -280,7 +280,7 @@ describe('web plugin', () => {
     expect(at('estate')).toBeLessThan(at('events'))
     // The estate: CONWIP's 4 minus the one running worker is the stand-in recipe's idle capacity; no intent Source, its default directory.
     expect(body).toContain('Floor: 1/4 in process, 3 idle.')
-    expect(body).toContain('Estate <span class="count">3 idle · 0 open intents</span>')
+    expect(body).toContain('Estate <span class="count">3 idle · 0 open Intents</span>')
     expect(body).toContain(`Intents in <code>${join(floor!.directory, 'home', '.agency', 'intent')}</code> (the intent Source is off: read for this view only)`)
     expect((await send(port, '/', { method: 'HEAD' })).body).toBe('')
   })
@@ -315,6 +315,7 @@ describe('web plugin', () => {
     const section = body.slice(body.indexOf('id="estate"'), body.indexOf('id="events"'))
     expect(section).toContain('<code>stand-in</code>')
     expect(section).toContain('the intent Source reads it')
+    expect(section).toContain('3 idle · 3 open Intents')
     expect(section).toContain('3 with no live Ticket, 0 worked on, 1 skipped')
     // estateIntents 2: the two oldest are listed, the third counted; the title is text, never markup.
     expect(section).toContain('<code title="' + join(dir, 'oldest.md') + '">oldest</code>')

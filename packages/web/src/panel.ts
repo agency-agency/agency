@@ -192,7 +192,7 @@ function estateSection(model: PanelModel) {
   const rows = listed.map(row => html`<tr><td><code title="${row.path}">${row.slug}</code></td><td>${intentState(row, model.now)}</td>
     <td>${when(row.modified, model.now)}</td><td>${row.title ?? html`<span class="dim">—</span>`}</td></tr>`)
   const source = intents.source === 'on' ? 'the intent Source reads it' : 'the intent Source is off: read for this view only'
-  return html`<section id="estate"><h2>Estate <span class="count">${idle} · ${intents.open.length} open intents</span></h2>
+  return html`<section id="estate"><h2>Estate <span class="count">${idle} · ${intents.open.length} open ${intents.open.length === 1 ? 'Intent' : 'Intents'}</span></h2>
     <p>${estate.paused ? html`<span class="chip warn">paused: idle capacity waits for resume</span> ` : ''}Floor: ${capacity}.</p>
     ${recipes.length ? html`<table><thead><tr><th>recipe</th><th>harness</th><th>cap</th><th>running</th><th>idle</th><th>limit</th><th>use when</th></tr></thead><tbody>${recipes}</tbody></table>`
       : html`<p class="empty">No recipe is configured.</p>`}
