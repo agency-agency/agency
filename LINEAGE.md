@@ -268,7 +268,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/panel-server.ts` | pending | F16, Z15 |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/panel.tsx` | pending | F16, Z15 |
 | `packages/floor/test/sources/fixtures/scheduled-occurrence-v1.json` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/scheduled-occurrence-v1.json` | verbatim | the two v1 occurrence records (F10) |
-| `packages/floor/test/sources/workflow-host.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/workflow.ts` | port | the workflow half, on `test/fixture.ts`; no seeded settings, the run admits its nodes (F10) |
+| `packages/floor/test/sources/workflow-host.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/workflow.ts` | port | the workflow half, on `test/fixture.ts`; no seeded settings, the run admits its nodes (F10); a person's hold, requeue, a waiting admission, `neverStopped` (Z12) |
 | `packages/floor/test/sources/workflow-source.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-zero-dispatch.spec.ts` | port | the Source-level zero-dispatch case, beside F10's run-node, resume, abort and tool cases (F10) |
 | `packages/floor/test/fixture.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/workflow.ts` | port | renamed: any Source, no seeded settings, the test as the brain, a stand-in executor with N slots, restart on the same Store (F5) |
 | `packages/floor/test/lifted/followups.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/followups.spec.ts` | port | over the composition (`testFloor`) and the chat test kind, the test as the brain; the model-turn case dropped, listed in the file (Z7) |
@@ -306,7 +306,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime-concurrency.spec.ts` | dropped | dsh worker Sessions, their background jobs and subagents; the hc executor's specs (F9) cover launch slots and the floor's own concurrency (F8) |
 | `packages/floor/test/composition.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime.spec.ts` | port | the runtime cases that hold without dsh Sessions, on the F5 fixture and a stand-in executor (F8) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/scheduled-e2e.spec.ts` | dropped | DSH runtime end to end; the floor's e2e is F17's |
-| `packages/floor/test/sources/scheduled-source.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/scheduled-source.spec.ts` | pending | Z13 |
+| `packages/floor/test/sources/scheduled-source.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/scheduled-source.spec.ts` | port | all 46 cases on the floor's parts: `Machine`, `recipe` (its alias `pair`), `AGENCY_SCHEDULED_*`, the 006 rule from `docs/upstream`; one case keeps only its sourceOff half, as there is no setup gate (Z13 by Z12) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/service-script.spec.ts` | dropped | the service script |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/settings.spec.ts` | dropped | its cases run through the DSH Runtime and Sessions; F8 specs settings through the composition |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/sources.spec.ts` | dropped | Feishu and GitHub Source cases |
@@ -314,14 +314,14 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/timeline.spec.ts` | pending | F16, Z15: the panel |
 | `packages/floor/test/tools.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/tools.spec.ts` | port | the tool sets by caller identity on the F5 fixture: own-Ticket binding, the blocked refusal, a replaced Assignment, the reserved rule, routing (F13) |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/views.spec.ts` | pending | F16: the views through the floor API |
-| `packages/floor/test/sources/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-agent-budget.native.mjs` | pending | Z12: the native helper of workflow-agent-budget |
-| `packages/floor/test/sources/workflow-agent-budget.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-agent-budget.spec.ts` | pending | Z12, on `test/fixture.ts` |
+| — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-agent-budget.native.mjs` | dropped | native DSH against a fake model server; the floor's end to end is F20's (Z12) |
+| `packages/floor/test/sources/workflow-agent-budget.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-agent-budget.spec.ts` | port | all 4 cases on `workflow-host.ts`, the run admits its nodes; the interpreter case on `runWorkflow` and `MockBackend` (Z12) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-dshd-e2e.spec.ts` | dropped | dshd end to end; the floor's e2e is F17's |
-| `packages/floor/test/sources/workflow-journal.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-journal.spec.ts` | pending | Z12, on `test/fixture.ts` |
-| `packages/floor/test/sources/workflow-run.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-run.spec.ts` | pending | Z12, on `test/fixture.ts` |
-| `packages/floor/test/sources/workflow-start.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-start.spec.ts` | pending | Z12, on `test/fixture.ts` |
-| `packages/floor/test/sources/workflow-terminal-failure.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-terminal-failure.spec.ts` | pending | Z12, on `test/fixture.ts` |
-| `packages/floor/test/sources/workflow-window.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-window.spec.ts` | pending | Z12, on `test/fixture.ts` |
+| `packages/floor/test/sources/workflow-journal.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-journal.spec.ts` | near-verbatim | imports re-pointed, the floor's Store file (Z12) |
+| `packages/floor/test/sources/workflow-run.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-run.spec.ts` | port | all 23 cases on `workflow-host.ts` with no seeded settings: the run admits each node, a held node is a person's hold before the admission ran (Z12) |
+| `packages/floor/test/sources/workflow-start.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-start.spec.ts` | port | all 21 cases: `recipe` for `pair`, the setup-gate halves are the floor's `ready`, the plugin entry on a 4.1 `Context` with a stand-in `orchestrator` (Z12) |
+| `packages/floor/test/sources/workflow-terminal-failure.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-terminal-failure.spec.ts` | near-verbatim | the relay is the brain inbox's `relay` effect through `RunsHooks.relayFailure` (Z12) |
+| `packages/floor/test/sources/workflow-window.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/workflow-window.spec.ts` | port | 5 of 7 cases: a person's hold and a waiting `node-admit` effect stand for the brain's hold and silence; W2b and W2e dropped, a node's Eval is never delivered so it never times out (Z12) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tools/package-workflow-runtime.mjs` | dropped | DSH packaging |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tsconfig.json` | dropped | workspace files are F0's |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tsdown.config.ts` | dropped | no bundling |
