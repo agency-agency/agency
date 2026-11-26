@@ -1,0 +1,71 @@
+[
+  {
+    "role": "user",
+    "ts": "2026-11-26T02:00:01.000Z",
+    "parts": [
+      {
+        "kind": "text",
+        "text": "Run the full suite."
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "ts": "2026-11-26T02:00:02.000Z",
+    "parts": [
+      {
+        "kind": "tool",
+        "name": "Bash",
+        "summary": "npm run test:all",
+        "input": "{\n  \"command\": \"npm run test:all\"\n}",
+        "output": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+        "call_id": "call-1",
+        "state": "error",
+        "error": true
+      }
+    ],
+    "end_ts": "2026-11-26T02:00:05.000Z"
+  },
+  {
+    "role": "user",
+    "ts": "2026-11-26T02:00:05.000Z",
+    "parts": [
+      {
+        "kind": "notice",
+        "text": "Stopped",
+        "source": "stopped"
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "ts": "2026-11-26T02:00:08.000Z",
+    "parts": [
+      {
+        "kind": "text",
+        "text": "Just the unit tests."
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "ts": "2026-11-26T02:00:09.000Z",
+    "parts": [
+      {
+        "kind": "tool",
+        "name": "Bash",
+        "summary": "npm run test:unit",
+        "input": "{\n  \"command\": \"npm run test:unit\"\n}",
+        "output": "12 passing",
+        "call_id": "call-2",
+        "state": "ok"
+      },
+      {
+        "kind": "text",
+        "text": "All 12 unit tests pass.",
+        "phase": "final_answer"
+      }
+    ],
+    "end_ts": "2026-11-26T02:00:12.000Z"
+  }
+]
