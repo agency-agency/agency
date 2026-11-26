@@ -1,0 +1,29 @@
+{
+  "name": "@factory-floor/chat-invariants",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The reader invariants: any chunking, a JSON checkpoint at any line and a second run all give one journal, over every reader's fixtures.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@factory-floor/chat-model": "workspace:*"
+  },
+  "devDependencies": {
+    "@factory-floor/chat-reader-claude": "workspace:*",
+    "@factory-floor/chat-reader-codex": "workspace:*",
+    "@factory-floor/chat-reader-dsh": "workspace:*",
+    "@factory-floor/chat-reader-grok": "workspace:*",
+    "@factory-floor/chat-reader-opencode": "workspace:*",
+    "@factory-floor/chat-reader-pi": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
