@@ -59,13 +59,19 @@ time can miss it, and a steer's Enter then answers the dialog's default (Yes) (w
   when the screen shows a dialog, or when the status moved to `blocked` (`finished` for `closed`) meanwhile. That is
   the receipt hc's own `blocked` refusal gives, so the page keeps the text and the item never reads `accepted`; what was
   queued behind it is held `after-refused`;
-- the item is `sending` and in flight while it is looked at: nothing behind it goes first and `cancel` cannot take it.
+- the item is `sending` and in flight while it is looked at: nothing behind it goes first and `cancel` cannot take it;
+- a throw inside the look (the detector, or a status, clock or terminal callback) is logged and never escapes: nobody
+  awaits the look, and an unhandled rejection is fatal to the floor (`packages/boot/src/fail-loud.ts`). An item not yet
+  sent goes on as after a failed read, sent without the look; one whose send step threw before hc was called is
+  refused `queue_error`, nothing typed, and what was queued behind it is held `after-refused`.
 
 Known gaps: it narrows the race, it does not close it. A dialog drawn between the read and hc's typing is still
 answered. A read that fails or runs over lets the send go (hc's own check still holds). `claudeScreenDialog` knows the
-`Do you want …?` question over numbered choices, a picker's `❯ 1.` cursor with its `Enter to select`/`Esc to cancel`
-hint, and fake-claude's `(y/n)` line; its shapes were not measured against a real Claude 2.1.33x dialog screen, and a
-wording it does not know is not seen. Every guarded send costs one screen read, and a steer right after `working`
+`Do you want …?` question with the cursor on a choice under it (`❯ 1. Yes`), a picker's `❯ 1.` cursor with its
+`Enter to select`/`Esc to cancel` hint, and fake-claude's `(y/n)` line. A question over a numbered list with no cursor
+is an answer's, not a dialog (an answer that ends "Do you want me to…?" over `1. …`, with the box in bash mode or not
+drawn). It was checked against one real 2.1.331 Bash permission dialog and one idle screen
+(`test/fixtures/real-*-2.1.331.txt`); a dialog that draws no cursor, or a wording it does not know, is not seen. Every guarded send costs one screen read, and a steer right after `working`
 waits up to 700 ms. Specs: `test/screen-guard.spec.ts` (fake screens; the real detector).
 
 ## Wiring it (for C7)
