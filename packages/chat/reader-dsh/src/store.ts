@@ -72,6 +72,10 @@ export async function authorizeDshTranscript(path: string, sessions: string): Pr
 }
 
 const NODE = /(?:^|\/)node$/
+/** The Nix dsh package runs node under the name dsh (`dsh --expose-internals …/@deepseek-ai/dsh/lib/bin.js …`, measured on
+ * 0.2.2-rc.5): that process is a launcher only when the package entry follows node's own flags. */
+const RENAMED_NODE = /(?:^|\/)dsh$/
+const DSH_ENTRY = /\/@deepseek-ai\/dsh\/lib\/bin\.js$/
 /** The npm bin link (`…/bin/dsh`) or the package entry it points at (`…/@deepseek-ai/dsh/lib/bin.js`); a file merely named dsh is not one. */
 const DSH_LAUNCHER = /\/bin\/dsh$|\/@deepseek-ai\/dsh\/lib\/bin\.js$/
 /** dsh-tui's host process, which `dsh-tui` starts behind its two launcher shims and which holds the session lock. */
@@ -84,17 +88,24 @@ const NOT_A_SESSION = new Set(['--dump-config', '--dump-default-config', '--dump
 /**
  * The dsh launcher booting a chat profile: `node <…/bin/dsh | …/@deepseek-ai/dsh/lib/bin.js>`, then `--profile <name>`,
  * `--profile=<name>` or the profile name; or dsh-tui's host process
- * (`node …/@deepseek-harness-tui/dsh-tui/lib/…/host-entry.js`). Another program that only
- * mentions dsh, plugin management, a config dump and the web/SDK/ACP service profiles do not match.
+ * (`node …/@deepseek-harness-tui/dsh-tui/lib/…/host-entry.js`); or the Nix package's node, named dsh, on the package
+ * entry (`dsh --expose-internals …/@deepseek-ai/dsh/lib/bin.js --profile headless …`). Node's own flags before the script
+ * are skipped. Another program that only mentions dsh, plugin management, a config dump and the web/SDK/ACP service
+ * profiles do not match.
  */
 export function isDshProcess(argv: readonly unknown[]): boolean {
   if (!argv.every((word) => typeof word === 'string')) return false
   const words = argv as readonly string[]
   // the npm launcher is a node script: the kernel reports node in front of it, never the script alone
-  if (!NODE.test(words[0] ?? '')) return false
-  if (DSH_TUI_HOST.test(words[1] ?? '')) return true
-  if (!DSH_LAUNCHER.test(words[1] ?? '')) return false
-  const rest = words.slice(2)
+  const node = NODE.test(words[0] ?? '')
+  if (!node && !RENAMED_NODE.test(words[0] ?? '')) return false
+  // node's own flags (--expose-internals) come before the script
+  let at = 1
+  while (words[at]?.startsWith('-')) at++
+  const script = words[at] ?? ''
+  if (node && DSH_TUI_HOST.test(script)) return true
+  if (!(node ? DSH_LAUNCHER : DSH_ENTRY).test(script)) return false
+  const rest = words.slice(at + 1)
   if (rest.some((word) => NOT_A_SESSION.has(word))) return false
   const profile = rest[0] === '--profile' ? rest[1] : rest[0]?.startsWith('--profile=') ? rest[0].slice(10) : rest[0]
   return profile !== undefined && profile !== 'plugin' && /^[A-Za-z0-9][\w.-]*$/.test(profile) && !SERVICE_PROFILES.has(profile)

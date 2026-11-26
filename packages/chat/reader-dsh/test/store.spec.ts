@@ -215,6 +215,10 @@ describe('dsh store and lock binding', () => {
       ['node', '/usr/local/bin/dsh', '--profile', 'headless', '--session-id', 'session-1', 'continue'],
       ['node', '/usr/local/bin/dsh', '--profile=tui'],
       ['/usr/bin/node', '/home/user/.dsh/profiles/dsh-tui/node_modules/@deepseek-harness-tui/dsh-tui/lib/types/dsh-adapter/host-entry.js'],
+      // the Nix package (0.2.2-rc.5, measured under hc): node runs as `dsh`, its flags before the package entry
+      ['dsh', '--expose-internals', '/nix/store/x-dsh-0.2.2-rc.5/lib/node_modules/@deepseek-ai/dsh/lib/bin.js', '--profile', 'headless',
+        '--patch', '/nix/store/y-dsh-policy.patch.yml', '--approval-policy', 'never', 'write hello.txt'],
+      ['node', '--expose-internals', '/usr/lib/node_modules/@deepseek-ai/dsh/lib/bin.js', '--profile', 'tui'],
     ]) expect(isDshProcess(argv)).toBe(true)
     for (const argv of [
       ['vim', 'dsh'], ['node', '/srv/app/dsh', '--profile', 'tui'], ['/srv/app/dsh', '--profile', 'tui'],
@@ -224,6 +228,11 @@ describe('dsh store and lock binding', () => {
       ['node', '/usr/local/bin/dsh', '--profile', 'web'], ['node', '/usr/local/bin/dsh', 'acp'], ['dsh', '-a', '-c', 'uptime'],
       ['node', '/usr/local/bin/dsh-tui'], ['/usr/bin/node', '/home/user/.dsh/profiles/dsh-tui/node_modules/@deepseek-harness-tui/dsh-tui/bin/dsh-tui.js'],
       ['node', '/srv/app/lib/host-entry.js'], [42, '/usr/local/bin/dsh', '--profile', 'tui'],
+      // a process named dsh is a launcher only on the package entry: not the fleet's bash wrapper, not a bin link
+      ['dsh', '--expose-internals', '/usr/local/bin/dsh', '--profile', 'headless'],
+      ['dsh', '--expose-internals', '/nix/store/x-dsh/lib/node_modules/@deepseek-ai/dsh/lib/bin.js', '--profile', 'acp'],
+      ['dsh', '--expose-internals', '/nix/store/x-dsh/lib/node_modules/@deepseek-ai/dsh/lib/bin.js', '--profile', 'headless', '--dump-config'],
+      ['dsh', '/home/user/.dsh/profiles/dsh-tui/node_modules/@deepseek-harness-tui/dsh-tui/lib/types/dsh-adapter/host-entry.js'],
     ]) expect(isDshProcess(argv)).toBe(false)
   })
 
