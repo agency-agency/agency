@@ -133,8 +133,12 @@ it('spells every kv key in KV alone, so each record is named by its entry there'
   // Ignore single-word keys that collide with unrelated string literals.
   const keys = entries.map(entry => typeof entry === 'string' ? entry : entry.prefix).filter(name => /[-:]/.test(name))
   // Every package's sources, so a key spelled out in another package is caught too.
-  const modules = readdirSync(packages, { recursive: true, encoding: 'utf8' })
-    .filter(path => /(^|\/)src\/.*\.tsx?$/.test(path) && !path.split('/').includes('node_modules') && path !== join('store', 'src', 'kv.ts'))
+  // Walked by hand without entering node_modules: a recursive readdir follows the workspace links there, and two packages
+  // that depend on each other (floor and control) would make it loop.
+  const walk = (dir: string): string[] => readdirSync(join(packages, dir), { withFileTypes: true }).flatMap(entry =>
+    entry.name === 'node_modules' ? [] : entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)])
+  const modules = walk('')
+    .filter(path => /(^|\/)src\/.*\.tsx?$/.test(path) && path !== join('store', 'src', 'kv.ts'))
   const spelled = modules.flatMap(path => {
     // Code only: a doc comment may name a key's prefix.
     const text = readFileSync(join(packages, path), 'utf8').split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n')
