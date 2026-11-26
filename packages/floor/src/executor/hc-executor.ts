@@ -123,7 +123,10 @@ export interface HcExecutorOptions {
   hc: HcPort
   /** The `executor` block of floor.jsonc (`executorTunables`); the defaults when absent. */
   tunables?: ExecutorTunables
-  /** The control socket every worker reaches the floor on (`AGENCY_FLOOR_SOCKET`). */
+  /**
+   * The socket every worker reaches the floor on (`AGENCY_FLOOR_SOCKET`): in the service, the worker-only one
+   * (`workerSocketPath`, R22), which takes only a hello with the worker's terminal and launch token.
+   */
   controlSocket: string
   /** One consumer of the shared hc event stream (`ctx.hc.subscribe`); without it, the executor only polls. */
   follow?: (handlers: HcFeedHandlers) => () => void

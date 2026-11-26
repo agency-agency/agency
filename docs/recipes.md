@@ -51,7 +51,8 @@ A worker's environment is built in this order:
 3. The recipe's `env`.
 4. The Ticket's execution environment, when a Source registered variables for it.
 5. The floor's own names: `AGENCY_FLOOR_SOCKET`, `AGENCY_FLOOR_TOKEN_FILE`, `AGENCY_WORKER`, and for a Ticket's
-   worker also `AGENCY_TICKET`, `AGENCY_ASSIGNMENT` and `AGENCY_RECIPE`.
+   worker also `AGENCY_TICKET`, `AGENCY_ASSIGNMENT` and `AGENCY_RECIPE`. A Ticket's worker gets the worker-only socket
+   (`<profile>.worker.sock`) as `AGENCY_FLOOR_SOCKET`: there it can only be itself, with its launch token.
 
 Three rules hold for every recipe:
 - **No credential names.** `passEnv` refuses any name that matches `/KEY|PASSWORD|SECRET|TOKEN/i`, at start and at

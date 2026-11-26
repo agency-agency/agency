@@ -29,7 +29,7 @@ export function installBuiltins(router: ControlRouter, deps: HandlerDeps): () =>
 }
 
 export { ControlRouter, controlErrorOf, describe, type ControlCaller, type ControlHandler, type HandlerCall, type RegisterOptions } from './router.ts'
-export { resolveHello, HelloSchema, type IdentityHost } from './identity.ts'
+export { resolveHello, resolveWorkerHello, HelloSchema, type IdentityHost } from './identity.ts'
 export { status } from './floor.ts'
 export { estateOf } from './estate.ts'
 export type { ControlFloor, ControlHc, HandlerDeps, PersonDecisions } from './port.ts'

@@ -172,12 +172,12 @@ Restated from deepseek-ai/deepseek-harness@4b399c3 `AGENTS.md` (section Conventi
 | State dir | config `stateDir`, default `~/.agency/state/master/factory-floor`; db `orchestrator.sqlite`; `briefs/`, `tokens/`, `mcp/`, `inbox/scheduled/` |
 | Host config | `~/.config/agency/factory-floor/floor.jsonc` (recipes, caps, brain, paths); never in dotfiles |
 | Schema marker | `kv['schema'] = 'floor-1'` |
-| Control socket | `$AGENCY_FLOOR_SOCKET`, default `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock` (dir 0700, ≤ 107 bytes) |
+| Control socket | `$AGENCY_FLOOR_SOCKET`, default `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock` (dir 0700, ≤ 107 bytes); beside it the worker-only `<name>.worker.sock` (`workerSocketPath`, R22): a `hello` there must name a terminal and its launch token and prove a Ticket's worker (no person, no brain), and only the methods whose roles name `worker` answer; a profile name may not end in `.worker` |
 | Web | `127.0.0.1:<webserver.port>`, default 3082, `defaultAuth` `anonymous` (loopback only); tests use port 0; the first live run uses 3082 if free, else 3182 |
 | hc labels | `floor.id` (the store's master id), `floor.ticket`, `floor.assignment`, `floor.recipe`, `floor.worker`, `floor.role` (`worker`\|`brain`), `floor.run`, `floor.node` |
 | hc terminal name | `fl-<execution name>-a<k>` when it fits 32; longer, `fl-<head>-<ticket id 8>-a<k>`; no usable execution name, `fl-<ticket id 12>-a<k>`; `[a-z0-9-_.]`, never id-shaped (`workerName`, `packages/floor/src/executor/names.ts`) |
 | hc `caller` | `floor:<master id>` |
-| Worker env | `AGENCY_FLOOR_SOCKET`, `AGENCY_FLOOR_TOKEN_FILE` (and its twin `AGENCY_FLOOR_LAUNCH_FILE`, the same path under a name harness credential scrubs keep: dsh drops `/KEY\|TOKEN/i` names from its tools, H1), `AGENCY_TICKET`, `AGENCY_ASSIGNMENT`, `AGENCY_WORKER`, `AGENCY_RECIPE` |
+| Worker env | `AGENCY_FLOOR_SOCKET` (a Ticket's worker and a standing helper: the worker-only socket; the brain: the floor's own), `AGENCY_FLOOR_TOKEN_FILE` (and its twin `AGENCY_FLOOR_LAUNCH_FILE`, the same path under a name harness credential scrubs keep: dsh drops `/KEY\|TOKEN/i` names from its tools, H1), `AGENCY_TICKET`, `AGENCY_ASSIGNMENT`, `AGENCY_WORKER`, `AGENCY_RECIPE` |
 | kv families | `hc-binding:<assignment>`, `worker-binding:<name>` (standing workers, the brain) |
 | Unit | `factory-floor.service` (dotfiles `home/factory-floor.nix`, `After=`/`Wants=hc-core.service`): runs `bin/agency-service`, which maps `FACTORY_FLOOR_{STATE_DIR,CONFIG_DIR,HOST,PORT,WORK_DIR}` onto the names below and execs `agency serve --profile floor`; exit 78 is a host config error, not restarted |
 | Nix | `flake.nix`: `packages.default` (`agency`, `agency-service`, run from a workspace tree in the store with the run-mode flags) and `homeManagerModules.default` (`services.factory-floor`, the unit above); `nix/README.md`. Builds go to strix only |

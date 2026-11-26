@@ -10,7 +10,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
 import Schema from '@deepseek-ai/schemastery'
-import { controlSocketPath, workerEnv } from '@factory-floor/control'
+import { controlSocketPath, workerEnv, workerSocketPath } from '@factory-floor/control'
 import { caller } from '@factory-floor/hc'
 import type {} from '@factory-floor/hc/service'
 import { removeMcpConfig, writeMcpConfig } from '@factory-floor/mcp/config'
@@ -83,8 +83,9 @@ async function start(ctx: Context, config: Config): Promise<void> {
   const { machine, raw } = readFloorConfig(config.configPath, stateDir)
   let tunables: ReturnType<typeof executorTunables>
   try { tunables = executorTunables(raw) } catch (error) { throw new FloorConfigError(`${config.configPath}: ${(error as Error).message}`) }
-  // The control plugin listens on the same path: both read $AGENCY_FLOOR_SOCKET, else the profile's default socket.
-  const controlSocket = controlSocketPath({ profile: profileName(ctx) })
+  // The control plugin listens on the same paths: both read $AGENCY_FLOOR_SOCKET, else the profile's default socket, and a
+  // worker gets the worker-only socket beside it (R22), where a hello without its terminal and launch token is refused.
+  const controlSocket = workerSocketPath(controlSocketPath({ profile: profileName(ctx) }))
   const hc = ctx.hc
   const floor = new FloorComposition({
     store: ctx.store, machine, log: ctx.logger, idleNudgeMax: tunables.idleNudgeMax, config: { path: config.configPath, raw },

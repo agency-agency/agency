@@ -5,6 +5,13 @@
 export type ControlRole = 'person' | 'worker' | 'brain'
 export const CONTROL_ROLES: readonly ControlRole[] = ['person', 'worker', 'brain']
 
+/**
+ * The one role the worker-only socket (`<profile>.worker.sock`, R22) serves. Its worker methods are those whose roles name
+ * it; every other method (`say`, `eval.decide`, `worker.send`, `up`, ...) is refused there, as is any `hello` that does
+ * not prove a Ticket's worker with its launch token.
+ */
+export const WORKER_SOCKET_ROLE: ControlRole = 'worker'
+
 /** One method of the table: the roles that may call it, and whether it answers with a stream of notifications. */
 export interface MethodSpec {
   readonly roles: readonly ControlRole[]

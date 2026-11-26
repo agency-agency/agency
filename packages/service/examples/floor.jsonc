@@ -177,7 +177,7 @@
       "reportsStatus": false,
       "maxWorkers": 1,
       "use_when": "Small, free tasks for the DeepSeek harness on Gufo's qwen3.8-flash-next, when a Trigger or a person names it.",
-      "caveat": "dsh runs its bash under dsh-bwrap, which hides /run/user/<uid> and /tmp: its `agency report` reaches only a floor whose control socket is elsewhere (AGENCY_FLOOR_SOCKET in the unit; the default socket under /run/user cannot be reached, so the worker exits without a report and its Ticket stays open), and only an AGENCY_BIN outside /tmp. Sessions go to DSH_HOME (default ~/.dsh)."
+      "caveat": "dsh runs its bash under dsh-bwrap, which hides /run/user/<uid> and /tmp: its `agency report` reaches only a floor whose control socket is elsewhere (AGENCY_FLOOR_SOCKET in the unit), or a runner that binds the worker-only socket (`<profile>.worker.sock`, the AGENCY_FLOOR_SOCKET every worker gets) back in; else the worker exits without a report and its Ticket stays open, and only an AGENCY_BIN outside /tmp. Sessions go to DSH_HOME (default ~/.dsh)."
     },
     "opencode": {
       "harness": "opencode",
