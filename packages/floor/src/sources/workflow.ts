@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow.ts
-// Changed: `recipe` for `pair`; nodes are admitted by their run (`workflow-admission.ts`), not by an Eval; the failure relay goes to the brain; abort stops node Tickets; plugin name and imports re-pointed; the Source is the `workflowEngine`'s provider (WK).
+// Changed: `recipe` for `pair`; nodes are admitted by their run (`workflow-admission.ts`), not by an Eval; the failure relay goes to the brain; abort stops node Tickets; plugin name and imports re-pointed; the Source is the `workflowEngine`'s provider (WK); node usage asked of the `floor/worker-usage` listeners (N4).
 /**
  * Workflow Source kind and Cordis plugin entry: runs workflow scripts, each `agent()` call a node Trigger that becomes a Ticket
  * without an Eval of its own. The plugin also injects the floor's workflow contract, the `workflowEngine` service, and is its
@@ -16,8 +16,8 @@ import { MAX_ATTEMPTS, SOURCE } from './workflow-trigger.ts'
 
 export { SOURCE } from './workflow-trigger.ts'
 /**
- * The Source's machine settings. `pollMs` and `offeredWarnSeconds` apply without a restart, as the waiting nodes read them at
- * each poll; changing another remounts the plugin, which resumes every run from its journal.
+ * The Source's machine settings. `pollMs`, `offeredWarnSeconds` and `usageWaitSeconds` apply without a restart, as the waiting
+ * nodes read them at each use; changing another remounts the plugin, which resumes every run from its journal.
  */
 export const Config = s.object({
   pollMs: s.number().min(500).max(60000).step(1).default(2000)
@@ -28,6 +28,8 @@ export const Config = s.object({
     .description('agent() calls of one run in flight at once (the run\'s fan-out); the Executor\'s worker slots still cap the tickets that run.'),
   maxAttempts: s.number().min(1).max(MAX_ATTEMPTS).step(1).default(1)
     .description('Attempts at each agent() call, each one a new Trigger; with 1, a node whose ticket fails or whose reply does not match its schema returns null.'),
+  usageWaitSeconds: s.number().min(0).max(600).step(1).default(30)
+    .description('How long a node whose ticket ended waits for its workers to end before it reads the tokens their transcripts report, in seconds; a worker still in the turn of its report has not written that turn yet, so 0 reads at once and charges the budget too little.').volatile(),
   recipe: s.string().default('')
     .description('The worker recipe of the nodes of a run that names none; empty leaves the choice to the Executor\'s default recipe.'),
 })
@@ -56,6 +58,7 @@ export function apply(ctx: Context, config: WorkflowConfig): void {
     const runs = new WorkflowRuns(floor, config, ctx.logger(name), {
       relayFailure: (requestId, text) => { floor.brain.relay(requestId, text) },
       stopTicket: (ticketId, reason) => { floor.engine.stopTicket(ticketId, reason) },
+      workerUsage: worker => ctx.serial('floor/worker-usage', worker),
     }, ctx)
     const unprovide = ctx.workflowEngine.registerProvider(runs.provider)
     const unregister = floor.sources.register(workflowKind(runs))

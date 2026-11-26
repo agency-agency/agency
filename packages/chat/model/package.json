@@ -18,7 +18,8 @@
     "./projector": "./src/projector.ts",
     "./paging": "./src/paging.ts",
     "./records": "./src/records.ts",
-    "./tool-summary": "./src/tool-summary.ts"
+    "./tool-summary": "./src/tool-summary.ts",
+    "./usage": "./src/usage.ts"
   },
   "scripts": {
     "test": "vitest run",

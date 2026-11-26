@@ -4,6 +4,7 @@
 // - state: `<store state dir>/chat`, the approval hub in `<that>/approvals`, the page client built into `<that>/client`;
 // - launch: `floor/worker-launch` decorates each worker launch, `floor/worker-started` binds its transcript (the
 //   `floor.chat.*` labels through `terminal.label`), `floor/worker-ended` forgets its held approvals (resolution 17);
+// - usage: `floor/worker-usage` answers the tokens a worker's transcript says it used (N4: a workflow budget's charge);
 // - web: the `/chat` prefix on the floor's `webServer`, mounted while that service runs.
 // A row names it `@factory-floor/chat-plugin` (bundle `@factory-floor/bundle-chat`). A function plugin: named exports
 // only, no default export (a default next to them makes the Loader drop `inject`).
@@ -91,6 +92,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     ctx.on('floor/worker-launch', (launch, next) => launches.listener(launch, next))
     ctx.on('floor/worker-started', (view) => { void launches.started(view) })
     ctx.on('floor/worker-ended', (view) => { launches.ended(view) })
+    ctx.on('floor/worker-usage', (view) => launches.usage(view))
   } catch (error) {
     // Not process.exit: chat is an overlay, and the floor keeps running without it; the launcher reports the row.
     ctx.logger.error('start_failed: %s', error instanceof Error ? error.message : String(error))

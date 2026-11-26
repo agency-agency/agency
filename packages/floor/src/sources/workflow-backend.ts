@@ -1,10 +1,11 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-backend.ts
-// Changed: imports re-pointed (`isNoAnswer` from executor/summary.ts); node Tickets are admitted by the run, not the brain (doc lines); the waiter can drop one run's nodes.
+// Changed: imports re-pointed (`isNoAnswer` from executor/summary.ts); node Tickets are admitted by the run, not the brain (doc lines); the waiter can drop one run's nodes; a settled node carries its workers' usage (N4).
 /** The interpreter's Backend over the Engine: a call becomes a Trigger, and its answer is the result of the Ticket accepted from it. */
 import { latestAssignment, threadKey, type Decision, type Ticket } from '@factory-floor/core'
 import { KV } from '@factory-floor/store'
 import { retryableFailure, type AgentCall, type AgentOutcome, type Backend } from '@factory-floor/workflow'
 import { isNoAnswer } from '../executor/summary.ts'
+import type { TokenUsage } from '../executor/usage.ts'
 import type { SourceContext } from './host.ts'
 import type { WorkflowRun } from './workflow-store.ts'
 import { nodeOf, nodeThread, nodeTrigger, SOURCE } from './workflow-trigger.ts'
@@ -155,11 +156,14 @@ export class TicketWaiter {
 /**
  * Runs each attempt of a call as a Trigger of the workflow Source. It never decides: the run's admission accepts the Trigger
  * through the `node-admit` effect, and the Ticket it accepts runs on the floor's Executor. A resumed call raises the same
- * Trigger, which the Engine answers `duplicate`, and waits for the Ticket it already has.
+ * Trigger, which the Engine answers `duplicate`, and waits for the Ticket it already has. Once the Ticket settled, `usage`
+ * gives the tokens its workers used so far, which go on the outcome: the interpreter charges the run's budget its output
+ * tokens (N4). With no `usage`, or none known, the outcome carries none and spends nothing.
  */
 export class TicketBackend implements Backend {
   readonly name = 'ticket'
-  constructor(private readonly host: { source: SourceContext; run: WorkflowRun; waiter: TicketWaiter; signal: AbortSignal }) {}
+  constructor(private readonly host: { source: SourceContext; run: WorkflowRun; waiter: TicketWaiter; signal: AbortSignal
+    usage?: (ticketId: string) => Promise<TokenUsage | undefined> }) {}
   async run(call: AgentCall): Promise<AgentOutcome> {
     const { source, run, waiter, signal } = this.host
     // A stopped Source parks the call: it never answers, so its run writes nothing more and resumes from its journal.
@@ -176,6 +180,8 @@ export class TicketBackend implements Backend {
     // The Source may have stopped while the Trigger was received; a stopped Source writes nothing more for its runs.
     if (signal.aborted) return new Promise(() => {})
     source.threads.describe(thread, { label: `${run.name} · ${label}`, facts: { run: { label: { zh: '工作流运行', en: 'Workflow run' }, value: run.id } } })
-    return waiter.settled(trigger.id, thread, call.opts.schema !== undefined)
+    const outcome = await waiter.settled(trigger.id, thread, call.opts.schema !== undefined)
+    const usage = outcome.agentId === undefined ? undefined : await this.host.usage?.(outcome.agentId)
+    return usage ? { ...outcome, usage } : outcome
   }
 }

@@ -20,6 +20,7 @@ import { FloorComposition } from './app/composition.ts'
 import { HcExecutor } from './executor/hc-executor.ts'
 import { executorTunables } from './executor/recipes.ts'
 import { DEFAULT_CONFIG_PATH, FloorConfigError, readFloorConfig } from './floor-config.ts'
+import type { TokenUsage } from './executor/usage.ts'
 import type { FloorRuntime, WorkerLaunch, WorkerView } from './runtime-types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -38,6 +39,13 @@ declare module '@deepseek-ai/cordis' {
     'floor/worker-started'(worker: WorkerView): void
     /** A worker ended: its Assignment's terminal finished or was cut. @mode emit */
     'floor/worker-ended'(worker: WorkerView): void
+    /**
+     * The tokens a worker's model responses used so far, as its harness recorded them: a harness plugin answers for the
+     * workers whose transcript it reads (the chat plugin, from the transcript the launch waterfall set on the binding) and
+     * resolves undefined for the rest, so the next listener may answer. A listener never throws. The workflow Source asks
+     * when a node's Ticket ends and charges the run's budget the output tokens (N4). @mode serial
+     */
+    'floor/worker-usage'(worker: WorkerView): Promise<TokenUsage | undefined>
   }
 }
 
