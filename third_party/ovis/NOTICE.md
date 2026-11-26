@@ -63,6 +63,7 @@ Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/li
 | `packages/chat/reader-grok/src/decoder.ts` | `server/acp/updates.ts` | port | Y4 | `projectUpdates` rules, and `grokEvent` envelope check from `server/grok.ts` |
 | `packages/chat/reader-grok/fixtures/native-tool.jsonl` | `server/fixtures/grok/native-tool.jsonl` | verbatim | Y4 | the whole fixture |
 | `packages/chat/reader-grok/fixtures/native-replay.jsonl` | `server/fixtures/grok/native-replay.jsonl` | verbatim | Y4 | the whole fixture |
+| `packages/chat/reader-opencode/src/decoder.ts` | `server/opencode.ts` | port | Y2 | `opencodeRecord` and `opencodeTurns` restated as journal events over an exported NDJSON row stream: prompt text and inline images, steps merged into one turn until `stop` or `idle`, tool calls with their outcomes (errors, non-zero exits, unwrapped subagent output, tool images), aborted and failed steps, shell, synthetic and compaction rows, `rowImages` (inline only) and `unwrap`; the row specs of `server/opencode.test.ts` restated in `test/decoder.spec.ts`. Not taken: the store, paging, metadata, blob images, task cards, skills, the service (`NOT-PORTED.md`) |
 
 Later work packages append their rows to this table (C1 records and tool summaries, C4 status and alert policy,
 C5 approvals, C6 send, and the ported Ovis spec suites of the fan-out).
