@@ -66,9 +66,6 @@ function parsePluginNew(args: readonly string[]): { name: string; kind: 'service
 async function main(argv: readonly string[]): Promise<number | undefined> {
   const [verb, ...rest] = argv
   switch (verb) {
-    case undefined:
-      process.stdout.write(`agency-core ${version()}\n`)
-      return 0
     case '--version':
     case '-V':
       process.stdout.write(`agency-core ${version()}\n`)
