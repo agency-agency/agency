@@ -9,6 +9,7 @@ import { floorLabels } from '@factory-floor/hc'
 import { FakeHc } from '@factory-floor/hc/fake'
 import { KV, type HcBinding, type Store } from '@factory-floor/store'
 import { decisionNeedsMe, needsMe, ticketNeedsMe, WOULD_ACCEPT_MS } from '../src/app/needs-me.ts'
+import { runView } from '../src/views-sql.ts'
 import { DIRECT_SETTINGS, said, testFloor } from './composition-fixture.ts'
 import { BRAIN_TOOLS, WORKER_TOOLS } from './tools-host.ts'
 
@@ -113,6 +114,58 @@ describe('workers and needs-me', () => {
     expect(needsMe(floor.store, { now })).toEqual([{ kind: 'decision', id: 'fresh', thread: 'direct:say-fresh', at: new Date(now - 60_000).toISOString(),
       why: ['wouldAccept'], title: 'Proposal fresh' }])
     expect(decisionNeedsMe(decision('fresh', now - 60_000), { now: now + WOULD_ACCEPT_MS })).toBe(false)
+  })
+
+  it('agrees with the needs-me view: the same Tickets and Decisions, for the same reasons, at any idleNudgeMax', async () => {
+    floor = await testFloor({ settings: DIRECT_SETTINGS })
+    const f = floor.floor
+    const store = floor.store
+    const now = Date.now()
+    const blocked = await running(floor, 'b1')
+    const answered = await running(floor, 'b2')
+    const terminalBlocked = await running(floor, 'b3')
+    const nudgedTwice = await running(floor, 'b4')
+    const nudgedOnce = await running(floor, 'b5')
+    const asked = await running(floor, 'b6')
+    const ended = await running(floor, 'b7')
+    const plain = await running(floor, 'b8')
+    const many = await running(floor, 'b9')
+    f.engine.report(blocked.ticketId, { state: 'blocked', summary: 'Needs a login' })
+    f.engine.report(answered.ticketId, { state: 'failed', summary: 'The build broke' })
+    // The person answers on the Ticket's own Thread after the failed report: it no longer waits for them.
+    f.receive({ ...said('b2-answer', 'try again on main'), threads: [{ source: 'direct', id: 'say-b2' }], at: new Date(now + 1000).toISOString() })
+    await f.idle()
+    const answeredTicket = store.tickets.get(answered.ticketId)!
+    expect([answeredTicket.ended, latestAssignment(answeredTicket)!.report?.state]).toEqual([undefined, 'failed'])
+    expect(answeredTicket.inputs.some(input => input.kind === 'trigger' && input.triggerId === 'direct:b2-answer')).toBe(true)
+    bind(store, terminalBlocked.assignmentId, { name: 'fl-b3-a1', address: 't3', lastStatus: 'blocked' })
+    bind(store, nudgedTwice.assignmentId, { name: 'fl-b4-a1', address: 't4', nudges: 2 })
+    bind(store, nudgedOnce.assignmentId, { name: 'fl-b5-a1', address: 't5', nudges: 1 })
+    f.engine.report(asked.ticketId, { state: 'progress', summary: 'Working', question: 'Which branch?' })
+    bind(store, ended.assignmentId, { name: 'fl-b7-a1', address: 't7', state: 'ended', lastStatus: 'blocked', nudges: 9 })
+    bind(store, plain.assignmentId, { name: 'fl-b8-a1', address: 't8', lastStatus: 'working' })
+    f.engine.report(many.ticketId, { state: 'blocked', summary: 'Stuck', question: 'May I push?' })
+    bind(store, many.assignmentId, { name: 'fl-b9-a1', address: 't9', lastStatus: 'blocked', nudges: 3 })
+    const decision = (id: string, at: number, extra: Partial<Decision> = {}): Decision => ({ id, evalId: `e-${id}`, threadKey: `direct:say-${id}`,
+      triggerIds: [`direct:${id}`], policyVersion: 'v', at: new Date(at).toISOString(), kind: 'ignore', reason: [{ code: 'observed', values: { text: 'fits' } }],
+      strength: 'inferred', audit: { would_accept: true, proposal: { title: `Proposal ${id}` } }, ...extra })
+    store.atomic(() => {
+      store.decisions.save(decision('fresh', now - 60_000))
+      store.decisions.save(decision('old', now - WOULD_ACCEPT_MS - 60_000))
+      store.decisions.save(decision('dismissed', now - 60_000, { dismissed: true }))
+      store.decisions.save(decision('plain', now - 60_000, { audit: {} }))
+      store.decisions.save(decision('accepted', now - 60_000, { kind: 'accept' }))
+    })
+    const fromPredicate = (idleNudgeMax: number) => needsMe(store, { now, idleNudgeMax }).map(item => `${item.id} ${item.why.join(',')}`).sort()
+    const fromView = (nudgeMax: number) => {
+      const view = runView(store.db, 'needs-me', { now, nudgeMax, limit: 1000 }, id => store.tickets.get(id))
+      const at = (column: string) => view.columns.indexOf(column)
+      return view.rows.map(row => `${String(row[at('id')])} ${String(row[at('why')])}`).sort()
+    }
+    for (const max of [1, 2, 3, 4]) expect(fromView(max), `idleNudgeMax ${String(max)}`).toEqual(fromPredicate(max))
+    // And what both say at the default ladder of two.
+    expect(fromPredicate(2)).toEqual([`${blocked.ticketId} waitsForPerson`, `${terminalBlocked.ticketId} blocked`, `${nudgedTwice.ticketId} nudgesExhausted`,
+      `${asked.ticketId} attention`, `${many.ticketId} waitsForPerson,attention,blocked,nudgesExhausted`, 'fresh wouldAccept'].sort())
   })
 
   it('offers the brain set to the brain, the worker set to the current Assignment\'s worker, and none to a person', async () => {
