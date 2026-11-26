@@ -4,7 +4,7 @@
 // The rev contract with ChatService (C7): every `conversation` event carries rev = the previous rev + 1, and
 // ChatSnapshot.rev is the rev of the last change folded into the snapshot. So an event with rev <= state.rev is already
 // shown (dropped), rev = state.rev + 1 applies, and a larger rev means events were lost: the state is marked `stale`
-// and the page refetches the snapshot.
+// and the page refetches the snapshot. A `replace` marks it stale too (YT property gap 1, fix (a)).
 import type {
   Alert, ApprovalCard, ChatEvent, ChatSnapshot, PendingSend, SendReceipt, TurnChange, WorkerCard,
 } from '@factory-floor/chat-model/api'
@@ -71,9 +71,11 @@ export function resync(state: ViewState, snap: ChatSnapshot): ViewState {
 function applyChange(state: ViewState, change: TurnChange, rev: number): ViewState {
   switch (change.verb) {
     case 'replace': {
+      // A replace is a new history (open, missing, truncation, rotation) and carries its newest page only, with no
+      // history_id and no cursor: show its turns now, and mark the state stale so the page refetches both.
       const incarnation = state.incarnation + 1
       return {
-        ...state, rev, incarnation, turns: change.turns,
+        ...state, rev, incarnation, turns: change.turns, stale: true,
         slots: createChatRowSlots(scopeOf(state.worker, state.conversation, incarnation), change.turns.length),
       }
     }

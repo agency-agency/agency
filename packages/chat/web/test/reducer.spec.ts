@@ -59,12 +59,14 @@ describe('applyEvent: conversation', () => {
     expect(next.slots.rows).toHaveLength(1)
   })
 
-  it('replace starts a new incarnation: all row keys change', () => {
+  it('replace starts a new incarnation: all row keys change, and the state is stale until a refetch brings its cursor', () => {
     const s = base()
     const next = applyEvent(s, conv(6, { verb: 'replace', turns: [t('user', 'new')] }))
     expect(next.incarnation).toBe(s.incarnation + 1)
     expect(next.turns).toHaveLength(1)
     expect(next.slots.rows[0]!.key).not.toBe(s.slots.rows[0]!.key)
+    expect(next.stale).toBe(true)
+    expect(applyEvent(next, conv(7, { verb: 'append', turns: [t('user', 'later')] }))).toBe(next)
   })
 
   it('drops an event whose rev is already shown (the same state object comes back)', () => {
