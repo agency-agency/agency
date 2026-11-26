@@ -131,7 +131,7 @@ function dispatch(ev: ChatEvent): void {
     link.textContent = 'The worker is gone.'
   }
   render()
-  if (state.stale) void refetch('events were lost')
+  if (state.stale) void refetch(ev.type === 'conversation' && ev.change.verb === 'replace' ? 'history changed' : 'events were lost')
 }
 
 async function refetch(why: string): Promise<void> {

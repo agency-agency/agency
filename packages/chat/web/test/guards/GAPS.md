@@ -1,18 +1,10 @@
 # Gaps found by the Words guard matrix (Y32)
 
-1. **The formatted path keeps three schemes beyond http, https and mailto.** Cases: `words-guard.spec.ts`, "a ftp: /
-   tel: / xmpp: link or image target is dropped" (three `it.fails` cases).
-   - Measured on `@pierre/words` 0.3.0 with the page's `WORDS_OPTIONS`. Over 50 schemes, `[x](<scheme>:foo)` and
-     `![y](<scheme>://h/i.png)` keep their target only for `http`, `https`, `mailto`, `ftp`, `tel` and `xmpp`, in any
-     letter case.
-   - Measured: `href="ftp:x.example/f" on <a>: scheme ftp:` and `src="tel://x.example/i.png" on <img>: scheme tel:`.
-   - None of the three runs script. A click hands the URL to the operating system's handler (a dialer, an FTP or
-     XMPP client), and `img-src 'self' data:` already blocks the image fetch.
-   - The plan asks for http, https and mailto only. If that rule stands, the page can drop these links after Words
-     renders, in `client/words.ts`. That is C14's `src`, or a Words option if one exists. If the rule is relaxed, move
-     the three schemes into `ALLOWED_SCHEMES` in `html-scan.ts` and delete the cases.
+No open gaps. Row 1 (the formatted path kept `ftp:`, `tel:` and `xmpp:` targets beside http, https and mailto) was
+fixed by G5 on 26 Nov 2026: `WORDS_OPTIONS.urlTransform` (`src/client/words-options.ts`) keeps http, https and mailto
+only, for both renderers; `words-guard.spec.ts` "schemes outside http, https and mailto" holds it.
 
-Everything else holds against `main` at `68bc159`:
+Everything holds (rows below as Y32 measured them at `68bc159`):
 - 93 hostile inputs, one at a time, plus the whole corpus as one message, joined by blank lines and by spaces;
 - a 200 KB plain line and a 200 KB hostile line;
 - 10 000 quote levels, 50 000 brackets, 2 000 list levels, 100 000 `<`;

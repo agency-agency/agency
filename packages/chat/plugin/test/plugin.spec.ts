@@ -11,7 +11,7 @@ import { ChatService } from '@factory-floor/chat'
 import type { WorkerLaunch, WorkerView } from '@factory-floor/floor/runtime-types'
 import { finishArgv } from '../../../floor/src/executor/recipes.ts'
 import * as plugin from '../src/index.ts'
-import { ChatLaunches, isNodeWrapper, refOfView } from '../src/launch.ts'
+import { ChatLaunches, isNodeWrapper, refOfView, resumes } from '../src/launch.ts'
 import { FakeHcService, terminal } from './fixtures/fake-hc.ts'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -171,6 +171,38 @@ describe('floor/worker-launch', () => {
     const launch = launchOf(['/nix/store/x-node/bin/node', '/ff/fake-claude.mjs', '-p', 'hi'])
     const { argv } = await runLaunch(ctx, launch)
     expect(argv).toEqual(['/nix/store/x-node/bin/node', '/ff/fake-claude.mjs', '--session-id', launch.binding.sessionId, '-p', 'hi'])
+  })
+
+  it('leaves a resumed launch its session: no --session-id beside --resume, the binding and transcript stay that thread\'s', async () => {
+    const { ctx } = await floor()
+    const bin = fakeClaudeBin(scratch())
+    const config = join(scratch(), 'claude-config')
+    const thread = '0b5f7a52-8d11-4c7e-9a43-0c2b7d1e9f00'
+    const launch = launchOf([bin, '--resume', thread, '--model', 'haiku'], { env: { CLAUDE_CONFIG_DIR: config }, binding: { sessionId: thread } })
+    const { ran, argv } = await runLaunch(ctx, launch)
+    expect(ran).toBe(1)
+    expect(argv).not.toContain('--session-id')
+    expect(argv).toContain('--settings')
+    expect(argv![argv!.indexOf('--resume') + 1]).toBe(thread)
+    expect(argv!.slice(-2)).toEqual(['--model', 'haiku'])
+    expect(launch.binding).toEqual({ sessionId: thread, transcriptPath: join(config, 'projects', '-tmp-work', `${thread}.jsonl`), configDir: config })
+  })
+
+  it('takes out a --session-id that a decoration added to a resumed launch, and keeps the floor\'s thread', async () => {
+    const launches = new ChatLaunches({
+      chat: {
+        prepareLaunch: async (p) => ({ argv: [p.argv[0]!, '--session-id', 'other', ...p.argv.slice(1)], env: p.env,
+          binding: { harness: 'claude', path: '/other.jsonl', sessionId: 'other', cwd: p.cwd } }),
+        bind: async () => {},
+      },
+      harnesses: ['claude'],
+    })
+    const launch = launchOf(['claude', '-r', 'thread-1'], { env: { CLAUDE_CONFIG_DIR: '/tmp/cfg' }, binding: { sessionId: 'thread-1' } })
+    await launches.decorate(launch)
+    expect(launch.argv).toEqual(['claude', '-r', 'thread-1'])
+    expect(launch.binding).toEqual({ sessionId: 'thread-1', transcriptPath: '/tmp/cfg/projects/-tmp-work/thread-1.jsonl', configDir: '/tmp/cfg' })
+    expect(launches.refOf('w1')?.sessionId).toBe('thread-1')
+    expect([resumes(['claude', '--resume=x']), resumes(['claude', '--', '--resume']), resumes(['claude', '-p', 'hi'])]).toEqual([true, false, false])
   })
 
   it('passes a launch it has no reader for through unchanged', async () => {

@@ -208,11 +208,21 @@ describe('plain Markdown still renders', () => {
   })
 })
 
-describe('known gaps: schemes outside http, https and mailto', () => {
-  // GAPS.md 1: Words' formatted path also keeps ftp:, tel: and xmpp: targets (measured on @pierre/words 0.3.0).
-  for (const scheme of ['ftp', 'tel', 'xmpp']) {
-    it.fails(`a ${scheme}: link or image target is dropped`, () => {
-      expect(violations(renderMarkdownHtml(`[a](${scheme}:x.example/f) ![i](${scheme}://x.example/i.png)`))).toEqual([])
+describe('schemes outside http, https and mailto', () => {
+  // Was GAPS.md 1 (fixed by G5): Words' formatted path alone also keeps ftp:, tel: and xmpp: targets (measured on
+  // @pierre/words 0.3.0); WORDS_OPTIONS.urlTransform now drops them, in any letter case and behind control characters.
+  for (const scheme of ['ftp', 'tel', 'xmpp', 'FTP', 'Tel', ' xmpp', 'fi\tle', 'data', 'javascript']) {
+    it(`a ${JSON.stringify(scheme)}: link or image target is dropped`, () => {
+      expect(violations(renderMarkdownHtml(`[a](<${scheme}:x.example/f>) ![i](<${scheme}://x.example/i.png>)`))).toEqual([])
     })
   }
+
+  it('keeps http, https, mailto, relative and fragment targets, and the text of a dropped link', () => {
+    const html = renderMarkdownHtml('[h](http://x.example/) [s](https://x.example/) [m](mailto:a@x.example) [r](docs/a.md) [f](#top) [t](tel:123)')
+    for (const href of ['http://x.example/', 'https://x.example/', 'mailto:a@x.example', 'docs/a.md']) expect(html).toContain(`href="${href}"`)
+    expect(html).toMatch(/href="#w-top"|href="#top"/)
+    expect(html).not.toContain('tel:')
+    expect(html).toContain('>t</a>')
+    expect(violations(html)).toEqual([])
+  })
 })

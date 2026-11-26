@@ -27,7 +27,8 @@ export interface SkillActivity {
 }
 
 export type ConversationPart =
-  /** `failed`: a request the agent recorded as failed (pi-family `stopReason: "error"`); `text` is "Error: " and its error.
+  /** `failed`: a request the agent recorded as failed (pi-family `stopReason: "error"`); `text` is "Error: " and its error,
+   *  or the error alone when it already names one before its first colon ("API Error: 529 …").
    *  A later part of the same turn is a later request; nothing records whether it was an automatic retry. */
   | { kind: "text"; text: string; phase?: "commentary" | "final_answer"; failed?: true }
   /** the agent's reasoning block; the client folds it and shows it only on request */

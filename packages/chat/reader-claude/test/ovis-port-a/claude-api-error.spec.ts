@@ -10,7 +10,7 @@ import { turnsOfBytes } from './project.ts'
 const recorded = fixture('claude-api-error-2.1.321.jsonl').toString('utf8')
 const API_ERROR = "API Error: Request rejected (429) · All credentials for model claude-fable-5-2 are cooling down (last error: rate_limit_error: This request would exceed your account's rate limit. Please try again later.) (reset after 1m28s)"
 
-test.fails('shows the API error Claude Code recorded as a failed request, not as its answer', () => {
+test('shows the API error Claude Code recorded as a failed request, not as its answer, with no second "Error:" prefix', () => {
   const turns = turnsOfBytes(Buffer.from(recorded))
   expect(turns.map((turn) => turn.role)).toEqual(['user', 'assistant'])
   expect(turns[1]!.parts).toEqual([{ kind: 'text', failed: true, text: API_ERROR }])

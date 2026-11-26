@@ -5,6 +5,7 @@
 // - a conversation event with a rev gap marks the state stale (the refetch flag) and applies nothing, until a resync;
 // - the reducer never mutates its input: every state and event is deep-frozen before it is used;
 // - every turn has one row key, keys are unique, and keys survive the verbs that keep a row.
+// - a replace marks the state stale, so the page refetches the new history's id and cursor.
 // A failing seed is reported in the message as `seed <n> step <k>`; failing properties are it.fails and GAPS.md rows.
 import { describe, expect, it } from 'vitest'
 import type {
@@ -203,7 +204,13 @@ describe('reducer properties over 200 seeded sequences', { timeout: 30_000 }, ()
         const ev = deepFreeze(nextEvent(r, m, sent))
         sent.push(ev)
         const where = `seed ${seed} step ${step} ${ev.type}${ev.type === 'conversation' ? ` ${ev.change.verb} rev ${ev.rev}` : ''}`
-        const next = deepFreeze(applyEvent(state, ev))
+        let next = deepFreeze(applyEvent(state, ev))
+        if (next !== state && ev.type === 'conversation' && ev.change.verb === 'replace') {
+          // A replace shows its turns and marks the state stale; the page then refetches, as it does here.
+          expect(next.stale, where).toBe(true)
+          same(next.turns, m.turns, where)
+          next = deepFreeze(resync(next, deepFreeze(snapshotOf(m))))
+        }
         same(seen(next), expected(m), where)
         checkKeys(state, next, ev, where)
         state = next
@@ -368,10 +375,10 @@ describe('local send properties', { timeout: 30_000 }, () => {
   })
 })
 
-describe('known gaps', { timeout: 30_000 }, () => {
-  // GAPS.md 1: a `replace` carries no history id and no cursor, so the view keeps the cursor of the history the
-  // replace ended. Load earlier then shows or hides by the old cursor and pages a history the server no longer has.
-  it.fails('after a replace the view either asks for a refetch or no longer names the pre-replace history', () => {
+describe('replace', { timeout: 30_000 }, () => {
+  // Was GAPS.md 1 (fixed by G5, fix (a)): a `replace` carries no history id and no cursor, so the reducer marks the
+  // state stale and the page refetches both, instead of paging a history the server no longer has.
+  it('after a replace the view either asks for a refetch or no longer names the pre-replace history', () => {
     forEachSeed((seed, r) => {
       const m = newModel(r)
       const sent: ChatEvent[] = []
@@ -384,7 +391,7 @@ describe('known gaps', { timeout: 30_000 }, () => {
           const ok = next.stale || next.conversation.history_id === m.historyId
           expect(ok, `seed ${seed} step ${step}: history_id ${next.conversation.history_id} after replace, server at ${m.historyId}`).toBe(true)
         }
-        state = next
+        state = next.stale ? deepFreeze(resync(next, deepFreeze(snapshotOf(m)))) : next
       }
     })
   })
