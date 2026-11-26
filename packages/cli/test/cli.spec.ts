@@ -1,0 +1,412 @@
+// The agency verbs against a stand-in control server on a real socket in a temp dir: each verb's request and both output
+// forms, the exit codes of P2 §2.7, the worker identity of `report`, closure checks, `attach`, and docs/cli.md.
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { ControlError, createControlServer, issueToken, type ControlServer, type HelloResult, type StatusResult } from '@factory-floor/control'
+import { findVerb, runVerbs, type CliIo, type RunResult } from '../src/cli.ts'
+import { cliDocs, usage } from '../src/help.ts'
+import { VERBS } from '../src/verbs.ts'
+
+const REPO = fileURLToPath(new URL('../../../', import.meta.url))
+
+type Identity = { role: 'person' } | { role: 'worker'; terminal: string }
+interface Seen { method: string; params: unknown; who: Identity }
+
+const FLOOR = { id: 'm-test', version: '0.1.0' }
+const PERSON: HelloResult = { role: 'person', floor: FLOOR }
+const WORKER: HelloResult = { role: 'worker', worker: 'fl-hello-t1-a1', ticket: 't1', assignment: 'a1', recipe: 'fake', floor: FLOOR }
+
+const STATUS: StatusResult = {
+  paused: false,
+  health: [{ name: 'hc', state: 'ok', detail: 'following core-1' }],
+  counts: { open: 2, running: 1, evaluating: 0, needsMe: 1 },
+  conwip: { max: 4, used: 3, held: [{ assignment: 'a-held', ticket: 't3', axis: 'recipe', subject: 'fake', cap: 3 }] },
+  hc: { connected: true, core: 'core-1', version: '0.1.22', why: null },
+  brain: null,
+  web: { port: 3182 },
+}
+const LIVE = { worker: 'fl-hello-t1-a1', role: 'worker', address: 'term-1', core: 'core-1', recipe: 'fake', harness: 'fake', cwd: '/w',
+  ticket: 't1', assignment: 'a1', state: 'running', hc: { state: 'live', status: 'working', turn: 2 } }
+const GONE = { ...LIVE, worker: 'fl-old-t0-a1', address: 'term-0', ticket: 't0', assignment: 'a0', hc: null }
+const CANDIDATE = { evalId: 'e1', thread: 'direct:x', strength: 'explicit', policyVersion: 'p1', startedAt: '2026-11-26T01:00:00Z',
+  triggers: [{ id: 'direct:x', source: 'direct', actor: { source: 'direct', id: 'tom' }, human: true, at: '2026-11-26T01:00:00Z', text: 'say hello\nto the floor' }],
+  tickets: [] }
+
+/** The stand-in floor's answers, by method; a spec may replace one for its own run. */
+const ANSWERS: Record<string, (params: unknown) => unknown> = {
+  status: () => STATUS,
+  pause: () => ({ paused: true }),
+  resume: () => ({ paused: false }),
+  up: () => ({ mode: 'plan', workers: [{ worker: 'fl-brain', outcome: 'resumed' }] }),
+  down: () => ({ down: ['fl-brain'] }),
+  whoami: () => PERSON,
+  say: () => ({ trigger: 'direct:abc', thread: 'direct:abc', received: 'new' }),
+  view: params => ({ name: (params as { name: string }).name, columns: ['ticket', 'title'], rows: [['t1', 'hello']], sql: 'SELECT id, title FROM ticket', description: 'd' }),
+  ps: () => [LIVE, GONE],
+  'worker.read': () => ({ worker: LIVE.worker, address: LIVE.address, text: 'line one\nline two' }),
+  'worker.send': () => ({ worker: LIVE.worker, address: LIVE.address, sent: true }),
+  'worker.adopt': () => ({ worker: 'helper', address: 'abc' }),
+  'eval.ls': () => [CANDIDATE],
+  'eval.read': () => CANDIDATE,
+  'eval.decide': () => ({ id: 'd1', evalId: 'e1', kind: 'accept', ticketId: 't1', reason: [] }),
+  'ticket.ls': () => [{ id: 't1', title: 'hello', stage: 'working', assignment: { id: 'a1', state: 'running' }, updatedAt: '2026-11-26T01:01:00Z' }],
+  'ticket.show': () => ({ ticket: { id: 't1', title: 'hello', assignments: [{ id: 'a1', state: 'running', report: { state: 'progress', summary: 'half' } }] },
+    binding: { name: LIVE.worker, address: 'term-1', state: 'running', recipe: 'fake' }, events: [{ seq: 1, at: '2026-11-26T01:00:00Z', type: 'ticket.opened', data: {} }] }),
+  'ticket.note': () => ({ ticket: 't1', undelivered: 1 }),
+  'ticket.retry': () => ({ ticket: 't1', assignment: 'a2', recipe: 'claude' }),
+  'ticket.close': () => ({ ticket: 't1', ended: { at: '2026-11-26T01:02:00Z', reason: 'superseded:t2' } }),
+  'ticket.handoff': () => ({ ticket: 't1', assignment: 'a2', recipe: 'codex', closure: 'handed_off_to:codex' }),
+  'ticket.block': () => ({ ticket: 't1', attention: { id: 'q1', question: 'Blocked on keys: no access' }, trigger: 'direct:1' }),
+  'ticket.resolve': () => ({ ticket: 't1', resolved: 'Blocked on keys: no access', trigger: 'direct:2' }),
+  report: params => ({ ticket: 't1', state: (params as { state: string }).state, ok: true }),
+  'workflow.start': () => ({ run_id: 'r1', state: 'running' }),
+  'workflow.status': () => ({ runs: [{ run_id: 'r1', state: 'running' }] }),
+  'workflow.ls': () => ({ runs: [{ run_id: 'r1', state: 'running' }] }),
+  'workflow.trace': () => ({ records: ['{"type":"start"}'] }),
+  'workflow.abort': () => ({ run: { run_id: 'r1', state: 'failed' } }),
+  'recipe.ls': () => [{ name: 'fake', harness: 'fake', use_when: 'tests', caveat: 'none', default: true }],
+  'recipe.show': () => ({ name: 'fake', harness: 'fake', argv: ['node', 'w.mjs'], default: true }),
+  'recipe.check': () => [{ name: 'fake', ok: true, problems: [] }],
+  'recipe.reload': () => ({ recipes: ['fake'] }),
+}
+
+let root: string
+let socket: string
+let server: ControlServer
+let token: { token: string; file: string }
+let override: Record<string, (params: unknown) => unknown> = {}
+const seen: Seen[] = []
+const hellos: Record<string, unknown>[] = []
+
+beforeAll(async () => {
+  // Short base: the socket path must stay within 107 bytes whatever TMPDIR is.
+  const base = tmpdir().length < 60 ? tmpdir() : '/tmp'
+  root = await mkdtemp(join(base, 'ffcli-'))
+  socket = join(root, 'agency-floor', 'cli.sock')
+  token = await issueToken(join(root, 'tokens'), 'a1')
+  server = await createControlServer<Identity>({
+    path: socket,
+    onHello: params => {
+      hellos.push(params)
+      if (typeof params.terminal !== 'string') return { identity: { role: 'person' }, result: PERSON }
+      if (params.token !== token.token) throw new ControlError('forbidden', `the launch token does not match worker ${params.terminal}`)
+      return { identity: { role: 'worker', terminal: params.terminal }, result: WORKER }
+    },
+    dispatch: (method, params, call) => {
+      seen.push({ method, params, who: call.identity })
+      if (method === 'whoami' && call.identity.role === 'worker') return WORKER
+      const answer = override[method] ?? ANSWERS[method]
+      if (!answer) throw new ControlError('not_found', `no control method ${method} on this floor`, { code: -32601 })
+      return answer(params)
+    },
+  })
+})
+
+afterEach(() => {
+  seen.length = 0
+  hellos.length = 0
+  override = {}
+})
+
+afterAll(async () => {
+  await server.close()
+  await rm(root, { recursive: true, force: true })
+})
+
+interface Ran { code: number; out: string; err: string; runs: { command: string; args: string[]; env: Record<string, string> }[] }
+
+async function agency(argv: string[], env: Record<string, string> = {}, ran: RunResult = { status: 0, signal: null }): Promise<Ran> {
+  const result: Ran = { code: -1, out: '', err: '', runs: [] }
+  const io: CliIo = {
+    env: { AGENCY_FLOOR_SOCKET: socket, ...env },
+    cwd: '/work/here',
+    out: text => { result.out += text },
+    err: text => { result.err += text },
+    run: (command, args, childEnv) => { result.runs.push({ command, args: [...args], env: childEnv }); return ran },
+  }
+  result.code = await runVerbs(argv, io, VERBS, usage(VERBS))
+  return result
+}
+
+/** Each verb that is one call: its command line, the method and the params the floor must receive. */
+const REQUESTS: [string[], string, unknown][] = [
+  [['status'], 'status', undefined],
+  [['pause', '--reason', 'lunch'], 'pause', { reason: 'lunch' }],
+  [['resume'], 'resume', {}],
+  [['up'], 'up', { mode: 'existing' }],
+  [['up', '--plan'], 'up', { mode: 'plan' }],
+  [['down', '--reason', 'night'], 'down', { reason: 'night' }],
+  [['whoami'], 'whoami', undefined],
+  [['say', 'hello', 'floor', '--to', 't1'], 'say', { text: 'hello floor', to: 't1' }],
+  [['view', 'needs-me', '--limit', '5'], 'view', { name: 'needs-me', limit: 5 }],
+  [['view', 'recent', '--sql'], 'view', { name: 'recent', sql: true }],
+  [['ps', '--all'], 'ps', { all: true }],
+  [['read', 'fl-w', '--lines', '20'], 'worker.read', { worker: 'fl-w', lines: 20 }],
+  [['send', 'fl-w', 'go', 'on', '--if', 'idle', '--wait', '--timeout', '30'], 'worker.send', { worker: 'fl-w', text: 'go on', wait: true, if: 'idle', timeout: 30 }],
+  [['adopt', 'abc', '--as', 'helper'], 'worker.adopt', { terminal: 'abc', as: 'helper' }],
+  [['eval', 'ls'], 'eval.ls', undefined],
+  [['eval', 'read', 'e1'], 'eval.read', { evalId: 'e1' }],
+  [['eval', 'decide', 'e1', '--accept', '--title', 'hello', '--scope', 'say hi', '--reason', 'asked', '--recipe', 'fake', '--rule', 'r1', '--rule', 'r2'],
+    'eval.decide', { evalId: 'e1', outcome: { kind: 'accept', title: 'hello', scope: 'say hi', reason: 'asked', recipe: 'fake', rules: ['r1', 'r2'] } }],
+  [['eval', 'decide', 'e1', '--ignore', '--reason', 'noise'], 'eval.decide', { evalId: 'e1', outcome: { kind: 'ignore', reason: 'noise' } }],
+  [['eval', 'decide', 'e1', '--unavailable', '--reason', 'later'], 'eval.decide', { evalId: 'e1', outcome: { kind: 'unavailable', reason: 'later' } }],
+  [['eval', 'decide', 'e1', '--stop', 't9', '--reason', 'done'], 'eval.decide', { evalId: 'e1', outcome: { kind: 'stop', ticketId: 't9', reason: 'done' } }],
+  // The testkit fake brain's form: `eval decide <evalId> <outcome-json>`, spelling the kind `decision`.
+  [['eval', 'decide', 'e1', '{"decision":"accept","title":"x","scope":"y","reason":"z"}'], 'eval.decide',
+    { evalId: 'e1', outcome: { kind: 'accept', title: 'x', scope: 'y', reason: 'z' } }],
+  [['eval', 'decide', 'e1', '{"kind":"ignore","reason":"n"}'], 'eval.decide', { evalId: 'e1', outcome: { kind: 'ignore', reason: 'n' } }],
+  [['ticket', 'ls', '--open', '--limit', '7'], 'ticket.ls', { open: true, limit: 7 }],
+  [['ticket', 'show', 't1'], 'ticket.show', { id: 't1' }],
+  [['ticket', 'note', 't1', 'the', 'key', 'is', 'blue'], 'ticket.note', { id: 't1', text: 'the key is blue' }],
+  [['ticket', 'retry', 't1', '--recipe', 'claude'], 'ticket.retry', { id: 't1', recipe: 'claude' }],
+  [['ticket', 'close', 't1', '--reason', 'superseded', '--target', 't2'], 'ticket.close', { id: 't1', reason: 'superseded', target: 't2' }],
+  [['ticket', 'close', 't1', '--reason', 'canceled'], 'ticket.close', { id: 't1', reason: 'canceled' }],
+  [['ticket', 'handoff', 't1', '--to', 'codex'], 'ticket.handoff', { id: 't1', to: 'codex' }],
+  [['ticket', 'block', 't1', '--on', 'keys', '--why', 'no access'], 'ticket.block', { id: 't1', on: 'keys', why: 'no access' }],
+  [['ticket', 'resolve', 't1', 'use', 'the', 'spare'], 'ticket.resolve', { id: 't1', text: 'use the spare' }],
+  [['ticket', 'resolve', 't1'], 'ticket.resolve', { id: 't1' }],
+  [['workflow', 'start', 'flows/three.js', '--args', '{"n":3}', '--recipe', 'fake', '--max-agents', '9'], 'workflow.start',
+    { script: '/work/here/flows/three.js', cwd: '/work/here', args: { n: 3 }, recipe: 'fake', max_agents: 9 }],
+  [['workflow', 'start', '/abs/flow.js', '--cwd', 'sub'], 'workflow.start', { script: '/abs/flow.js', cwd: '/work/here/sub' }],
+  [['workflow', 'status', 'r1'], 'workflow.status', { run: 'r1' }],
+  [['workflow', 'status'], 'workflow.status', {}],
+  [['workflow', 'ls'], 'workflow.ls', undefined],
+  [['workflow', 'trace', 'r1'], 'workflow.trace', { run: 'r1' }],
+  [['workflow', 'abort', 'r1', '--reason', 'wrong'], 'workflow.abort', { run: 'r1', reason: 'wrong' }],
+  [['recipe', 'ls'], 'recipe.ls', undefined],
+  [['recipe', 'show', 'fake'], 'recipe.show', { name: 'fake' }],
+  [['recipe', 'check'], 'recipe.check', {}],
+  [['recipe', 'reload'], 'recipe.reload', undefined],
+]
+
+describe('each verb', () => {
+  it.each(REQUESTS)('%j sends its request and prints text, or the answer as JSON', async (argv, method, params) => {
+    const text = await agency(argv)
+    expect(text.err).toBe('')
+    expect(text.code).toBe(0)
+    expect(seen).toEqual([{ method, params, who: { role: 'person' } }])
+    expect(text.out.trim()).not.toBe('')
+    expect(text.out.trimStart()[0]).not.toMatch(/[[{]/)
+    seen.length = 0
+    const json = await agency([...argv, '--json'])
+    expect(json.code).toBe(0)
+    expect(seen.map(item => item.method)).toEqual([method])
+    expect(JSON.parse(json.out)).toEqual(JSON.parse(JSON.stringify((ANSWERS[method]!)(params))))
+  })
+
+  it('takes --json and --socket before the verb too', async () => {
+    const ran = await agency(['--json', '--socket', socket, 'status'], { AGENCY_FLOOR_SOCKET: '/nowhere/floor.sock' })
+    expect(ran.code).toBe(0)
+    expect(JSON.parse(ran.out)).toEqual(STATUS)
+  })
+
+  it('covers every verb of the table that is one call', () => {
+    const tested = new Set(REQUESTS.map(([argv]) => findVerb(VERBS, argv)?.verb.name))
+    const special = new Set(['attach', 'report', 'discover', 'handover'])
+    expect(VERBS.map(verb => verb.name).filter(name => !tested.has(name) && !special.has(name))).toEqual([])
+  })
+})
+
+describe('human output', () => {
+  it('status prints a held launch with its cap', async () => {
+    const { out } = await agency(['status'])
+    expect(out).toMatch(/^held +a-held \(ticket t3\) held by cap recipe:fake 3\/3$/m)
+    expect(out).toMatch(/^conwip +3\/4 in use$/m)
+    expect(out).toMatch(/^hc +connected, core core-1 \(hc 0\.1\.22\)$/m)
+  })
+
+  it('ps is an aligned table; a worker hc no longer shows reads gone', async () => {
+    const { out } = await agency(['ps'])
+    const lines = out.trimEnd().split('\n')
+    expect(lines[0]).toMatch(/^WORKER\s+ROLE\s+STATE\s+HC\s+TICKET\s+RECIPE\s+ADDRESS$/)
+    expect(lines[1]).toMatch(/^fl-hello-t1-a1\s+worker\s+running\s+working\s+t1\s+fake\s+term-1$/)
+    expect(lines[2]).toMatch(/^fl-old-t0-a1\s+worker\s+running\s+gone\s+t0\s+fake\s+term-0$/)
+    expect(lines.every(line => line === line.trimEnd())).toBe(true)
+  })
+
+  it('view --sql prints the query; eval decide names the Ticket', async () => {
+    expect((await agency(['view', 'recent', '--sql'])).out).toBe('SELECT id, title FROM ticket\n')
+    expect((await agency(['eval', 'decide', 'e1', '--ignore', '--reason', 'x'])).out).toBe('decided e1: accept, ticket t1\n')
+  })
+})
+
+describe('exit codes', () => {
+  const KINDS: [string, number][] = [['not_found', 3], ['unavailable', 5], ['invalid_params', 6], ['blocked', 9], ['conflict', 10],
+    ['forbidden', 13], ['internal', 1], ['later', 1]]
+
+  it.each(KINDS)('an error of kind %s exits %i, with its hint', async (kind, code) => {
+    override['ticket.show'] = () => { throw new ControlError(kind, 'it did not work', { hint: 'try the other one' }) }
+    const text = await agency(['ticket', 'show', 't1'])
+    expect(text.code).toBe(code)
+    expect(text.out).toBe('')
+    expect(text.err).toBe(`agency ticket show: ${kind}: it did not work\n  hint: try the other one\n`)
+    const json = await agency(['ticket', 'show', 't1', '--json'])
+    expect(json.code).toBe(code)
+    expect(JSON.parse(json.err)).toEqual({ error: { kind, message: 'it did not work', hint: 'try the other one' } })
+  })
+
+  it('a handler that throws something else is internal: exit 1', async () => {
+    override.status = () => { throw new Error('boom') }
+    expect((await agency(['status'])).code).toBe(1)
+  })
+
+  it('no floor on the socket is unavailable: exit 5', async () => {
+    const ran = await agency(['status'], { AGENCY_FLOOR_SOCKET: join(root, 'nobody.sock') })
+    expect(ran.code).toBe(5)
+    expect(ran.err).toContain('no floor listens at')
+  })
+
+  it('discover and handover reach methods no handler answers yet: not_found, exit 3', async () => {
+    expect((await agency(['discover'])).code).toBe(3)
+    expect((await agency(['handover', 'fl-brain', '--to', 'brain-2'])).code).toBe(3)
+    expect(seen.map(item => [item.method, item.params])).toEqual([['worker.discover', undefined], ['worker.handover', { worker: 'fl-brain', to: 'brain-2' }]])
+  })
+
+  it.each([
+    [['frobnicate']], [[]], [['ticket', 'ls', '--bogus']], [['ticket', 'show']], [['status', 'extra']], [['pause']],
+    [['eval', 'decide', 'e1']], [['eval', 'decide', 'e1', '--ignore']], [['eval', 'decide', 'e1', '--ignore', '--accept', '--reason', 'x']],
+    [['eval', 'decide', 'e1', '{bad']], [['eval', 'decide', 'e1', '[1]']], [['eval', 'decide', 'e1', '{"kind":"ignore"}', '--reason', 'x']],
+    [['eval', 'decide', 'e1', '--ignore', '--title', 't', '--reason', 'x']], [['eval', 'decide', 'e1', '--accept', '--title', 't', '--reason', 'x']],
+    [['ticket', 'ls', '--limit', '0']], [['read', 'w', '--lines', 'many']], [['send', 'w', 'x', '--if', 'sometimes']], [['up', '--plan', '--fresh']],
+    [['workflow', 'start', 'f.js', '--args', '{nope']], [['adopt', 'abc']],
+  ])('%j is a usage error: exit 2, nothing sent', async argv => {
+    const ran = await agency(argv)
+    expect(ran.code).toBe(2)
+    expect(ran.err).toContain('usage: agency')
+    expect(seen).toEqual([])
+  })
+
+  it('--help prints the verb\'s usage and exits 0 without connecting', async () => {
+    const ran = await agency(['ticket', 'close', '--help'])
+    expect(ran.code).toBe(0)
+    expect(ran.out).toContain('usage: agency ticket close <id> --reason <reason> [--target <t>]')
+    expect(seen).toEqual([])
+  })
+})
+
+describe('ticket close', () => {
+  it.each([
+    [[], 'a closure reason is required'],
+    [['--reason', 'bored'], 'unknown closure reason "bored"'],
+    [['--reason', 'superseded'], 'superseded needs a target'],
+  ])('refuses %j before asking the floor: invalid_params, exit 6', async (flags, message) => {
+    const ran = await agency(['ticket', 'close', 't1', ...flags])
+    expect(ran.code).toBe(6)
+    expect(ran.err).toContain(`agency ticket close: invalid_params: ${message}`)
+    expect(seen).toEqual([])
+  })
+
+  it('a closure the floor refuses is exit 6 as well', async () => {
+    override['ticket.close'] = () => { throw new ControlError('invalid_params', 'a closure target may be at most 200 characters', { data: { code: 'invalid_target' } }) }
+    expect((await agency(['ticket', 'close', 't1', '--reason', 'canceled'])).code).toBe(6)
+  })
+})
+
+describe('identity', () => {
+  it('report outside a worker terminal exits 13 without connecting', async () => {
+    const ran = await agency(['report', 'ready', 'all', 'done'])
+    expect(ran.code).toBe(13)
+    expect(ran.err).toContain('agency report: forbidden: agency report runs inside a worker\'s terminal: HC_TERMINAL_ID is not set')
+    expect(hellos).toEqual([])
+    expect(seen).toEqual([])
+  })
+
+  it('report says hello with its terminal and launch token first, then reports on its own Ticket', async () => {
+    const ran = await agency(['report', 'blocked', 'need', 'the', 'keys', '--human-action', 'hand over the keys', '--reply-to', 'direct:x'],
+      { HC_TERMINAL_ID: 'term-1', AGENCY_FLOOR_TOKEN_FILE: token.file })
+    expect(ran.err).toBe('')
+    expect(ran.code).toBe(0)
+    expect(hellos).toEqual([{ terminal: 'term-1', token: token.token }])
+    expect(seen).toEqual([{ method: 'report', params: { state: 'blocked', summary: 'need the keys', human_action: 'hand over the keys',
+      reply_to_trigger_id: 'direct:x' }, who: { role: 'worker', terminal: 'term-1' } }])
+    expect(ran.out).toBe('reported blocked on ticket t1\n')
+  })
+
+  it('report names the worker by AGENCY_WORKER when hc set no terminal id', async () => {
+    const ran = await agency(['report', 'ready', 'done'], { AGENCY_WORKER: 'fl-hello-t1-a1', AGENCY_FLOOR_TOKEN_FILE: token.file })
+    expect(ran.code).toBe(0)
+    expect(hellos).toEqual([{ terminal: 'fl-hello-t1-a1', token: token.token }])
+  })
+
+  it('a wrong token, a missing token or an unreadable token file is forbidden: exit 13', async () => {
+    const wrong = join(root, 'tokens', 'wrong.token')
+    await issueToken(join(root, 'tokens'), 'wrong')
+    expect((await agency(['report', 'ready', 'x'], { HC_TERMINAL_ID: 'term-1', AGENCY_FLOOR_TOKEN_FILE: wrong })).code).toBe(13)
+    expect((await agency(['report', 'ready', 'x'], { HC_TERMINAL_ID: 'term-1' })).code).toBe(13)
+    const missing = await agency(['report', 'ready', 'x'], { HC_TERMINAL_ID: 'term-1', AGENCY_FLOOR_TOKEN_FILE: join(root, 'tokens', 'none.token') })
+    expect(missing.code).toBe(13)
+    expect(missing.err).toContain('cannot read the launch token')
+    expect(seen).toEqual([])
+  })
+
+  it('inside a floor-launched terminal every verb says who it is; in a person\'s own hc terminal it is the person', async () => {
+    const worker = await agency(['whoami', '--json'], { HC_TERMINAL_ID: 'term-1', AGENCY_FLOOR_TOKEN_FILE: token.file })
+    expect(JSON.parse(worker.out)).toEqual(WORKER)
+    expect(hellos).toEqual([{ terminal: 'term-1', token: token.token }])
+    hellos.length = 0
+    const person = await agency(['whoami', '--json'], { HC_TERMINAL_ID: 'term-tom' })
+    expect(JSON.parse(person.out)).toEqual(PERSON)
+    expect(hellos.filter(hello => hello.terminal !== undefined)).toEqual([])
+  })
+})
+
+describe('attach', () => {
+  const env = { HC_BIN: '/opt/hc/herdr-core', HOME: '/home/t', HC_SOCKET: '/run/x/default.sock', PATH: '/bin', ANTHROPIC_API_KEY: 'sk-no',
+    SSH_AUTH_SOCK: '/tmp/agent' }
+
+  it('finds the worker through ps and runs hc attach on its address with a cleaned environment', async () => {
+    const ran = await agency(['attach', 'fl-hello-t1-a1', '--read-only'], env)
+    expect(ran.code).toBe(0)
+    expect(seen.map(item => item.method)).toEqual(['ps'])
+    expect(ran.runs).toEqual([{ command: '/opt/hc/herdr-core', args: ['attach', 'term-1', '--observe'],
+      env: { HOME: '/home/t', HC_SOCKET: '/run/x/default.sock', PATH: '/bin' } }])
+  })
+
+  it('takes the terminal id too, defaults to herdr-core, and exits with hc\'s code or 128 + its signal', async () => {
+    const plain = await agency(['attach', 'term-1'], {}, { status: 4, signal: null })
+    expect(plain.runs[0]!.command).toBe('herdr-core')
+    expect(plain.runs[0]!.args).toEqual(['attach', 'term-1'])
+    expect(plain.code).toBe(4)
+    expect((await agency(['attach', 'term-1'], {}, { status: null, signal: 'SIGTERM' })).code).toBe(143)
+  })
+
+  it('a worker the floor does not have, or whose terminal is gone, is not_found and runs nothing', async () => {
+    const unknown = await agency(['attach', 'fl-nobody'], env)
+    expect(unknown.code).toBe(3)
+    const gone = await agency(['attach', 'fl-old-t0-a1'], env)
+    expect(gone.code).toBe(3)
+    expect(gone.err).toContain('is not on the core the floor follows')
+    expect([...unknown.runs, ...gone.runs]).toEqual([])
+  })
+
+  it('a missing hc binary is unavailable: exit 5', async () => {
+    const error = Object.assign(new Error('spawn herdr-core ENOENT'), { code: 'ENOENT' })
+    expect((await agency(['attach', 'term-1'], {}, { status: null, signal: null, error })).code).toBe(5)
+  })
+})
+
+describe('the binaries and docs', () => {
+  const node = { ...process.env, AGENCY_NODE: process.execPath }
+
+  it('bin/agency --help lists every verb', () => {
+    const ran = spawnSync(join(REPO, 'bin/agency'), ['--help'], { env: node, encoding: 'utf8' })
+    expect(ran.status).toBe(0)
+    for (const verb of VERBS) expect(ran.stdout).toContain(`agency ${verb.name}`)
+    for (const verb of ['serve', '--dump-config', 'mcp', '--version']) expect(ran.stdout).toContain(`agency ${verb}`)
+  })
+
+  it('bin/floor-say is agency say', () => {
+    const ran = spawnSync(join(REPO, 'bin/floor-say'), ['--help'], { env: node, encoding: 'utf8' })
+    expect(ran.status).toBe(0)
+    expect(ran.stdout).toContain('usage: agency say <text>... [--to <ticket>]')
+  })
+
+  it('docs/cli.md is the verb table as it is now (regenerate with packages/cli/scripts/docs.ts)', () => {
+    expect(readFileSync(join(REPO, 'docs/cli.md'), 'utf8')).toBe(cliDocs(VERBS))
+  })
+})
