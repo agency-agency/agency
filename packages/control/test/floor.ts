@@ -62,7 +62,7 @@ export async function controlFloor() {
       reportsStatus: true, use_when: 'tests', caveat: '', maxWorkers: 1 }, claude: { harness: 'claude', template: 'claude', env: {}, passEnv: [],
       reportsStatus: true, use_when: 'real work', caveat: '' }, ghost: { harness: 'ghost', template: 'ghost', env: {}, passEnv: [],
       reportsStatus: false, use_when: 'never', caveat: '', cwd: '/nonexistent/ghost' } } },
-    store: h.store, engine: h.engine, health: h.board.all, tools: tools.tools, settings: tools.host.settings,
+    store: h.store, engine: h.engine, health: h.board.all as ControlFloor['health'], tools: tools.tools, settings: tools.host.settings,
     paused: () => h.store.settings().paused, receive: h.receive, sources: h.sources,
     executor: { activeCount: () => h.running().length, conwip: () => ({ max: 4, used: h.running().length, held: holds }), reroute },
     workers: bindingWorkers(h.store),
@@ -100,7 +100,7 @@ export async function controlFloor() {
   const worker = async (of: Ticket, extra: Partial<HcBinding> = {}) => {
     const assignment = of.assignments.at(-1)!.id
     const name = `fl-${of.id.slice(0, 12)}-a${of.assignments.length}`
-    const terminal = await fake.run({ argv: ['node', 'fake-worker.mjs'], cwd: '/', env: {}, labels: { [LABEL.id]: MASTER, [LABEL.ticket]: of.id }, name })
+    const terminal = await fake.run({ argv: ['node', 'fake-worker.mjs'], cwd: '/', env: {}, outlive_parent: true, no_parent: true, no_notify: true, labels: { [LABEL.id]: MASTER, [LABEL.ticket]: of.id }, name })
     const token = await issueToken(join(directory, 'tokens'), assignment)
     h.store.set(KV.hc.binding(assignment), { executor: 'hc', core: fake.coreId, address: terminal.address, name, recipe: 'fake', frozen: { argv: [], env: [] },
       state: 'running', launchedAt: new Date().toISOString(), inputIds: [], tokenSha256: token.sha256, ...extra })
@@ -108,7 +108,7 @@ export async function controlFloor() {
   }
   /** A standing brain worker with its own token. */
   const brain = async (role: WorkerBinding['role'] = 'brain') => {
-    const terminal = await fake.run({ argv: ['claude'], cwd: '/', env: {}, labels: { [LABEL.id]: MASTER, [LABEL.role]: role }, name: `fl-${role}` })
+    const terminal = await fake.run({ argv: ['claude'], cwd: '/', env: {}, outlive_parent: true, no_parent: true, no_notify: true, labels: { [LABEL.id]: MASTER, [LABEL.role]: role }, name: `fl-${role}` })
     const token = await issueToken(join(directory, 'tokens'), `standing-${role}`)
     h.store.set(KV.workers.binding(`fl-${role}`), { worker: `fl-${role}`, core: fake.coreId, address: terminal.address, recipe: 'claude', role,
       restore: 'fresh', boundAt: new Date().toISOString(), tokenSha256: token.sha256 })

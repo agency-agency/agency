@@ -249,7 +249,7 @@ describe('candidates, workers, tools', () => {
     expect(f.fake.peek(w.address).state).toBe('live')
     expect((await failure(person.call('worker.send', { worker: 'fl-nobody', text: 'x' }))).kind).toBe('not_found')
     // A terminal without this floor's label is never typed into.
-    const foreign = await f.fake.run({ argv: ['sh'], cwd: '/', env: {}, labels: { owner: 'tom' }, name: 'tom-shell' })
+    const foreign = await f.fake.run({ argv: ['sh'], cwd: '/', env: {}, outlive_parent: true, no_parent: true, no_notify: true, labels: { owner: 'tom' }, name: 'tom-shell' })
     f.h.store.set(KV.workers.binding('tom-shell'), { worker: 'tom-shell', core: f.fake.coreId, address: foreign.address, recipe: 'claude', role: 'worker',
       restore: 'fresh', boundAt: new Date().toISOString() })
     expect((await failure(person.call('worker.send', { worker: 'tom-shell', text: 'x' }))).kind).toBe('forbidden')

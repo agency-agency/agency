@@ -5,6 +5,7 @@
 // TS half: SQL cannot tell whether a person wrote to a Ticket after its blocked or failed report (`waitsForPerson`).
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { waitsForPerson, type Ticket } from '@factory-floor/core'
+import { KV } from '@factory-floor/store'
 
 /** The built-in views, in the order `agency view` lists them. */
 export const VIEW_NAMES = ['needs-me', 'running', 'parked', 'held', 'recent'] as const
@@ -29,8 +30,8 @@ export interface ViewOptions {
 /** A view's result: its columns, its rows as arrays in column order, and the query that made them. */
 export interface ViewResult { name: ViewName; columns: string[]; rows: unknown[][]; sql: string }
 
-/** The latest Assignment's hc binding, joined by its kv key. */
-const BINDING = `LEFT JOIN kv b ON b.key = 'hc-binding:' || (t.value ->> '$.assignments[#-1].id')`
+/** The latest Assignment's hc binding; the key prefix is the store's own constant, so `--sql` shows it spelled out. */
+const BINDING = `LEFT JOIN kv b ON b.key = '${KV.hc.binding.prefix.replaceAll("'", "''")}' || (t.value ->> '$.assignments[#-1].id')`
 
 const SQL: Record<ViewName, { description: string; sql: string }> = {
   'needs-me': {
@@ -55,21 +56,23 @@ const SQL: Record<ViewName, { description: string; sql: string }> = {
 ) ORDER BY at DESC LIMIT :limit`,
   },
   running: {
-    description: 'Open Tickets whose latest Assignment runs, with its worker terminal and the status hc last showed, oldest start first.',
+    description: 'Open Tickets whose latest Assignment runs and has not parked, with its worker terminal and the status hc last showed, oldest start first.',
     sql: `SELECT t.id AS ticket, t.value ->> '$.title' AS title, t.value ->> '$.assignments[#-1].id' AS assignment,
   b.value ->> '$.name' AS worker, b.value ->> '$.address' AS address, b.value ->> '$.recipe' AS recipe,
   b.value ->> '$.lastStatus' AS status, t.value ->> '$.assignments[#-1].report.state' AS report,
   t.value ->> '$.assignments[#-1].startedAt' AS started
 FROM ticket t ${BINDING}
 WHERE t.open = 1 AND t.value ->> '$.assignments[#-1].state' = 'running'
+  AND NOT (IFNULL(t.value ->> '$.assignments[#-1].report.state' IN ('ready', 'waiting') AND json_array_length(t.value, '$.undelivered') = 0, 0))
 ORDER BY started LIMIT :limit`,
   },
   parked: {
-    description: 'Open Tickets with nothing running and nothing to deliver whose worker reported ready or waiting: they wait on a followed Thread or a person\'s answer.',
+    description: 'Open Tickets with nothing to deliver whose worker reported ready or waiting: they wait on a followed Thread or a person\'s answer. The Assignment stays running in core while its worker parks, so this reads the report, not the ticket\'s active column.',
     sql: `SELECT t.id AS ticket, t.value ->> '$.title' AS title, t.value ->> '$.assignments[#-1].report.state' AS report,
   t.value ->> '$.assignments[#-1].report.summary' AS summary, t.value ->> '$.assignments[#-1].report.at' AS at
 FROM ticket t
-WHERE t.open = 1 AND t.active IS NULL AND t.value ->> '$.assignments[#-1].report.state' IN ('ready', 'waiting')
+WHERE t.open = 1 AND t.value ->> '$.assignments[#-1].state' <> 'pending'
+  AND t.value ->> '$.assignments[#-1].report.state' IN ('ready', 'waiting') AND json_array_length(t.value, '$.undelivered') = 0
 ORDER BY at DESC LIMIT :limit`,
   },
   held: {

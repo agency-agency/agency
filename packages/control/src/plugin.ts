@@ -44,7 +44,9 @@ export interface Config {
   /** How often `events.watch` reads new event rows, in milliseconds. */
   watchPollMs: number
 }
-export const Config: Schema<Config> = Schema.object({
+/** What a row may give: every field has a default, or is optional. */
+export type ConfigInput = Partial<Config>
+export const Config: Schema<ConfigInput, Config> = Schema.object({
   socket: Schema.string().description('The control socket; default $AGENCY_FLOOR_SOCKET, else $XDG_RUNTIME_DIR/agency-floor/<profile>.sock.'),
   profile: Schema.string().default('floor').description('The profile whose default socket this is.'),
   idleNudgeMax: Schema.natural().default(2).description('Idle nudges before a worker needs its person (the executor\'s idleNudgeMax).'),

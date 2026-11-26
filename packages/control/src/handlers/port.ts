@@ -13,8 +13,10 @@ export interface PersonDecisions {
 
 /** The parts of the `orchestrator` service the handlers use. */
 export interface ControlFloor extends Pick<FloorRuntime, 'masterId' | 'machine' | 'store' | 'engine' | 'health'
-  | 'tools' | 'settings' | 'paused' | 'receive' | 'sources'> {
+  | 'tools' | 'paused' | 'receive' | 'sources'> {
   readonly assessor: PersonDecisions
+  /** Pause and resume. */
+  readonly settings: Pick<FloorRuntime['settings'], 'pause'>
   /** The slots in use, the CONWIP holds, and the recipe change of a retry or a handoff. */
   readonly executor: Pick<ExecutorPort, 'activeCount' | 'conwip' | 'reroute'>
   /** The workers by binding; `all` adds the ended ones. */
