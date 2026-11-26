@@ -475,6 +475,11 @@ note "== step 6: the Ticket, hello.txt, the chat page's binding and turns, the s
 note "\$ agency ticket show $ticket --json   -> ended $(jq -c .ticket.ended "$root/show.json"), report $(jq -c '.ticket.assignments[-1].report' "$root/show.json")"
 [ "$(jq -r .ticket.ended.outcome "$root/show.json")" = completed ] || fail "Ticket $ticket ended $(jq -c .ticket.ended "$root/show.json"), not completed"
 [ "$(jq -r '.ticket.assignments[-1].report.state' "$root/show.json")" = ready ] || fail "the last Assignment has no ready report"
+# I1: the floor no longer kills dsh right after its report; it waits for dsh's own exit, at most stopGraceSeconds (5).
+ended_at=$SECONDS
+term_ended() { local state; state=$(hc get "$address" 2>/dev/null | jq -r '.state // empty' 2>/dev/null) && [ -n "$state" ] && [ "$state" != live ]; }
+until_true "end of terminal $address after the Ticket's end" 30 term_ended
+note "+$((SECONDS - accepted_at))s terminal $address ended, $((SECONDS - ended_at))s after the page showed the report's result"
 kept=$(hc get "$address" 2>/dev/null | jq -c '{state, finished: (.finished // null), labels: (.labels // {} | with_entries(select(.key | startswith("floor.chat."))))}' 2>/dev/null || true)
 [ -n "$kept" ] && [ "$(jq -r .state <<<"$kept")" != live ] || fail "terminal $address is not kept ended (keep: true): ${kept:-gone}"
 note "ok: Ticket $ticket completed on a ready report; terminal $address is kept ended: $kept"
