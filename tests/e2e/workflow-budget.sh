@@ -3,8 +3,12 @@
 # fake worker that writes a Claude Code transcript of its turn (packages/testkit/src/fake-worker.mjs, FAKE_WORKER_TRANSCRIPT=
 # claude: 145 + 91 + 98 output tokens before its report, 70 after it, as a real haiku floor worker did). No subscription.
 #
-#   tests/e2e/workflow-budget.sh [--transcript FILE] [--keep]
+#   tests/e2e/workflow-budget.sh [--transcript FILE] [--keep] [--haiku [--cwd DIR]]
 #
+#   --haiku            node workers are a real Claude Code (haiku) of the account E2E_CLAUDE_CONFIG_DIR names (default
+#                      ~/.claude-work), in DIR (default /tmp/ff-overnight/real-claude-cwd-2, a directory the account trusts),
+#                      under --budget 100: node one spends one short haiku turn, node two is refused and never launches, so
+#                      a run costs one turn. Step 4 does not run. No spec runs this mode.
 #   --transcript FILE  also write the transcript (every command, the answers that prove each step) to FILE, and the
 #                      floor's own log beside it as <FILE without .txt>-floor.log. E2E_TRANSCRIPT=FILE does the same.
 #   --keep             leave the test root (/var/tmp/ff-e2e-budget-*) in place.
@@ -20,7 +24,8 @@
 #      interpreter refuses node two at its admission; the run completes with `refused: budget`, one node Ticket, and the
 #      trace's result line for node one carries `tokens: 404` (the whole turn, read once the worker ended, not the 236
 #      the transcript settles at the report's instant);
-#   4. the same workflow with `--budget 1000`: both nodes run, 808 tokens spent;
+#      (with --haiku: under --budget 100, the tokens charged equal the sum over the real transcript's responses);
+#   4. the same workflow with `--budget 1000`: both nodes run, 808 tokens spent (not with --haiku);
 #   5. SIGTERM ends the floor with 0; the core stops; no process of the test tree is left.
 # It exits 0 only when every step held.
 set -euo pipefail
@@ -34,12 +39,16 @@ transcript=${E2E_TRANSCRIPT:-}
 keep=0
 inner=0
 root=''
+haiku=0
+given_cwd=${E2E_CLAUDE_CWD:-/tmp/ff-overnight/real-claude-cwd-2}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --transcript) transcript="$2"; shift 2 ;;
     --keep) keep=1; shift ;;
+    --haiku) haiku=1; shift ;;
+    --cwd) given_cwd="$2"; shift 2 ;;
     --inner) inner=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,26p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$self"; exit 0 ;;
     *) echo "workflow-budget: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -87,6 +96,7 @@ if [ "$inner" = 0 ] && ! inside; then
   args=(--inner "$root")
   if [ -n "$transcript" ]; then args+=(--transcript "$transcript"); fi
   if [ "$keep" = 1 ]; then args+=(--keep); fi
+  if [ "$haiku" = 1 ]; then args+=(--haiku --cwd "$given_cwd"); fi
   set +e
   "$repo/scripts/with-node" "$wrapper" -- "$self" "${args[@]}"
   code=$?
@@ -135,6 +145,23 @@ floor="$root/floor"
 account="$root/fake-claude-config"
 cwd="$root/cwd"
 mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home} "$account" "$cwd"
+budget_one=300
+argv_json="[\"$node\", \"$fake_worker\", \"{brief}\", \"--session-id\", \"{sessionId}\"]"
+env_json="{ \"AGENCY_BIN\": \"$repo/bin/agency\", \"AGENCY_NODE\": \"$node\", \"CLAUDE_CONFIG_DIR\": \"$account\", \"FAKE_WORKER_TRANSCRIPT\": \"claude\", \"FAKE_WORKER_STEP_MS\": \"300\", \"FAKE_WORKER_TAIL_MS\": \"1500\" }"
+if [ "$haiku" = 1 ]; then
+  # A profile link, not its store path: the floor keeps no /nix/store entry for a worker (executor/brief.ts `inherited`).
+  claude=${E2E_CLAUDE_BIN:-$(command -v claude || true)}
+  account=${E2E_CLAUDE_CONFIG_DIR:-$HOME/.claude-work}
+  [ -n "$claude" ] && [ -x "$claude" ] || fail "no claude program (E2E_CLAUDE_BIN or claude on PATH)"
+  [ -f "$account/.credentials.json" ] || fail "the account dir $account holds no .credentials.json (checked by name only)"
+  cwd=$(readlink -f "$given_cwd")
+  trusted=$(jq -r --arg c "$cwd" '.projects[$c].hasTrustDialogAccepted // false' "$account/.claude.json" 2>/dev/null || echo '?')
+  [ "$trusted" = true ] || fail "--cwd $cwd is not trusted in $account/.claude.json (hasTrustDialogAccepted: $trusted)"
+  budget_one=100
+  argv_json="[\"$claude\", \"{brief}\", \"--model\", \"haiku\", \"--permission-mode\", \"default\", \"--mcp-config\", \"{mcpConfig}\", \"--strict-mcp-config\", \"--allowedTools\", \"mcp__orchestrator__orchestrator_report\", \"--session-id\", \"{sessionId}\"]"
+  env_json="{ \"CLAUDE_CONFIG_DIR\": \"$account\" }"
+  note "workflow-budget: --haiku: the workers are $claude (haiku) with CLAUDE_CONFIG_DIR=$account in $cwd; budget $budget_one"
+fi
 chmod 0700 "$hcdir/run" "$floor/state" "$floor/home"
 floor_log="$root/floor.log"
 floor_pid=''
@@ -225,9 +252,8 @@ cat >"$floor/config/floor.jsonc" <<JSON
     "fake-usage": {
       "harness": "claude",
       "cwd": "$cwd",
-      "argv": ["$node", "$fake_worker", "{brief}", "--session-id", "{sessionId}"],
-      "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "CLAUDE_CONFIG_DIR": "$account",
-        "FAKE_WORKER_TRANSCRIPT": "claude", "FAKE_WORKER_STEP_MS": "300", "FAKE_WORKER_TAIL_MS": "1500" },
+      "argv": $argv_json,
+      "env": $env_json,
       "reportsStatus": true,
       "maxWorkers": 2,
       "use_when": "the workflow-budget end-to-end run",
@@ -237,7 +263,7 @@ cat >"$floor/config/floor.jsonc" <<JSON
 }
 JSON
 note "host: $floor/config/floor.jsonc"
-note "$(sed -n '/"argv"/,/"FAKE_WORKER_TRANSCRIPT"/p' "$floor/config/floor.jsonc" | sed 's/^/  /')"
+note "$(sed -n '/"argv"/,/"env"/p' "$floor/config/floor.jsonc" | sed 's/^/  /')"
 added=$(env -i "${person_env[@]}" AGENCY_FLOOR_HOME="$floor/work" "$repo/bin/agency" plugin --profile floor add @factory-floor/bundle-chat 2>&1) \
   || fail "agency plugin add @factory-floor/bundle-chat failed: $added"
 note "\$ AGENCY_FLOOR_HOME=$floor/work agency plugin --profile floor add @factory-floor/bundle-chat"
@@ -259,9 +285,9 @@ note "ok: floor on core $core_id, web port $web_port, the chat plugin is up (it 
 script="$root/budget.workflow.js"
 cat >"$script" <<'JS'
 export const meta = { name: 'e2e-budget', description: 'two nodes in a row under a token budget (N4)' }
-const one = await agent('Answer FAKE:summary=one-done', { label: 'one' })
+const one = await agent('Reply with the single word ONE and nothing else, using no tool but orchestrator_report: call it once with state ready and summary ONE. FAKE:summary=one-done', { label: 'one' })
 let two = null, refused = 'none'
-try { two = await agent('Answer FAKE:summary=two-done', { label: 'two' }) } catch (e) { refused = /budget/i.test(String(e && e.message)) ? 'budget' : String(e && e.message) }
+try { two = await agent('Reply with the single word TWO and nothing else, using no tool but orchestrator_report: call it once with state ready and summary TWO. FAKE:summary=two-done', { label: 'two' }) } catch (e) { refused = /budget/i.test(String(e && e.message)) ? 'budget' : String(e && e.message) }
 log('e2e-budget: spent ' + budget.spent() + ' of ' + budget.total + ', refused ' + refused)
 return { one, two, refused, spent: budget.spent(), total: budget.total }
 JS
@@ -292,25 +318,39 @@ result_of() {
 
 # ---------------------------------------------------------------- 3. the budget is reached
 note ""
-note "== step 3: --budget 300: node one spends 404 output tokens, node two is refused"
-run_with 300
+note "== step 3: --budget $budget_one: node one's worker spends more than that, node two is refused"
+: >"$root/before-run"
+run_with "$budget_one"
 [ "$(runjson | jq -r .state)" = completed ] || fail "run $run ended $(runjson | jq -c '{state, error}')"
-[ "$(runjson | jq -r .budget)" = 300 ] || fail "run $run's status shows budget $(runjson | jq -r .budget)"
+[ "$(runjson | jq -r .budget)" = "$budget_one" ] || fail "run $run's status shows budget $(runjson | jq -r .budget)"
 nodes=$(runjson | jq -c '[.nodes[] | {label, state, ticket_id}]')
 note "nodes: $nodes"
 [ "$(jq '[.[] | select(.ticket_id != null)] | length' <<<"$nodes")" = 1 ] || fail "run $run made $(jq length <<<"$nodes") node Tickets, not 1"
 one_tokens=$(jq -r '[.lines[] | select(.type == "result")][0].tokens // empty' "$root/trace.json")
-[ "$one_tokens" = 404 ] || fail "node one's result line carries tokens '${one_tokens:-none}', not 404 (the whole turn)"
-# A refusal at the call's invocation takes no index and writes no journal line: the script sees it as a throw.
+# What the worker's transcript says its responses spent, each response once (by message id, its last record).
+ticket_one=$(jq -r '.[0].ticket_id' <<<"$nodes")
+written=$(agq ps --all --json | jq -r --arg t "$ticket_one" '[.. | objects | select(.ticket? == $t and (.transcriptPath? // "") != "") | .transcriptPath][0] // empty')
+[ -n "$written" ] && [ -f "$written" ] || fail "agency ps --all names no transcript for node one's worker (ticket $ticket_one)"
+[ "$written" -nt "$root/before-run" ] || fail "node one's transcript $written was not written during the run"
+counted=$(jq -s '[.[] | select(.type == "assistant") | {id: .message.id, o: (.message.usage.output_tokens // 0)}] | group_by(.id) | map(last.o) | add // 0' "$written")
+note "node one's worker transcript: $written; its responses' output tokens sum to $counted"
+[ "$one_tokens" = "$counted" ] || fail "node one's result line carries tokens '${one_tokens:-none}', not the transcript's whole turn ($counted)"
+[ "$one_tokens" -ge "$budget_one" ] || fail "node one spent $one_tokens tokens, under the budget $budget_one"
 result=$(result_of "$run") || fail "the Store has no result for run $run"
 note "run $run's result (Store): $result"
-jq -e '.refused == "budget" and .two == null and .spent == 404 and .total == 300 and .one == "one-done"' <<<"$result" >/dev/null \
-  || fail "run $run's result is not {one: one-done, two: null, refused: budget, spent: 404, total: 300}"
+# A refusal at the call's invocation takes no index and writes no journal line: the script sees it as a throw.
+jq -e --argjson spent "$one_tokens" --argjson total "$budget_one" '.refused == "budget" and .two == null and .spent == $spent and .total == $total' <<<"$result" >/dev/null \
+  || fail "run $run's result is not {two: null, refused: budget, spent: $one_tokens, total: $budget_one}"
+if [ "$haiku" = 0 ]; then
+  [ "$one_tokens" = 404 ] || fail "the fake worker's turn is 404 output tokens, not $one_tokens"
+  [ "$(jq -r .one <<<"$result")" = one-done ] || fail "node one answered $(jq -c .one <<<"$result"), not one-done"
+fi
 usage=$(runjson | jq -c .usage)
-[ "$(jq -r '.measured_nodes, .total.outputTokens' <<<"$usage" | paste -sd' ')" = '1 404' ] || fail "the run's status usage is $usage, not 1 node of 404 output tokens"
-note "ok: run $run completed under budget 300; node one charged $one_tokens output tokens (read once its worker ended), its status usage $usage; node two refused (refused: budget)"
+[ "$(jq -r '.measured_nodes, .total.outputTokens' <<<"$usage" | paste -sd' ')" = "1 $one_tokens" ] || fail "the run's status usage is $usage, not 1 node of $one_tokens output tokens"
+note "ok: run $run completed under budget $budget_one; node one charged $one_tokens output tokens (its whole turn, read once its worker ended), status usage $usage; node two refused (refused: budget)"
 
 # ---------------------------------------------------------------- 4. a budget that holds both nodes
+if [ "$haiku" = 0 ]; then
 note ""
 note "== step 4: --budget 1000: both nodes run, 808 output tokens spent"
 run_with 1000
@@ -325,6 +365,7 @@ note "ok: run $run completed under budget 1000; both nodes ran, tokens $tokens"
 transcripts=$(find "$account/projects" -name '*.jsonl' | wc -l)
 note "worker transcripts under the private CLAUDE_CONFIG_DIR: $transcripts (one per node worker)"
 [ "$transcripts" = 3 ] || fail "$transcripts worker transcripts, not 3"
+fi
 
 # ---------------------------------------------------------------- 5. stop
 note ""
@@ -343,9 +384,27 @@ for a in $(hc ls --all | jq -r '.terminals[].address'); do
   hc rm "$a" >/dev/null
 done
 note "\$ hc server stop   -> $(hc server stop)"
-gone() { [ -z "$(marked "$root")" ]; }
+# As in claude-worker.sh: the private /run/user has no session bus, so a real Claude's D-Bus client autolaunches
+# `dbus-daemon --session --fork`, which outlives it (claude-worker.sh named two at 04:4x; this script's --haiku run at 04:52,
+# before this check, left two unnamed processes). Those are stopped; anything else left fails the run.
+autolaunched() {
+  local pid
+  for pid in $(marked "$root"); do
+    [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = dbus-daemon ] && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -qE -- '(^| )--session( |$)' && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -qE -- '(^| )--fork( |$)' && echo "$pid"
+  done
+  return 0
+}
+others() { comm -23 <(marked "$root" | sort) <(autolaunched | sort); }
+settled() { [ -z "$(others)" ]; }
 deadline=$((SECONDS + 20))
-until gone || [ "$SECONDS" -ge "$deadline" ]; do sleep 0.5; done
-gone || fail "processes of the test tree outlived the core by 20 s: $(marked "$root" | tr '\n' ' ')"
+until settled || [ "$SECONDS" -ge "$deadline" ]; do sleep 0.5; done
+settled || fail "processes of the test tree outlived the core by 20 s: $(others | tr '\n' ' ')"
+dbus=$(autolaunched | tr '\n' ' ')
+if [ -n "$dbus" ]; then
+  note "the sandbox's D-Bus autolaunch daemons (no session bus in the private /run/user), stopped now: $dbus"
+  kill $dbus 2>/dev/null || true
+  gone() { [ -z "$(marked "$root")" ]; }
+  until_true "the end of the autolaunched dbus-daemons" 10 gone
+fi
 note "ok: no process of the test tree is left in the sandbox"
 note "STEPS OK"
