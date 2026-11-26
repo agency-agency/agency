@@ -1,6 +1,6 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/core-model.test.ts
 // Port (C4): bun:test to vitest; the four Ovis cases over StatusModel (seq-aware, change records of chat's own), plus
-// one case per plan-P3 C4 rule and the event sequence measured in the hc-sandbox spike.
+// one case per plan-P3 C4 rule and the event sequence measured in the hc-sandbox spike. K2: the deny case C12 measured.
 import { beforeEach, describe, expect, it } from 'vitest'
 import { StatusModel } from '../src/model.ts'
 import { shownStatusOf, toWorkerCard } from '../src/worker.ts'
@@ -115,6 +115,23 @@ describe('StatusModel: the plan rules', () => {
     model.seed([term('t1', { status: working, turn: 0 })], 0)
     expect(model.apply(statusEv('t1', st('blocked', { kind: 'permission', msg: 'Bash: rm -rf build' })))).toEqual([{ type: 'status', terminal: 't1', worker: 't1', shown: 'blocked', previous: 'working' }])
     expect(model.apply(turnEv('t1', 1, 'blocked'))).toEqual([{ type: 'updated', terminal: 't1', worker: 't1' }])
+  })
+
+  it('after a deny the card is idle, not done: the turn hc counted at blocked was the prompt (C12)', () => {
+    const model = new StatusModel()
+    model.seed([term('t1', { status: idle, turn: 4, labels: { 'herdr.seen': '4' } })], 0)
+    model.apply(statusEv('t1', working))
+    model.apply(statusEv('t1', st('blocked', { app: 'claude-code', kind: 'permission', msg: 'approve Bash: touch ff-deny-probe.txt' })))
+    expect(model.apply(turnEv('t1', 5, 'blocked'))).toEqual([{ type: 'updated', terminal: 't1', worker: 't1' }])
+    expect(model.apply(statusEv('t1', idle))).toEqual([{ type: 'status', terminal: 't1', worker: 't1', shown: 'idle', previous: 'blocked' }])
+    expect(toWorkerCard(model.get('t1')!)).toMatchObject({ status: 'idle', turn: 5, seenTurn: 4, unseen: false })
+    // an allow: the prompt, then the turn that ran the tool, which is done
+    model.apply(statusEv('t1', working))
+    model.apply(statusEv('t1', st('blocked', { app: 'claude-code', kind: 'permission' })))
+    model.apply(turnEv('t1', 6, 'blocked'))
+    model.apply(statusEv('t1', working))
+    model.apply(statusEv('t1', st('done', { app: 'claude-code' })))
+    expect(model.apply(turnEv('t1', 7))).toEqual([{ type: 'status', terminal: 't1', worker: 't1', shown: 'done', previous: 'working' }])
   })
 
   it('the reported app names the harness until hc clears the status, though later reports leave it out', () => {

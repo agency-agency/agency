@@ -1,15 +1,16 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/core-model.ts
-// Port (C4): a class over chat-model's hc-port types; seed(terminals, seq) replaces everything and apply(event) returns
-// the changes, with hc's seq; the Herdr v1 pane, tab, space and layout-doc handling, OpenCode sessions and title status
-// are dropped.
+// Port (C4): seed(terminals, seq) replaces everything and apply(event) returns the changes, with hc's seq; the Herdr v1
+// pane, tab, space and layout-doc handling, OpenCode sessions and title status are dropped. K2: the reducer is
+// hc-client's coreModel, the one rip of this file (orchestrator resolution 14); this file is chat's view of it: a
+// change record per card, events before the first seed told one by one, and a worker found by its name.
 //
 // The status model: what hc's snapshot and events say of a core's terminals, as WorkerStates, and what changed, as
 // change records. Pure: the caller feeds it from any HcLike (hcLikeOf over hc-client, or the floor's hc service
 // through C9's adapter).
 import type { WorkerCard } from '@factory-floor/chat-model/api'
 import type { HcEventLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
-import { isRecord, onOtherMachine } from '@factory-floor/hc-client'
-import { foregroundOf, labelsOf, shownStatusOf, stateOf, statusOf, toWorkerCard, type WorkerState } from './worker.ts'
+import { type CoreModel, coreModel, isRecord } from '@factory-floor/hc-client'
+import { toWorkerCard, type WorkerState } from './worker.ts'
 
 type ShownStatus = WorkerCard['status']
 
@@ -42,13 +43,12 @@ export interface StatusModelOptions {
 const EARLY_MAX = 10_000
 
 export class StatusModel {
-  readonly #filter: Record<string, string> | undefined
-  #workers = new Map<string, WorkerState>()
-  #seq = -1
+  readonly #core: CoreModel
+  /** events before the first seed wait here, not in the core model, so each is told as its own change after the seed */
   #early: HcEventLike[] | null = []
 
   constructor(options: StatusModelOptions = {}) {
-    this.#filter = options.labels && Object.keys(options.labels).length > 0 ? { ...options.labels } : undefined
+    this.#core = coreModel(options.labels ? { labels: options.labels } : {})
   }
 
   /** Whether a snapshot has been seeded. */
@@ -58,19 +58,19 @@ export class StatusModel {
 
   /** The seq of the last snapshot or event applied; -1 before the first seed. */
   get seq(): number {
-    return this.#seq
+    return this.#core.seq
   }
 
   get(address: string): WorkerState | undefined {
-    return this.#workers.get(address)
+    return this.#core.terminal(address)
   }
 
   /** The worker a `/chat/<worker>` names: an address, else the live terminal of that name, else the newest finished one. */
   find(worker: string): WorkerState | undefined {
-    const byAddress = this.#workers.get(worker)
+    const byAddress = this.#core.terminal(worker)
     if (byAddress) return byAddress
     let finished: WorkerState | undefined
-    for (const state of this.#workers.values()) {
+    for (const state of this.#core.terminals()) {
       if (state.name !== worker) continue
       if (state.live) return state
       finished = state
@@ -79,7 +79,7 @@ export class StatusModel {
   }
 
   workers(): WorkerState[] {
-    return [...this.#workers.values()]
+    return this.#core.terminals()
   }
 
   cards(): WorkerCard[] {
@@ -92,25 +92,17 @@ export class StatusModel {
    * it, those the snapshot already covers (seq at or below its seq) dropped. A terminal's first turn survives a reseed.
    */
   seed(terminals: readonly HcTerminalLike[] | readonly unknown[], seq: number): StatusChange[] {
-    const before = this.#workers
-    const next = new Map<string, WorkerState>()
-    for (const record of terminals) {
-      const address = isRecord(record) && typeof record['address'] === 'string' ? record['address'] : undefined
-      if (address === undefined || onOtherMachine(address)) continue
-      const state = stateOf(record, before.get(address)?.firstTurn)
-      if (state && this.#matches(state.labels)) next.set(address, state)
-    }
+    const before = new Map(this.#core.terminals().map((state) => [state.address, state]))
+    this.#core.seed(terminals, seq)
     const changes: StatusChange[] = []
     for (const [address, old] of before) {
-      if (!next.has(address)) changes.push({ type: 'removed', terminal: address, worker: workerOf(old) })
+      if (!this.#core.terminal(address)) changes.push({ type: 'removed', terminal: address, worker: workerOf(old) })
     }
-    for (const [address, state] of next) {
-      const old = before.get(address)
+    for (const state of this.#core.terminals()) {
+      const old = before.get(state.address)
       if (old) changes.push(...diff(old, state))
-      else changes.push({ type: 'created', terminal: address, worker: workerOf(state) })
+      else changes.push({ type: 'created', terminal: state.address, worker: workerOf(state) })
     }
-    this.#workers = next
-    this.#seq = typeof seq === 'number' && Number.isFinite(seq) ? seq : -1
     const waiting = this.#early ?? []
     this.#early = null
     for (const event of waiting) changes.push(...this.apply(event))
@@ -123,102 +115,28 @@ export class StatusModel {
       if (this.#early.length < EARLY_MAX) this.#early.push(event)
       return []
     }
-    // another machine's terminal is none of this core's workers
-    if (event.machine !== undefined || (typeof event.terminal === 'string' && onOtherMachine(event.terminal))) return []
-    if (typeof event.seq === 'number') {
-      if (event.seq <= this.#seq) return []
-      this.#seq = event.seq
+    const address = typeof event.terminal === 'string' ? event.terminal : undefined
+    const old = address === undefined ? undefined : this.#core.terminal(address)
+    const told = this.#core.event(
+      {
+        type: event.type,
+        ...(address !== undefined ? { terminal: address } : {}),
+        ...(typeof event.machine === 'string' ? { machine: event.machine } : {}),
+        ...(isRecord(event.data) ? { data: event.data } : {}),
+      },
+      event.seq,
+    )
+    if (address === undefined) return []
+    const state = this.#core.terminal(address)
+    if (!old) return state ? [{ type: 'created', terminal: address, worker: workerOf(state) }] : []
+    if (!state) return [{ type: 'removed', terminal: address, worker: workerOf(old) }]
+    const changes = diff(old, state)
+    // the core model told `closed` and still knows the terminal: its program ended (an `exited` before it unless killed)
+    if (event.type === 'finished' && told.some((change) => change.type === 'closed')) {
+      const exited = told.some((change) => change.type === 'exited')
+      changes.push({ type: 'finished', terminal: address, worker: workerOf(old), reason: state.reason, exitCode: state.exitCode, exited })
     }
-    const address = event.terminal
-    if (typeof address !== 'string') return []
-    const data: Record<string, unknown> = isRecord(event.data) ? event.data : {}
-    const old = this.#workers.get(address)
-    switch (event.type) {
-      case 'created':
-      case 'restarted': {
-        const state = stateOf(event.data, old?.firstTurn)
-        if (!state || state.address !== address) return []
-        return this.#put(old, state)
-      }
-      case 'labels': {
-        const labels = labelsOf(data['labels'])
-        if (!old) {
-          // `record`: the terminal newly matches the subscription's label filter
-          const state = stateOf(data['record'])
-          return state && state.address === address ? this.#put(undefined, { ...state, labels }) : []
-        }
-        if (!this.#matches(labels)) {
-          this.#workers.delete(address)
-          return [{ type: 'removed', terminal: address, worker: workerOf(old) }]
-        }
-        return this.#update(old, { labels })
-      }
-      case 'removed':
-        // a spawn that failed consumes an address and is removed with no `created` before it: unknown, ignored
-        if (!old) return []
-        this.#workers.delete(address)
-        return [{ type: 'removed', terminal: address, worker: workerOf(old) }]
-      case 'status': {
-        if (!old) return []
-        const status = statusOf(data['status'])
-        const reported = typeof data['reported'] === 'boolean' ? data['reported'] : old.reported
-        const app = status === null ? null : (status.app ?? old.app)
-        const probe: WorkerState = { ...old, status, app, reported, held: false }
-        const shown = shownStatusOf(probe)
-        // a turn ends with this status, then the `turn` event that counts it: whether it is done is decided there
-        // (a second rest report before that turn event stays held too)
-        const held = (old.held || old.status?.state === 'working') && (shown === 'idle' || shown === 'done')
-        return this.#update(old, { status, app, reported, held })
-      }
-      case 'turn': {
-        if (!old || typeof data['turn'] !== 'number') return []
-        return this.#update(old, { turn: data['turn'], held: false })
-      }
-      case 'finished': {
-        if (!old) return []
-        const reason = typeof data['reason'] === 'string' ? data['reason'] : null
-        const exitCode = typeof data['exit_code'] === 'number' ? data['exit_code'] : null
-        const changes = this.#update(old, { live: false, reason, exitCode, foreground: null, pid: null, held: false })
-        // hc's `killed` is a terminal.kill (a person or the floor closed it); any other reason is the program ending
-        changes.push({ type: 'finished', terminal: address, worker: workerOf(old), reason, exitCode, exited: reason !== 'killed' })
-        return changes
-      }
-      case 'lost': {
-        // a kept terminal whose program was lost stays live: it has no pid and no process in front
-        if (!old) return []
-        const reason = typeof data['reason'] === 'string' ? data['reason'] : null
-        const exitCode = typeof data['exit_code'] === 'number' ? data['exit_code'] : null
-        return this.#update(old, { pid: null, foreground: null, reason, exitCode })
-      }
-      case 'title': {
-        if (!old) return []
-        const title = typeof data['title'] === 'string' && data['title'] !== '' ? data['title'] : null
-        return this.#update(old, { title })
-      }
-      case 'foreground': {
-        if (!old) return []
-        return this.#update(old, { foreground: foregroundOf(event.data) })
-      }
-      default:
-        // size, keep and doc events change nothing a card shows
-        return []
-    }
-  }
-
-  #matches(labels: Record<string, string>): boolean {
-    if (!this.#filter) return true
-    return Object.entries(this.#filter).every(([key, value]) => labels[key] === value)
-  }
-
-  #put(old: WorkerState | undefined, state: WorkerState): StatusChange[] {
-    this.#workers.set(state.address, state)
-    return old ? diff(old, state) : [{ type: 'created', terminal: state.address, worker: workerOf(state) }]
-  }
-
-  #update(old: WorkerState, patch: Partial<WorkerState>): StatusChange[] {
-    const state: WorkerState = { ...old, ...patch }
-    this.#workers.set(state.address, state)
-    return diff(old, state)
+    return changes
   }
 }
 

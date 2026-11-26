@@ -34,7 +34,9 @@ await hc.call('terminal.send', { terminal: t.address, text: 'hi' }, { timeoutMs:
   45 s of silence, a line too long, the core gone) it calls `lost`, subscribes again with backoff and
   hands a fresh snapshot. `follower.table` is the herdr-app `EventLines` reducer of what it saw.
 - `openEventStream(hc, handlers, params?, credit?)` is the raw Ovis reader; `EventLines` the reducer;
-  `coreModel({ firstTurn })` turns snapshot and events into `CoreChange`s (a turn decides done).
+  `coreModel({ firstTurn?, labels? })` turns snapshot and events into `CoreChange`s (a turn decides done) and keeps
+  each terminal's facts (`terminal(address)`, `terminals()`: `CoreTerminal`), with hc's seq and the subscription's label
+  filter; `terminalShown` and `terminalAgent` read one. chat-status's `StatusModel` is a view over it.
 - Status rules: `agentStatusOf` (error is `unknown`, never done), `shownStatusOf` / `shownStatusOfWord`
   with the shared `herdr.seen` label (`SEEN_LABEL`), `reportedFacts`, `paneAgent`, `keyBytes`.
 

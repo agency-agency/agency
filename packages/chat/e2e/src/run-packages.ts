@@ -373,7 +373,8 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       check(denied?.isError === true && denied.text.includes(DENY_MESSAGE), 'tool/result: denied with factory-floor\'s message, an error', denied)
       check(follower!.of('turn/end').at(-1)?.reason === 'interrupted', 'turn/end interrupted (the stop mark after a deny with interrupt)', follower!.of('turn/end').at(-1))
       check(!toolResults().some((r) => r.text === 'ran: echo bye'), 'the denied command never ran')
-      // the fake reports idle after an interrupt; hc's turn is past the seen turn, so the card shows done (Ovis rule)
+      // the fake reports idle after an interrupt; the allow step's turn was never marked read, so the card shows done
+      // (the deny's own turn, which hc counts at blocked, is the prompt's and finishes nothing: K2)
       const after = stateOfWorker()!
       check(after.status?.state === 'idle' && left.to === 'done' && after.turn > (Number(after.labels['herdr.seen']) || 0),
         'blocked to the word idle, shown done (turn past the seen turn); no card held', { word: after.status?.state, shown: left.to, turn: after.turn, seen: after.labels['herdr.seen'] })
