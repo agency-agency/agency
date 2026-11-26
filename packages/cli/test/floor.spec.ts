@@ -105,8 +105,32 @@ describe('the CLI on the real control server', () => {
     expect(f.errors).toEqual([])
   })
 
+  it('recipe reload loads a recipe added to floor.jsonc; a broken file exits 6 and recipe ls is unchanged', async () => {
+    const names = async () => (await agency(['recipe', 'ls', '--json'])).json().map((row: { name: string }) => row.name)
+    const { recipes } = f.configValue
+    f.writeConfig({ ...f.configValue, recipes: { ...recipes, 'fake-two': { harness: 'fake', argv: ['node', 'fake-worker.mjs'], use_when: 'a second fake' } } })
+    const reload = await agency(['recipe', 'reload'])
+    expect(reload.err).toBe('')
+    expect(reload.code).toBe(0)
+    expect(reload.out).toContain(`reloaded 5 recipes from ${f.configPath}`)
+    expect(reload.out).toMatch(/^added +fake-two$/m)
+    expect(await names()).toContain('fake-two')
+    expect((await agency(['recipe', 'show', 'fake-two', '--json'])).json()).toMatchObject({ name: 'fake-two', use_when: 'a second fake' })
+    const loaded = await names()
+    f.writeConfig('{ "owner": { "id": "tom" }, "recipes": ')
+    const broken = await agency(['recipe', 'reload'])
+    expect(broken.code).toBe(6)
+    expect(broken.err).toMatch(/^agency recipe reload: invalid_params: .*floor\.jsonc was not loaded: .* is not JSONC: .*; the floor keeps its 5 recipes$/m)
+    expect(broken.err).toContain('hint: fix the file and reload again')
+    const json = await agency(['recipe', 'reload', '--json'])
+    expect(json.code).toBe(6)
+    expect(JSON.parse(json.err)).toMatchObject({ error: { kind: 'invalid_params', data: { path: f.configPath, problems: [expect.stringContaining('is not JSONC')] } } })
+    expect(await names()).toEqual(loaded)
+    expect(f.errors).toEqual([])
+  })
+
   it('the methods no handler answers yet are not_found: exit 3', async () => {
-    for (const argv of [['discover'], ['handover', 'fl-brain', '--to', 'b2'], ['up', '--plan'], ['down', '--reason', 'x'], ['adopt', 't', '--as', 'h'], ['recipe', 'reload']]) {
+    for (const argv of [['discover'], ['handover', 'fl-brain', '--to', 'b2'], ['up', '--plan'], ['down', '--reason', 'x'], ['adopt', 't', '--as', 'h']]) {
       const ran = await agency(argv)
       expect(ran.code, argv.join(' ')).toBe(3)
       expect(ran.err).toContain('not_found: no control method')

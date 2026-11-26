@@ -148,6 +148,23 @@ function recipeLsText(rows: RecipeRow[]): string {
     cell(row.maxWorkers), row.default ? 'yes' : '', oneLine(row.use_when ?? '', 60)]))
 }
 
+/** What `recipe.reload` answers (`@factory-floor/floor` `RecipeReload`, plus the workers of removed recipes). */
+interface RecipeReloadAnswer {
+  path: string; recipes: string[]; defaultRecipe: string; previousDefault?: string; added: string[]; removed: string[]; changed: string[]
+  notReloaded: string[]; note: string; orphaned?: { worker: string; recipe: string }[]
+}
+
+function recipeReloadText(answer: RecipeReloadAnswer): string {
+  const names = (list: string[]) => list.join(', ') || '-'
+  const lines = [`reloaded ${answer.recipes.length} recipe${answer.recipes.length === 1 ? '' : 's'} from ${answer.path}`, fields([
+    ['default', answer.previousDefault ? `${answer.defaultRecipe} (was ${answer.previousDefault})` : answer.defaultRecipe],
+    ['added', names(answer.added)], ['removed', names(answer.removed)], ['changed', names(answer.changed)],
+    ['not reloaded', answer.notReloaded.length ? `${answer.notReloaded.join(', ')} (a restart applies them)` : '-'],
+  ])]
+  for (const row of answer.orphaned ?? []) lines.push(`worker ${row.worker} still runs under the removed recipe ${row.recipe}; a relaunch of it is refused`)
+  return lines.join('\n')
+}
+
 // --- the outcome of `eval decide` --------------------------------------------------------------------------------
 
 const KIND_FLAGS = ['accept', 'ignore', 'unavailable', 'stop'] as const
@@ -486,6 +503,8 @@ export const VERBS: readonly Verb[] = [
       return rows.every(row => row.ok) ? 0 : 1
     },
   },
-  rpc({ name: 'recipe reload', group: RECIPES, synopsis: '', args: [0, 0], method: 'recipe.reload',
-    summary: 'Read the recipes from floor.jsonc again.' }),
+  rpc<RecipeReloadAnswer>({ name: 'recipe reload', group: RECIPES, synopsis: '', args: [0, 0], method: 'recipe.reload', human: recipeReloadText,
+    summary: 'Read the recipes from floor.jsonc again.',
+    notes: ['Swaps the recipes and defaultRecipe at once; running workers keep the argv they started with. standing, executor and every other block wait for a restart, and the answer names those the file changed.',
+      'A file that does not load exits 6 (invalid_params) with its problems, and the floor keeps the recipes it had.'] }),
 ]

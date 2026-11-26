@@ -59,9 +59,13 @@ export function controlErrorOf(error: unknown): unknown {
     return new ControlError(kind, `hc: ${error.message}`, { data: { hc: error.kind }, uncertain: error.uncertain,
       ...error.hint !== undefined ? { hint: error.hint } : {} })
   }
-  // A floor part's own refusal with a control kind (the assessor's AssessmentRefused).
-  const kind = error instanceof Error ? (error as Error & { kind?: unknown }).kind : undefined
-  if (error instanceof Error && isKind(kind)) return new ControlError(kind, error.message)
+  // A floor part's own refusal with a control kind (the assessor's AssessmentRefused), with its data and hint when it has them
+  // (`recipe.reload`'s RecipeReloadRefused).
+  const own = error instanceof Error ? error as Error & { kind?: unknown; data?: unknown; hint?: unknown } : undefined
+  if (own && isKind(own.kind)) {
+    const data = own.data !== null && typeof own.data === 'object' && !Array.isArray(own.data) ? own.data as Record<string, unknown> : undefined
+    return new ControlError(own.kind, own.message, { ...data ? { data } : {}, ...typeof own.hint === 'string' ? { hint: own.hint } : {} })
+  }
   return error
 }
 

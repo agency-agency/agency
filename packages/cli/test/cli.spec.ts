@@ -87,7 +87,9 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   'recipe.ls': () => [{ name: 'fake', harness: 'fake', use_when: 'tests', caveat: 'none', default: true }],
   'recipe.show': () => ({ name: 'fake', harness: 'fake', argv: ['node', 'w.mjs'], default: true }),
   'recipe.check': () => [{ name: 'fake', ok: true, problems: [] }],
-  'recipe.reload': () => ({ recipes: ['fake'] }),
+  'recipe.reload': () => ({ path: '/home/tom/.config/agency/factory-floor/floor.jsonc', recipes: ['fake', 'fake-two'], defaultRecipe: 'fake',
+    added: ['fake-two'], removed: [], changed: [], notReloaded: ['executor'], note: 'only recipes and defaultRecipe are reloaded',
+    orphaned: [{ worker: 'fl-old-t0-a1', recipe: 'gone' }] }),
 }
 
 let root: string
@@ -231,6 +233,14 @@ describe('each verb', () => {
 })
 
 describe('human output', () => {
+  it('recipe reload prints what changed, what waits for a restart, and a worker of a removed recipe', async () => {
+    const { out } = await agency(['recipe', 'reload'])
+    expect(out).toMatch(/^reloaded 2 recipes from \/home\/tom\/\.config\/agency\/factory-floor\/floor\.jsonc$/m)
+    expect(out).toMatch(/^added +fake-two$/m)
+    expect(out).toMatch(/^not reloaded +executor \(a restart applies them\)$/m)
+    expect(out).toContain('worker fl-old-t0-a1 still runs under the removed recipe gone; a relaunch of it is refused')
+  })
+
   it('status prints a held launch with its cap', async () => {
     const { out } = await agency(['status'])
     expect(out).toMatch(/^held +a-held \(ticket t3\) held by cap recipe:fake 3\/3$/m)

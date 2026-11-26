@@ -270,14 +270,18 @@ Then load it, and check it:
 
 ```sh
 agency recipe reload
-systemctl --user restart factory-floor   # live only
+systemctl --user restart factory-floor   # live only, and only on a floor booted without recipe.reload
 agency recipe ls
 agency recipe show fake-two
 agency recipe check fake-two
 ```
 
-- **`agency recipe reload`.** On a floor without its handler (main before WP G3) it answers `not_found: no control method
-  recipe.reload on this floor` (exit 3). There, a restart is the way to load a new recipe.
+- **`agency recipe reload`.** It reads `floor.jsonc` again and swaps the recipes and `defaultRecipe` at once; workers
+  that run keep the argv they started with. It prints `reloaded <n> recipes from <path>`, then the default and the
+  recipes `added`, `removed` and `changed`, and under `not reloaded` the blocks the file changed that only a restart
+  reads (`standing`, `executor`, …). A file that does not load exits 6 (`invalid_params`) with its problems, and the
+  floor keeps the recipes it had. A floor booted before this handler answers `not_found: no control method
+  recipe.reload on this floor` (exit 3); there, the restart above is the way to load a new recipe.
 - **A restart** takes a few seconds. It keeps the database and leaves running workers alone: the floor launches each
   worker with `outlive_parent`, so it lives on as an hc terminal, and the next boot adopts it (`boot adopted=1`,
   measured in F22's restart drill after a kill).

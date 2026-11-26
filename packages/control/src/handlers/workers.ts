@@ -1,5 +1,6 @@
 // The floor's workers through hc (`worker.read`, a guarded `worker.send`) and its recipes (`recipe.*`). The floor reads and
 // types only into terminals it runs: a worker of its own bindings, on the core hc follows, carrying its own `floor.id` label.
+// `recipe.reload` reads floor.jsonc again (`FloorRuntime.reloadRecipes`); a file it refuses leaves the recipes as they were.
 import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
@@ -18,6 +19,7 @@ const SendSchema = z.object({
 }).strict()
 const NameSchema = z.object({ name: z.string().min(1) }).strict()
 const CheckSchema = z.object({ name: z.string().min(1).optional() }).strict()
+const EmptySchema = z.object({}).strict()
 
 /** The recipe's directory problem, if it names one that is not an existing absolute directory. */
 function cwdProblem(cwd: string | undefined): string | undefined {
@@ -87,6 +89,15 @@ export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler
         if (isStep(recipe) && !step.length) await stepFile(recipe.argv![0]!).catch((error: unknown) => { problems.push((error as Error).message) })
         return { name: item, ok: problems.length === 0, problems }
       }))
+    },
+    'recipe.reload': params => {
+      parse(EmptySchema, params)
+      // A refusal carries its control kind (invalid_params with the file's problems), which the router answers with.
+      const reload = floor.reloadRecipes()
+      // A worker under a recipe the file removed keeps running on its frozen argv; a relaunch of its Assignment is refused.
+      const removed = new Set(reload.removed)
+      const orphaned = removed.size ? floor.workers.list().filter(view => removed.has(view.recipe)).map(view => ({ worker: view.worker, recipe: view.recipe })) : []
+      return { ...reload, ...orphaned.length ? { orphaned } : {} }
     },
   }
 }

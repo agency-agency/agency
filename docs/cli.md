@@ -505,3 +505,7 @@ agency recipe reload
 Read the recipes from floor.jsonc again.
 
 Control method: `recipe.reload`.
+
+Swaps the recipes and defaultRecipe at once; running workers keep the argv they started with. standing, executor and every other block wait for a restart, and the answer names those the file changed.
+
+A file that does not load exits 6 (invalid_params) with its problems, and the floor keeps the recipes it had.
