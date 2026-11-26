@@ -129,8 +129,8 @@ How a launch goes:
 4. The floor calls hc `terminal.run` with the labels.
 5. The executor follows hc's events and polls `terminal.get` as a fallback.
 
-The normal end is the worker's own report. The terminal is then stopped after `stopGraceSeconds` and removed, unless
-the recipe sets `keep`.
+The normal end is the worker's own report. The terminal is then stopped once that turn ends (at most
+`stopGraceSeconds` later) and removed, unless the recipe sets `keep`.
 
 **Standing workers** live with no Ticket. `agency up` restores them honestly:
 - A bound terminal still running the same program is `resumed`.

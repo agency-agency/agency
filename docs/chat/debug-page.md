@@ -110,4 +110,4 @@ Deny.
 | A send is `uncertain` | See above. Read the conversation. If the text is not there, press again: a new press is a new item. |
 | API calls answer 403 | The request was not loopback, or not same-origin. Open the page through `127.0.0.1` (or the panel tunnel), or add the Host to the plugin's `allowedHosts`. POSTs also need the header `x-ff-chat: 1`. |
 | The page reloads its history (409 `history_changed`) | The transcript was replaced, truncated or cleared (`/clear`). The page fetches a fresh snapshot by itself. |
-| A worker vanished after its Ticket ended | The floor stopped and removed its terminal (`executor.removeEnded`, after `stopGraceSeconds`). Set `"keep": true` on the recipe to keep its terminals. |
+| A worker vanished after its Ticket ended | The floor stopped and removed its terminal (`executor.removeEnded`, once its turn ended, at most `stopGraceSeconds` after its report). Set `"keep": true` on the recipe to keep its terminals. |

@@ -82,8 +82,10 @@ remembers the move for that Ticket.
   [`docs/concepts.md`](concepts.md#3-policy-and-conwip).
 - **Keeping.** By default the floor removes a worker's terminal once its Ticket ended (`executor.removeEnded`). Set
   `keep: true` on a recipe to leave its terminals in hc, so a person can still `agency attach` to them, or read them.
-- **Stopping.** A worker whose own report ended its Ticket keeps running for `executor.stopGraceSeconds` (default 5),
-  so the harness can finish writing that turn. Then the floor stops it. A person's closure stops it at once.
+- **Stopping.** A worker whose own report (`ready`, `dropped`) ended its Ticket keeps running until that turn ends
+  (its 7501 status leaves `working`), so the harness can finish writing the turn. It waits at most
+  `executor.stopGraceSeconds` (default 5), then the floor stops it. A person's closure, a retry, a cut and a
+  superseded worker stop at once.
 
 The `executor` block holds the rest of the tunables. Every key is optional:
 
@@ -98,7 +100,7 @@ The `executor` block holds the rest of the tunables. Every key is optional:
 | `idleNudgeSeconds` | 600 (min 10) | Idle time with no report before a reminder is typed |
 | `idleNudgeMax` | 2 | Reminders before the worker is listed in needs-me |
 | `infraAttempts` | 5 | Infrastructure failures in a row that are absorbed. The next one fails the Ticket. |
-| `stopGraceSeconds` | 5 | The grace after a worker's own ending report (0: stop at once) |
+| `stopGraceSeconds` | 5 | After a worker's own ending report, the longest wait for its turn to end (0: stop at once) |
 
 ## Checking and reloading
 
