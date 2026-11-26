@@ -487,6 +487,10 @@ for node_ticket in $(jq -r '.[].ticket_id' <<<"$nodes"); do
   [ "$(agq ticket show "$node_ticket" --json | jq -r .ticket.ended.outcome)" = completed ] || fail "node Ticket $node_ticket did not complete"
 done
 note "ok: run $run completed; nodes $nodes, each node Ticket completed; no poll of eval ls listed a candidate for a node"
+# A worker whose report ended its Ticket keeps its terminal for the executor's stopGraceSeconds (5 s), then goes.
+run_terminals_gone() { hc ls --all --label "floor.run=$run" >"$root/terminals.json" && jq -e '.terminals | length == 0' "$root/terminals.json" >/dev/null; }
+until_true "the removal of the node terminals of run $run" 30 run_terminals_gone
+note "ok: every node's terminal is gone from the private core"
 # The event log: the core still opens an Eval record per node (eval.started), and the run's admission decides it at once
 # (the node-admit effect, rule run-node); no candidate reaches a person or the brain. Each node Ticket's Mandate says so.
 view=$(agq view recent --limit 500 --json)

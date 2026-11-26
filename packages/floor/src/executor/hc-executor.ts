@@ -50,7 +50,7 @@ declare module '@factory-floor/store' {
     /** Remind a worker that sits idle without a report; the key is the Assignment ID. */
     'hc-nudge': { ticketId: string; assignmentId: string }
     /** Stop the terminal of an Assignment the domain ended; the key is the Assignment ID. */
-    'hc-stop': { ticketId: string; assignmentId: string; reason: string }
+    'hc-stop': { ticketId: string; assignmentId: string; reason: string; notBefore?: number }
     /** Remove the ended terminal of an Assignment whose Ticket ended; the key is the Assignment ID. */
     'hc-rm': { ticketId: string; assignmentId: string }
   }
@@ -194,9 +194,13 @@ export class HcExecutor implements ExecutorPort {
   deliver(ticket: Ticket, _assignment: Assignment): void {
     this.host.effects.enqueue('delivery', ticket.id, { ticketId: ticket.id })
   }
-  /** Queues the stop of the Assignment's worker, which the domain already ended. */
+  /**
+   * Queues the stop of the Assignment's worker, which the domain already ended. A Ticket the floor ended on its worker's
+   * own report gives that worker `stopGraceSeconds` to finish its turn; any other end stops it at once.
+   */
   stop(ticket: Ticket, assignment: Assignment, reason: string): void {
-    this.stopLater(ticket.id, assignment.id, reason)
+    const grace = ticket.ended?.by === 'executor' ? this.tunables.stopGraceSeconds * 1000 : 0
+    this.stopLater(ticket.id, assignment.id, reason, grace ? this.now() + grace : undefined)
   }
   /** Follows the shared hc event stream, so a bound worker's turn, status or end is looked at without waiting for its poll. */
   install(): void {
@@ -798,17 +802,18 @@ export class HcExecutor implements ExecutorPort {
   // ---- stop, remove, sweep ---------------------------------------------------------------------------------------
 
   /** Queues the stop of a worker; one that may still run holds its slot until the stop records its end. */
-  private stopLater(ticketId: string, assignmentId: string, reason: string): void {
+  private stopLater(ticketId: string, assignmentId: string, reason: string, notBefore?: number): void {
     const binding = this.host.store.get(BINDING(assignmentId))
     if (binding && binding.state !== 'ended') this.host.store.afterCommit(() => { this.stopping.set(assignmentId, { ticketId, recipe: binding.recipe }) })
-    this.host.effects.enqueue('hc-stop', assignmentId, { ticketId, assignmentId, reason })
+    this.host.effects.enqueue('hc-stop', assignmentId, { ticketId, assignmentId, reason, ...notBefore === undefined ? {} : { notBefore } })
   }
   /**
    * The `hc-stop` effect: stops the worker of an Assignment the domain ended (only a terminal of this Assignment; another
    * terminal at its address is never touched), then sweeps the briefs of ended Tickets and queues the removal of their
    * ended workers.
    */
-  private async stopQueued({ ticketId, assignmentId }: { ticketId: string; assignmentId: string; reason: string }): Promise<void> {
+  private async stopQueued({ ticketId, assignmentId, notBefore }: { ticketId: string; assignmentId: string; reason: string; notBefore?: number }): Promise<void> {
+    if (notBefore !== undefined && this.now() < notBefore) throw new Later('the worker that reported finishes its turn first')
     await this.stopWorker(assignmentId)
     await this.sweepFiles()
     this.removeLater(ticketId)

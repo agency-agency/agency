@@ -9,6 +9,7 @@ import { FakeHc, reportingAgent } from '@factory-floor/hc/fake'
 import { KV, Store } from '@factory-floor/store'
 import { FloorComposition, type ExecutorFactory } from '../src/app/composition.ts'
 import { HcExecutor } from '../src/executor/hc-executor.ts'
+import { DEFAULT_TUNABLES } from '../src/executor/recipes.ts'
 import { SettingsSchema } from '../src/policy.ts'
 import { DIRECT_SETTINGS, said } from './composition-fixture.ts'
 import { newDirectory, testMachine } from './fixture.ts'
@@ -25,7 +26,8 @@ describe('hc executor in the composition', () => {
     const hc = new FakeHc()
     hc.program('fake-agent', reportingAgent())
     const machine = testMachine(directory, { recipes: { 'stand-in': { ...AGENT, argv: ['other-agent'] }, agent: AGENT } })
-    const factory: ExecutorFactory = host => new HcExecutor(host, { hc, controlSocket: join(directory, 'control.sock'),
+    // No stop grace: the report's stop runs at once, so the spec needs no clock.
+    const factory: ExecutorFactory = host => new HcExecutor(host, { hc, controlSocket: join(directory, 'control.sock'), tunables: { ...DEFAULT_TUNABLES, stopGraceSeconds: 0 },
       follow: handlers => followFake(hc, handlers, host.masterId), environment: () => ({ PATH: '/usr/bin' }) })
     const floor = new FloorComposition({ store, machine, executor: factory, passMs: 3_600_000 })
     cleanup.push(async () => { await floor.stop(); store.close(); rmSync(directory, { recursive: true, force: true }) })

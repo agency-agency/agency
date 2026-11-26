@@ -63,6 +63,10 @@ describe('hc executor: launch to report', () => {
     const ended = await f.report(ticket.id, 'ready', 'Changelog tidied.')
     expect(ended.ended?.outcome).toBe('completed')
     await f.settle()
+    // The worker whose report ended its Ticket finishes its turn first: stopGraceSeconds (5 s) before the stop.
+    expect(f.binding(ticket.id)!.state).toBe('running')
+    expect(f.hc.peek(binding.address!).state).toBe('live')
+    await f.advance(6_000, 2_000)
     const after = f.binding(ticket.id)!
     expect(after.state).toBe('ended')
     expect(after.ended?.verdict).toBe('stopped')
@@ -357,7 +361,7 @@ describe('hc executor: adoption and the boot sweep', () => {
 
   it('resumes after a restart: adopts the running worker, relaunches pending work after the delay, sweeps and cuts', async () => {
     const clock = { now: Date.parse('2026-11-26T01:00:00.000Z') }
-    const f = floor({ clock, maxWorkers: 2, tunables: { resumeDelaySeconds: 120 } })
+    const f = floor({ clock, maxWorkers: 2, tunables: { resumeDelaySeconds: 120, stopGraceSeconds: 0 } })
     const running = await f.ticket('40')
     const done = await f.ticket('41')
     await f.report(done.id, 'ready', 'done')
@@ -372,7 +376,7 @@ describe('hc executor: adoption and the boot sweep', () => {
     await f.stop()
     floors = floors.filter(item => item !== f)
     clock.now += 60_000
-    const g = floor({ directory, hc, clock, maxWorkers: 2, tunables: { resumeDelaySeconds: 120 } })
+    const g = floor({ directory, hc, clock, maxWorkers: 2, tunables: { resumeDelaySeconds: 120, stopGraceSeconds: 0 } })
     expect(g.boot).toEqual([{ adopted: 1, relaunched: 1, cut: 1, swept: 1 }])
     await g.settle()
     expect(g.binding(running.id)!.state).toBe('running')

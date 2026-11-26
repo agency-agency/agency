@@ -34,6 +34,12 @@ export interface ExecutorTunables {
   idleNudgeMax: number
   /** Infrastructure failures (spawn, lost, cut, never-ran) a Ticket may have in a row before it is recorded failed. */
   infraAttempts: number
+  /**
+   * How long a worker whose own report ended its Ticket keeps running before the floor stops it, in seconds, so its
+   * harness can finish writing that turn (Claude's transcript otherwise ends before the report's own tool call); a
+   * person's closure stops it at once.
+   */
+  stopGraceSeconds: number
 }
 
 /** The `executor` block of `floor.jsonc`; every key is optional. */
@@ -47,6 +53,7 @@ export const ExecutorTunablesSchema = z.object({
   idleNudgeSeconds: z.number().int().min(10).max(86_400).default(600),
   idleNudgeMax: z.number().int().min(0).max(20).default(2),
   infraAttempts: z.number().int().min(1).max(100).default(5),
+  stopGraceSeconds: z.number().int().min(0).max(600).default(5),
 }).strict()
 
 export const DEFAULT_TUNABLES: ExecutorTunables = ExecutorTunablesSchema.parse({})

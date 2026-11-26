@@ -32,7 +32,8 @@
     "uncertainWatchLimit": 10,
     "idleNudgeSeconds": 600,
     "idleNudgeMax": 2,
-    "infraAttempts": 5
+    "infraAttempts": 5,
+    "stopGraceSeconds": 5
   },
 
   // The standing workers `agency up` keeps with no Ticket, the brain first (bundle-base's `brain` row). `up --plan` says
