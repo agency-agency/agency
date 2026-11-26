@@ -17,6 +17,7 @@ import type { Machine } from '../machine.ts'
 import { SettingsSchema, settingsPolicy, type Settings as SettingsValue } from '../policy.ts'
 import type { FloorRuntime, FloorTools, WorkerLaunch, WorkerState, WorkerView, Workers } from '../runtime-types.ts'
 import type { Health, SourceContext } from '../sources/host.ts'
+import { withOwner } from '../sources/direct.ts'
 import { SourceRegistry } from '../sources/registry.ts'
 import { RUN_NODE_RULE, RunNodeAssessor, storedRuns, withRunNodes } from '../sources/workflow-admission.ts'
 import { QueueAssessor } from './assessor.ts'
@@ -185,7 +186,8 @@ export class FloorComposition implements FloorRuntime {
       paused: () => this.paused() })
     const runs = storedRuns(store)
     const nodes = new RunNodeAssessor(assessor, effects, () => this.engine, runs)
-    const policy = () => withRunNodes(settingsPolicy(store.settings(), sources), runs, nodes)
+    // The owner's own words (agency say, the intent directory) are explicit requests whatever the settings list.
+    const policy = () => withRunNodes(withOwner(settingsPolicy(store.settings(), sources), machine.owner, sources), runs, nodes)
     this.policy = policy
     const waterfall = options.waterfall ?? ((_launch, next) => next())
     const executor = this.executor = options.executor({

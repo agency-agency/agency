@@ -38,10 +38,10 @@ export const inject = ['orchestrator', 'hc']
 export interface Config {
   /** The socket path; default `$AGENCY_FLOOR_SOCKET`, else `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock`. */
   socket?: string
-  /** The profile whose default socket this is. */
-  profile: string
-  /** Idle nudges a worker may get before it needs its person: the executor's `idleNudgeMax`, for `needs-me`. */
-  idleNudgeMax: number
+  /** The profile whose default socket this is; default the profile `agency serve` runs, else `floor` (as the orchestrator reads it). */
+  profile?: string
+  /** Idle nudges a worker may get before it needs its person, for `needs-me`; default the floor executor's `idleNudgeMax`. */
+  idleNudgeMax?: number
   /** How often `events.watch` reads new event rows, in milliseconds. */
   watchPollMs: number
 }
@@ -49,10 +49,20 @@ export interface Config {
 export type ConfigInput = Partial<Config>
 export const Config: Schema<ConfigInput, Config> = Schema.object({
   socket: Schema.string().description('The control socket; default $AGENCY_FLOOR_SOCKET, else $XDG_RUNTIME_DIR/agency-floor/<profile>.sock.'),
-  profile: Schema.string().default('floor').description('The profile whose default socket this is.'),
-  idleNudgeMax: Schema.natural().default(2).description('Idle nudges before a worker needs its person (the executor\'s idleNudgeMax).'),
+  profile: Schema.string().description('The profile whose default socket this is; default the served profile, else floor.'),
+  idleNudgeMax: Schema.natural().description('Idle nudges before a worker needs its person; default the executor\'s idleNudgeMax, else 2.'),
   watchPollMs: Schema.natural().min(50).default(500).description('How often events.watch reads new event rows, in milliseconds.'),
 })
+
+/** The profile `agency serve` runs (the boot launcher's `profileContext`), else `floor`. */
+function servedProfile(ctx: Context): string {
+  return (ctx.get('profileContext' as never) as { name?: string } | undefined)?.name ?? 'floor'
+}
+/** The floor executor's `idleNudgeMax` (the hc executor's tunables), else 2. */
+function nudgeMaxOf(floor: ControlFloor): number {
+  const tunables = (floor.executor as unknown as { tunables?: { idleNudgeMax?: unknown } }).tunables
+  return typeof tunables?.idleNudgeMax === 'number' ? tunables.idleNudgeMax : 2
+}
 
 /** This build's version, which `hello` reports. */
 const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version
@@ -91,7 +101,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const floor: ControlFloor = (ctx as unknown as { orchestrator: FloorRuntime }).orchestrator
     const hc: ControlHc = ctx.hc
     const control = await startControl({
-      floor, hc, path: config.socket ?? controlSocketPath({ profile: config.profile }), idleNudgeMax: config.idleNudgeMax,
+      // The orchestrator hands its workers the same path (controlSocketPath of the served profile): set
+      // $AGENCY_FLOOR_SOCKET rather than this row's `socket` to move it.
+      floor, hc, path: config.socket ?? controlSocketPath({ profile: config.profile ?? servedProfile(ctx) }),
+      idleNudgeMax: config.idleNudgeMax ?? nudgeMaxOf(floor),
       watchPollMs: config.watchPollMs,
       webPort: () => (ctx.get('webServer') as { port?: number } | undefined)?.port ?? null,
       onError: (error, where) => { ctx.logger.error('control %s failed: %s', where.method ?? 'connection', error instanceof Error ? error.stack ?? error.message : String(error)) },

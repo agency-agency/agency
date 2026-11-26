@@ -654,6 +654,9 @@ importers:
       '@factory-floor/hc':
         specifier: workspace:*
         version: link:../hc
+      '@factory-floor/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@factory-floor/store':
         specifier: workspace:*
         version: link:../store

@@ -25,6 +25,7 @@
     "@factory-floor/control": "workspace:*",
     "@factory-floor/core": "workspace:*",
     "@factory-floor/hc": "workspace:*",
+    "@factory-floor/mcp": "workspace:*",
     "@factory-floor/store": "workspace:*",
     "@factory-floor/workflow": "workspace:*",
     "jsonc-parser": "catalog:",
