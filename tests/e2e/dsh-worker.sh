@@ -51,9 +51,11 @@
 #      and GET /chat/api/<worker>/snapshot (turns, source, bound); a failed or blocked report ends the attempt;
 #   6. the Ticket ends completed by the worker's own ready report, hello.txt holds one line, the terminal is kept ended; the
 #      chat plugin bound the worker (floor.chat.harness=dsh, floor.chat.session = the session in the private DSH_HOME,
-#      floor.chat.config = that DSH_HOME), a snapshot had turns from dsh-transcript, and one of them holds the report
-#      command; reader-dsh's corpus check reads the session log with no malformed, unknown or refused record; the dsh
-#      process carried no provider key name but the public GUFO_API_KEY; then the kept terminal is removed;
+#      floor.chat.config = that DSH_HOME), a snapshot had turns from dsh-v4 (reader-dsh), and one of them holds the report
+#      command and, after dsh's exit, its result; reader-dsh's corpus check reads the session log with no malformed, unknown
+#      or refused record, and the log holds the report call's tool/result and then turn/end (I1: the floor waits for a
+#      program with no OSC 7501 to exit, at most stopGraceSeconds, before it kills it); the dsh process carried no provider
+#      key name but the public GUFO_API_KEY; hc's finished event is dsh's own exit, not a kill; the kept terminal is removed;
 #   7. SIGTERM ends the floor with 0; the core stops; no process of the test tree is left.
 # It exits 0 only when every step held. Each run is one dsh session on Gufo; no spec runs it (./check-runtime never needs
 # strix-coordinator).
@@ -75,7 +77,7 @@ while [ "$#" -gt 0 ]; do
     --keep) keep=1; shift ;;
     --seconds) attempt_seconds="$2"; shift 2 ;;
     --inner) inner=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,59p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,61p' "$self"; exit 0 ;;
     *) echo "dsh-worker: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -460,7 +462,10 @@ until_true "a snapshot of the ended $worker holding its report call" 30 ended_re
 # The call is on the page; its result may come a look later (the follower reads the log's last records after dsh exits).
 answered() { jq -e '[.conversation.turns[].parts[]? | select(.kind == "tool") | select((.input // "") | test("report ready")) | (.output // "") | select(test("reported ready"))] | length >= 1' "$root/snapshot-ended.json" >/dev/null 2>&1; }
 for _ in 1 2 3 4 5 6 7 8 9 10; do answered && break; sleep 1; ended_read || true; done
-answered && note "ok: the page shows the report call's result (reported ready)" || note "note: the page shows the report call, not yet its result, 10 s after the end"
+# I1: dsh writes the report call's result before it exits, and the floor no longer kills it first (no OSC 7501: the stop
+# waits for hc's finished, at most stopGraceSeconds), so the page must show the result.
+answered || fail "the page shows the report call without its result (reported ready), 10 s after the end: $(jq -c '[.conversation.turns[].parts[]? | select(.kind == "tool") | {name, output: ((.output // "") | .[0:80])}]' "$root/snapshot-ended.json")"
+note "ok: the page shows the report call with its result: $(jq -c '[.conversation.turns[].parts[]? | select(.kind == "tool") | select((.input // "") | test("report ready")) | {name, output: ((.output // "") | .[0:120])}] | .[0]' "$root/snapshot-ended.json")"
 cp "$root/snapshot-ended.json" "$root/snapshot-max.json"
 note "+$((SECONDS - accepted_at))s GET /chat/api/$worker/snapshot after the end: $(jq -c '{turns: (.conversation.turns | length), source: .conversation.source, bound: .worker.bound, status: .worker.status, rev}' "$root/snapshot-ended.json")"
 
@@ -510,6 +515,23 @@ note "models named in the session log: ${log_models:-none}"
 grep -qF "\"model\":\"$model\"" "$logs" || fail "the session log does not name $model"
 grep -qF '"provider":"gufo"' "$logs" || fail "the session log does not name the provider gufo"
 note "ok: the session log names provider gufo and model $model on every request it records"
+# I1 (H1 defect A): after the report call the log holds its tool/result and then a turn/end; a kill right after the
+# report left it ending at job/registered.
+after=$(jq -sc '
+  to_entries as $all
+  | ([$all[] | select(.value.type == "tool/call" and ((.value.data.arguments // "") | test("report ready"))) | {i: .key, id: .value.data.callId}] | last) as $call
+  | if $call == null then {call: null, last: ($all[-1].value.type)} else
+      ([$all[] | select(.key > $call.i and .value.type == "tool/result"
+          and ((.value.data.message.toolCallId // .value.data.message.source.callId) == $call.id))] | first | .key // null) as $result
+      | {call: $call.id, call_line: ($call.i + 1), result_line: (if $result == null then null else $result + 1 end),
+         turn_end_line: ([$all[] | select(.key > ($result // $call.i) and .value.type == "turn/end")] | first | if . == null then null else .key + 1 end),
+         after: [$all[] | select(.key > $call.i) | .value.type], last: ($all[-1].value.type)}
+    end' "$logs" 2>&1) || fail "the session log could not be read as JSON lines: $after"
+note "the session log after the report call: $after"
+[ "$(jq -r .call <<<"$after")" != null ] || fail "the session log holds no tool/call with the report command"
+[ "$(jq -r .result_line <<<"$after")" != null ] || fail "the session log holds no tool/result for the report call (it ends at $(jq -r .last <<<"$after"))"
+[ "$(jq -r .turn_end_line <<<"$after")" != null ] || fail "the session log holds no turn/end after the report's result (it ends at $(jq -r .last <<<"$after"))"
+note "ok: the session log holds the report call's tool/result (line $(jq -r .result_line <<<"$after")) and then turn/end (line $(jq -r .turn_end_line <<<"$after")); its last record is $(jq -r .last <<<"$after")"
 # The provider names the fleet wrapper exports from its key slots end so (…_API_KEY, HF_TOKEN, …_AI_TOKEN, the account id).
 keys=$(tr ' ' '\n' <<<"$dsh_env" | grep -E '(API_KEY|_TOKEN|ACCOUNT_ID)$' | tr '\n' ' ' || true)
 [ "$(tr -d ' ' <<<"$keys")" = GUFO_API_KEY ] || fail "the dsh process carried provider key names beyond GUFO_API_KEY: $keys"
@@ -534,7 +556,10 @@ words=$(events | jq -c 'select(.type == "status") | {reported: .data.reported, s
 note "hc events for $address: $(events | jq -r .type | uniq -c | awk '{printf "%s×%s ", $2, $1}')"
 note "status events hc recorded for $address (reported = from the program's own OSC 7501):"
 note "$(printf '%s\n' "${words:-none}" | cut -c1-200 | sed 's/^/  /')"
-note "finished event for $address: $(events | jq -c 'select(.type == "finished") | .data' | head -1)"
+finished=$(events | jq -c 'select(.type == "finished") | .data' | head -1)
+note "finished event for $address: ${finished:-none}"
+# I1: a worker with no OSC 7501 ends by its own exit inside the grace; a kill here means the stop did not wait for it.
+[ "$(jq -r '.reason // empty' <<<"${finished:-null}")" != killed ] || fail "the floor killed $address after its report ($finished): dsh did not exit within the executor's stopGraceSeconds"
 note ""
 note "measured: dsh $dsh_version, model $model on $gufo; the foreground process: ${front_argv:0:160}…"
 note "measured: floor.chat.* labels $chat_labels; snapshot turns $turns ($source)"

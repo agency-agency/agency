@@ -1,7 +1,8 @@
 // Derived from devswha/ovis@741a7f1d (MIT), shared/protocol.ts
 // Changed: only the conversation card types are kept (ConversationTurn, SkillActivity, ConversationPart, PaneContext,
 // ConversationMetadata, ConversationResponse); ConversationPart drops the OmO-only kinds task_result and goal_wait;
-// ConversationResponse.source also takes a factory-floor reader's own name (HarnessReader.source, e.g. 'claude-jsonl').
+// ConversationResponse.source also takes a factory-floor reader's own name (HarnessReader.source, e.g. 'claude-jsonl'),
+// and its union names reader-dsh's 'dsh-v4' in place of Ovis's "dsh-transcript" (I1: one name for dsh).
 // Everything else is Ovis's text. The `/api/pane/...` routes named in comments are Ovis's; the floor's are /chat/api.
 
 /** One turn of a structured agent conversation (the chat lens source). */
@@ -109,7 +110,7 @@ export interface ConversationResponse {
    * fallback and from older bridges. A 200 and a 304 also carry it as the `x-server-time` header.
    */
   server_time?: string;
-  source: "acp" | "dsh-transcript" | "kiro-transcript" | "copilot-transcript" | "grok-transcript" | "agy-transcript" | "muse-transcript" | "letta-transcript" | "kimi-transcript" | "claude-transcript" | "omp-transcript" | "omo-transcript" | "gjc-transcript" | "pi-transcript" | "cmd-transcript" | "codex-transcript" | "devin-transcript" | "opencode-transcript" | "hermes-transcript" | "scrollback"
+  source: "acp" | "dsh-v4" | "kiro-transcript" | "copilot-transcript" | "grok-transcript" | "agy-transcript" | "muse-transcript" | "letta-transcript" | "kimi-transcript" | "claude-transcript" | "omp-transcript" | "omo-transcript" | "gjc-transcript" | "pi-transcript" | "cmd-transcript" | "codex-transcript" | "devin-transcript" | "opencode-transcript" | "hermes-transcript" | "scrollback"
     | (string & {});
   turns: ConversationTurn[];
   metadata?: ConversationMetadata;
