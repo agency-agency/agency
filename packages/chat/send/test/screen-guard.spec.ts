@@ -2,6 +2,7 @@
 // its Enter answered the default (Yes). hc checks `blocked` against the OSC 7501 word, which lags the drawing. With
 // `dialogOf`, the queue waits out a settle hold after `working` began, reads the screen once, and refuses the item
 // `blocked` (nothing typed, as hc's own refusal) when a dialog shows. Fake screens; the real detector from reader-claude.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { claudeScreenDialog } from '@factory-floor/chat-reader-claude'
 import { SCREEN_READ_TIMEOUT_MS, SETTLE_MS } from '../src/queue.ts'
@@ -173,6 +174,14 @@ describe('FXB screen guard before a send', () => {
 })
 
 describe('claudeScreenDialog', () => {
+  // captured with terminal.read (lines 0, 120x40) from real Claude Code 2.1.331 (haiku, --permission-mode default) on a
+  // private hc core, 26 Nov 06:37 (waves/FXB.md, receipts/FXB/real-dialog-053758.txt); masked; the dialog never answered
+  const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
+  it('sees the real Claude 2.1.331 Bash permission dialog, and not the real idle screen', () => {
+    expect(claudeScreenDialog(fixture('real-dialog-2.1.331.txt'))).toBe(true)
+    expect(claudeScreenDialog(fixture('real-idle-2.1.331.txt'))).toBe(false)
+  })
+
   it('sees the permission dialog, framed or not, and fake-claude\'s (y/n) line', () => {
     expect(claudeScreenDialog(DIALOG)).toBe(true)
     const framed = ['╭' + '─'.repeat(40) + '╮', '│ Bash command                   │', '│ Do you want to proceed?        │',
