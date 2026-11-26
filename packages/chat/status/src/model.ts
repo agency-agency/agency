@@ -8,7 +8,8 @@
 // through C9's adapter).
 import type { WorkerCard } from '@factory-floor/chat-model/api'
 import type { HcEventLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
-import { foregroundOf, isRecord, labelsOf, onOtherMachine, shownStatusOf, stateOf, statusOf, toWorkerCard, type WorkerState } from './worker.ts'
+import { isRecord, onOtherMachine } from '@factory-floor/hc-client'
+import { foregroundOf, labelsOf, shownStatusOf, stateOf, statusOf, toWorkerCard, type WorkerState } from './worker.ts'
 
 type ShownStatus = WorkerCard['status']
 

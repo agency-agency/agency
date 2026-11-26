@@ -77,7 +77,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/hc-client/src/keys.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/snapshot.ts` | near-verbatim | the key helpers only |
 | `packages/hc-client/src/attention.ts` | `devswha/ovis` | `741a7f1d` | `shared/attention.ts` | port | status words, roll-up, `herdr.seen`, `nestRows` |
 | `packages/hc-client/src/agent-identity.ts` | `devswha/ovis` | `741a7f1d` | `server/agent-identity.ts` | port | Linux only, a short binary table instead of the agent catalog |
-| `packages/hc-client/src/foreground-job.ts` | `devswha/ovis` | `741a7f1d` | `server/foreground-job.ts` | near-verbatim | Linux `/proc` only |
+| `packages/hc-client/src/foreground-job.ts` | `devswha/ovis` | `741a7f1d` | `server/foreground-job.ts` | near-verbatim | Linux `/proc` only; X1 added the `sameGroup` option (from chat's reader-dsh copy, now removed) |
 | `packages/hc-client/src/testing.ts` | `devswha/ovis` | `741a7f1d` | `scripts/test-hc.ts` | port | node spawn; `assertPrivateRuntime`, `startTestCore`, `testHcBin` added |
 | `packages/hc-client/test/connection.spec.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/connection.test.ts` | port | vitest; S1 §12 probe cases as specs |
 | `packages/hc-client/test/events.spec.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/event-stream.test.ts` | near-verbatim | vitest |
@@ -342,10 +342,9 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/views-sql.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/domain/view-projector.ts` | concept | a view is one named SQL query that `--sql` prints; the five queries written from S4 §5 against `core/model.ts`, no code copied (F12) |
 | `packages/control/src/handlers/identity.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/routes/require-sender-identity.ts` | concept | the caller resolved from its terminal through the floor's binding and proved by a launch token; a Ticket id a worker sends is never trusted, no code copied (F12) |
 | `packages/cli/src/verbs.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/cli/src/commands` | concept | the `rig`-shaped verb set over a local control socket, each verb with `--json` and hc's exit codes; written against the floor's method table, no code copied (F15) |
-| `packages/chat/status/src/attention.ts` | `devswha/ovis` | `741a7f1d` | `shared/attention.ts` | port | C4: shown-state, seen-label and roll-up rules over 7501 words; sidebar ordering dropped |
-| `packages/chat/status/src/identity.ts` | `devswha/ovis` | `741a7f1d` | `server/agent-identity.ts` | port | C4: harness from 7501 app, foreground or launcher; POSIX only, own harness table |
-| `packages/chat/status/src/worker.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/snapshot.ts` | port | C4: status helpers over one WorkerState; adds toWorkerCard and markSeen |
-| `packages/chat/status/src/model.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core-model.ts` | port | C4: StatusModel seed/apply with seq; Herdr v1 layout dropped |
+| `packages/chat/status/src/words.ts` | `devswha/ovis` | `741a7f1d` | `shared/attention.ts` | port | X1: only chat's word set (no `waiting`) and agentGroup over hc-client's rules; C4's attention.ts and identity.ts copies removed (resolution 14) |
+| `packages/chat/status/src/worker.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/snapshot.ts` | port | C4: the card mapping over one WorkerState (stateOf, toWorkerCard, markSeen, harnessOf); X1: the status helpers are hc-client's |
+| `packages/chat/status/src/model.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core-model.ts` | port | C4: StatusModel seed/apply with seq; Herdr v1 layout dropped. The one duplicate kept (X1): hc-client's core-model.ts rips the same file |
 | `packages/chat/status/src/notify-policy.ts` | `devswha/ovis` | `741a7f1d` | `shared/notify-policy.ts` | port | C4: shouldNotifyStatus and alert prefs; Web Push text dropped |
 | `packages/chat/status/src/alert-scheduler.ts` | `devswha/ovis` | `741a7f1d` | `server/push.ts` | port | C4: the alert timing only (DEFAULT_ALERT_TIMING, delays, call-off); no delivery |
 | `packages/chat/status/test/attention.spec.ts` | `devswha/ovis` | `741a7f1d` | `shared/attention.test.ts` | port | C4: shown-state table and roll-up cases, vitest |
@@ -373,7 +372,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/experimental/workflow-cordis/src/engine.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/workflow/workflow/src/index.ts` | port | the workflowEngine Service definition made concrete over a pluggable provider (Y7 spike) |
 | `packages/chat/reader-dsh/src/decoder.ts` | `devswha/ovis` | `741a7f1d` | `server/dsh.ts` | port | C3: projectDsh's fail-closed rules ported into the M4b spike's DshLogDecoder (Tom's own code, the skeleton) |
 | `packages/chat/reader-dsh/src/store.ts` | `devswha/ovis` | `741a7f1d` | `server/dsh.ts` | port | C3: store root, launcher match, held-lock binding, authorization, zstd frames, the bounded read; node:zlib for Bun |
-| `packages/chat/reader-dsh/src/proc.ts` | `devswha/ovis` | `741a7f1d` | `server/foreground-job.ts` | port | C3: Linux job processes, plus processStartTicks (omp-process.ts) and processAlive (process-start.ts) |
+| `packages/chat/reader-dsh/src/proc.ts` | `devswha/ovis` | `741a7f1d` | `server/omp-process.ts` | port | C3: processStartTicks, plus processStartedAt and processAlive (process-start.ts); X1: jobProcessesBelow is hc-client's, re-exported |
 | `packages/chat/reader-dsh/fixtures/dsh-headless-0.2.1-rc.5.jsonl` | `devswha/ovis` | `741a7f1d` | `server/fixtures/dsh-headless-0.2.1-rc.5.jsonl` | verbatim | C3: a recorded dsh session log (Ovis replaced paths and the system prompt) |
 | `packages/chat/reader-dsh/fixtures/dsh-tui-0.17.0-dsh-0.2.1-rc.5.jsonl` | `devswha/ovis` | `741a7f1d` | `server/fixtures/dsh-tui-0.17.0-dsh-0.2.1-rc.5.jsonl` | verbatim | C3: a recorded dsh-tui session log |
 | `packages/chat/reader-dsh/fixtures/dsh-tui-0.19.0-dsh-0.2.2-rc.1-error.jsonl` | `devswha/ovis` | `741a7f1d` | `server/fixtures/dsh-tui-0.19.0-dsh-0.2.2-rc.1-error.jsonl` | verbatim | C3: a recorded dsh-tui log whose turn failed on a provider error |

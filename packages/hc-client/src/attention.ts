@@ -14,7 +14,7 @@ const KNOWN: Readonly<Record<string, KnownStatus>> = { idle: 'idle', working: 'w
 
 /** The words a client knows; the rest is filed under unknown. */
 export function knownStatus(status?: AgentStatus): KnownStatus {
-  return (status !== undefined && KNOWN[status]) || 'unknown'
+  return (status !== undefined && Object.hasOwn(KNOWN, status) && KNOWN[status]) || 'unknown'
 }
 
 /**

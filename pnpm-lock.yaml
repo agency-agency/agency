@@ -367,6 +367,9 @@ importers:
       '@factory-floor/chat-model':
         specifier: workspace:*
         version: link:../model
+      '@factory-floor/hc-client':
+        specifier: workspace:*
+        version: link:../../hc-client
     devDependencies:
       '@types/node':
         specifier: 26.1.0
@@ -499,6 +502,9 @@ importers:
       '@factory-floor/chat-model':
         specifier: workspace:*
         version: link:../model
+      '@factory-floor/hc-client':
+        specifier: workspace:*
+        version: link:../../hc-client
     devDependencies:
       '@types/node':
         specifier: 26.1.0

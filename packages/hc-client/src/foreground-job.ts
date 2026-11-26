@@ -1,5 +1,6 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/foreground-job.ts
-// Changed: Linux /proc only (the macOS sysctl path left out).
+// Changed: Linux /proc only (the macOS sysctl path left out); a `sameGroup` option (X1, from chat's reader-dsh copy):
+// with `false` every descendant counts, as Codex's rollout writer needs.
 /**
  * The processes of a terminal's foreground job below the one herdr-core names. hc's `foreground`
  * is only the job's first process, so a launcher that runs Claude as its child, or a shell script,
@@ -39,7 +40,7 @@ async function linuxChildren(pid: number): Promise<number[]> {
   return linuxThreadChildren(pid).catch(() => linuxThreadChildren(pid))
 }
 
-async function linuxBelow(pid: number): Promise<JobProcess[]> {
+async function linuxBelow(pid: number, sameGroup: boolean): Promise<JobProcess[]> {
   const { group } = await linuxStat(pid)
   const found: JobProcess[] = []
   const seen = new Set<number>([pid])
@@ -51,7 +52,7 @@ async function linuxBelow(pid: number): Promise<JobProcess[]> {
         if (seen.has(child)) continue
         seen.add(child)
         const stat = await linuxStat(child).catch(() => null)
-        if (stat === null || stat.group !== group) continue
+        if (stat === null || (sameGroup && stat.group !== group)) continue
         const argv = (await readFile(`/proc/${child}/cmdline`, 'utf8').catch(() => '')).split('\0')
         if (argv.at(-1) === '') argv.pop()
         found.push({ pid: child, name: stat.name, argv })
@@ -63,14 +64,25 @@ async function linuxBelow(pid: number): Promise<JobProcess[]> {
   return found
 }
 
+export interface JobProcessesOptions {
+  /**
+   * Only processes in `pid`'s process group (default true): what the terminal's keyboard reaches. With false every
+   * descendant counts: codex 0.169.0's TUI starts its rollout writer, a managed `codex app-server` daemon, in a
+   * process group of its own (measured 26 Nov, C3).
+   */
+  sameGroup?: boolean
+  /** default `process.platform`; anything but linux answers null */
+  platform?: string
+}
+
 /**
  * The processes below `pid` in its foreground job, nearest first; null when they cannot be read
  * (`pid` gone, not Linux), which is no proof that none runs there.
  */
-export async function jobProcessesBelow(pid: number, platform: string = process.platform): Promise<JobProcess[] | null> {
-  if (!Number.isSafeInteger(pid) || pid <= 0 || platform !== 'linux') return null
+export async function jobProcessesBelow(pid: number, options: JobProcessesOptions = {}): Promise<JobProcess[] | null> {
+  if (!Number.isSafeInteger(pid) || pid <= 0 || (options.platform ?? process.platform) !== 'linux') return null
   try {
-    return await linuxBelow(pid)
+    return await linuxBelow(pid, options.sameGroup ?? true)
   } catch {
     // the process ended, or its /proc entry is not ours to read
   }

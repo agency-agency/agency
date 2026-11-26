@@ -1,7 +1,10 @@
-// Harness identity (identity.ts, ported from Ovis server/agent-identity.ts): the 7501 app first, then the foreground,
-// then the launcher only while its pid is the one in front.
+// Harness identity is hc-client's (agent-identity.ts, ported from Ovis server/agent-identity.ts; orchestrator resolution
+// 14): the 7501 app first, then the foreground, then the launcher only while its pid is the one in front. These cases
+// check that it names chat's harness ids, and that a card's harness follows the same order.
 import { describe, expect, it } from 'vitest'
-import { agentOf, baseName, processAgent, reportedAgent } from '../src/identity.ts'
+import { AGENT_BINARIES, paneAgent, processAgent, reportedAgent } from '../src/index.ts'
+import { harnessOf, stateOf } from '../src/worker.ts'
+import { term } from './helpers.ts'
 
 describe('identity', () => {
   it('maps the reported 7501 app to a harness id', () => {
@@ -16,14 +19,21 @@ describe('identity', () => {
     expect(processAgent(['node', '-e', 'claude'])).toBeNull()
     expect(processAgent(['sh', '-c', 'claude'])).toBeNull()
     expect(processAgent([])).toBeNull()
-    expect(baseName('/a/b/')).toBe('b')
+    expect(Object.keys(AGENT_BINARIES)).toEqual(expect.arrayContaining(['claude', 'codex', 'dsh', 'pi', 'agy', 'grok', 'opencode']))
   })
 
   it('prefers the report, then the foreground, then the launcher only while it is in front', () => {
-    expect(agentOf({ reported: 'claude-code', foreground: ['codex'] })).toBe('claude')
-    expect(agentOf({ foreground: ['codex'], launcher: { argv: ['claude'], pid: 7 } })).toBe('codex')
-    expect(agentOf({ foreground: null, foregroundPid: 7, launcher: { argv: ['claude'], pid: 7 } })).toBe('claude')
-    expect(agentOf({ foreground: null, foregroundPid: 8, launcher: { argv: ['claude'], pid: 7 } })).toBeNull()
-    expect(agentOf({})).toBeNull()
+    expect(paneAgent({ reported: 'claude-code', foreground: ['codex'] })).toBe('claude')
+    expect(paneAgent({ foreground: ['codex'], launcher: { argv: ['claude'], pid: 7 } })).toBe('codex')
+    expect(paneAgent({ foreground: null, foregroundPid: 7, launcher: { argv: ['claude'], pid: 7 } })).toBe('claude')
+    expect(paneAgent({ foreground: null, foregroundPid: 8, launcher: { argv: ['claude'], pid: 7 } })).toBeNull()
+    expect(paneAgent({})).toBeNull()
+  })
+
+  it('a card names the harness by the same order, the sticky app first', () => {
+    const codex = stateOf(term('t1', { argv: ['claude'], pid: 7, foreground: { pid: 9, name: 'codex', argv: ['codex'], cwd: '/w' }, status: null }))!
+    expect(harnessOf(codex)).toBe('codex')
+    expect(harnessOf({ ...codex, app: 'claude-code' })).toBe('claude')
+    expect(harnessOf({ ...codex, foreground: null, pid: 7 })).toBeNull()
   })
 })
