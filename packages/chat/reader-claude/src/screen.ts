@@ -26,6 +26,10 @@ const TOOL_CALL = /^[⏺●] [A-Za-z_][\w.:-]*(?: - [\w.:-]+)?(?: \(MCP\))?\(/
 /** A folded group of tool calls (`⏺ Read 1 file (ctrl+o to expand)`). */
 const FOLDED = /\(ctrl\+o to expand\)\s*$/
 const TOOL_OUTPUT = /^\s*⎿/
+/** A diff's line-number gutter (`      12 + DB_PASS=…`), as an Update tool's output draws it. */
+const DIFF_GUTTER = /^\s+\d+ [+-] /
+/** A shared line this long (trimmed) at least ties a headless block to the preview showing. */
+const SHARED_MIN = 4
 /** A right-aligned hint (`◐ medium · /effort`) sits far from the left edge. */
 const RIGHT_ALIGNED = /^\s{20,}\S/
 
@@ -37,11 +41,13 @@ interface Block {
 
 export interface ScreenAnswerOptions {
   /**
-   * A preview is showing already: indented lines at the top of the screen, whose `⏺` head has scrolled off (an answer
-   * taller than the screen), are read as the rest of that answer. Without it they are not read: they could as well be
-   * the end of a long prompt.
+   * The preview showing now (this reader's previous answer), if any. Indented lines at the top of the screen, whose `⏺`
+   * head has scrolled off (an answer taller than the screen), are read as the rest of that answer only when they share
+   * a full line with it and hold no tool output (a `⎿` line, a fold line, a diff gutter). Without it they are not
+   * read: they could as well be the end of a long prompt, or a tool's output taller than the screen (FXR: review
+   * finding 2, a diff's `DB_PASS=…` line read as the answer).
    */
-  continuing?: boolean
+  previous?: string | null
 }
 
 /** The visible screen cut above the input box: the box's top rule and everything under it go. */
@@ -83,6 +89,14 @@ function isText(block: Block): boolean {
   return !block.lines.some((line) => TOOL_OUTPUT.test(line))
 }
 
+/** A headless block goes on from `previous`: no tool output in it, and one full line of it is one of previous's. */
+function continues(block: Block, previous: string | null | undefined): boolean {
+  if (!previous) return false
+  if (block.lines.some((line) => TOOL_OUTPUT.test(line) || FOLDED.test(line) || DIFF_GUTTER.test(line))) return false
+  const before = new Set(previous.split('\n').map((line) => line.trim()).filter((line) => line.length >= SHARED_MIN))
+  return textOf(block).split('\n').some((line) => before.has(line.trim()))
+}
+
 function textOf(block: Block): string {
   const [first, ...rest] = block.lines
   const head = block.kind === 'headless' ? (first!.startsWith('  ') ? first!.slice(2) : first!.trimStart()) : first!.slice(2)
@@ -94,7 +108,7 @@ function textOf(block: Block): string {
 /**
  * The newest assistant block after the last prompt on the screen, when it is text; else null (a tool call came after
  * it, so the text block has ended; the screen shows a dialog; the turn has drawn nothing yet). An answer taller than
- * the screen has lost its head line: it is read only with `continuing` (N3 run 2: haiku's list scrolled its `⏺` line
+ * the screen has lost its head line: it is read only as the rest of the `previous` preview (N3 run 2: haiku's list scrolled its `⏺` line
  * off the 40-row screen at line 34, and the preview went blank for 16 s until the turn landed).
  */
 export function claudeScreenAnswer(screen: string, opts: ScreenAnswerOptions = {}): string | null {
@@ -103,7 +117,7 @@ export function claudeScreenAnswer(screen: string, opts: ScreenAnswerOptions = {
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i]!
     if (block.kind === 'prompt') return null
-    if (block.kind === 'headless' && !opts.continuing) return null
+    if (block.kind === 'headless' && !continues(block, opts.previous)) return null
     if (block.kind !== 'answer' && block.kind !== 'headless') continue
     if (!isText(block)) return null
     const text = textOf(block)

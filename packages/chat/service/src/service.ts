@@ -171,6 +171,8 @@ interface Entry {
   evidenced: Set<string>
   /** N3: the screen reader of the live preview, while a page follows a working worker (and its hold after). */
   live?: LiveTail
+  /** FXR: the terminal address that LiveTail reads, pinned when it started. Another address under the name stops it. */
+  liveAddress?: string
 }
 
 const LINGER_MS = 30_000
@@ -564,6 +566,7 @@ export class ChatService implements ChatApi {
             void this.#rebind(key, 'a new terminal took the name')
           }
           this.#emitCard(key)
+          this.#liveCheck(key)
           this.#relocateSoon(key)
           this.#adoptSoon(key)
           break
@@ -573,6 +576,8 @@ export class ChatService implements ChatApi {
           this.#approvals?.forget(key)
           if (this.#model.find(key)) {
             this.#emitCard(key)
+            // a namesake is left: the preview read the removed terminal, so it stops unless the namesake opted in itself
+            this.#liveCheck(key)
           } else {
             this.#emit(key, { type: 'gone' })
             this.#drop(key)
@@ -591,6 +596,7 @@ export class ChatService implements ChatApi {
         }
         case 'updated':
           this.#emitCard(key)
+          this.#liveCheck(key)
           this.#relocateSoon(key)
           this.#adoptSoon(key)
           break
@@ -842,25 +848,34 @@ export class ChatService implements ChatApi {
     const entry = this.#entries.get(key)
     if (!entry || entry.file || !this.#hc || this.#closed || (this.#live.pollMs ?? LIVE_POLL_MS) <= 0) return
     if (entry.listeners.size === 0) return this.#liveStop(entry)
-    if (!liveOptedIn(this.#model.find(key)?.labels)) {
+    const state = this.#model.find(key)
+    if (!state || !liveOptedIn(state.labels)) {
       // the opt-in was taken back while a preview showed: the page clears it now
-      if (entry.live?.shown) this.#emit(key, { type: 'live', live: null })
-      return this.#liveStop(entry)
+      return this.#liveEnd(key, entry)
     }
+    // FXR: the tail reads the address it started on; another terminal under the name gets a tail of its own
+    if (entry.live && entry.liveAddress !== state.address) this.#liveEnd(key, entry)
     const harness = this.#harnessOf(key)
     const reader = entry.binding?.reader ?? (harness !== undefined ? this.#readerOf(harness) : undefined)
-    if (!reader?.screenAnswer) return
+    // the harness changed under a running tail: its reader no longer fits the screen
+    if (!reader?.screenAnswer) return this.#liveEnd(key, entry)
     const working = this.#card(key)?.status === 'working'
     if (!entry.live) {
       if (!working) return
       const hc = this.#hc
+      const address = state.address
+      entry.liveAddress = address
       entry.live = new LiveTail({
+        // FXR: the opt-in is checked on every read, by the pinned address, not once when the tail started: a read of a
+        // terminal that is gone, renamed away or not labelled (any more) fails, and never falls back to the bare name
         read: async (timeoutMs) => {
-          const terminal = this.#model.find(key)?.address ?? key
-          const r = await hc.call<{ text?: unknown }>('terminal.read', { terminal, lines: 0, caller: this.#caller }, { timeoutMs })
+          const now = this.#model.find(key)
+          if (!now || now.address !== address) throw new Error('the terminal read is not the one the preview started on')
+          if (!liveOptedIn(now.labels)) throw new Error('the terminal has not opted in to the live preview')
+          const r = await hc.call<{ text?: unknown }>('terminal.read', { terminal: address, lines: 0, caller: this.#caller }, { timeoutMs })
           return typeof r?.text === 'string' ? r.text : ''
         },
-        answer: (screen, continuing) => reader.screenAnswer?.(screen, { continuing }) ?? null,
+        answer: (screen, previous) => reader.screenAnswer?.(screen, { previous }) ?? null,
         landed: () => newestAssistantText(entry.follower?.newest() ?? []),
         emit: (live) => this.#emit(key, { type: 'live', live }),
         now: this.#now,
@@ -874,6 +889,13 @@ export class ChatService implements ChatApi {
   #liveStop(entry: Entry): void {
     entry.live?.stop()
     entry.live = undefined
+    entry.liveAddress = undefined
+  }
+
+  /** Stops the tail and clears a preview the page still shows. */
+  #liveEnd(key: string, entry: Entry): void {
+    if (entry.live?.shown) this.#emit(key, { type: 'live', live: null })
+    this.#liveStop(entry)
   }
 
   // ---- cards -------------------------------------------------------------------------------------------------------

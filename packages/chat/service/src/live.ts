@@ -11,10 +11,14 @@
 // N3b: the service starts a LiveTail only for a worker that opted in (the `floor.chat.live` label, service.ts), and
 // every text it hands out (the event and `shown`, which snapshot.live carries) has been through redactLive
 // (./live-redact.ts: known secret shapes masked, then capped). The raw screen text stays inside this class, for the
-// change test and the landed match only.
+// change test and the landed match only, and so do the sticky lines (FXR): a line masked on one poll is masked again on
+// the next while it starts the same way, so a value finished and no longer matching any rule does not show then.
 import type { LivePreview } from '@factory-floor/chat-model/api'
 
-import { LIVE_PREVIEW_MAX, redactLive } from './live-redact.ts'
+import { LIVE_PREVIEW_MAX, redactLive, type StickyLine } from './live-redact.ts'
+
+/** At most this many sticky lines are kept (FXR): the oldest go first. */
+const STICKY_MAX = 256
 
 export interface LiveOptions {
   /** Read the screen this often while the worker works and a page follows it (1000 ms). 0 turns the preview off. */
@@ -30,8 +34,8 @@ export interface LiveOptions {
 export interface LiveTailHost {
   /** hc terminal.read of the visible screen: its text. */
   read(timeoutMs: number): Promise<string>
-  /** The reader's answer on that screen, or null; `continuing` while a preview shows (its head may have scrolled off). */
-  answer(screen: string, continuing: boolean): string | null
+  /** The reader's answer on that screen, or null; `previous` is the raw answer showing now (its head may have scrolled off). */
+  answer(screen: string, previous: string | null): string | null
   /** The newest assistant text the transcript holds now, or null. */
   landed(): string | null
   emit(live: LivePreview | null): void
@@ -81,6 +85,8 @@ export class LiveTail {
   #shown: LivePreview | null = null
   /** The reader's answer as the screen had it, never handed out: for the change test and the landed match. */
   #raw: string | null = null
+  /** Lines masked on earlier polls (FXR): kept masked while their start stays the same. Never handed out. */
+  #sticky = new Map<string, StickyLine>()
   #polling = false
   #reading = false
   #stopped = false
@@ -140,6 +146,7 @@ export class LiveTail {
     this.#hold = undefined
     this.#shown = null
     this.#raw = null
+    this.#sticky.clear()
     this.#stopped = true
   }
 
@@ -158,7 +165,7 @@ export class LiveTail {
       this.#reads += 1
       const screen = await this.#host.read(this.#readTimeoutMs)
       if (!this.#polling) return
-      const text = this.#host.answer(screen, this.#raw !== null)
+      const text = this.#host.answer(screen, this.#raw)
       if (text === null || screenTextLanded(text, this.#host.landed())) this.#set(null)
       else if (this.#raw !== text) this.#set(text, screenWidth(screen) - 2)
     } catch (error) {
@@ -182,7 +189,17 @@ export class LiveTail {
     if (raw === null) {
       this.#shown = null
     } else {
-      const { text, redactions } = redactLive(raw, { maxChars: this.#maxChars, ...(wrapCols !== undefined && wrapCols > 0 ? { wrapCols } : {}) })
+      const { text, redactions, sticky } = redactLive(raw, {
+        maxChars: this.#maxChars,
+        sticky: [...this.#sticky.values()],
+        ...(wrapCols !== undefined && wrapCols > 0 ? { wrapCols } : {}),
+      })
+      for (const line of sticky) {
+        const id = `${line.col}\u0000${line.head}`
+        this.#sticky.delete(id)
+        this.#sticky.set(id, line)
+      }
+      while (this.#sticky.size > STICKY_MAX) this.#sticky.delete(this.#sticky.keys().next().value!)
       if (this.#shown?.text === text) return
       this.#redactions += redactions
       this.#shown = { text, at: this.#host.now() }

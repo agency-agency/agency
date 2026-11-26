@@ -182,10 +182,17 @@ the page the answer drawn there as a `live` event (and `snapshot.live`). It goes
 - **Every preview text is redacted, then capped**, before it leaves the service: `redactLive` masks known secret shapes
   with `[redacted]` and keeps the last 2,000 characters (`maxChars`), cut at a line start. It catches **known shapes
   only**: `sk-ant-…`, `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`, `github_pat_…`, `AKIA`/`ASIA` key ids, Slack `xox?-…`,
-  `Bearer <value>`, values of `…key=`, `…secret=`, `…token=`, `…password=` (and `name: "value"`), PEM private key
-  blocks (also half drawn, or with only their END line on screen), and runs of 32+ token characters that mix upper
-  case, lower case and digits. A token the screen hard-wrapped is followed onto the next line. A secret of any other
-  shape (a short password in prose, a token whose prefix scrolled off and whose rest is short) is shown.
+  `Bearer <value>`, values of `…key=`, `…secret=`, `…token=`, `…password=`, `…pass=`, `…passphrase=` (and
+  `name: "value"`), PEM private key blocks (also half drawn, or with only their END line on screen), and runs of 32+
+  token characters that mix upper case, lower case and digits. A value the screen hard-wrapped (a prefixed token, an
+  assignment's or a bearer value, a long run, an open quoted value) is followed onto the next line's leading run of
+  token characters; a wrapped value with a space in it is not followed past the space. **A value still being drawn**
+  (FXR): an open quote runs to the line's end; on the text's last line a sensitive name's value is masked with no
+  digit or length test, and so is a trailing mixed run of 20+ characters; and `LiveTail` keeps every line it masked
+  masked on later polls while the line starts the same way. So the first characters of a value can still show for one
+  poll before the rule can know it is one (the first 19 of an unprefixed token; a prefix not yet complete), and a
+  secret of any other shape (a short password in prose, a token whose prefix scrolled off and whose rest is short) is
+  shown.
 - **The transcript turns are not redacted.** The turn that replaces the preview a few seconds later shows the text as
   Claude wrote it. The filter makes the preview no less private than that turn; it does not make the page private.
 - The raw screen text stays inside `LiveTail` (the change test and the landed match). It is never stored or logged;

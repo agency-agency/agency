@@ -262,4 +262,46 @@ describe('ChatService live preview over hc', () => {
     expect(shown.at(-1)).toBe(`1. one\n2. export GITHUB_TOKEN=${REDACTED}`)
     expect((await service.snapshot('w1')).live?.text).toBe(`1. one\n2. export GITHUB_TOKEN=${REDACTED}`)
   })
+
+  it('FXR: another terminal taking the name is never read without its own opt-in (the label is checked per read, by address)', async () => {
+    const { hc, home, service, draw } = setup()
+    home.write(userLine('write the list'))
+    hc.snapshot([term({ labels: { ...home.labels(), ...LIVE } })])
+    const events: ChatEvent[] = []
+    cleanup(service.follow('w1', (e) => events.push(e)))
+    await service.snapshot('w1')
+    draw(screen(['1. one']))
+    hc.status('t1', 'working')
+    await waitFor(() => events.some((e) => e.type === 'live' && e.live?.text === '1. one'), 2_000, 'the preview of t1')
+    // t1 goes; t2, unlabelled, working, now answers to the same name (by a new snapshot, and by a removal with t2 left)
+    hc.snapshot([term({ address: 't2', pid: 5151, labels: home.labels(), status: { state: 'working', app: 'claude-code' } })])
+    hc.status('t2', 'working')
+    await sleep(150)
+    hc.snapshot([
+      term({ labels: { ...home.labels(), ...LIVE }, status: { state: 'working', app: 'claude-code' } }),
+      term({ address: 't2', pid: 5151, labels: home.labels(), status: { state: 'working', app: 'claude-code' } }),
+    ])
+    await sleep(60)
+    hc.emit('removed', 't1')
+    await sleep(150)
+    expect(hc.of('terminal.read').filter((c) => c.params.terminal !== 't1')).toHaveLength(0)
+    expect(hc.of('terminal.read').every((c) => c.params.terminal === 't1')).toBe(true)
+  })
+
+  it('FXR: the screen reader is asked with the preview showing, so a diff at the top of the screen is not taken for its rest', async () => {
+    const { hc, home, service, draw } = setup()
+    home.write(userLine('write the list'))
+    hc.snapshot([term({ labels: { ...home.labels(), ...LIVE } })])
+    const events: ChatEvent[] = []
+    cleanup(service.follow('w1', (e) => events.push(e)))
+    await service.snapshot('w1')
+    draw(screen(['I will add the settings now.']))
+    hc.status('t1', 'working')
+    await waitFor(() => events.some((e) => e.type === 'live' && e.live?.text === 'I will add the settings now.'), 2_000, 'the preview')
+    // the text block ended and a diff taller than the screen was drawn before the next poll: its head scrolled off
+    draw(['       12 + DB_PASS=hunter2', '       13 + PORT=8080', '✽ Flambéing… (esc to interrupt)', RULE, '❯ ', RULE].join('\n'))
+    await waitFor(() => events.at(-1)?.type === 'live' && (events.at(-1) as { live: unknown }).live === null, 2_000, 'the clear')
+    const shown = events.flatMap((e) => (e.type === 'live' && e.live ? [e.live.text] : []))
+    expect(shown.join('\n')).not.toContain('hunter2')
+  })
 })

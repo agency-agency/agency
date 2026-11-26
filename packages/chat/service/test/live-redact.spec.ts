@@ -2,7 +2,7 @@
 // filler, so no secret-shaped literal sits in the repository (a push scan would flag one); none is a real credential.
 import { describe, expect, it } from 'vitest'
 
-import { LIVE_PREVIEW_MAX, REDACTED, redactLive } from '../src/live-redact.ts'
+import { LIVE_PREVIEW_MAX, REDACTED, redactLive, type StickyLine } from '../src/live-redact.ts'
 
 const fill = (n: number, seed = 7) => {
   const abc = 'aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY'
@@ -169,6 +169,98 @@ describe('redactLive: the cap', () => {
   })
 
   it('a short text is not capped', () => {
-    expect(r('short')).toEqual({ text: 'short', redactions: 0, capped: false })
+    expect(r('short')).toEqual({ text: 'short', redactions: 0, capped: false, sticky: [] })
+  })
+})
+
+// FXR: the review's probes (review-N3b-live-preview.md, finding 1). Every value is a fake: `hunter2` and
+// `correcthorse` are the stock examples, the tokens are fill().
+/** Feeds `full` one character at a time, as polls catching it mid-stream would, the sticky lines carried over as LiveTail does. */
+function stream(full: string, opts: { wrapCols?: number; from?: number } = {}): string[] {
+  let sticky: StickyLine[] = []
+  const shown: string[] = []
+  for (let i = opts.from ?? 1; i <= full.length; i++) {
+    const got = redactLive(full.slice(0, i), { sticky, ...(opts.wrapCols !== undefined ? { wrapCols: opts.wrapCols } : {}) })
+    sticky = [...sticky, ...got.sticky]
+    shown.push(got.text)
+  }
+  return shown
+}
+/** The value's 4-character windows with no space: none may show. */
+const windows = (value: string) => Array.from({ length: value.length - 3 }, (_, i) => value.slice(i, i + 4)).filter((w) => !/\s/.test(w))
+
+describe('redactLive: a value half drawn or wrapped (FXR)', () => {
+  it('`PASSWORD="hunter2 and` before its closing quote: the open quote runs to the line\'s end', () => {
+    expect(r('Put this in .env:\nPASSWORD="hunter2 and').text).toBe(`Put this in .env:\nPASSWORD=${REDACTED}`)
+    expect(r(`"client_secret": "GOCSPX-${fill(9)}`).text).toBe(`"client_secret": ${REDACTED}`)
+    // closed, the whole quoted value goes as before
+    expect(r('PASSWORD="hunter2 and more" # dev only').text).toBe(`PASSWORD=${REDACTED} # dev only`)
+  })
+
+  it('`password: correcthorse` before its digit: the last line\'s named value is masked with no digit test', () => {
+    expect(r('The config:\npassword: correcthorse').text).toBe(`The config:\npassword: ${REDACTED}`)
+    expect(r('password: correcthorse9\nnext').text).toBe(`password: ${REDACTED}\nnext`)
+  })
+
+  it('an unprefixed token of 31 characters (still being drawn) is masked', () => {
+    const token = fill(48)
+    expect(r(`the value is ${token.slice(0, 31)}`).text).toBe(`the value is ${REDACTED}`)
+    expect(r(`the value is ${token}`).text).toBe(`the value is ${REDACTED}`)
+  })
+
+  it('a wrapped quoted value is masked over the wrap', () => {
+    const value = fill(40) + fill(20, 5)
+    const head = `"client_secret": "${value.slice(0, 40)}`
+    const got = redactLive(`${head}\n${value.slice(40)}"\nnext`, { wrapCols: head.length + 1 })
+    expect(got.text).toBe(`"client_secret": ${REDACTED}"\nnext`)
+    expect(got.text).not.toContain(value.slice(40))
+  })
+
+  it('an assignment, a bearer value and a long run are followed over a hard wrap', () => {
+    const a = fill(30, 3)
+    const b = fill(24, 5)
+    const env = `API_KEY=${a}`
+    expect(redactLive(`${env}\n${b}\nnext`, { wrapCols: env.length + 1 }).text).toBe(`API_KEY=${REDACTED}\nnext`)
+    const bearer = `Bearer ${fill(27, 3)}`
+    expect(redactLive(`${bearer}\n${b} x`, { wrapCols: bearer.length + 1 }).text).toBe(`Bearer ${REDACTED} x`)
+    const run = `id ${fill(40, 3)}`
+    expect(redactLive(`${run}\n${b} x`, { wrapCols: run.length + 1 }).text).toBe(`id ${REDACTED} x`)
+  })
+
+  it('a `DB_PASS=hunter2` line (a diff\'s, say) is masked', () => {
+    expect(r('12 + DB_PASS=hunter2\n13 + PORT=8080').text).toBe(`12 + DB_PASS=${REDACTED}\n13 + PORT=8080`)
+  })
+
+  it('a line masked once stays masked on later polls, though the finished value no longer matches a rule', () => {
+    const first = r('Use:\npassword: correcthorse')
+    expect(first.text).toBe(`Use:\npassword: ${REDACTED}`)
+    // finished and followed by prose, the value has no digit: only the sticky line masks it
+    const later = 'Use:\npassword: correcthorse and nothing else\nDone.'
+    expect(r(later).text).toBe(later)
+    expect(redactLive(later, { sticky: first.sticky }).text).toBe(`Use:\npassword: ${REDACTED} and nothing else\nDone.`)
+    // a line that starts otherwise is not touched
+    expect(redactLive('Use:\npasswords are hashed.', { sticky: first.sticky }).text).toBe('Use:\npasswords are hashed.')
+  })
+})
+
+describe('redactLive: a secret fed one character at a time never shows (FXR)', () => {
+  it.each([
+    ['a quoted env value', 'Put this in .env:\nPASSWORD="hunter2 and more"\nThen restart.', 'hunter2 and more', 'PASSWORD="'],
+    ['a named value with no digit', 'The config:\npassword: correcthorse\nThat is all.', 'correcthorse', 'password: '],
+    ['a named value whose digit comes last', 'The config:\ndb_password: correcthorse9 for dev\nThat is all.', 'correcthorse9', 'db_password: '],
+    ['a JSON secret', `Here:\n{"client_secret": "GOCSPX-${fill(24)}"}\nok`, `GOCSPX-${fill(24)}`, '"client_secret": "'],
+  ])('%s', (_name, full, value, name) => {
+    // from the poll that drew the name and the value's first character on
+    const shown = stream(full, { from: full.indexOf(name) + name.length + 1 })
+    for (const text of shown) for (const w of windows(value)) expect(text, text).not.toContain(w)
+    expect(shown.at(-1)).toContain(REDACTED)
+  })
+
+  it('an unprefixed generated token shows at most its first 19 characters, and only until its 20th is drawn', () => {
+    const token = fill(44)
+    const full = `The new id is ${token} for the deploy.`
+    const shown = stream(full)
+    for (const text of shown) expect(text).not.toContain(token.slice(0, 20))
+    expect(shown.at(-1)).toBe(`The new id is ${REDACTED} for the deploy.`)
   })
 })

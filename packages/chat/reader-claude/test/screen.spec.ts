@@ -64,13 +64,31 @@ describe('claudeScreenAnswer (N3)', () => {
     expect(claudeScreenAnswer(screen)).toBe('40. line forty\n41. line forty-one')
   })
 
-  it('an answer taller than the screen (its head line scrolled off) is read only while a preview shows', () => {
+  it('an answer taller than the screen (its head line scrolled off) is read only as the rest of the preview showing', () => {
     const screen = claude(['  35. line thirty-five', '  36. line thirty-six', '', '  37. line'])
+    const previous = '1. line one\n…\n34. line thirty-four\n35. line thirty-five'
     expect(claudeScreenAnswer(screen)).toBeNull()
-    expect(claudeScreenAnswer(screen, { continuing: true })).toBe('35. line thirty-five\n36. line thirty-six\n\n37. line')
+    expect(claudeScreenAnswer(screen, { previous })).toBe('35. line thirty-five\n36. line thirty-six\n\n37. line')
     // a tool call or a prompt after it ends it, as for a block with its head
-    expect(claudeScreenAnswer(claude(['  35. x', '⏺ Bash(ls)', '  ⎿  a']), { continuing: true })).toBeNull()
-    expect(claudeScreenAnswer(claude(['  the end of a long prompt', '❯ next']), { continuing: true })).toBeNull()
+    expect(claudeScreenAnswer(claude(['  35. line thirty-five', '⏺ Bash(ls)', '  ⎿  a']), { previous })).toBeNull()
+    expect(claudeScreenAnswer(claude(['  35. line thirty-five', '❯ next']), { previous })).toBeNull()
+  })
+
+  it('a headless block that shares no line with the preview is not its rest (FXR: a diff taller than the screen)', () => {
+    // the review's probe: a text block ended, an Update tool drew a diff taller than the screen before the next poll
+    const diff = claude(['       12 + DB_PASS=hunter2', '       13 + PORT=8080'])
+    const previous = 'I will add the two settings to .env now.'
+    expect(claudeScreenAnswer(diff, { previous })).toBeNull()
+    // a folded tool output at the top of the screen is not text either
+    expect(claudeScreenAnswer(claude(['  … +12 lines (ctrl+o to expand)', '  more'], ), { previous })).toBeNull()
+  })
+
+  it('a headless block with a diff gutter or a fold line is never the answer, even if a line matches', () => {
+    const previous = 'Here is the plan:\nstep one is done'
+    expect(claudeScreenAnswer(claude(['  step one is done', '       12 + DB_PASS=hunter2']), { previous })).toBeNull()
+    expect(claudeScreenAnswer(claude(['  step one is done', '  … +3 lines (ctrl+o to expand)']), { previous })).toBeNull()
+    // a short shared line (`}`) does not tie it either
+    expect(claudeScreenAnswer(claude(['  }', '  more text']), { previous: 'code:\n}' })).toBeNull()
   })
 
   it('reads fake-claude\'s screen (`> ` prompts and `● ` answers, no input box)', () => {
