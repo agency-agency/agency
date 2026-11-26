@@ -2,7 +2,7 @@
 // direct Source. The test plays the brain (it decides candidates) and stands in for the parts later WPs build: the assessor's
 // person path decides through the Engine, the workers are read straight from the hc bindings, and the executor reports CONWIP
 // holds the test sets.
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { vi } from 'vitest'
@@ -13,6 +13,7 @@ import { LABEL } from '@factory-floor/hc'
 import type { ConwipHold } from '@factory-floor/floor/executor/port'
 import type { WorkerView } from '@factory-floor/floor/runtime-types'
 import { floorEstate } from '@factory-floor/floor/estate'
+import { readFloorConfig, reloadRecipes, type LoadedConfig } from '@factory-floor/floor'
 import { directKind } from '../../floor/src/sources/direct.ts'
 import { floorHost, newDirectory } from '../../floor/test/fixture.ts'
 import { toolsHost } from '../../floor/test/tools-host.ts'
@@ -58,12 +59,22 @@ export async function controlFloor() {
   }
   const holds: ConwipHold[] = []
   const reroute = vi.fn<(ticketId: string, recipe: string) => void>()
+  // The floor.jsonc this floor started from, which `recipe.reload` reads again: the fixture's recipes, the stand-in with an argv.
+  const configPath = join(directory, 'floor.jsonc')
+  const configValue = { owner: h.machine.owner, defaultRecipe: h.machine.defaultRecipe, recipes: {
+    'stand-in': { harness: 'stand-in', argv: ['stand-in'], reportsStatus: true, use_when: 'tests' },
+    fake: { harness: 'fake', argv: ['node', 'fake-worker.mjs'], reportsStatus: true, use_when: 'tests', maxWorkers: 1 },
+    claude: { harness: 'claude', template: 'claude', reportsStatus: true, use_when: 'real work' },
+    ghost: { harness: 'ghost', template: 'ghost', use_when: 'never', cwd: '/nonexistent/ghost' } } }
+  const writeConfig = (value: unknown) => { writeFileSync(configPath, typeof value === 'string' ? value : JSON.stringify(value, null, 2)) }
+  writeConfig(configValue)
+  const loaded = readFloorConfig(configPath, h.machine.stateDir)
+  const config: LoadedConfig = { path: configPath, raw: loaded.raw }
+  const machine = { ...h.machine, recipes: loaded.machine.recipes }
   const floor: ControlFloor = {
     masterId: MASTER,
-    machine: { ...h.machine, recipes: { ...h.machine.recipes, fake: { harness: 'fake', argv: ['node', 'fake-worker.mjs'], env: {}, passEnv: [],
-      reportsStatus: true, use_when: 'tests', caveat: '', maxWorkers: 1 }, claude: { harness: 'claude', template: 'claude', env: {}, passEnv: [],
-      reportsStatus: true, use_when: 'real work', caveat: '' }, ghost: { harness: 'ghost', template: 'ghost', env: {}, passEnv: [],
-      reportsStatus: false, use_when: 'never', caveat: '', cwd: '/nonexistent/ghost' } } },
+    machine,
+    reloadRecipes: () => reloadRecipes(machine, config),
     store: h.store, engine: h.engine, health: h.board.all as ControlFloor['health'], tools: tools.tools, settings: tools.host.settings,
     paused: () => h.store.settings().paused, receive: h.receive, sources: h.sources,
     executor: { activeCount: () => h.running().length, conwip: () => ({ max: 4, used: h.running().length, held: holds }), reroute },
@@ -124,6 +135,6 @@ export async function controlFloor() {
     rmSync(directory, { recursive: true, force: true })
     rmSync(socketDir, { recursive: true, force: true })
   }
-  return { h, fake, hc, floor, control, holds, reroute, errors, connect, ticket, worker, brain, close, directory }
+  return { h, fake, hc, floor, control, holds, reroute, errors, connect, ticket, worker, brain, close, directory, configPath, configValue, writeConfig }
 }
 export type ControlFixture = Awaited<ReturnType<typeof controlFloor>>

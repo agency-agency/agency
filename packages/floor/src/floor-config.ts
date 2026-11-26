@@ -2,17 +2,20 @@
  * The host config, `floor.jsonc` (default `~/.config/agency/factory-floor/floor.jsonc`, never in dotfiles), read once at
  * start into the `Machine` every module reads: the owner, the recipes workers run under, the worker defaults and the bounds
  * of an assessment, and the standing workers (`standing`). Blocks other parts own (the executor's tunables) stay in `raw` for them; this
- * reader refuses only what it reads. Nothing here is a secret: env values are recorded with each terminal.
+ * reader refuses only what it reads. Nothing here is a secret: env values are recorded with each terminal. `recipe.reload`
+ * reads the file again and swaps only the recipes and `defaultRecipe` (`reloadRecipes`); every other block waits for a restart.
  */
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
 import { z } from 'zod'
 import { LIMITS } from './limits.ts'
 import { isValidName } from './executor/names.ts'
+import { recipeProblems } from './executor/recipes.ts'
 import { isStep, stepShapeProblems } from './executor/step.ts'
-import type { Machine, Recipe, StandingWorker } from './machine.ts'
+import type { LoadedConfig, Machine, Recipe, RecipeReload, StandingWorker } from './machine.ts'
 
 /** Where the floor reads its host config when the row names none. */
 export const DEFAULT_CONFIG_PATH = join(homedir(), '.config', 'agency', 'factory-floor', 'floor.jsonc')
@@ -123,4 +126,67 @@ export function readFloorConfig(path: string, stateDir: string): { machine: Mach
       : `Cannot read the floor config ${path}: ${String(error)}`)
   }
   return floorConfig(text, stateDir, path)
+}
+
+/**
+ * A `recipe.reload` the floor refused, so it keeps the recipes it has: `invalid_params` for a file it cannot load (its
+ * problems in `data`), `unavailable` for a floor started without one. The control router answers with `kind`, `data`, `hint`.
+ */
+export class RecipeReloadRefused extends FloorConfigError {
+  readonly data: { path?: string; problems: string[] }
+  constructor(readonly kind: 'invalid_params' | 'unavailable', message: string, data: { path?: string; problems: string[] }, readonly hint?: string) {
+    super(message)
+    this.data = data
+  }
+
+  /** The refusal of the file at `path`, which `problems` say is broken; the floor keeps its `keeps` recipes. */
+  static ofFile(path: string, problems: string[], keeps: number): RecipeReloadRefused {
+    return new RecipeReloadRefused('invalid_params', `${path} was not loaded: ${problems.join('; ')}; the floor keeps its ${keeps} recipe${keeps === 1 ? '' : 's'}`,
+      { path, problems }, 'fix the file and reload again; agency recipe ls lists the recipes the floor still runs')
+  }
+}
+
+/** The blocks a reload applies; every other block of the file is read only at start. */
+const RELOADED = ['recipes', 'defaultRecipe'] as const
+
+/**
+ * `recipe.reload`: reads `file.path` again with the parser of the start, checks every recipe with `recipeProblems` and that
+ * each standing worker still finds its recipe, then swaps `machine.recipes` and `machine.defaultRecipe` in one synchronous
+ * step, so no launch sees one without the other. Running workers keep the argv their binding froze; launches from now on,
+ * relaunches included, read the new recipes. `standing`, `executor` and the other blocks are not applied: the answer names
+ * those the file changed since the start.
+ * @throws RecipeReloadRefused (a `FloorConfigError`) when the file cannot be read, does not hold a floor config, or names a
+ *   recipe with a problem; `machine` is then unchanged.
+ */
+export function reloadRecipes(machine: Machine, file: LoadedConfig): RecipeReload {
+  const before = machine.recipes
+  const keeps = Object.keys(before).length
+  let next: { machine: Machine; raw: Record<string, unknown> }
+  try { next = readFloorConfig(file.path, machine.stateDir) } catch (error) {
+    throw RecipeReloadRefused.ofFile(file.path, [(error as Error).message], keeps)
+  }
+  const after = next.machine.recipes
+  const problems = [
+    ...Object.entries(after).flatMap(([name, recipe]) => recipeProblems(name, recipe, machine)),
+    // The standing workers are not reloaded: each must still find the recipe it runs under.
+    ...(machine.standing ?? []).filter(worker => !Object.hasOwn(after, worker.recipe))
+      .map(worker => `the standing worker ${worker.name} runs under recipe ${worker.recipe}, which the file no longer has`),
+  ]
+  if (problems.length) throw RecipeReloadRefused.ofFile(file.path, problems, keeps)
+  const names = Object.keys(after)
+  const added = names.filter(name => !Object.hasOwn(before, name))
+  const removed = Object.keys(before).filter(name => !Object.hasOwn(after, name))
+  const changed = names.filter(name => Object.hasOwn(before, name) && !isDeepStrictEqual(before[name], after[name]))
+  const previousDefault = machine.defaultRecipe
+  // The swap: two assignments with no await between them.
+  machine.recipes = after
+  machine.defaultRecipe = next.machine.defaultRecipe
+  for (const key of RELOADED) file.raw[key] = next.raw[key]
+  const keys = new Set([...Object.keys(file.raw), ...Object.keys(next.raw)])
+  const restart = [...keys].filter(key => !(RELOADED as readonly string[]).includes(key) && !isDeepStrictEqual(file.raw[key], next.raw[key])).sort()
+  return { path: file.path, recipes: names, defaultRecipe: machine.defaultRecipe, ...previousDefault !== machine.defaultRecipe ? { previousDefault } : {},
+    added, removed, changed, notReloaded: restart,
+    note: restart.length
+      ? `only recipes and defaultRecipe are reloaded; ${restart.join(', ')} changed in the file and take effect at the next restart`
+      : 'only recipes and defaultRecipe are reloaded; standing, executor and the other blocks are read at start' }
 }

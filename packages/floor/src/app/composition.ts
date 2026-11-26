@@ -14,7 +14,8 @@ import { floorEstate } from '../estate.ts'
 import { sourceTrigger } from '../executor/brief.ts'
 import type { ExecutorPort } from '../executor/port.ts'
 import { Commands } from '../infra/commands.ts'
-import type { Machine } from '../machine.ts'
+import { RecipeReloadRefused, reloadRecipes } from '../floor-config.ts'
+import type { LoadedConfig, Machine, RecipeReload } from '../machine.ts'
 import { SettingsSchema, settingsPolicy, type Settings as SettingsValue } from '../policy.ts'
 import type { FloorRuntime, FloorTools, WorkerLaunch, WorkerState, WorkerView, Workers } from '../runtime-types.ts'
 import type { Health, SourceContext } from '../sources/host.ts'
@@ -113,6 +114,8 @@ export interface FloorOptions {
   /** The executor's `idleNudgeMax`, which `needsMe` reads. */
   idleNudgeMax?: number
   eventRetention?: EventRetention
+  /** The `floor.jsonc` the machine came from, which `reloadRecipes` reads again; absent: there is nothing to reload. */
+  config?: LoadedConfig
 }
 
 const QUIET_LOG: FloorLog = { info: () => {}, warn: () => {}, error: () => {} }
@@ -262,6 +265,15 @@ export class FloorComposition implements FloorRuntime {
   ticketEnvironment(ticket: Ticket): Variable[] {
     const trigger = sourceTrigger(this, ticket)
     return ticketEnvironment({ machine: this.machine, sources: this.sources, settings: this.store.settings(), ticket, ...trigger ? { trigger } : {} })
+  }
+  reloadRecipes(): RecipeReload {
+    if (!this.options.config) throw new RecipeReloadRefused('unavailable', 'this floor was started without a floor.jsonc, so it has no recipes to read again', { problems: [] })
+    const reload = reloadRecipes(this.machine, this.options.config)
+    const list = (names: string[]) => names.join(',') || '-'
+    this.log.info('recipes reloaded from %s: %d recipes, default %s, added %s, removed %s, changed %s%s', reload.path, reload.recipes.length,
+      reload.defaultRecipe, list(reload.added), list(reload.removed), list(reload.changed),
+      reload.notReloaded.length ? `; not reloaded until a restart: ${reload.notReloaded.join(', ')}` : '')
+    return reload
   }
   receive(trigger: Trigger): ReceiveResult { return this.passes.receive(trigger) }
   idle(): Promise<void> { return this.passes.idle() }

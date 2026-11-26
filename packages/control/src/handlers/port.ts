@@ -13,7 +13,7 @@ export interface PersonDecisions {
 
 /** The parts of the `orchestrator` service the handlers use. */
 export interface ControlFloor extends Pick<FloorRuntime, 'masterId' | 'machine' | 'store' | 'engine' | 'health'
-  | 'tools' | 'paused' | 'receive' | 'sources'> {
+  | 'tools' | 'paused' | 'receive' | 'sources' | 'reloadRecipes'> {
   readonly assessor: PersonDecisions
   /** Pause and resume. */
   readonly settings: Pick<FloorRuntime['settings'], 'pause'>

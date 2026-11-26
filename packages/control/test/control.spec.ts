@@ -97,7 +97,7 @@ describe('role gates', () => {
     const f = await setup()
     const registered = new Set(f.control.methods().map(item => item.method))
     const missing = Object.keys(METHODS).filter(method => method !== 'hello' && !registered.has(method))
-    expect(missing.sort()).toEqual(['down', 'recipe.reload', 'up', 'worker.adopt', 'worker.discover', 'worker.handover'])
+    expect(missing.sort()).toEqual(['down', 'up', 'worker.adopt', 'worker.discover', 'worker.handover'])
     for (const { method, roles } of f.control.methods()) expect(roles).toEqual(METHODS[method as keyof typeof METHODS].roles)
   })
 })
@@ -280,6 +280,53 @@ describe('candidates, workers, tools', () => {
     expect(by.claude!.ok).toBe(true)
     expect(by.ghost!.problems).toEqual(['hc has no template ghost', 'cwd /nonexistent/ghost is not an existing directory'])
     expect((await failure(person.call('recipe.show', { name: 'nope' }))).kind).toBe('not_found')
+  })
+
+  it('reloads the recipes from floor.jsonc: a new recipe and default arrive at once, a broken file keeps the old set', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const names = async () => (await person.call<{ name: string; default: boolean }[]>('recipe.ls')).map(row => `${row.name}${row.default ? '*' : ''}`)
+    const before = await names()
+    expect(before).toEqual(['stand-in*', 'fake', 'claude', 'ghost'])
+    // Unchanged file: nothing added, removed or changed.
+    expect(await person.call('recipe.reload')).toMatchObject({ path: f.configPath, added: [], removed: [], changed: [], notReloaded: [] })
+    // A new recipe, a new default, a changed cap, and an executor block the reload does not apply.
+    const { recipes } = f.configValue
+    f.writeConfig({ ...f.configValue, defaultRecipe: 'fake-two', executor: { watchSeconds: 5 },
+      recipes: { ...recipes, fake: { ...recipes.fake, maxWorkers: 2 }, 'fake-two': { harness: 'fake', argv: ['node', 'fake-worker.mjs', '{brief}'] } } })
+    const reload = await person.call<Record<string, unknown>>('recipe.reload')
+    expect(reload).toMatchObject({ recipes: ['stand-in', 'fake', 'claude', 'ghost', 'fake-two'], defaultRecipe: 'fake-two', previousDefault: 'stand-in',
+      added: ['fake-two'], removed: [], changed: ['fake'], notReloaded: ['executor'] })
+    expect(reload.note).toContain('executor changed in the file and take effect at the next restart')
+    expect(await names()).toEqual(['stand-in', 'fake', 'claude', 'ghost', 'fake-two*'])
+    expect(await person.call('recipe.show', { name: 'fake' })).toMatchObject({ maxWorkers: 2 })
+    const loaded = await names()
+    // Not JSONC, not a floor config, a recipe recipeProblems refuses: invalid_params with the problems, the set unchanged.
+    for (const [broken, problem] of [
+      ['{ "owner": ', /is not JSONC/],
+      [{ ...f.configValue, defaultRecipe: 'nope' }, /defaultRecipe nope names no recipe/],
+      [{ ...f.configValue, recipes: { ...recipes, odd: { harness: 'x', argv: ['x', '{nope}'], env: { API_TOKEN: '1' } } } }, /odd: unknown placeholder \{nope\}.*odd: env API_TOKEN looks like a credential/],
+    ] as const) {
+      f.writeConfig(broken)
+      const refused = await failure(person.call('recipe.reload'))
+      expect(refused.kind).toBe('invalid_params')
+      expect(refused.message).toMatch(problem)
+      expect(refused.message).toContain('the floor keeps its 5 recipes')
+      expect(refused.data).toMatchObject({ path: f.configPath, problems: expect.arrayContaining([expect.any(String)]) })
+      expect(await names()).toEqual(loaded)
+    }
+    // A worker of a recipe the file removes keeps running, and the answer names it.
+    const ticket = await f.ticket()
+    const w = await f.worker(ticket)
+    const { fake: _removed, ...rest } = recipes
+    f.writeConfig({ ...f.configValue, recipes: rest })
+    expect(await person.call('recipe.reload')).toMatchObject({ removed: ['fake', 'fake-two'], defaultRecipe: 'stand-in',
+      orphaned: [{ worker: w.name, recipe: 'fake' }] })
+    expect(f.h.store.get(KV.hc.binding(w.assignment))!.state).toBe('running')
+    // The method takes no params, and a worker may not call it.
+    expect((await failure(person.call('recipe.reload', { path: '/etc/passwd' }))).kind).toBe('invalid_params')
+    const worker = await f.connect({ terminal: w.address, token: w.token })
+    expect((await failure(worker.call('recipe.reload'))).kind).toBe('forbidden')
   })
 
   it('lists and calls the caller\'s tools; workflow methods are unavailable while the workflow Source is off', async () => {

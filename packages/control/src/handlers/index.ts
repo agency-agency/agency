@@ -1,6 +1,6 @@
-// The built-in handlers, registered on a router with the roles the method table names. `recipe.reload`, `worker.adopt`,
-// `worker.discover`, `worker.handover`, `up` and `down` are in the table but registered by the parts that own them (the
-// floor's config reload, the standing workers) through `ctx.control.register`.
+// The built-in handlers, registered on a router with the roles the method table names. `worker.adopt`, `worker.discover`,
+// `worker.handover`, `up` and `down` are in the table but registered by the part that owns them (the standing workers)
+// through `ctx.control.register`.
 import { METHODS, type BuiltinMethod } from '../protocol.ts'
 import { estateHandlers } from './estate.ts'
 import { floorHandlers } from './floor.ts'
