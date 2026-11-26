@@ -1,0 +1,16 @@
+{"type":"launched"}
+{"type":"started","key":"v2:431e18c9acb7c1afbd6793c16546b05368872cae5a05df8cf6b19797276d29c4","agentId":"wfc-a1","label":"brief","phase":"Brief","cid":"c1:43daf5bb367157456fb7f7619e440da9301b70cd5d304d68d2abc6bb37632115#1"}
+{"type":"result","key":"v2:431e18c9acb7c1afbd6793c16546b05368872cae5a05df8cf6b19797276d29c4","agentId":"wfc-a1","result":"[[brief]] answer 64e9a864f6dc"}
+{"type":"started","key":"v2:5d75f31243ab57a88ec9a4d234e12a66d59925e1e6e169abb4482d790b5bbfb1","agentId":"wfc-a2","label":"step-s1","phase":"Steps","cid":"c1:9b0c08dce09e39bad08214a634b49a31b6405f51ea8b029c37dfd86821d654f7#1","lane":"e0.r1/1:0"}
+{"type":"started","key":"v2:c9613b5965912737c155b9708b244b2b05775bf1d76bcb3349f400bfe5a7c43f","agentId":"wfc-a3","label":"step-s2","phase":"Steps","cid":"c1:4aa9ae518e1f9066df7b5229f45e7e41ac3f2dbd8b8496f13f82bd8ff84ce8b7#1","lane":"e0.r1/1:1"}
+{"type":"started","key":"v2:9800c803ab01655d285cdde48034a33703bf3e0083509886f669e5f6304a86e6","agentId":"wfc-a4","label":"step-s3","phase":"Steps","cid":"c1:250e449bec948a3278469b6df957d1b5d7b4830bacf27c593e9723ddb4ae3742#1","lane":"e0.r1/1:2"}
+{"type":"result","key":"v2:5d75f31243ab57a88ec9a4d234e12a66d59925e1e6e169abb4482d790b5bbfb1","agentId":"wfc-a2","result":"[[step-s1]] answer b1f6aed3923e"}
+{"type":"result","key":"v2:c9613b5965912737c155b9708b244b2b05775bf1d76bcb3349f400bfe5a7c43f","agentId":"wfc-a3","result":"[[step-s2]] answer 0fbea29a04aa"}
+{"type":"failed","key":"v2:9800c803ab01655d285cdde48034a33703bf3e0083509886f669e5f6304a86e6","agentId":"wfc-a4","error":"aborted: wfc harness: cancelled"}
+{"type":"started","key":"v2:3cdf20fe41f4814fbf1f53cd3e39007dc5bd78cfac55392ae74d778eea5f0768","agentId":"wfc-a5","label":"join","phase":"Join","cid":"c1:e896745cb0ec063dde7df7eb2f064548794f49e4931f67fad59045cb3298e2d5#1"}
+{"type":"failed","key":"v2:3cdf20fe41f4814fbf1f53cd3e39007dc5bd78cfac55392ae74d778eea5f0768","agentId":"wfc-a5","error":"aborted: wfc harness: cancelled"}
+{"type":"resumed"}
+{"type":"started","key":"v2:9800c803ab01655d285cdde48034a33703bf3e0083509886f669e5f6304a86e6","agentId":"wfc-a6","label":"step-s3","phase":"Steps","cid":"c1:250e449bec948a3278469b6df957d1b5d7b4830bacf27c593e9723ddb4ae3742#1","lane":"e11.r1/1:2"}
+{"type":"result","key":"v2:9800c803ab01655d285cdde48034a33703bf3e0083509886f669e5f6304a86e6","agentId":"wfc-a6","result":"[[step-s3]] answer 5d5c351d0f88"}
+{"type":"started","key":"v2:e4d348e7e25ee8a91ffc9943f44aa4a9fa8c873b2f4693691f33dacf5f427aad","agentId":"wfc-a7","label":"join","phase":"Join","cid":"c1:ba115636af42a3ebe4c8514216f1991e991672ba506f0a968a32baaa8c2559a0#1"}
+{"type":"result","key":"v2:e4d348e7e25ee8a91ffc9943f44aa4a9fa8c873b2f4693691f33dacf5f427aad","agentId":"wfc-a7","result":"[[join]] answer 187a6592d705"}

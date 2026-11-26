@@ -1,0 +1,26 @@
+{"type":"launched"}
+{"type":"started","key":"v2:a2f73f7a653a96acf9d08d8747fb4fc3e23163d6c9e42495887f0a5eaf5980c3","agentId":"wfc-a1","label":"outline-comets","phase":"Outline","cid":"c1:cc88ec6255a189b4aa87d22e7b61b1ae61437b1ccd4d7b33f95d56986097e152#1","lane":"e0.r1/1:0"}
+{"type":"started","key":"v2:8ca80ea8da26c276ddc1348ae739445af39a90f21ebdff4ca8ab075a2bf5e1eb","agentId":"wfc-a2","label":"outline-ferns","phase":"Outline","cid":"c1:6eae028ecf17a695518aa5d3304e03d86aa3dc359f3c7d6fa220e769b507d94b#1","lane":"e0.r1/1:1"}
+{"type":"started","key":"v2:e1e975ccad34e6fe80639f8689ee57319e8dc7b74b0992e8f5e0d211a5ae1688","agentId":"wfc-a3","label":"outline-locks","phase":"Outline","cid":"c1:2edc485e4c60461ec8084b48d0fc55aa4e0dde765bc3c6374faa3a5b11bce1e8#1","lane":"e0.r1/1:2"}
+{"type":"result","key":"v2:8ca80ea8da26c276ddc1348ae739445af39a90f21ebdff4ca8ab075a2bf5e1eb","agentId":"wfc-a2","result":"[[outline-ferns]] answer 2cc67a62cc83"}
+{"type":"started","key":"v2:72d9b3a8f762acee15c160fea59ee3349548d1256770b3f4c18f8c97fee9cf35","agentId":"wfc-a4","label":"draft-ferns","phase":"Draft","cid":"c1:0286690455db43f45052b13ba2abe9f4050be866367651d33e9a7b20fba40142#1","lane":"e0.r1/1:1"}
+{"type":"result","key":"v2:e1e975ccad34e6fe80639f8689ee57319e8dc7b74b0992e8f5e0d211a5ae1688","agentId":"wfc-a3","result":"[[outline-locks]] answer 1963e5a871be"}
+{"type":"started","key":"v2:35921625f593a3ca85d1ec8c82d5d97065cc1d60700f88b0caeeab9373210130","agentId":"wfc-a5","label":"draft-locks","phase":"Draft","cid":"c1:2269a7cc5e5b55d5b02b2231dd7bc626688b550fbe266761a16d7fc1cdc1217a#1","lane":"e0.r1/1:2"}
+{"type":"failed","key":"v2:35921625f593a3ca85d1ec8c82d5d97065cc1d60700f88b0caeeab9373210130","agentId":"wfc-a5","error":"capacity refused (wfc fake backend)"}
+{"type":"started","key":"v2:82029fa2e3b07a60fae77fa050f5069e6763ad96f93c6135192b0295a8371afc","agentId":"wfc-a6","label":"polish-locks","phase":"Polish","cid":"c1:5014f929531bf06e864e0614e6aa7819550e1663edc91d1dd760ea44ce58afc1#1","lane":"e0.r1/1:2"}
+{"type":"result","key":"v2:a2f73f7a653a96acf9d08d8747fb4fc3e23163d6c9e42495887f0a5eaf5980c3","agentId":"wfc-a1","result":"[[outline-comets]] answer 60af599481f0"}
+{"type":"started","key":"v2:c0ed72aee4461a047d432207b16efb6ba40d6288af9b0710582be3bff3c0e31a","agentId":"wfc-a7","label":"draft-comets","phase":"Draft","cid":"c1:9a186ae3b8d4f5e4b3a84debe73ff863da0cf570c120d0dbe699d6d0970d20a8#1","lane":"e0.r1/1:0"}
+{"type":"result","key":"v2:c0ed72aee4461a047d432207b16efb6ba40d6288af9b0710582be3bff3c0e31a","agentId":"wfc-a7","result":"[[draft-comets]] answer 1e355d8b3ef7"}
+{"type":"started","key":"v2:ee02c2ea682048d355c4271965ec1e7a47881a7308ab11444495b891b2210537","agentId":"wfc-a8","label":"polish-comets","phase":"Polish","cid":"c1:35ae1f41a6b82df1d99fb3b1249fa771d73b3f8d6d28f4b0986ccf6966536a65#1","lane":"e0.r1/1:0"}
+{"type":"failed","key":"v2:ee02c2ea682048d355c4271965ec1e7a47881a7308ab11444495b891b2210537","agentId":"wfc-a8","error":"wfc fake backend: injected failure"}
+{"type":"result","key":"v2:72d9b3a8f762acee15c160fea59ee3349548d1256770b3f4c18f8c97fee9cf35","agentId":"wfc-a4","result":"[[draft-ferns]] answer 1dfebac359aa"}
+{"type":"started","key":"v2:4141236ee5db750cc6831d4c56a7b407b5df30db13ed23f9827031ab77158f48","agentId":"wfc-a9","label":"polish-ferns","phase":"Polish","cid":"c1:19052b1bc0e936f3069a7b01827a9bb840c22163f14543d81632c310141bbb1a#1","lane":"e0.r1/1:1"}
+{"type":"result","key":"v2:4141236ee5db750cc6831d4c56a7b407b5df30db13ed23f9827031ab77158f48","agentId":"wfc-a9","result":"[[polish-ferns]] answer c13e52b3ce1b"}
+{"type":"result","key":"v2:82029fa2e3b07a60fae77fa050f5069e6763ad96f93c6135192b0295a8371afc","agentId":"wfc-a6","result":"[[polish-locks]] answer 35fba60cc55e"}
+{"type":"started","key":"v2:8bb9f97f706b53cc47953df8f94d3c5cbbb79ae88c6fcc30ad1322815207176b","agentId":"wfc-a10","label":"index","phase":"Index","cid":"c1:ae45386eb3b9b04c755f9055844a1b85aef4556ed19e0b75058cde760eec3972#1"}
+{"type":"result","key":"v2:8bb9f97f706b53cc47953df8f94d3c5cbbb79ae88c6fcc30ad1322815207176b","agentId":"wfc-a10","result":"[[index]] answer 17ab9baae7d8"}
+{"type":"resumed"}
+{"type":"started","key":"v2:839dd8ca7bbc3a79988dc90b18ce4330705e6962f3d03aac3ca6e546e929c201","agentId":"wfc-a11","label":"draft-locks","phase":"Draft","cid":"c1:2269a7cc5e5b55d5b02b2231dd7bc626688b550fbe266761a16d7fc1cdc1217a#1","lane":"e21.r1/1:2"}
+{"type":"result","key":"v2:839dd8ca7bbc3a79988dc90b18ce4330705e6962f3d03aac3ca6e546e929c201","agentId":"wfc-a11","result":"[[draft-locks]] answer bdb48a9be1eb"}
+{"type":"started","key":"v2:790e08934a6322fcfe3f4e84687eb1250b026e643f8fb43ec001d628f1921dc1","agentId":"wfc-a12","label":"polish-locks","phase":"Polish","cid":"c1:1468c50cde82f1a8cf06536e625b6e70bc3aec53593ab222871bcdc797781938#1","lane":"e21.r1/1:2"}
+{"type":"result","key":"v2:790e08934a6322fcfe3f4e84687eb1250b026e643f8fb43ec001d628f1921dc1","agentId":"wfc-a12","result":"[[polish-locks]] answer a17768b7bbef"}

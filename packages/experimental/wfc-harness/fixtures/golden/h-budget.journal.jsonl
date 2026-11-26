@@ -1,0 +1,9 @@
+{"type":"launched"}
+{"type":"started","key":"v2:9dd446518aa3c222696fc17cfcd18bd99fcafa17aaf8c0b526aa8d9985170979","agentId":"wfc-a1","label":"survey","phase":"Survey","cid":"c1:e76a3f168dc63512772931568bd70d210ba494889be90b79af040f8f52c7dbfb#1"}
+{"type":"result","key":"v2:9dd446518aa3c222696fc17cfcd18bd99fcafa17aaf8c0b526aa8d9985170979","agentId":"wfc-a1","result":"[[survey]] answer eda0188924ee","tokens":10}
+{"type":"started","key":"v2:03cf253d6fbafba6ef05424bc393a93a566807d782d611b54c5cefa3e80e2b20","agentId":"wfc-a2","label":"note-floats","phase":"Notes","cid":"c1:c24344dd3c224da4580e79c561934b1b691eb23b607be11ff9795df0c3b6a23b#1"}
+{"type":"result","key":"v2:03cf253d6fbafba6ef05424bc393a93a566807d782d611b54c5cefa3e80e2b20","agentId":"wfc-a2","result":"[[note-floats]] answer ff12b6d83173","tokens":10}
+{"type":"started","key":"v2:ba6821898786519020256b35580401c68f6482a6cc6a3a3bc840e47782e81847","agentId":"wfc-a3","label":"note-wells","phase":"Notes","cid":"c1:7aac94c50d84ff33ff17dea7efe779ab1a2eb444e1084e34cbfbcee20da907df#1"}
+{"type":"result","key":"v2:ba6821898786519020256b35580401c68f6482a6cc6a3a3bc840e47782e81847","agentId":"wfc-a3","result":"[[note-wells]] answer 3c3d60469068","tokens":10}
+{"type":"started","key":"v2:e049f3aea955077693ef98bf237bd82e9aadc840854f624144a0c48d891bf076","agentId":"wfc-a4","label":"note-datums","phase":"Notes","cid":"c1:2dc454a662fe778d7f5a271a2051c10213206cdf94ae6edb2768a5fcacdca81a#1"}
+{"type":"result","key":"v2:e049f3aea955077693ef98bf237bd82e9aadc840854f624144a0c48d891bf076","agentId":"wfc-a4","result":"[[note-datums]] answer 3fd89d08cde0","tokens":10}

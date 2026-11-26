@@ -50,6 +50,20 @@ export interface WfcJournalSink {
   append(line: object): void;
 }
 
+/**
+ * The interpreter modes and limits a fixture runs under (the extended fixtures f to i). Absent on the five core fixtures,
+ * which run in Claude Code's defaults. A runner that ignores a field runs those fixtures in its defaults and is scored on
+ * what that gives.
+ */
+export interface WfcRunModes {
+  /** What a resume looks a call up by: the chained key along the longest unchanged prefix (default), or content identity. */
+  readonly cacheIdentity?: "chain" | "content";
+  /** What a resume does with a journaled terminal failure: run it again (default), or answer it as the same null. */
+  readonly resumeFailures?: "retry" | "replay";
+  /** The run's token ceiling (output tokens, what `budget.spent()` counts). None when absent. */
+  readonly budgetTotal?: number;
+}
+
 export interface WfcRunRequest {
   /** The fixture id, e.g. `a-fanout`. */
   readonly fixture: string;
@@ -70,10 +84,18 @@ export interface WfcRunRequest {
   readonly resumeFrom?: string;
   /** A deterministic agent id minter. A runner may use its own ids: agentId is not compared. */
   readonly newAgentId: () => string;
+  /** The modes and limits this fixture runs under (extended fixtures only). */
+  readonly modes?: WfcRunModes;
+  /**
+   * Aborted by the harness to cancel the run (fixture i-cancel). The runner maps it onto its own cancellation and settles
+   * with status `cancelled`. Present only on a run the harness cancels.
+   */
+  readonly signal?: AbortSignal;
 }
 
 export interface WfcRunOutcome {
-  readonly status: "completed" | "failed";
+  /** `cancelled`: the run stopped because `signal` aborted. */
+  readonly status: "completed" | "failed" | "cancelled";
   /** The script's return value (JSON). */
   readonly result: unknown;
   readonly error?: string | undefined;

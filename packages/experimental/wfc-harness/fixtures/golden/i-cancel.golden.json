@@ -1,0 +1,167 @@
+{
+  "fixture": "i-cancel",
+  "title": "cancel while a call is in flight, then resume",
+  "generatedBy": "reference (@factory-floor/workflow)",
+  "runs": [
+    {
+      "status": "cancelled",
+      "result": {
+        "brief": "[[brief]] answer 64e9a864f6dc",
+        "done": [
+          "[[step-s1]] answer b1f6aed3923e",
+          "[[step-s2]] answer 0fbea29a04aa",
+          null
+        ],
+        "joined": null,
+        "complete": false
+      },
+      "error": "cancelled: wfc harness: cancelled",
+      "logs": [
+        "[step-s3] failed: aborted: wfc harness: cancelled",
+        "[join] failed: aborted: wfc harness: cancelled"
+      ],
+      "invocations": [
+        {
+          "key": "v2:431e18c9acb7c1afbd6793c16546b05368872cae5a05df8cf6b19797276d29c4",
+          "label": "brief",
+          "state": "done"
+        },
+        {
+          "key": "v2:5d75f31243ab57a88ec9a4d234e12a66d59925e1e6e169abb4482d790b5bbfb1",
+          "label": "step-s1",
+          "state": "done"
+        },
+        {
+          "key": "v2:c9613b5965912737c155b9708b244b2b05775bf1d76bcb3349f400bfe5a7c43f",
+          "label": "step-s2",
+          "state": "done"
+        },
+        {
+          "key": "v2:9800c803ab01655d285cdde48034a33703bf3e0083509886f669e5f6304a86e6",
+          "label": "step-s3",
+          "state": "null"
+        },
+        {
+          "key": "v2:3cdf20fe41f4814fbf1f53cd3e39007dc5bd78cfac55392ae74d778eea5f0768",
+          "label": "join",
+          "state": "null"
+        }
+      ],
+      "calls": [
+        {
+          "label": "brief",
+          "promptHash": "85da5328ec695471",
+          "prompt": "Write a brief for: ship the synthetic gadget.",
+          "opts": {
+            "label": "brief"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "step-s1",
+          "promptHash": "4439bf12d304f07b",
+          "prompt": "Carry out step s1 of this brief:\n[[brief]] answer 64e9a864f6dc",
+          "opts": {
+            "label": "step-s1"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "step-s2",
+          "promptHash": "bc738b5ff4891fd3",
+          "prompt": "Carry out step s2 of this brief:\n[[brief]] answer 64e9a864f6dc",
+          "opts": {
+            "label": "step-s2"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "step-s3",
+          "promptHash": "e399a918f7828c3d",
+          "prompt": "Carry out step s3 of this brief:\n[[brief]] answer 64e9a864f6dc",
+          "opts": {
+            "label": "step-s3"
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 0,
+        "to": 11
+      },
+      "cancel": {
+        "dispatched": 4,
+        "answered": [
+          "brief",
+          "step-s1",
+          "step-s2"
+        ]
+      }
+    },
+    {
+      "status": "completed",
+      "result": {
+        "brief": "[[brief]] answer 64e9a864f6dc",
+        "done": [
+          "[[step-s1]] answer b1f6aed3923e",
+          "[[step-s2]] answer 0fbea29a04aa",
+          "[[step-s3]] answer 5d5c351d0f88"
+        ],
+        "joined": "[[join]] answer 187a6592d705",
+        "complete": true
+      },
+      "logs": [],
+      "invocations": [
+        {
+          "key": "v2:431e18c9acb7c1afbd6793c16546b05368872cae5a05df8cf6b19797276d29c4",
+          "label": "brief",
+          "state": "cached"
+        },
+        {
+          "key": "v2:5d75f31243ab57a88ec9a4d234e12a66d59925e1e6e169abb4482d790b5bbfb1",
+          "label": "step-s1",
+          "state": "cached"
+        },
+        {
+          "key": "v2:c9613b5965912737c155b9708b244b2b05775bf1d76bcb3349f400bfe5a7c43f",
+          "label": "step-s2",
+          "state": "cached"
+        },
+        {
+          "key": "v2:9800c803ab01655d285cdde48034a33703bf3e0083509886f669e5f6304a86e6",
+          "label": "step-s3",
+          "state": "done"
+        },
+        {
+          "key": "v2:e4d348e7e25ee8a91ffc9943f44aa4a9fa8c873b2f4693691f33dacf5f427aad",
+          "label": "join",
+          "state": "done"
+        }
+      ],
+      "calls": [
+        {
+          "label": "step-s3",
+          "promptHash": "e399a918f7828c3d",
+          "prompt": "Carry out step s3 of this brief:\n[[brief]] answer 64e9a864f6dc",
+          "opts": {
+            "label": "step-s3"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "join",
+          "promptHash": "aee7fbe59b9f52b2",
+          "prompt": "Join these step results: [\"[[step-s1]] answer b1f6aed3923e\",\"[[step-s2]] answer 0fbea29a04aa\",\"[[step-s3]] answer 5d5c351d0f88\"]",
+          "opts": {
+            "label": "join"
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 11,
+        "to": 16
+      }
+    }
+  ]
+}

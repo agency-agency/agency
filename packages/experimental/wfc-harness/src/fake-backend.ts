@@ -5,7 +5,8 @@
  * runners that send the same calls get the same answers whatever order they send them in. Answers come from a
  * canned table by label when the fixture gives one, else from a seeded generator that satisfies the call's schema.
  * Failures are injected by label and are consumed: `{ times: 1 }` fails the first call with that label and answers
- * every later one. Latency is counted in event-loop turns (setImmediate), per label, so completion order is fixed
+ * every later one. Out-of-schema answers ("bends", fixture f) are injected and consumed the same way. Latency is counted
+ * in event-loop turns (setImmediate), per label, so completion order is fixed
  * too: a pipeline's later stages are invoked in the same order on every run, and so get the same chained keys.
  * Every call is recorded, in dispatch order, with the run it belongs to.
  */
@@ -23,11 +24,20 @@ export interface FailureSpec {
   readonly error?: string;
 }
 
+export interface BendSpec {
+  /** How many answers to this label are bent before the label answers normally. */
+  readonly times: number;
+  /** The object answered in place of the schema'd one: it breaks the call's schema. */
+  readonly object: unknown;
+}
+
 export interface FakeBackendOptions {
   /** Canned answers by label. A schema call answers the value as its object; a text call as its string. */
   readonly responses?: Readonly<Record<string, unknown>>;
   /** Injected failures by label. */
   readonly failures?: Readonly<Record<string, FailureSpec>>;
+  /** Injected out-of-schema answers by label (schema'd calls only). */
+  readonly bends?: Readonly<Record<string, BendSpec>>;
   /** Event-loop turns before answering, by label. Default 1, 3 or 5, from the label and prompt. */
   readonly turns?: Readonly<Record<string, number>>;
   /** Report usage on every answer. Default false: a run then measures no tokens and its journal carries none. */
@@ -43,7 +53,15 @@ export interface FakeCallRecord {
   readonly promptHash: string;
   readonly prompt: string;
   readonly opts: Readonly<Record<string, unknown>>;
-  readonly outcome: "answer" | "error";
+  /** `bent`: answered with the fixture's out-of-schema object. */
+  readonly outcome: "answer" | "error" | "bent";
+}
+
+/** A call the backend has answered, in the order it answered them. */
+export interface FakeAnswerRecord {
+  readonly seq: number;
+  readonly run: number;
+  readonly label: string;
 }
 
 export const DEFAULT_FAILURE = "wfc fake backend: injected failure";
@@ -108,7 +126,11 @@ export function fakeValue(schema: unknown, seed: string, tag: string, path = "$"
 export class FakeBackend implements WfcBackend {
   readonly name = "wfc-fake";
   readonly calls: FakeCallRecord[] = [];
+  /** Every answer (error and bent ones included) in the order it was given. */
+  readonly answers: FakeAnswerRecord[] = [];
   private readonly failuresUsed = new Map<string, number>();
+  private readonly bendsUsed = new Map<string, number>();
+  private readonly answerListeners: ((answer: FakeAnswerRecord) => void)[] = [];
   private run_ = 1;
 
   constructor(readonly options: FakeBackendOptions = {}) {}
@@ -121,6 +143,11 @@ export class FakeBackend implements WfcBackend {
   /** The calls of one run, in dispatch order. */
   callsOf(run: number): FakeCallRecord[] {
     return this.calls.filter((c) => c.run === run);
+  }
+
+  /** Call `listener` with every answer, just before the caller sees it. */
+  onAnswer(listener: (answer: FakeAnswerRecord) => void): void {
+    this.answerListeners.push(listener);
   }
 
   /** The event-loop turns a call waits before it answers. */
@@ -137,6 +164,10 @@ export class FakeBackend implements WfcBackend {
     const used = this.failuresUsed.get(label) ?? 0;
     const fails = failure !== undefined && used < failure.times;
     if (fails) this.failuresUsed.set(label, used + 1);
+    const bend = fails || call.opts.schema === undefined ? undefined : this.options.bends?.[label];
+    const bendsUsed = this.bendsUsed.get(label) ?? 0;
+    const bent = bend !== undefined && bendsUsed < bend.times;
+    if (bent) this.bendsUsed.set(label, bendsUsed + 1);
     const seq = this.calls.length + 1;
     this.calls.push({
       seq,
@@ -145,13 +176,17 @@ export class FakeBackend implements WfcBackend {
       promptHash: promptHash(prompt),
       prompt,
       opts: JSON.parse(JSON.stringify(call.opts)) as Record<string, unknown>,
-      outcome: fails ? "error" : "answer",
+      outcome: fails ? "error" : bent ? "bent" : "answer",
     });
     const turns = this.turnsFor(label, prompt);
     for (let i = 0; i < turns; i++) await new Promise((r) => setImmediate(r));
+    const answer: FakeAnswerRecord = { seq, run: this.calls[seq - 1]!.run, label };
+    this.answers.push(answer);
+    for (const listener of this.answerListeners) listener(answer);
     const agentId = `fake-${seq}`;
     const usage = this.options.usage === true ? { usage: { inputTokens: Math.ceil(prompt.length / 4), outputTokens: 10 } } : {};
     if (fails) return { error: failure.error ?? DEFAULT_FAILURE, agentId, ...usage };
+    if (bent) return { object: JSON.parse(JSON.stringify(bend.object)) as unknown, agentId, ...usage };
     const canned = this.options.responses !== undefined && Object.hasOwn(this.options.responses, label);
     const seed = seedOf(label, prompt);
     const tag = `[[${label || "unlabelled"}]]`;

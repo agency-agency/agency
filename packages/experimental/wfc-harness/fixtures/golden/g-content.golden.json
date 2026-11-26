@@ -1,0 +1,269 @@
+{
+  "fixture": "g-content",
+  "title": "content-identity resume after out-of-order completion",
+  "generatedBy": "reference (@factory-floor/workflow)",
+  "runs": [
+    {
+      "status": "completed",
+      "result": {
+        "notes": [
+          null,
+          "[[polish-ferns]] answer c13e52b3ce1b",
+          "[[polish-locks]] answer 35fba60cc55e"
+        ],
+        "index": "[[index]] answer 17ab9baae7d8"
+      },
+      "logs": [
+        "[draft-locks] failed: capacity refused (wfc fake backend)",
+        "[polish-comets] failed: wfc fake backend: injected failure"
+      ],
+      "invocations": [
+        {
+          "key": "v2:a2f73f7a653a96acf9d08d8747fb4fc3e23163d6c9e42495887f0a5eaf5980c3",
+          "label": "outline-comets",
+          "state": "done"
+        },
+        {
+          "key": "v2:8ca80ea8da26c276ddc1348ae739445af39a90f21ebdff4ca8ab075a2bf5e1eb",
+          "label": "outline-ferns",
+          "state": "done"
+        },
+        {
+          "key": "v2:e1e975ccad34e6fe80639f8689ee57319e8dc7b74b0992e8f5e0d211a5ae1688",
+          "label": "outline-locks",
+          "state": "done"
+        },
+        {
+          "key": "v2:72d9b3a8f762acee15c160fea59ee3349548d1256770b3f4c18f8c97fee9cf35",
+          "label": "draft-ferns",
+          "state": "done"
+        },
+        {
+          "key": "v2:35921625f593a3ca85d1ec8c82d5d97065cc1d60700f88b0caeeab9373210130",
+          "label": "draft-locks",
+          "state": "null"
+        },
+        {
+          "key": "v2:82029fa2e3b07a60fae77fa050f5069e6763ad96f93c6135192b0295a8371afc",
+          "label": "polish-locks",
+          "state": "done"
+        },
+        {
+          "key": "v2:c0ed72aee4461a047d432207b16efb6ba40d6288af9b0710582be3bff3c0e31a",
+          "label": "draft-comets",
+          "state": "done"
+        },
+        {
+          "key": "v2:ee02c2ea682048d355c4271965ec1e7a47881a7308ab11444495b891b2210537",
+          "label": "polish-comets",
+          "state": "null"
+        },
+        {
+          "key": "v2:4141236ee5db750cc6831d4c56a7b407b5df30db13ed23f9827031ab77158f48",
+          "label": "polish-ferns",
+          "state": "done"
+        },
+        {
+          "key": "v2:8bb9f97f706b53cc47953df8f94d3c5cbbb79ae88c6fcc30ad1322815207176b",
+          "label": "index",
+          "state": "done"
+        }
+      ],
+      "calls": [
+        {
+          "label": "outline-comets",
+          "promptHash": "a222a993bddb5bcb",
+          "prompt": "Outline a short note on comets.",
+          "opts": {
+            "label": "outline-comets",
+            "phase": "Outline"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "outline-ferns",
+          "promptHash": "829d8fc608f57888",
+          "prompt": "Outline a short note on ferns.",
+          "opts": {
+            "label": "outline-ferns",
+            "phase": "Outline"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "outline-locks",
+          "promptHash": "afbd560a5f7609be",
+          "prompt": "Outline a short note on locks.",
+          "opts": {
+            "label": "outline-locks",
+            "phase": "Outline"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "draft-ferns",
+          "promptHash": "63bc6780c5a245fa",
+          "prompt": "Draft the note on ferns from this outline:\n[[outline-ferns]] answer 2cc67a62cc83",
+          "opts": {
+            "label": "draft-ferns",
+            "phase": "Draft"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "draft-locks",
+          "promptHash": "14963f10418ba673",
+          "prompt": "Draft the note on locks from this outline:\n[[outline-locks]] answer 1963e5a871be",
+          "opts": {
+            "label": "draft-locks",
+            "phase": "Draft"
+          },
+          "outcome": "error"
+        },
+        {
+          "label": "polish-locks",
+          "promptHash": "1d13f985d9293362",
+          "prompt": "Polish this draft on locks:\nnull",
+          "opts": {
+            "label": "polish-locks",
+            "phase": "Polish"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "draft-comets",
+          "promptHash": "e04b94fcbf23156c",
+          "prompt": "Draft the note on comets from this outline:\n[[outline-comets]] answer 60af599481f0",
+          "opts": {
+            "label": "draft-comets",
+            "phase": "Draft"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "polish-comets",
+          "promptHash": "bff9881ab2adef1f",
+          "prompt": "Polish this draft on comets:\n[[draft-comets]] answer 1e355d8b3ef7",
+          "opts": {
+            "label": "polish-comets",
+            "phase": "Polish"
+          },
+          "outcome": "error"
+        },
+        {
+          "label": "polish-ferns",
+          "promptHash": "aa4211f313254a1b",
+          "prompt": "Polish this draft on ferns:\n[[draft-ferns]] answer 1dfebac359aa",
+          "opts": {
+            "label": "polish-ferns",
+            "phase": "Polish"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "index",
+          "promptHash": "4e9156f0ea71725c",
+          "prompt": "Index these notes: comets=missing, ferns=ok, locks=ok",
+          "opts": {
+            "label": "index"
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 0,
+        "to": 21
+      }
+    },
+    {
+      "status": "completed",
+      "result": {
+        "notes": [
+          null,
+          "[[polish-ferns]] answer c13e52b3ce1b",
+          "[[polish-locks]] answer a17768b7bbef"
+        ],
+        "index": "[[index]] answer 17ab9baae7d8"
+      },
+      "logs": [],
+      "invocations": [
+        {
+          "key": "v2:a2f73f7a653a96acf9d08d8747fb4fc3e23163d6c9e42495887f0a5eaf5980c3",
+          "label": "outline-comets",
+          "state": "cached"
+        },
+        {
+          "key": "v2:8ca80ea8da26c276ddc1348ae739445af39a90f21ebdff4ca8ab075a2bf5e1eb",
+          "label": "outline-ferns",
+          "state": "cached"
+        },
+        {
+          "key": "v2:e1e975ccad34e6fe80639f8689ee57319e8dc7b74b0992e8f5e0d211a5ae1688",
+          "label": "outline-locks",
+          "state": "cached"
+        },
+        {
+          "key": "v2:91de93091c492e5c3c90e8da5d8588adacc5794668d28b4cd90df9dbdf3d4189",
+          "label": "draft-comets",
+          "state": "cached"
+        },
+        {
+          "key": "v2:ccf301361420f55b58574cd3a12aba5f942699fb00187cfd99d47395efeefd0e",
+          "label": "draft-ferns",
+          "state": "cached"
+        },
+        {
+          "key": "v2:839dd8ca7bbc3a79988dc90b18ce4330705e6962f3d03aac3ca6e546e929c201",
+          "label": "draft-locks",
+          "state": "done"
+        },
+        {
+          "key": "v2:188dc299d64b98aba6cc8f26315202257f0d865eee156447da388e765de59da8",
+          "label": "polish-comets",
+          "state": "null"
+        },
+        {
+          "key": "v2:f3c0bcfba4a9236af01b6faaecb7c5e41eb94c828089eb9651c8ee2ec730f5c7",
+          "label": "polish-ferns",
+          "state": "cached"
+        },
+        {
+          "key": "v2:790e08934a6322fcfe3f4e84687eb1250b026e643f8fb43ec001d628f1921dc1",
+          "label": "polish-locks",
+          "state": "done"
+        },
+        {
+          "key": "v2:d152dd38d533c22ba322399a9ba22d6dd12e1458f02b6896356b587fc829b690",
+          "label": "index",
+          "state": "cached"
+        }
+      ],
+      "calls": [
+        {
+          "label": "draft-locks",
+          "promptHash": "14963f10418ba673",
+          "prompt": "Draft the note on locks from this outline:\n[[outline-locks]] answer 1963e5a871be",
+          "opts": {
+            "label": "draft-locks",
+            "phase": "Draft"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "polish-locks",
+          "promptHash": "0c07862a65c3cede",
+          "prompt": "Polish this draft on locks:\n[[draft-locks]] answer bdb48a9be1eb",
+          "opts": {
+            "label": "polish-locks",
+            "phase": "Polish"
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 21,
+        "to": 26
+      }
+    }
+  ]
+}

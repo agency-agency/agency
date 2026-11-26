@@ -1,0 +1,280 @@
+{
+  "fixture": "f-schema",
+  "title": "answers that break their schema",
+  "generatedBy": "reference (@factory-floor/workflow)",
+  "runs": [
+    {
+      "status": "completed",
+      "result": {
+        "reviews": [
+          {
+            "verdict": "revise",
+            "score": 5
+          },
+          {
+            "verdict": "approve",
+            "score": 5
+          },
+          {
+            "verdict": "revise",
+            "score": 3
+          },
+          null
+        ],
+        "missing": [
+          "linker"
+        ],
+        "total": 13
+      },
+      "logs": [
+        "[review-linker] failed: schema mismatch: /verdict must be equal to one of the allowed values; /score must be >= 1",
+        "no valid verdict: linker"
+      ],
+      "invocations": [
+        {
+          "key": "v2:2e7fb2a3dcea1f172af456959e23f6c00f46b097af75449f63d29f03b8c3d841",
+          "label": "review-parser",
+          "state": "done"
+        },
+        {
+          "key": "v2:b99279bc12761f27e7d068280aa9438d60b13fec186def8423c13d7b930d6d24",
+          "label": "review-lexer",
+          "state": "done"
+        },
+        {
+          "key": "v2:4705feac349f1d7ef6baf83e44eb0136a0c19d3c167bf07d03561b18de248962",
+          "label": "review-printer",
+          "state": "done"
+        },
+        {
+          "key": "v2:fa4d0a622dd1e794eb6c91cb6e309dc002b1724b40a1204223adb264b4d0b523",
+          "label": "review-linker",
+          "state": "null"
+        }
+      ],
+      "calls": [
+        {
+          "label": "review-parser",
+          "promptHash": "e31fda81d20b39fe",
+          "prompt": "Review the parser of change wfc-change-23. Answer with a verdict and a score from 1 to 5.",
+          "opts": {
+            "label": "review-parser",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "verdict": {
+                  "enum": [
+                    "approve",
+                    "revise",
+                    "reject"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "verdict",
+                "score"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "review-lexer",
+          "promptHash": "b29d8c0a58d4653b",
+          "prompt": "Review the lexer of change wfc-change-23. Answer with a verdict and a score from 1 to 5.",
+          "opts": {
+            "label": "review-lexer",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "verdict": {
+                  "enum": [
+                    "approve",
+                    "revise",
+                    "reject"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "verdict",
+                "score"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "bent"
+        },
+        {
+          "label": "review-printer",
+          "promptHash": "46963e0641965b01",
+          "prompt": "Review the printer of change wfc-change-23. Answer with a verdict and a score from 1 to 5.",
+          "opts": {
+            "label": "review-printer",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "verdict": {
+                  "enum": [
+                    "approve",
+                    "revise",
+                    "reject"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "verdict",
+                "score"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "review-linker",
+          "promptHash": "23a99a8b4d5895ec",
+          "prompt": "Review the linker of change wfc-change-23. Answer with a verdict and a score from 1 to 5.",
+          "opts": {
+            "label": "review-linker",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "verdict": {
+                  "enum": [
+                    "approve",
+                    "revise",
+                    "reject"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "verdict",
+                "score"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "bent"
+        },
+        {
+          "label": "review-lexer",
+          "promptHash": "b29d8c0a58d4653b",
+          "prompt": "Review the lexer of change wfc-change-23. Answer with a verdict and a score from 1 to 5.",
+          "opts": {
+            "label": "review-lexer",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "verdict": {
+                  "enum": [
+                    "approve",
+                    "revise",
+                    "reject"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "verdict",
+                "score"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "review-linker",
+          "promptHash": "23a99a8b4d5895ec",
+          "prompt": "Review the linker of change wfc-change-23. Answer with a verdict and a score from 1 to 5.",
+          "opts": {
+            "label": "review-linker",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "verdict": {
+                  "enum": [
+                    "approve",
+                    "revise",
+                    "reject"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "verdict",
+                "score"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "bent"
+        },
+        {
+          "label": "review-linker",
+          "promptHash": "23a99a8b4d5895ec",
+          "prompt": "Review the linker of change wfc-change-23. Answer with a verdict and a score from 1 to 5.",
+          "opts": {
+            "label": "review-linker",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "verdict": {
+                  "enum": [
+                    "approve",
+                    "revise",
+                    "reject"
+                  ]
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              },
+              "required": [
+                "verdict",
+                "score"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcome": "bent"
+        }
+      ],
+      "journal": {
+        "from": 0,
+        "to": 9
+      }
+    }
+  ]
+}

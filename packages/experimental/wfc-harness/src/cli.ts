@@ -1,25 +1,26 @@
 /**
- * wfc-accept <dir> [--runner <module>] [--fixture <id>]... [--json] [--timeout <seconds>]
+ * wfc-accept <dir> [--runner <module>] [--fixture <id>]... [--extended | --all] [--json] [--timeout <seconds>]
  * wfc-accept --write-golden
  *
- * Scores the workflow variant in <dir> against the fixtures and prints the score table. The runner is found as:
+ * Scores the workflow variant in <dir> against the fixtures and prints the score table: the core five by default, the
+ * extended four (f to i) with --extended, all nine with --all, or the named ones. The runner is found as:
  *   1. --runner <module>: a module (path) that exports `runner` (or a default export) implementing VariantRunner;
  *   2. the `wfc.runner` field of <dir>/package.json, a path relative to <dir>;
  *   3. <dir>/src/wfc-runner.ts;
  *   4. the built-in reference runner, when <dir> is the `@factory-floor/workflow` package itself.
  * Exit 0 when every fixture passes, 1 when one fails, 2 on a usage error or when no runner is found.
- * --write-golden regenerates fixtures/golden/ from the reference runner.
+ * --write-golden regenerates fixtures/golden/ (every fixture) from the reference runner.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { scoreTable, wfcAccept } from "./accept.ts";
+import { scoreTable, wfcAccept, type FixtureSet } from "./accept.ts";
 import { PACKAGE_DIR } from "./fixtures.ts";
 import { writeGoldens } from "./golden.ts";
 import { referenceRunner } from "./reference.ts";
 import type { VariantRunner } from "./types.ts";
 
-const USAGE = "usage: wfc-accept <dir> [--runner <module>] [--fixture <id>]... [--json] [--timeout <seconds>]\n       wfc-accept --write-golden";
+const USAGE = "usage: wfc-accept <dir> [--runner <module>] [--fixture <id>]... [--extended | --all] [--json] [--timeout <seconds>]\n       wfc-accept --write-golden";
 
 class UsageError extends Error {}
 
@@ -58,6 +59,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   let runner: string | undefined;
   let json = false;
   let writeGolden = false;
+  let set: FixtureSet | undefined;
   let timeoutMs: number | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -70,6 +72,10 @@ export async function main(argv: readonly string[]): Promise<number> {
     else if (a === "--fixture") fixtures.push(value());
     else if (a === "--json") json = true;
     else if (a === "--write-golden") writeGolden = true;
+    else if (a === "--extended" || a === "--all") {
+      if (set !== undefined) throw new UsageError("--extended and --all are exclusive");
+      set = a === "--all" ? "all" : "extended";
+    }
     else if (a === "--timeout") {
       const s = Number(value());
       if (!(s > 0)) throw new UsageError("--timeout wants a positive number of seconds");
@@ -88,7 +94,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   if (dir === undefined && runner === undefined) throw new UsageError("a directory (or --runner) is required");
   const r = await findRunner(locate(dir ?? "."), runner);
-  const report = await wfcAccept(r, { ...(fixtures.length > 0 && { fixtures }), ...(timeoutMs !== undefined && { timeoutMs }) });
+  if (set !== undefined && fixtures.length > 0) throw new UsageError("--fixture names fixtures; drop --extended/--all");
+  const report = await wfcAccept(r, { ...(fixtures.length > 0 && { fixtures }), ...(set !== undefined && { set }), ...(timeoutMs !== undefined && { timeoutMs }) });
   console.log(json ? JSON.stringify(report, null, 2) : scoreTable(report));
   return report.passed === report.total ? 0 : 1;
 }

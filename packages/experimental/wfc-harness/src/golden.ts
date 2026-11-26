@@ -9,7 +9,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { captureFixture, journalText, type FixtureCapture, type RunCapture } from "./capture.ts";
-import { FIXTURES, GOLDEN_DIR, type FixtureSpec } from "./fixtures.ts";
+import { ALL_FIXTURES, GOLDEN_DIR, type FixtureSpec } from "./fixtures.ts";
 import { referenceRunner } from "./reference.ts";
 
 export interface Golden {
@@ -37,13 +37,14 @@ export function loadGolden(id: string, dir: string = GOLDEN_DIR): LoadedGolden {
   return { golden, journal };
 }
 
-/** Run the reference over every fixture and write the goldens. Returns the paths written. */
+/** Run the reference over every fixture (core and extended) and write the goldens. Returns the paths written. */
 export async function writeGoldens(dir: string = GOLDEN_DIR): Promise<string[]> {
   mkdirSync(dir, { recursive: true });
   const written: string[] = [];
-  for (const spec of FIXTURES) {
+  for (const spec of ALL_FIXTURES) {
     const capture = await captureFixture(referenceRunner, spec);
-    const bad = capture.runs.find((r) => r.status !== "completed");
+    // A cancel fixture's cancelled run is meant to settle `cancelled`; every other run must complete.
+    const bad = capture.runs.find((r, i) => r.status !== (spec.cancel?.run === i + 1 ? "cancelled" : "completed"));
     if (bad !== undefined) throw new Error(`the reference did not complete ${spec.id}: ${bad.status} ${bad.error ?? ""}`);
     const g = join(dir, `${spec.id}.golden.json`);
     const j = join(dir, `${spec.id}.journal.jsonl`);

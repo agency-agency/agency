@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { scoreTable, wfcAccept, type AcceptReport } from "../src/accept.ts";
 import { captureFixture, journalText } from "../src/capture.ts";
 import { findRunner, main } from "../src/cli.ts";
-import { FIXTURES, GOLDEN_DIR, PACKAGE_DIR } from "../src/fixtures.ts";
+import { ALL_FIXTURES, GOLDEN_DIR, PACKAGE_DIR } from "../src/fixtures.ts";
 import { goldenJson, goldenOf } from "../src/golden.ts";
 import { referenceRunner } from "../src/reference.ts";
 import type { VariantRunner, WfcRunOutcome, WfcRunRequest } from "../src/types.ts";
@@ -26,8 +26,8 @@ const rewriteLines = (r: WfcRunRequest, f: (l: Record<string, unknown>) => objec
 });
 
 describe("goldens", () => {
-  it("are what the reference writes today, byte for byte", async () => {
-    for (const spec of FIXTURES) {
+  it("are what the reference writes today, byte for byte (core and extended)", async () => {
+    for (const spec of ALL_FIXTURES) {
       const capture = await captureFixture(referenceRunner, spec);
       expect(goldenJson(goldenOf(spec, capture, referenceRunner.name)), spec.id).toBe(readFileSync(join(GOLDEN_DIR, `${spec.id}.golden.json`), "utf8"));
       expect(journalText(capture.journal), spec.id).toBe(readFileSync(join(GOLDEN_DIR, `${spec.id}.journal.jsonl`), "utf8"));

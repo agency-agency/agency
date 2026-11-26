@@ -1,0 +1,88 @@
+{
+  "fixture": "h-budget",
+  "title": "a token budget",
+  "generatedBy": "reference (@factory-floor/workflow)",
+  "runs": [
+    {
+      "status": "completed",
+      "result": {
+        "total": 40,
+        "spent": 40,
+        "remaining": 0,
+        "notes": 3,
+        "refused": "budget",
+        "late": [
+          null,
+          null
+        ]
+      },
+      "logs": [
+        "notes: the budget is spent after 3 notes (40 of 40)"
+      ],
+      "invocations": [
+        {
+          "key": "v2:9dd446518aa3c222696fc17cfcd18bd99fcafa17aaf8c0b526aa8d9985170979",
+          "label": "survey",
+          "state": "done"
+        },
+        {
+          "key": "v2:03cf253d6fbafba6ef05424bc393a93a566807d782d611b54c5cefa3e80e2b20",
+          "label": "note-floats",
+          "state": "done"
+        },
+        {
+          "key": "v2:ba6821898786519020256b35580401c68f6482a6cc6a3a3bc840e47782e81847",
+          "label": "note-wells",
+          "state": "done"
+        },
+        {
+          "key": "v2:e049f3aea955077693ef98bf237bd82e9aadc840854f624144a0c48d891bf076",
+          "label": "note-datums",
+          "state": "done"
+        }
+      ],
+      "calls": [
+        {
+          "label": "survey",
+          "promptHash": "470ed4f24a5b258f",
+          "prompt": "Survey the field of tide gauges in one line.",
+          "opts": {
+            "label": "survey"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "note-floats",
+          "promptHash": "edfea02fe3de3b6c",
+          "prompt": "Write one note on floats, given this survey:\n[[survey]] answer eda0188924ee",
+          "opts": {
+            "label": "note-floats"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "note-wells",
+          "promptHash": "0f199dfb281b0062",
+          "prompt": "Write one note on wells, given this survey:\n[[survey]] answer eda0188924ee",
+          "opts": {
+            "label": "note-wells"
+          },
+          "outcome": "answer"
+        },
+        {
+          "label": "note-datums",
+          "promptHash": "e07e9fae28e03731",
+          "prompt": "Write one note on datums, given this survey:\n[[survey]] answer eda0188924ee",
+          "opts": {
+            "label": "note-datums"
+          },
+          "outcome": "answer"
+        }
+      ],
+      "journal": {
+        "from": 0,
+        "to": 9
+      }
+    }
+  ]
+}
