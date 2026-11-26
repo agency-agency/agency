@@ -57,7 +57,7 @@ export interface Config {
 export type ConfigInput = Partial<Config>
 export const Config: Schema<ConfigInput, Config> = Schema.object({
   stateDir: Schema.string().description('The chat state folder; default <store state dir>/chat.'),
-  readers: Schema.array(Schema.string()).default(['claude', 'codex', 'dsh']).description('The harness readers, by id, in the order tried.'),
+  readers: Schema.array(Schema.string()).default(['claude', 'codex', 'dsh', 'opencode']).description('The harness readers, by id, in the order tried.'),
   approvals: Schema.boolean().default(true).description('The private per-launch approval hook for Claude workers.'),
   caller: Schema.string().default('floor:chat').description('hc\'s ledger name for chat sends and label writes.'),
   web: Schema.boolean().default(true).description('Mount the page on the floor web server.'),

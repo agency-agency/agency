@@ -19,7 +19,7 @@ floor keeps running and the launcher reports the row. `DEFAULT_BUNDLES` does not
 | Key | Default | Meaning |
 |---|---|---|
 | `stateDir` | `<store state dir>/chat` | The chat folder: the approval hub in `approvals/`, the page client in `client/` |
-| `readers` | `[claude, codex, dsh]` | The harness readers, by id, in the order tried. An unknown id fails the row |
+| `readers` | `[claude, codex, dsh, opencode]` | The harness readers, by id, in the order tried. An unknown id fails the row |
 | `approvals` | `true` | The private per-launch approval hook (`--settings`) for Claude 2.1.286 or newer |
 | `caller` | `floor:chat` | hc's ledger name for chat sends and label writes |
 | `web` | `true` | Mount the page on `webServer` while that service runs |
