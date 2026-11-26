@@ -27,7 +27,8 @@
 #    4 workers     agency ps, agency read, agency send --if working (the fake worker holds until then), ticket ls, view recent
 #    5 panel       GET /healthz, /api/floor/overview, / on the port agency status reports
 #    6 chat        GET /chat/ and /chat/api/workers
-#    7 workflow    agency workflow start tests/e2e/fixture-3.workflow.js --recipe fake, workflow status, trace, ls
+#    7 workflow    agency workflow start tests/e2e/fixture-3.workflow.js --recipe fake, workflow status, trace, ls; then
+#                  agency ps --all until no worker of the demo's Tickets has a terminal (the stop grace after a report)
 #    8 pause       agency pause --reason, agency status, agency resume
 #    9 recipes     agency recipe show fake; on its own floor: a new recipe in floor.jsonc, agency recipe reload (a restart
 #                  of the floor where no handler answers it), agency recipe ls, agency recipe check <new>
@@ -374,7 +375,7 @@ got=$(http /chat/); note "\$ curl -s http://127.0.0.1:$web_port/chat/   -> $got,
 [[ "$got" == 200\ text/html* ]] || fail "/chat/ answered $got (is bundle-chat in the profile? agency plugin --profile floor ls)"
 got=$(http /chat/api/workers); note "\$ curl -s http://127.0.0.1:$web_port/chat/api/workers   -> $got $(head -c 300 "$work/body")"
 [[ "$got" == 200\ application/json* ]] && jq -e 'type == "array"' "$work/body" >/dev/null || fail "/chat/api/workers answered $got"
-pass "/chat/ and /chat/api/workers ($(jq length "$work/body") chat workers now)"
+pass "/chat/ and /chat/api/workers ($(jq length "$work/body") listed, $(jq '[.[] | select(.bound)] | length' "$work/body") bound)"
 
 # ---------------------------------------------------------------- 7. a workflow
 step 7 workflow
@@ -393,6 +394,15 @@ state=$(jq -r '(.runs // .) | (if type == "array" then .[0] else . end) | .state
 ag workflow trace "$run" >/dev/null || fail "agency workflow trace $run failed"
 agq workflow trace "$run" --json | grep -q "alpha-$tag" || fail "the run's journal does not carry a1's reply alpha-$tag"
 ag workflow ls >/dev/null
+# A worker whose own report ended its Ticket keeps its terminal for the executor's stopGraceSeconds (default 5), then goes:
+# wait, through the floor, until no worker of the demo's Tickets (step 3's and the run's nodes) has a terminal left.
+demo_tickets=$(jq -c --arg t "$ticket" '[$t] + [(.runs // .) | (if type == "array" then .[0] else . end) | .nodes[].ticket_id]' "$work/run.json")
+workers_gone() {
+  agq ps --all --json >"$work/ps-all.json" \
+    && jq -e --argjson mine "$demo_tickets" 'all(.[]; (.ticket as $t | $mine | index($t)) == null or .hc == null)' "$work/ps-all.json" >/dev/null
+}
+until_true "the demo's workers gone (stopGraceSeconds, then removal)" 45 workers_gone
+ag ps --all >/dev/null
 pass "run $run completed, $(jq -r '(.runs // .) | (if type == "array" then .[0] else . end) | .nodes | length' "$work/run.json") node Tickets"
 
 # ---------------------------------------------------------------- 8. pause and resume

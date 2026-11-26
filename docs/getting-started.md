@@ -144,6 +144,7 @@ agency send $WORKER 'go' --if working
 agency ticket show $TICKET
 agency ticket ls --limit 5
 agency view recent --limit 12
+agency ps --all
 ```
 
 ```text
@@ -170,8 +171,9 @@ seq  at                        type                ticket       thread          
   worker running.
 - `send` types one line. With `--if working`, the floor types it only while hc shows the worker working. A worker
   blocked on a question refuses a send (exit 9) unless you add `--force`.
-- After the worker's `agency report ready`, the Ticket is `ended` with report `ready`, and its terminal is removed from
-  the core.
+- After the worker's `agency report ready`, the Ticket is `ended` with report `ready`. The worker keeps its terminal for
+  `executor.stopGraceSeconds` (5 s), then the floor stops it and removes the terminal. `agency ps --all` still lists it,
+  with no hc terminal.
 - Other views: `agency view needs-me`, `agency view running`, `agency view held` and `agency view parked`.
 - To end a Ticket yourself: `agency ticket close <id> --reason canceled`. The reasons are `no-follow-on`,
   `superseded --target <t>`, `denied`, `canceled`, `escalation --target <who>` and `handed_off_to --target <t>`.
@@ -197,7 +199,15 @@ Open `http://127.0.0.1:3082/` in a browser (on the Zenbook through the panel tun
 curl -s http://127.0.0.1:3082/chat/api/workers | jq .
 ```
 
-With no Claude worker this prints `[]`. Fake workers carry no chat session, so they are not listed.
+It lists the live terminals of the core the floor follows, its workers among them. A fake worker in its stop grace (step
+4) shows as:
+
+```text
+[{"worker":"fl-demo-5d7679b8197b-a1","id":"t1","harness":"fake-worker","cwd":"…/work/demo-5d7679b8197b","status":"done","turn":1,"seenTurn":null,"unseen":true,"bound":false}]
+```
+
+`bound: false` means there is no transcript to read: only a Claude worker (or another harness with a reader) is bound.
+Once the terminals are gone, it prints `[]`.
 
 - **Follow a worker.** Open `http://127.0.0.1:3082/chat/` while a `claude-haiku` Ticket from step 3 runs (live only).
   The index lists the worker. Its page, `/chat/<worker>`, shows the turns as Claude writes them. It lets you send,
@@ -205,8 +215,12 @@ With no Claude worker this prints `[]`. Fake workers carry no chat session, so t
 - **A hand-started Claude** in an hc terminal on the live core is adopted after its first prompt, and it gets
   `floor.chat.*` labels. This is eager adoption, on by default; Tom has not ruled on it. It is measured on a private
   core only (C13).
-- **A worker that reports drops off the page.** Today the floor kills it about 0.6 s after its `ready` report. The page
-  then never shows `done`, and the card goes `closed`, then `gone` (CHECKIN-2 defect 1; WP G1 adds a report grace).
+- **A worker that reports drops off the page.** The floor stops it after its own `ready` report, and with `removeEnded`
+  (the default) its card goes `closed`, then `gone`.
+  - From F25 (`8c48f2f`) on, the worker first keeps running for `executor.stopGraceSeconds` (default 5), so Claude
+    finishes writing that turn.
+  - A floor booted before that commit kills it about 0.6 s after the report, mid-turn, and the page never shows `done`.
+    The live floor booted at `d4fa55c` does this until it is restarted.
 
 ## 7. A workflow
 
