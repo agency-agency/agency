@@ -44,6 +44,8 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/cordis-plugin-timer": "catalog:",
+    "@factory-floor/hc-client": "workspace:*",
+    "@factory-floor/testkit": "workspace:*",
     "@types/proper-lockfile": "catalog:"
   }
 }

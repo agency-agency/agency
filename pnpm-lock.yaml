@@ -812,6 +812,12 @@ importers:
       '@deepseek-ai/cordis-plugin-timer':
         specifier: 'catalog:'
         version: 1.2.0(@deepseek-ai/cordis@4.1.0)
+      '@factory-floor/hc-client':
+        specifier: workspace:*
+        version: link:../hc-client
+      '@factory-floor/testkit':
+        specifier: workspace:*
+        version: link:../testkit
       '@types/proper-lockfile':
         specifier: 'catalog:'
         version: 4.1.4
