@@ -4,6 +4,7 @@ import type { HarnessReader, LaunchPlan, TranscriptRef, WorkerProbe } from '@fac
 import { locateClaude, type LocateOptions } from './binding.ts'
 import { ClaudeJsonlDecoder, type ClaudeDecoderState } from './decoder.ts'
 import { decorateClaudeLaunch, isClaudeArgv0 } from './launch.ts'
+import { claudeScreenAnswer } from './screen.ts'
 
 export * from './binding.ts'
 export * from './claude-rules.ts'
@@ -11,6 +12,7 @@ export * from './decoder.ts'
 export * from './launch.ts'
 export * from './metadata-rules.ts'
 export * from './peer-rules.ts'
+export * from './screen.ts'
 
 /** The OSC 7501 `app` word Claude Code reports. */
 export const CLAUDE_APP = 'claude-code'
@@ -40,6 +42,7 @@ export function createClaudeReader(opts: LocateOptions & { uuid?: () => string }
       return decorateClaudeLaunch(plan, { worker: o.worker, ...(opts.uuid ? { uuid: opts.uuid } : {}), ...(opts.home ? { home: opts.home } : {}) })
     },
     locate(probe: WorkerProbe) { return locateClaude(probe, opts) },
+    screenAnswer: claudeScreenAnswer,
     createDecoder(checkpoint?: ClaudeDecoderState, ref?: TranscriptRef): ClaudeJsonlDecoder {
       if (checkpoint) return ClaudeJsonlDecoder.resume(checkpoint)
       const agent = ref ? /\/subagents\/(?:workflows\/[^/]+\/)?agent-([^/]+)\.jsonl$/.exec(ref.path)?.[1] : undefined

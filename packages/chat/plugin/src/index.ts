@@ -53,6 +53,12 @@ export interface Config {
   client: boolean
   /** Host header values (`name` or `name:port`) the page accepts besides the loopback names. */
   allowedHosts: string[]
+  /**
+   * N3 (spike): how often the screen of a working worker that a page follows is read for the live preview, in ms
+   * (one hc `terminal.read` each); 0 turns the preview off for every worker. N3b: only a worker labelled
+   * `floor.chat.live=1` is read at all (the per-worker opt-in), and the text is redacted before the page gets it.
+   */
+  livePollMs: number
 }
 /** What a row may give: every field has a default, or is optional. */
 export type ConfigInput = Partial<Config>
@@ -65,6 +71,7 @@ export const Config: Schema<ConfigInput, Config> = Schema.object({
   base: Schema.string().default('/chat').description('The page\'s mount path.'),
   client: Schema.boolean().default(true).description('Build the page client into <stateDir>/client at start.'),
   allowedHosts: Schema.array(Schema.string()).default([]).description('Host header values accepted besides the loopback names.'),
+  livePollMs: Schema.natural().default(1000).description('N3: the live preview\'s screen read interval of a followed working worker labelled floor.chat.live=1, in ms; 0 is off for all.'),
 })
 
 export async function apply(ctx: Context, config: Config): Promise<void> {
@@ -81,7 +88,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       return reader
     })
     chat = new ChatService({
-      hc: hcAdapter(ctx.hc), readers, stateDir, caller: config.caller, log,
+      hc: hcAdapter(ctx.hc), readers, stateDir, caller: config.caller, log, live: { pollMs: config.livePollMs },
       approvals: config.approvals ? (hooks: ApprovalHooks) => (hub = chatApprovals()(hooks)) : null,
     })
     ctx.effect(() => async () => { await chat.close() }, 'chat service')

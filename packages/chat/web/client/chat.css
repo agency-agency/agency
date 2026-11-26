@@ -32,6 +32,11 @@ details > summary { cursor: pointer; }
 .cut { font-size: 0.8rem; opacity: 0.7; }
 .compact .marker { text-align: center; font-size: 0.8rem; opacity: 0.7; border-top: 1px dashed; padding-top: 0.25rem; }
 
+.live-preview { margin: 0.4rem 0 0.9rem; padding: 0.4rem 0.75rem; border-left: 3px dashed #d97706; opacity: 0.85; }
+.live-preview[hidden] { display: none; }
+.live-label { margin: 0; font-size: 0.75rem; opacity: 0.7; }
+.live-text { max-height: 24rem; overflow: auto; user-select: text; }
+
 .approval { margin: 0.75rem 0; padding: 0.5rem 0.75rem; border: 2px solid #d97706; }
 .approval h3 { margin: 0; font-size: 1rem; }
 .pending { list-style: none; padding: 0; font-size: 0.85rem; }

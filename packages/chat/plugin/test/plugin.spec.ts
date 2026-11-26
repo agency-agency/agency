@@ -90,7 +90,7 @@ describe('the chat plugin', () => {
     expect(plugin.name).toBe('chat')
     expect(plugin.inject).toEqual(['hc', 'store'])
     expect(plugin.Config({})).toEqual({
-      readers: ['claude', 'codex', 'dsh', 'opencode'], approvals: true, caller: 'floor:chat', web: true, base: '/chat', client: true, allowedHosts: [],
+      readers: ['claude', 'codex', 'dsh', 'opencode'], approvals: true, caller: 'floor:chat', web: true, base: '/chat', client: true, allowedHosts: [], livePollMs: 1000,
     })
   })
 

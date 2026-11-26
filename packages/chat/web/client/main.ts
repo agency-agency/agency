@@ -31,6 +31,14 @@ const earlier = h('button', 'earlier', 'Load earlier')
 earlier.type = 'button'
 earlier.hidden = true
 const list = new TurnList()
+// N3: the live preview of the answer being written, under the running turn. Read-only plain text (textContent), never
+// an input, never sent; it goes when the transcript's turn lands.
+const live = h('section', 'live-preview')
+live.hidden = true
+live.setAttribute('aria-live', 'off')
+const liveLabel = h('p', 'live-label', 'live · from the terminal screen, not yet in the transcript')
+const liveText = h('pre', 'live-text')
+live.append(liveLabel, liveText)
 const empty = h('p', 'empty')
 const approvals = h('section', 'approvals')
 approvals.hidden = true
@@ -59,7 +67,7 @@ const formNote = h('span', 'note')
 const actions = h('div', 'actions')
 actions.append(sendButton, steerButton, interruptButton, confirmBox, stopNote, formNote)
 form.append(box, actions)
-root.replaceChildren(header, link, alerts, earlier, list.el, empty, approvals, pending, form)
+root.replaceChildren(header, link, alerts, earlier, list.el, live, empty, approvals, pending, form)
 
 let state: ViewState | null = null
 /** Events that arrived before the snapshot they follow; null once it is applied. */
@@ -99,6 +107,10 @@ function render(): void {
   alerts.hidden = latest === undefined
   earlier.hidden = typeof state.conversation.cursor !== 'string'
   list.update(state.turns, state.slots.rows.map((r) => r.key), state.worker.status, state.worker.status === 'working')
+  const preview = state.live
+  live.hidden = preview === null
+  liveText.textContent = preview?.text ?? ''
+  live.dataset.at = preview ? String(preview.at) : ''
   const none = emptyLine(state)
   empty.textContent = none ?? ''
   empty.hidden = none === null

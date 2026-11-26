@@ -29,11 +29,11 @@ import { basename } from 'node:path'
 
 import type { Alert, ChatApi, ChatEvent, ChatSnapshot, SendReceipt, TurnChange, WorkerCard, WorkersEvent } from '@factory-floor/chat-model/api'
 import { CHAT_CALLER } from '@factory-floor/chat-model/api'
-import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
+import { CHAT_LABELS, liveOptedIn } from '@factory-floor/chat-model/labels'
 import type { HcEventLike, HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
 import type { JournalDecoder, JournalEvent } from '@factory-floor/chat-model/journal-contract'
 import { HistoryChangedError } from '@factory-floor/chat-model/paging'
-import type { ConversationResponse } from '@factory-floor/chat-model/protocol'
+import type { ConversationResponse, ConversationTurn } from '@factory-floor/chat-model/protocol'
 import type { HarnessId, HarnessReader, LaunchPlan, TranscriptRef, WorkerProbe } from '@factory-floor/chat-model/reader'
 import { transcriptUsage, type TranscriptUsage } from '@factory-floor/chat-model/usage'
 import type { ChatApprovals, CommandEvent, TurnEvent } from '@factory-floor/chat-approvals'
@@ -52,6 +52,7 @@ import { ChatError, UnknownWorkerError } from '@factory-floor/chat-web'
 
 import { adopt, labelsToWrite, readersFor, type AdoptOptions } from './adopt.ts'
 import { TranscriptFollower, type FollowReason, type FollowerInfo } from './follower.ts'
+import { LIVE_POLL_MS, LiveTail, type LiveOptions } from './live.ts'
 
 /** What the service needs of the approval hub: chat-approvals' ChatApprovals, or a test double. */
 export type ApprovalsPort = Pick<ChatApprovals, 'decorateLaunch' | 'cards' | 'answer' | 'release' | 'forget' | 'stop'>
@@ -105,6 +106,8 @@ export interface ChatServiceOptions {
   send?: Pick<SendQueueOptions, 'timeoutMs' | 'timers'>
   /** Adopting workers the floor did not launch (C13). `eager` (true): try without a page, when a terminal changes. */
   adopt?: AdoptOptions & { eager?: boolean }
+  /** N3: the live preview of an answer still being written (./live.ts); `pollMs: 0` turns it off. */
+  live?: LiveOptions
   log?: (line: string) => void
 }
 
@@ -166,6 +169,8 @@ interface Entry {
   rev: number
   /** Ids of the journal events already given as evidence. */
   evidenced: Set<string>
+  /** N3: the screen reader of the live preview, while a page follows a working worker (and its hold after). */
+  live?: LiveTail
 }
 
 const LINGER_MS = 30_000
@@ -192,6 +197,8 @@ export class ChatService implements ChatApi {
   readonly #launched = new Map<string, TranscriptRef>()
   readonly #files = new Map<string, FileWorker>()
   readonly #adopt: AdoptOptions & { eager: boolean }
+  readonly #live: LiveOptions
+  readonly #caller: string
   /** The index pages' listeners (followWorkers). */
   readonly #watchers = new Set<(e: WorkersEvent) => void>()
   /** While a snapshot or a lost is applied, the index gets one whole list at the end instead of each card. */
@@ -222,6 +229,8 @@ export class ChatService implements ChatApi {
     })
     for (const file of opts.files ?? []) this.#files.set(file.worker, file)
     this.#adopt = { ...opts.adopt, eager: opts.adopt?.eager ?? true }
+    this.#live = opts.live ?? {}
+    this.#caller = opts.caller ?? CHAT_CALLER
 
     const hooks: ApprovalHooks = {
       stateDir: opts.stateDir ?? '',
@@ -295,6 +304,7 @@ export class ChatService implements ChatApi {
       pending: this.#sends?.list(key) ?? [],
       approvals: this.#approvals?.cards(key) ?? [],
       rev,
+      live: entry.live?.shown ?? null,
     }
   }
 
@@ -307,12 +317,16 @@ export class ChatService implements ChatApi {
       entry.linger = undefined
     }
     void this.#bindIfNeeded(entry).then(() => this.#followerFor(entry))
+    this.#liveCheck(key)
     let done = false
     return () => {
       if (done) return
       done = true
       entry.listeners.delete(onEvent)
-      if (entry.listeners.size === 0) this.#linger(entry)
+      if (entry.listeners.size === 0) {
+        this.#linger(entry)
+        this.#liveStop(entry)
+      }
     }
   }
 
@@ -473,6 +487,7 @@ export class ChatService implements ChatApi {
       if (entry.adoptLater !== undefined) clearTimeout(entry.adoptLater)
       if (entry.follower) stops.push(entry.follower.stop())
       entry.follower = undefined
+      this.#liveStop(entry)
     }
     try { this.#approvals?.stop() } catch (error) { this.#log(`approvals stop: ${String(error)}`) }
     await Promise.all(stops)
@@ -494,7 +509,11 @@ export class ChatService implements ChatApi {
     this.#indexAll()
     // the model is current again before the queue hears hc is back (statusOf is read fresh)
     this.#sends?.connection(true)
-    for (const entry of this.#entries.values()) if (entry.listeners.size > 0) this.#emitCard(entry.key)
+    for (const entry of this.#entries.values()) {
+      if (entry.listeners.size === 0) continue
+      this.#emitCard(entry.key)
+      this.#liveCheck(entry.key)
+    }
   }
 
   #onEvent(event: HcEventLike): void {
@@ -510,6 +529,11 @@ export class ChatService implements ChatApi {
         if (event.type === 'restarted') void this.#rebind(key, 'the terminal restarted')
       }
     }
+    // N3b: a labels change may add or take back the floor.chat.live opt-in, though the card shows no change
+    if (event.type === 'labels' && typeof event.terminal === 'string') {
+      const state = this.#model.get(event.terminal)
+      if (state) this.#liveCheck(keyOf(state))
+    }
     // a new process in front may be a new agent, though the card shows no change (C13)
     if (event.type === 'foreground' && typeof event.terminal === 'string') {
       const state = this.#model.get(event.terminal)
@@ -522,7 +546,11 @@ export class ChatService implements ChatApi {
     this.#log(`hc subscription lost (${why}): workers show unknown, sends are held`)
     this.#connected = false
     this.#sends?.connection(false)
-    for (const entry of this.#entries.values()) if (entry.listeners.size > 0) this.#emitCard(entry.key)
+    for (const entry of this.#entries.values()) {
+      if (entry.listeners.size === 0) continue
+      this.#emitCard(entry.key)
+      this.#liveCheck(entry.key)
+    }
     this.#indexAll()
   }
 
@@ -556,6 +584,7 @@ export class ChatService implements ChatApi {
           this.#sends?.observe(key, { kind: 'status', status: change.shown })
           if (change.previous === 'blocked' && change.shown !== 'blocked') this.#approvals?.release(key, 'status left blocked')
           this.#emitCard(key)
+          this.#liveCheck(key)
           this.#relocateSoon(key)
           this.#adoptSoon(key)
           break
@@ -633,6 +662,7 @@ export class ChatService implements ChatApi {
     }
     this.#emitCard(entry.key)
     if (entry.listeners.size > 0 || old) this.#followerFor(entry)
+    this.#liveCheck(entry.key)
   }
 
   /** Drops the binding and finds the transcript again (without the session label when it is over). */
@@ -754,6 +784,7 @@ export class ChatService implements ChatApi {
       // a replace carries the newest page only: the page shows a page, and the whole window can be megabytes
       this.#conversation(entry, change.verb === 'replace' ? { verb: 'replace', turns: follower.newest() } : change)
     }
+    entry.live?.transcriptChanged()
   }
 
   #conversation(entry: Entry, change: TurnChange): void {
@@ -797,7 +828,52 @@ export class ChatService implements ChatApi {
     if (entry.retry !== undefined) clearTimeout(entry.retry)
     if (entry.adoptLater !== undefined) clearTimeout(entry.adoptLater)
     void entry.follower?.stop()
+    this.#liveStop(entry)
     if (sameRef(entry.binding?.ref, this.#launched.get(key))) this.#launched.delete(key)
+  }
+
+  // ---- the live preview (N3) -----------------------------------------------------------------------------------------
+
+  /**
+   * Starts the screen reads of a followed, working worker that opted in (N3b: the floor.chat.live label) and whose
+   * reader can read its screen; settles them otherwise. Without the opt-in no LiveTail exists, so no terminal.read.
+   */
+  #liveCheck(key: string): void {
+    const entry = this.#entries.get(key)
+    if (!entry || entry.file || !this.#hc || this.#closed || (this.#live.pollMs ?? LIVE_POLL_MS) <= 0) return
+    if (entry.listeners.size === 0) return this.#liveStop(entry)
+    if (!liveOptedIn(this.#model.find(key)?.labels)) {
+      // the opt-in was taken back while a preview showed: the page clears it now
+      if (entry.live?.shown) this.#emit(key, { type: 'live', live: null })
+      return this.#liveStop(entry)
+    }
+    const harness = this.#harnessOf(key)
+    const reader = entry.binding?.reader ?? (harness !== undefined ? this.#readerOf(harness) : undefined)
+    if (!reader?.screenAnswer) return
+    const working = this.#card(key)?.status === 'working'
+    if (!entry.live) {
+      if (!working) return
+      const hc = this.#hc
+      entry.live = new LiveTail({
+        read: async (timeoutMs) => {
+          const terminal = this.#model.find(key)?.address ?? key
+          const r = await hc.call<{ text?: unknown }>('terminal.read', { terminal, lines: 0, caller: this.#caller }, { timeoutMs })
+          return typeof r?.text === 'string' ? r.text : ''
+        },
+        answer: (screen, continuing) => reader.screenAnswer?.(screen, { continuing }) ?? null,
+        landed: () => newestAssistantText(entry.follower?.newest() ?? []),
+        emit: (live) => this.#emit(key, { type: 'live', live }),
+        now: this.#now,
+        log: (line) => this.#log(`${key} ${line}`),
+      }, this.#live)
+    }
+    if (working) entry.live.working()
+    else entry.live.settled()
+  }
+
+  #liveStop(entry: Entry): void {
+    entry.live?.stop()
+    entry.live = undefined
   }
 
   // ---- cards -------------------------------------------------------------------------------------------------------
@@ -910,6 +986,17 @@ export class ChatService implements ChatApi {
     if (opts.before !== undefined) throw new HistoryChangedError()
     return { source: 'none', turns: [], history_id: `${this.#nonce}-unbound`, cursor: null }
   }
+}
+
+/** The text parts of the newest assistant turn, joined; null when there is none. */
+function newestAssistantText(turns: readonly ConversationTurn[]): string | null {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i]!
+    if (turn.role !== 'assistant') continue
+    const text = turn.parts.flatMap((part) => (part.kind === 'text' ? [part.text] : [])).join('\n')
+    return text === '' ? null : text
+  }
+  return null
 }
 
 function keyOf(state: WorkerState): string {

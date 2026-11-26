@@ -73,12 +73,24 @@ export interface Alert {
   at: number
 }
 
+/**
+ * N3 (spike): what the worker's screen shows of the answer it is writing, while its transcript holds none of it yet
+ * (Claude writes a text block only when the block ends). A read-only preview: plain text, never a turn, never sent.
+ */
+export interface LivePreview {
+  text: string
+  /** When the screen was read (ms since the epoch, the server's clock). */
+  at: number
+}
+
 export interface ChatSnapshot {
   worker: WorkerCard
   conversation: ConversationResponse
   pending: PendingSend[]
   approvals: ApprovalCard[]
   rev: number
+  /** N3: the live preview shown now; absent or null when there is none. */
+  live?: LivePreview | null
 }
 
 export type ChatEvent =
@@ -87,6 +99,8 @@ export type ChatEvent =
   | { type: 'pending'; pending: PendingSend[] }
   | { type: 'approvals'; approvals: ApprovalCard[] }
   | { type: 'alert'; alert: Alert }
+  /** N3: the live preview changed; null clears it (the transcript's turn landed, or the turn ended without it). */
+  | { type: 'live'; live: LivePreview | null }
   | { type: 'gone' }
 
 /**
