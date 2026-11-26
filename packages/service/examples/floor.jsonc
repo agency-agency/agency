@@ -22,7 +22,9 @@
   "passEnv": ["HOME", "PATH", "TERM", "LANG", "USER", "XDG_RUNTIME_DIR"],
 
   // How the hc executor watches, briefs, nudges, keeps and relaunches workers; every key is optional (these are the
-  // defaults). A drill sets resumeDelaySeconds low; six infrastructure failures in a row fail a Ticket.
+  // defaults). A drill sets resumeDelaySeconds low; six infrastructure failures in a row fail a Ticket. A worker whose own
+  // report ended its Ticket is stopped once its turn ends (its OSC 7501 status leaves working), at the latest after
+  // stopGraceSeconds; 0 stops it at once.
   "executor": {
     "watchSeconds": 30,
     "briefArgvMaxChars": 64000,

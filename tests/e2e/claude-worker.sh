@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # tests/e2e/claude-worker.sh: one real Claude Code worker (haiku) through the floor, on a private hc core (plan P2 F21).
 #
-#   tests/e2e/claude-worker.sh [--transcript FILE] [--keep] [--seconds N]
+#   tests/e2e/claude-worker.sh [--transcript FILE] [--keep] [--seconds N] [--cwd DIR]
 #
 #   --transcript FILE  also write the transcript (every command, the answers that prove each step) to FILE, and the
 #                      floor's own log beside it as <FILE without .txt>-floor.log. E2E_TRANSCRIPT=FILE does the same.
 #   --keep             leave the test root (/var/tmp/ff-e2e-claude-*) in place.
 #   --seconds N        how long the worker may take, from its accept to its Ticket's end (default 600).
+#   --cwd DIR          run the worker in DIR, a directory the account already trusts (no folder-trust dialog, no new
+#                      trust entry in the account's .claude.json); it writes hello-<ts>.txt there. E2E_CLAUDE_CWD=DIR does
+#                      the same. Without it the worker gets a fresh /tmp/ff-overnight/e2e/claude-<ts> and the script
+#                      answers the trust dialog.
 #
 # One run is one attempt: run it at most twice (an attempt and one retry). Each run spends one short session of the Claude
 # account that E2E_CLAUDE_CONFIG_DIR names (default ~/.claude-work). The account is used in place: this script never
 # copies, prints or edits anything there; Claude itself writes its new session there. That is why no spec runs this script
 # and ./check-runtime never reaches it. E2E_CLAUDE_BIN (default: claude on PATH) and E2E_CLAUDE_MODEL (default haiku) pick
-# the program and the model.
+# the program and the model; E2E_STOP_GRACE (default 5) is the floor's executor.stopGraceSeconds.
 #
 # Outside ~/.local/bin/runtime-test it records the live user units (hc-*, dshd*, herdr*) and the entries of the real
 # /run/user/<uid>/{herdr-core,agency-floor}, runs itself inside the wrapper (through scripts/with-node), and afterwards
@@ -24,15 +28,20 @@
 #      and the worker's directory is a fresh /tmp/ff-overnight/e2e/claude-<ts>;
 #   3. writes a host whose recipe claude-tiny runs Claude with the floor's {mcpConfig} and starts bin/agency-service as
 #      factory-floor.service does;
-#   4. `agency say` the task (write hello.txt, then orchestrator_report ready) and a person's accept with that recipe;
+#   4. `agency say` the task (write hello.txt, or hello-<ts>.txt in a given --cwd, then orchestrator_report ready) and a
+#      person's accept with that recipe;
 #   5. watches the worker: when its screen shows the folder-trust dialog the script, as the person, answers it once
 #      through the private core (`hc keys`: down to "Yes, I trust this folder", whose cursor starts on "No, exit", then
 #      Enter); it records each status hc holds for the terminal, and the environment names of the Claude process and of
 #      its `agency mcp` bridge; a worker that ends with a failed or blocked report ends the attempt;
-#   6. the Ticket ends completed by Claude's own orchestrator_report, hello.txt holds one line, the terminal is removed; it
-#      records the bridge's `agency mcp: connected … as worker` line, the tools Claude was first shown, the 7501 words hc
-#      saw, the session id and transcript path, and every file written under the account dir while it ran;
-#   7. SIGTERM ends the floor with 0; the core stops; no process of the test tree is left.
+#   6. the Ticket ends completed by Claude's own orchestrator_report, hello.txt holds one line; the script follows the
+#      terminal from the report to its end (each status and turn hc shows), and the terminal is removed; it records the
+#      bridge's `agency mcp: connected … as worker` line, the tools Claude was first shown, the 7501 words hc saw and the
+#      word the report's turn ended on, the session id (the recipe passes --session-id) and transcript path, and every file
+#      written under the account dir while it ran. With a report grace the transcript must hold the report's tool_use and
+#      its tool_result: the floor stopped the worker only after its turn ended (G1);
+#   7. SIGTERM ends the floor with 0; the core stops; no process of the test tree is left (the D-Bus session daemons Claude
+#      autolaunches in the sandbox, which has no session bus, are named and stopped).
 # It exits 0 only when every step held.
 set -euo pipefail
 
@@ -46,13 +55,15 @@ keep=0
 inner=0
 root=''
 attempt_seconds=600
+given_cwd=${E2E_CLAUDE_CWD:-}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --transcript) transcript="$2"; shift 2 ;;
     --keep) keep=1; shift ;;
     --seconds) attempt_seconds="$2"; shift 2 ;;
+    --cwd) given_cwd="$2"; shift 2 ;;
     --inner) inner=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,36p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,45p' "$self"; exit 0 ;;
     *) echo "claude-worker: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -98,6 +109,7 @@ if [ "$inner" = 0 ] && ! inside; then
   note "claude-worker: entries of the real /run/user/$uid/{herdr-core,agency-floor} before:"
   note "$(printf '%s\n' "$entries_before" | sed 's/^/  /')"
   args=(--inner "$root" --seconds "$attempt_seconds")
+  if [ -n "$given_cwd" ]; then args+=(--cwd "$given_cwd"); fi
   if [ -n "$transcript" ]; then args+=(--transcript "$transcript"); fi
   if [ "$keep" = 1 ]; then args+=(--keep); fi
   set +e
@@ -139,6 +151,10 @@ case "$hcbin" in "$HOME"/bin/*|"$HOME"/.local/share/herdr-core/*) fail "refusing
 claude=${E2E_CLAUDE_BIN:-$(command -v claude || true)}
 model=${E2E_CLAUDE_MODEL:-haiku}
 account=${E2E_CLAUDE_CONFIG_DIR:-$HOME/.claude-work}
+grace=${E2E_STOP_GRACE:-5}
+[[ "$grace" =~ ^[0-9]+$ ]] || fail "E2E_STOP_GRACE is '$grace', not a number of seconds"
+# The session id the recipe passes, so the transcript is found by name, never by time among the account's other sessions.
+session_id=$(cat /proc/sys/kernel/random/uuid)
 
 hcdir="$root/hc"
 floor="$root/floor"
@@ -241,13 +257,27 @@ note "ok: $claude is $claude_version (at least 2.1.286); the model is $model"
 [ -d "$account" ] || fail "the account dir $account does not exist"
 [ -f "$account/.credentials.json" ] || fail "the account dir $account holds no .credentials.json (checked by name only)"
 note "ok: CLAUDE_CONFIG_DIR=$account holds .credentials.json (not read, not copied)"
-mkdir -p /tmp/ff-overnight/e2e
-cwd=/tmp/ff-overnight/e2e/claude-$(date +%Y%m%d-%H%M%S)
-[ ! -e "$cwd" ] || fail "$cwd exists already"
-mkdir "$cwd"
-project=$(sed 's/[^A-Za-z0-9]/-/g' <<<"$cwd")
-[ ! -e "$account/projects/$project" ] || fail "the account already has a project dir for $cwd"
-note "ok: the worker's directory is the fresh $cwd (its Claude project dir will be projects/$project)"
+if [ -n "$given_cwd" ]; then
+  # A directory the account already trusts (C12, C16): Claude starts with no dialog and writes no new trust entry.
+  cwd=$(readlink -f "$given_cwd")
+  [ -d "$cwd" ] || fail "--cwd $given_cwd is not a directory"
+  hello=hello-$(date +%Y%m%d-%H%M%S).txt
+  [ ! -e "$cwd/$hello" ] || fail "$cwd/$hello exists already"
+  project=$(sed 's/[^A-Za-z0-9]/-/g' <<<"$cwd")
+  trusted=$(jq -r --arg c "$cwd" '.projects[$c].hasTrustDialogAccepted // false' "$account/.claude.json" 2>/dev/null || echo '?')
+  [ "$trusted" = true ] || fail "--cwd $cwd is not trusted in $account/.claude.json (hasTrustDialogAccepted: $trusted)"
+  note "ok: the worker's directory is $cwd, given and trusted in the account; it writes $hello; its Claude project dir is projects/$project"
+else
+  mkdir -p /tmp/ff-overnight/e2e
+  cwd=/tmp/ff-overnight/e2e/claude-$(date +%Y%m%d-%H%M%S)
+  [ ! -e "$cwd" ] || fail "$cwd exists already"
+  mkdir "$cwd"
+  hello=hello.txt
+  project=$(sed 's/[^A-Za-z0-9]/-/g' <<<"$cwd")
+  [ ! -e "$account/projects/$project" ] || fail "the account already has a project dir for $cwd"
+  note "ok: the worker's directory is the fresh $cwd (its Claude project dir will be projects/$project)"
+fi
+[ ! -e "$account/projects/$project/$session_id.jsonl" ] || fail "the account already has a session $session_id"
 
 # ---------------------------------------------------------------- 3. host and floor
 note ""
@@ -257,7 +287,8 @@ note "== step 3: a host with the claude-tiny recipe, and bin/agency-service"
 #   them is read as one more tool name and Claude starts with no task (2.1.331 says so itself in --print mode);
 # - no --session-id {sessionId}: no floor/worker-launch listener sets one without bundle-chat (CHECKIN drift 4);
 # - AGENCY_MCP_LOG: Claude keeps the bridge's stderr to itself, so the bridge also writes its link lines to this file
-#   (Claude passes its own environment, the recipe's env included, to the stdio server).
+#   (Claude passes its own environment, the recipe's env included, to the stdio server);
+# - --session-id: a uuid this script made, so the transcript is the account's projects/<cwd>/<uuid>.jsonl, found by name.
 # HOME is the floor's own (passEnv), under the test root: Claude writes its MCP logs (~/.cache/claude-cli-nodejs), browser
 # native-messaging manifests and a URL handler there, none of which belong in a real home.
 cat >"$floor/config/floor.jsonc" <<JSON
@@ -267,7 +298,7 @@ cat >"$floor/config/floor.jsonc" <<JSON
   "defaultRecipe": "claude-tiny",
   "cwd": "$cwd",
   "passEnv": ["HOME", "PATH"],
-  "executor": { "watchSeconds": 2, "resumeDelaySeconds": 0, "infraAttempts": 1 },
+  "executor": { "watchSeconds": 2, "resumeDelaySeconds": 0, "infraAttempts": 1, "stopGraceSeconds": $grace },
   "recipes": {
     "claude-tiny": {
       "harness": "claude",
@@ -275,6 +306,7 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "cwd": "$cwd",
       "argv": ["$claude", "{brief}", "--model", "$model",
                "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
+               "--session-id", "$session_id",
                "--allowedTools", "mcp__orchestrator__orchestrator_report,Write"],
       "env": { "CLAUDE_CONFIG_DIR": "$account", "AGENCY_MCP_LOG": "$mcp_log" },
       "reportsStatus": false,
@@ -304,15 +336,15 @@ note "ok: floor $floor_id follows core $core_id; recipe claude-tiny passes agenc
 # ---------------------------------------------------------------- 4. the task, accepted by a person
 note ""
 note "== step 4: agency say the task; a person accepts it with --recipe claude-tiny"
-task='Create a file named hello.txt in the current directory whose whole content is the single line: hello from claude. '
-task+='Then call the orchestrator_report tool with state ready and summary: wrote hello.txt. Do nothing else.'
+task="Create a file named $hello in the current directory whose whole content is the single line: hello from claude. "
+task+="Then call the orchestrator_report tool with state ready and summary: wrote $hello. Do nothing else."
 said=$(ag say "$task" --json)
 say_trigger=$(jq -r .trigger <<<"$said")
 candidate_for() { agq eval ls --json >"$root/evals.json" && jq -e --arg want "$1" '[.[] | select(any(.triggers[]; .id == $want))] | length == 1' "$root/evals.json" >/dev/null; }
 until_true "the say candidate" 30 candidate_for "$say_trigger"
 eval_id=$(jq -r --arg want "$say_trigger" '.[] | select(any(.triggers[]; .id == $want)) | .evalId' "$root/evals.json")
 touch "$root/claude-start"
-decided=$(ag eval decide "$eval_id" --accept --title 'claude hello' --scope 'write hello.txt with one line, then report ready' \
+decided=$(ag eval decide "$eval_id" --accept --title 'claude hello' --scope "write $hello with one line, then report ready" \
   --reason 'the F21 real-Claude run' --recipe claude-tiny --json)
 ticket=$(jq -r .ticketId <<<"$decided")
 [ -n "$ticket" ] && [ "$ticket" != null ] || fail "the accept made no Ticket"
@@ -398,21 +430,39 @@ if [ "$ended" = 0 ]; then
   fail "Ticket $ticket did not end within ${attempt_seconds}s of its accept"
 fi
 note "+$((SECONDS - accepted_at))s Ticket $ticket ended: $(jq -c .ticket.ended "$root/show.json")"
+# From the report on, the floor stops the worker once its turn ends, at most executor.stopGraceSeconds later (F25, G1):
+# follow what hc shows of the terminal until it ends, with the time since the script saw the Ticket's end.
+ended_ms=$(date +%s%3N)
+last_seen='' after_report=''
+while :; do
+  got=$(hc get "$address" 2>/dev/null || true)
+  seen=$(jq -c '{state, turn, status: (if .status == null then null else .status.state end), reason}' <<<"$got" 2>/dev/null || echo '{"state":"gone"}')
+  [ -n "$seen" ] || seen='{"state":"gone"}'
+  if [ "$seen" != "$last_seen" ]; then
+    line="+$(( $(date +%s%3N) - ended_ms ))ms $seen"
+    note "  after the report: hc get $address   -> $line"
+    after_report+="$line"$'\n'
+    last_seen=$seen
+  fi
+  case "$(jq -r .state <<<"$seen")" in finished|gone) break ;; esac
+  [ $(( $(date +%s%3N) - ended_ms )) -lt $(( (grace + 15) * 1000 )) ] || fail "worker $worker still runs $((grace + 15))s after its report"
+  sleep 0.1
+done
 
 # ---------------------------------------------------------------- 6. the evidence
 note ""
-note "== step 6: the Ticket, hello.txt, and what the run measured"
+note "== step 6: the Ticket, $hello, and what the run measured"
 note "\$ agency ticket show $ticket --json   -> ended $(jq -c .ticket.ended "$root/show.json"), report $(jq -c '.ticket.assignments[-1].report' "$root/show.json")"
 [ "$(jq -r .ticket.ended.outcome "$root/show.json")" = completed ] || fail "Ticket $ticket ended $(jq -c .ticket.ended "$root/show.json"), not completed"
 [ "$(jq -r '.ticket.assignments[-1].report.state' "$root/show.json")" = ready ] || fail "the last Assignment has no ready report"
 removed() { hc ls --all >"$root/terminals.json" && jq -e --arg a "$address" 'all(.terminals[]; .address != $a)' "$root/terminals.json" >/dev/null; }
 until_true "the removal of terminal $address" 30 removed
 note "ok: Ticket $ticket completed on a ready report; terminal $address is gone from the private core"
-[ -f "$cwd/hello.txt" ] || fail "$cwd/hello.txt does not exist"
-lines=$(wc -l <"$cwd/hello.txt")
-note "\$ cat $cwd/hello.txt   -> $(head -c 200 "$cwd/hello.txt" | jq -Rsc .) ($lines newline(s), $(wc -c <"$cwd/hello.txt") bytes)"
-[ "$(grep -c . "$cwd/hello.txt")" = 1 ] || fail "hello.txt does not hold exactly one line"
-note "ok: hello.txt holds one line; the folder holds: $(ls -A "$cwd" | tr '\n' ' ')"
+[ -f "$cwd/$hello" ] || fail "$cwd/$hello does not exist"
+lines=$(wc -l <"$cwd/$hello")
+note "\$ cat $cwd/$hello   -> $(head -c 200 "$cwd/$hello" | jq -Rsc .) ($lines newline(s), $(wc -c <"$cwd/$hello") bytes)"
+[ "$(grep -c . "$cwd/$hello")" = 1 ] || fail "$hello does not hold exactly one line"
+note "ok: $hello holds one line; the folder holds: $(ls -A "$cwd" | tr '\n' ' ')"
 
 kill "$events_pid" 2>/dev/null || true
 wait "$events_pid" 2>/dev/null || true
@@ -431,14 +481,11 @@ if [ -n "$claude_mcp" ]; then
   note "$(jq -r '"\(.timestamp) \(.debug // .error // .)"' "$claude_mcp" 2>/dev/null | grep -v 'Channel notifications skipped' | head -20 | cut -c1-240 | sed 's/^/  /')"
 fi
 note "Claude's MCP logs for this cwd: $(ls "$mcp_logs" 2>/dev/null | sed 's/^mcp-logs-//' | tr '\n' ' ')(servers it started)"
-# The session: the new project dir under the account and its transcript. Claude's last transcript lines may never reach
-# the file, since the floor ends the terminal as soon as the report lands; its tools-used records name every tool it ran.
-session='' transcript_file=''
-if [ -d "$account/projects/$project" ]; then
-  transcript_file=$(find "$account/projects/$project" -maxdepth 1 -name '*.jsonl' -newer "$root/claude-start" | head -1)
-  [ -n "$transcript_file" ] && session=$(basename "$transcript_file" .jsonl)
-fi
-[ -n "$transcript_file" ] || fail "no new transcript under $account/projects/$project"
+# The session: the transcript of the id the recipe passed. With stopGraceSeconds 0 Claude's last transcript lines may
+# never reach the file, since the floor ends the terminal as soon as the report lands; its tools-used records name every
+# tool it ran.
+session=$session_id transcript_file="$account/projects/$project/$session_id.jsonl"
+[ -f "$transcript_file" ] || fail "no transcript $transcript_file for the session id the recipe passed"
 calls=$(jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use") | .name' "$transcript_file" 2>/dev/null | tr '\n' ' ' || true)
 used=$(jq -c 'select(.type == "tools-used") | .tools' "$transcript_file" 2>/dev/null | tail -1)
 models=$(jq -r 'select(.type == "assistant") | .message.model // empty' "$transcript_file" 2>/dev/null | sort -u | tr '\n' ' ' || true)
@@ -459,6 +506,26 @@ note "$(printf '%s\n' "${deltas:-none}" | cut -c1-400 | sed 's/^/    /')"
 jq -e 'index("mcp__orchestrator__orchestrator_report") != null' <<<"${used:-[]}" >/dev/null || grep -qw mcp__orchestrator__orchestrator_report <<<"$calls" \
   || fail "the transcript records no mcp__orchestrator__orchestrator_report call: the report was not Claude's own"
 note "ok: the ready report is Claude's own mcp__orchestrator__orchestrator_report call"
+# G1: the report's tool_use and its tool_result are both in the transcript, and what Claude wrote after the result.
+report_use=$(jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and .name == "mcp__orchestrator__orchestrator_report") | .id' \
+  "$transcript_file" 2>/dev/null | head -1 || true)
+report_result=''
+if [ -n "$report_use" ]; then
+  report_result=$(jq -c --arg id "$report_use" 'select(.type == "user") | .message.content[]? | select(.type == "tool_result" and .tool_use_id == $id)
+    | {is_error: (.is_error // false), content: (.content | tostring | .[0:200])}' "$transcript_file" 2>/dev/null | head -1 || true)
+fi
+# The records after the one that holds the result (Claude writes one compact JSON object per line).
+after_result=$(awk -v id="${report_use:-none}" 'found {print} index($0, "\"tool_use_id\":\"" id "\"") {found=1}' "$transcript_file" \
+  | jq -c 'select(.type == "assistant") | [.message.content[]? | if .type == "text" then {text: (.text | .[0:120])} else {type} end]' 2>/dev/null | head -5 | tr '\n' ' ' || true)
+note "transcript: the report's tool_use: ${report_use:-none}; its tool_result: ${report_result:-none}"
+note "transcript: what the assistant wrote after that result: ${after_result:-nothing}"
+last_type=$(tail -1 "$transcript_file" | jq -r '.type // "?"' 2>/dev/null || echo '?')
+note "transcript: $(wc -l <"$transcript_file") lines; the last record's type: $last_type"
+if [ "$grace" -gt 0 ]; then
+  [ -n "$report_use" ] || fail "the transcript holds no tool_use of mcp__orchestrator__orchestrator_report (grace ${grace}s)"
+  [ -n "$report_result" ] || fail "the transcript holds the report's tool_use but not its tool_result: the worker was stopped mid-turn (grace ${grace}s)"
+  note "ok: the transcript holds the report's tool_use and its tool_result: the floor let the turn end (grace ${grace}s)"
+fi
 # The 7501 words: every status event hc recorded for the terminal, in order.
 # `hc events` prints the core's notifications as they come: {method: event, params: {type, terminal, seq, data}}; a status
 # event's data is {status, records, reported}, where reported says the status came from the program's own OSC 7501.
@@ -471,12 +538,23 @@ seven=$(jq -r 'if .status == null then "null" else "\(.status.state)\(if .status
 apps=$(jq -r '.status.app // empty' <<<"${words:-}" 2>/dev/null | sort | uniq -c | awk '{printf "%s×%s ", $2, $1}' || true)
 finished=$(events | jq -c 'select(.type == "finished") | .data' | head -1)
 note "finished event for $address: ${finished:-none}"
+# The word each turn ended on (hc's `turn` event: the root word when the status left working; null: it cleared).
+turn_words=$(events | jq -c 'select(.type == "turn") | .data' 2>/dev/null | tr '\n' ' ' || true)
+note "turn events for $address (the word each turn ended on): ${turn_words:-none}"
+ended_at=$(jq -r .ticket.ended.at "$root/show.json")
+finished_ms=$(jq -r '.finished_ms // empty' <<<"${finished:-null}" 2>/dev/null || true)
+stop_after=''
+if [ -n "$finished_ms" ]; then stop_after=$(( finished_ms - $(date -d "$ended_at" +%s%3N) )); fi
+note "the Ticket ended at $ended_at; the terminal finished ${stop_after:-?} ms later (executor.stopGraceSeconds $grace)"
+note "what hc showed of the terminal from the Ticket's end to its own (as the script polled it):"
+note "$(printf '%s' "${after_report:-none}" | sed 's/^/  /')"
 # What changed under the account dir while the worker ran: this session's own files by name, the rest only counted (the
 # account is shared with every live session on this seat).
 own='' others=''
 while IFS= read -r path; do
   [ -n "$path" ] || continue
-  if [[ -n "$session" && "$path" == *"$session"* ]] || [[ "$path" == *"$project"* ]]; then own+="$path"$'\n'
+  # A given --cwd's project dir holds other sessions too: only this session's id marks its own files there.
+  if [[ -n "$session" && "$path" == *"$session"* ]] || { [ -z "$given_cwd" ] && [[ "$path" == *"$project"* ]]; }; then own+="$path"$'\n'
   else others+="$path"$'\n'; fi
 done < <(find "$account" -xdev -type f -newer "$root/claude-start" -printf '%P\n' 2>/dev/null | sort)
 note "files written under $account while the worker ran:"
@@ -492,6 +570,7 @@ note "measured: the first orchestrator tools Claude was shown: ${first_shown:-no
 note "measured: HC_TERMINAL_ID $(grep -qw HC_TERMINAL_ID <<<"$bridge_env" && echo 'reached' || echo 'did not reach') the bridge; AGENCY_WORKER $(grep -qw AGENCY_WORKER <<<"$bridge_env" && echo 'reached' || echo 'did not reach') it"
 note "measured: CLAUDE* names in the Claude process: $(tr ' ' '\n' <<<"$claude_env" | grep '^CLAUDE' | tr '\n' ' ')"
 note "measured: OSC 7501 words hc saw (state:kind, repeats folded): ${seven:-none}; app on each report: ${apps:-none}"
+note "measured: the word the report's turn ended on (last turn event): $(jq -r '.state // "null"' <<<"$(events | jq -c 'select(.type == "turn") | .data' | tail -1)" 2>/dev/null || echo none); the stop came ${stop_after:-?} ms after the Ticket's end"
 note "measured: session $session, transcript $transcript_file"
 
 # ---------------------------------------------------------------- 7. stop
@@ -512,8 +591,36 @@ errors=$(grep -c '\[E\]' "$floor_log" || true)
 left=$(hc ls --all | jq -c '[.terminals[] | {address, name, state}]')
 [ "$left" = '[]' ] || fail "terminals left on the private core: $left"
 note "\$ hc server stop   -> $(hc server stop)"
-gone() { [ -z "$(marked "$root")" ]; }
-until_true "the end of every process of the test tree" 15 gone
+# A process Claude started that outlived it carries the test tree's marker, since hc gives its terminals the core's
+# environment. One kind is the sandbox's own (measured, G1 runs 03:15 and 03:17): the private /run/user has no session
+# bus, so a D-Bus client in Claude autolaunches `dbus-daemon --session --fork`, which outlives it. On the live runtime the
+# bus exists and none starts. Those are named and stopped here; anything else left fails the run.
+autolaunched() {
+  local pid
+  for pid in $(marked "$root"); do
+    [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = dbus-daemon ] && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q -- '--session --fork' && echo "$pid"
+  done
+  return 0
+}
+others() { comm -23 <(marked "$root" | sort) <(autolaunched | sort); }
+settled() { [ -z "$(others)" ]; }
+wait_end=$((SECONDS + 15))
+until settled || [ "$SECONDS" -ge "$wait_end" ]; do sleep 0.2; done
+describe() { note "  pid $1 ppid $(awk '{print $4}' "/proc/$1/stat" 2>/dev/null) $(cat "/proc/$1/comm" 2>/dev/null): $(tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null | cut -c1-200)"; }
+if ! settled; then
+  # Named by pid, parent, program and arguments; never by environment.
+  note "processes of the test tree still running 15 s after the core stopped:"
+  for pid in $(marked "$root"); do describe "$pid"; done
+  fail "processes of the test tree outlived the floor and the core"
+fi
+dbus=$(autolaunched | tr '\n' ' ')
+if [ -n "$dbus" ]; then
+  note "the sandbox's D-Bus autolaunch daemons (no session bus in the private /run/user), stopped now:"
+  for pid in $dbus; do describe "$pid"; done
+  kill $dbus 2>/dev/null || true
+  gone() { [ -z "$(marked "$root")" ]; }
+  until_true "the end of the autolaunched dbus-daemons" 10 gone
+fi
 note "ok: the private core listed no terminal before it stopped, and no process of the test tree is left in the sandbox"
 note ""
 note "evidence: floor $floor_id on core $core_id; Ticket $ticket, worker $worker ($address), session $session, cwd $cwd"

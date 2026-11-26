@@ -26,7 +26,7 @@ import { key, latestAssignment, liveTicket, runningAssignment, waitsForPerson, t
 import { issueToken, revokeToken, workerEnv } from '@factory-floor/control'
 import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, HcPortError, HcStatusMismatch, HcUnavailable,
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
-import { KV, Later, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
+import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
 import type { BrainInbox } from '../app/brain-inbox.ts'
 import { reportRelay } from '../app/notices.ts'
 import { executionRoot } from '../app/execution-environment.ts'
@@ -46,6 +46,12 @@ import { WorkerSlots } from './slots.ts'
 import { DEFAULT_TAIL_LINES, isStep, outputTail, stepFile, stepLabel, stepReport, type StepOutput } from './step.ts'
 import { endFacts, infraSummary, settlementOf, verdictOf, type EndFacts } from './verdict.ts'
 
+/**
+ * How long the stop of a worker whose own report ended its Ticket waits for the turn that holds the report to end: until
+ * `until`, or once hc's turn count passes `turn` (the count when the report came) with no status word (see `holdForTurn`).
+ */
+export interface ReportGrace { until: string; turn: number }
+
 declare module '@factory-floor/store' {
   interface EffectPayloads {
     /** Follow a worker's terminal until it ends and settle its Assignment; the key is the Assignment ID. */
@@ -53,7 +59,7 @@ declare module '@factory-floor/store' {
     /** Remind a worker that sits idle without a report; the key is the Assignment ID. */
     'hc-nudge': { ticketId: string; assignmentId: string }
     /** Stop the terminal of an Assignment the domain ended; the key is the Assignment ID. */
-    'hc-stop': { ticketId: string; assignmentId: string; reason: string; notBefore?: number }
+    'hc-stop': { ticketId: string; assignmentId: string; reason: string; grace?: ReportGrace }
     /** Remove the ended terminal of an Assignment whose Ticket ended; the key is the Assignment ID. */
     'hc-rm': { ticketId: string; assignmentId: string }
   }
@@ -153,6 +159,8 @@ export class HcExecutor implements ExecutorPort {
   private readonly launching = new Map<string, string>()
   /** Workers whose Assignment the domain ended and whose stop has not recorded their end, by Assignment ID: they hold their slot. */
   private readonly stopping = new Map<string, { ticketId: string; recipe: string }>()
+  /** Stops that wait for their worker's turn to end (`holdForTurn`), by Assignment ID: an event of that worker looks again at once. */
+  private readonly graceful = new Map<string, EffectPayloads['hc-stop']>()
   /** Launches a CONWIP cap holds now, by Assignment ID. */
   private readonly held = new Map<string, ConwipCap>()
   /** Launches of work from before the start, or after a cut, that wait for `resumeDelaySeconds`. */
@@ -200,12 +208,12 @@ export class HcExecutor implements ExecutorPort {
     this.host.effects.enqueue('delivery', ticket.id, { ticketId: ticket.id })
   }
   /**
-   * Queues the stop of the Assignment's worker, which the domain already ended. A Ticket the floor ended on its worker's
-   * own report gives that worker `stopGraceSeconds` to finish its turn; any other end stops it at once.
+   * Queues the stop of the Assignment's worker, which the domain already ended. When the worker's own report ended the
+   * Ticket, the stop waits for the turn that holds the report to end, at most `stopGraceSeconds` (`graceOf`); any other end
+   * stops it at once.
    */
   stop(ticket: Ticket, assignment: Assignment, reason: string): void {
-    const grace = ticket.ended?.by === 'executor' ? this.tunables.stopGraceSeconds * 1000 : 0
-    this.stopLater(ticket.id, assignment.id, reason, grace ? this.now() + grace : undefined)
+    this.stopLater(ticket.id, assignment.id, reason, this.graceOf(ticket, assignment))
   }
   /** Follows the shared hc event stream, so a bound worker's turn, status or end is looked at without waiting for its poll. */
   install(): void {
@@ -217,7 +225,11 @@ export class HcExecutor implements ExecutorPort {
       event: event => {
         if (event.terminal === undefined || !WATCHED.has(event.type)) return
         const bound = this.addresses().get(event.terminal)
-        if (bound) this.watchLater(bound.ticketId, bound.assignmentId)
+        if (!bound) return
+        this.watchLater(bound.ticketId, bound.assignmentId)
+        // A stop that waits for this worker's turn to end looks again at once.
+        const held = this.graceful.get(bound.assignmentId)
+        if (held) this.host.effects.enqueue('hc-stop', bound.assignmentId, held)
       },
     })
   }
@@ -828,6 +840,7 @@ export class HcExecutor implements ExecutorPort {
   private ended(assignmentId: string, binding: HcBinding): void {
     if (binding.address) this.addresses().delete(binding.address)
     this.stopping.delete(assignmentId)
+    this.graceful.delete(assignmentId)
     void this.revoke(assignmentId)
     this.host.workerEnded?.(this.view(assignmentId, binding))
   }
@@ -843,33 +856,51 @@ export class HcExecutor implements ExecutorPort {
   // ---- stop, remove, sweep ---------------------------------------------------------------------------------------
 
   /** Queues the stop of a worker; one that may still run holds its slot until the stop records its end. */
-  private stopLater(ticketId: string, assignmentId: string, reason: string, notBefore?: number): void {
+  private stopLater(ticketId: string, assignmentId: string, reason: string, grace?: ReportGrace): void {
     const binding = this.host.store.get(BINDING(assignmentId))
     if (binding && binding.state !== 'ended') this.host.store.afterCommit(() => { this.stopping.set(assignmentId, { ticketId, recipe: binding.recipe }) })
-    this.host.effects.enqueue('hc-stop', assignmentId, { ticketId, assignmentId, reason, ...notBefore === undefined ? {} : { notBefore } })
+    this.host.effects.enqueue('hc-stop', assignmentId, { ticketId, assignmentId, reason, ...grace ? { grace } : {} })
+  }
+  /**
+   * The grace of a stop that follows the worker's own report: the report (`ready`, or `dropped`) ended the Ticket at its
+   * own instant, so the worker is still in the turn that made it. A person's closure, a retry, a Thread's close, a worker
+   * that is not running (a step that exited) get none, and neither does any stop when `stopGraceSeconds` is 0.
+   */
+  private graceOf(ticket: Ticket, assignment: Assignment): ReportGrace | undefined {
+    const seconds = this.tunables.stopGraceSeconds
+    const report = assignment.report
+    if (!seconds || ticket.ended?.by !== 'executor' || !report || report.at !== ticket.ended.at) return undefined
+    const binding = this.host.store.get(BINDING(assignment.id))
+    if (binding?.state !== 'running') return undefined
+    return { until: new Date(this.now() + seconds * 1000).toISOString(), turn: binding.lastTurn ?? 0 }
   }
   /**
    * The `hc-stop` effect: stops the worker of an Assignment the domain ended (only a terminal of this Assignment; another
    * terminal at its address is never touched), then sweeps the briefs of ended Tickets and queues the removal of their
    * ended workers.
    */
-  private async stopQueued({ ticketId, assignmentId, notBefore }: { ticketId: string; assignmentId: string; reason: string; notBefore?: number }): Promise<void> {
-    if (notBefore !== undefined && this.now() < notBefore) throw new Later('the worker that reported finishes its turn first')
-    await this.stopWorker(assignmentId)
+  private async stopQueued(payload: EffectPayloads['hc-stop']): Promise<void> {
+    await this.stopWorker(payload)
     await this.sweepFiles()
-    this.removeLater(ticketId)
+    this.removeLater(payload.ticketId)
   }
-  private async stopWorker(assignmentId: string): Promise<void> {
+  private async stopWorker(payload: EffectPayloads['hc-stop']): Promise<void> {
+    const { assignmentId } = payload
     const { store } = this.host
     const binding = store.get(BINDING(assignmentId))
     // A launch under way checks the Assignment again when it binds, and queues the stop again then.
-    if (!binding || binding.state === 'ended' || (binding.state === 'launching' && this.launching.has(assignmentId))) { this.stopping.delete(assignmentId); return }
+    if (!binding || binding.state === 'ended' || (binding.state === 'launching' && this.launching.has(assignmentId))) {
+      this.stopping.delete(assignmentId); this.graceful.delete(assignmentId); return
+    }
     const core = await this.coreId()
     let terminal = binding.core === core ? await this.hc.get(binding.address ?? binding.name) : undefined
     let verdict: HcVerdict
     if (!terminal) verdict = 'lost'
     else if (!this.ours(terminal, assignmentId)) { verdict = 'superseded'; terminal = undefined }
-    else if (terminal.state === 'live') { terminal = await this.hc.kill(terminal.address); verdict = 'stopped' }
+    else if (terminal.state === 'live') {
+      this.holdForTurn(binding.name, terminal, payload)
+      terminal = await this.hc.kill(terminal.address); verdict = 'stopped'
+    }
     else {
       const reading = verdictOf(terminal, binding, { core, masterId: this.host.masterId, assignmentId, stopping: true })
       verdict = reading === 'running' || reading === 'launching' ? 'stopped' : reading
@@ -884,6 +915,21 @@ export class HcExecutor implements ExecutorPort {
     })
     if (ended) this.ended(assignmentId, ended)
     else this.stopping.delete(assignmentId)
+  }
+  /**
+   * Holds a graced stop (`graceOf`) while the worker's turn goes on: hc's status says `working`, or says nothing and the
+   * turn count has not passed the one at the report. `idle`, `done`, any other word (a dialog included), a cleared status
+   * on a later turn, or the grace's end lets the stop go on; so does a program that never reported a status, which has no
+   * turn to wait for. The slot stays held meanwhile, and the worker's next hc event looks again at once.
+   * @throws Later while the stop waits.
+   */
+  private holdForTurn(name: string, terminal: HcTerminal, payload: EffectPayloads['hc-stop']): void {
+    const { grace, assignmentId } = payload
+    const word = terminal.status?.state
+    const inTurn = word === 'working' || (word === undefined && terminal.turn <= (grace?.turn ?? 0))
+    if (!grace || !terminal.reported || !inTurn || this.now() >= Date.parse(grace.until)) { this.graceful.delete(assignmentId); return }
+    this.graceful.set(assignmentId, payload)
+    throw new Later(`worker ${name} reported; it is stopped once its turn ends, at the latest at ${grace.until}`)
   }
   /** Whether an ended worker's terminal stays in hc: its recipe keeps it, or `removeEnded` is off. */
   private keeps(binding: HcBinding): boolean {

@@ -37,9 +37,9 @@ export interface ExecutorTunables {
   /** Infrastructure failures (spawn, lost, cut, never-ran) a Ticket may have in a row before it is recorded failed. */
   infraAttempts: number
   /**
-   * How long a worker whose own report ended its Ticket keeps running before the floor stops it, in seconds, so its
-   * harness can finish writing that turn (Claude's transcript otherwise ends before the report's own tool call); a
-   * person's closure stops it at once.
+   * How long, at most, the stop of a worker whose own report ended its Ticket waits for that turn to end (its 7501 status
+   * leaves `working`), in seconds, so its harness finishes writing the turn (Claude's transcript otherwise ends before the
+   * report's own tool call); 0 stops it at once, and a person's closure always does.
    */
   stopGraceSeconds: number
 }

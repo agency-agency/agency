@@ -111,6 +111,9 @@ How the F0 pins were reconciled (plan P2 F0 against the cordis-node24 spike, che
   disposing it cancels the run, so `workflow.abort` disposes the run's fiber, and disposing the Source or the floor parks
   every run, which resumes from its journal at the next start. The interpreter (`packages/workflow`) is unchanged: cid and
   resume identity stay its own.
+- A worker whose own report (`ready`, `dropped`) ended its Ticket is stopped once that turn ends (its 7501 status leaves
+  `working`), at the latest after `executor.stopGraceSeconds` (default 5; 0 stops at once); its slot stays held. A
+  person's closure, a retry, a cut and a superseded worker stop at once (F25, G1).
 
 ## Vocabulary
 

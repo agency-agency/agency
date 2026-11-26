@@ -63,10 +63,7 @@ describe('hc executor: launch to report', () => {
     const ended = await f.report(ticket.id, 'ready', 'Changelog tidied.')
     expect(ended.ended?.outcome).toBe('completed')
     await f.settle()
-    // The worker whose report ended its Ticket finishes its turn first: stopGraceSeconds (5 s) before the stop.
-    expect(f.binding(ticket.id)!.state).toBe('running')
-    expect(f.hc.peek(binding.address!).state).toBe('live')
-    await f.advance(6_000, 2_000)
+    // The worker that reported between turns (done) is stopped at once; one still working waits (report-grace.spec.ts).
     const after = f.binding(ticket.id)!
     expect(after.state).toBe('ended')
     expect(after.ended?.verdict).toBe('stopped')
