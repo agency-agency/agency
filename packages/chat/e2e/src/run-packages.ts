@@ -17,7 +17,7 @@ import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
 import type { ContentBlock, JournalEvent } from '@factory-floor/chat-model/journal-contract'
 import { entriesToTurns } from '@factory-floor/chat-model/project'
 import type { LaunchPlan, TranscriptRef } from '@factory-floor/chat-model/reader'
-import { CLAUDE_APP, createClaudeReader } from '@factory-floor/chat-reader-claude'
+import { CLAUDE_APP, claudeScreenDialog, createClaudeReader } from '@factory-floor/chat-reader-claude'
 import { SendQueue, prepareText } from '@factory-floor/chat-send'
 import { connectHc } from '@factory-floor/hc-client'
 import { StatusModel, markSeen, toWorkerCard, type StatusChange } from '@factory-floor/chat-status'
@@ -150,6 +150,8 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     harnessOf: () => 'claude',
     terminalOf: (w) => model.find(w)?.address ?? w,
     wordOf: (w) => { const s = model.find(w); return s ? (s.status?.state ?? (s.reported ? undefined : null)) : undefined },
+    // FXB: every send reads the screen first, as the service's does for a Claude worker
+    dialogOf: () => claudeScreenDialog,
     log: (message) => hcLog.push(`send: ${message}`),
   })
   const lastState = new Map<string, SendState>()
@@ -409,6 +411,33 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       check(sendCalls.map((c) => String(c.params['if'] ?? 'none')).join(',') === 'idle,none,none,idle',
         'if:idle when the word was idle; none when it was done (wordOf)', sendCalls.map((c) => c.params['if'] ?? null))
       check(['e2e-say', 'e2e-allow', 'e2e-deny', 'e2e-term'].every((id) => sends.receipt(id)?.state === 'delivered'), 'all four delivered')
+    })
+
+    await step('race (FXB): a steer while the dialog is drawn but hc still says working is refused blocked, nothing typed', async () => {
+      const turnEnds = follower!.of('turn/end').length
+      sends.enqueue(WORKER, { text: 'slowrun echo race', clientId: 'e2e-race', mode: 'auto' })
+      const t0 = Date.now()
+      let drawn = false
+      while (!drawn && Date.now() - t0 < 15_000) {
+        const r = await hc.call<{ text?: unknown }>('terminal.read', { terminal: address, lines: 0, caller: CALLER }).catch(() => undefined)
+        drawn = typeof r?.text === 'string' && claudeScreenDialog(r.text)
+        if (!drawn) await sleep(20)
+      }
+      check(drawn, 'fake-claude drew its dialog on the screen')
+      const shownAtDialog = shown()
+      check(shownAtDialog === 'working', 'hc still shows working while the dialog stands (the 7501 lag)', { shown: shownAtDialog })
+      const before = sendCalls.length
+      sends.enqueue(WORKER, { text: 'say typed into the dialog', clientId: 'e2e-race-steer', mode: 'steer' })
+      const receipt = await sends.settled('e2e-race-steer')
+      timings['raceSteerRefusedMs'] = Date.now() - t0
+      check(receipt?.state === 'refused' && receipt.reason === 'blocked', 'the steer is refused blocked', receipt)
+      check(!statesOf('e2e-race-steer').includes('accepted'), 'the steer never read accepted', statesOf('e2e-race-steer'))
+      check(sendCalls.length === before, 'no terminal.send for the steer', sendCalls.slice(before).map((c) => c.text))
+      const card = await heldCard('race')
+      check(approvals.answer(WORKER, card.id, 'deny'), 'the dialog is answered through the card (deny)')
+      await until(() => follower!.of('turn/end').length > turnEnds, 'turn/end after the race deny', 20_000)
+      await until(() => toolResults().at(-1)?.text.startsWith('denied:'), 'the denied tool result')
+      check(!toolResults().some((r) => r.text === 'ran: echo race'), 'the command was not run', toolResults().slice(-2))
     })
 
     await step('close: kill gives closed; nothing was installed outside the hub folder', async () => {

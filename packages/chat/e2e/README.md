@@ -18,7 +18,7 @@ NODE=$(nix shell nixpkgs#nodejs_24 nixpkgs#pnpm -c which node)
 #   optional: --report <path>   writes a copy of report.json outside the sandbox root (the root is removed unless --keep)
 ```
 
-The run lasts about 12 s and ends with `run-packages: all passed: 13/13 steps` and `hc-sandbox: exit=0 leaks=0`.
+The run lasts about 12 s and ends with `run-packages: all passed: 14/14 steps` and `hc-sandbox: exit=0 leaks=0`.
 
 Exit codes:
 - 0: every step passed.

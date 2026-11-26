@@ -180,7 +180,13 @@ export function claudeScreenDialog(screen: string): boolean {
   const tail = all.slice(Math.max(0, end - DIALOG_ROWS), end)
   const box = inputBoxBottom(tail)
   const rows = (box === -1 ? tail : tail.slice(box + 1)).map(unframed)
-  const ask = rows.findIndex((row) => DIALOG_ASK.test(row))
-  if (ask !== -1 && (DIALOG_YN.test(rows[ask]!) || rows.slice(ask + 1).some((row) => DIALOG_CHOICE.test(row)))) return true
-  return rows.some((row) => DIALOG_HINT.test(row)) && rows.some((row) => DIALOG_CURSOR.test(row))
+  // a dialog stands at the bottom: an answer, a tool output or a bare prompt drawn under it means it was answered (the
+  // e2e run: fake-claude leaves its answered `(y/n)` line on the screen, above the tool output and `> `)
+  const answeredAfter = (i: number) => rows.slice(i + 1).some((row) =>
+    ANSWER.test(row) || TOOL_OUTPUT.test(row) || (PROMPT.test(row) && !DIALOG_CURSOR.test(row)))
+  const ask = rows.findLastIndex((row) => DIALOG_ASK.test(row))
+  if (ask !== -1 && !answeredAfter(ask)
+    && (DIALOG_YN.test(rows[ask]!) || rows.slice(ask + 1).some((row) => DIALOG_CHOICE.test(row)))) return true
+  const cursor = rows.findLastIndex((row) => DIALOG_CURSOR.test(row))
+  return cursor !== -1 && !answeredAfter(cursor) && rows.some((row) => DIALOG_HINT.test(row))
 }

@@ -135,6 +135,13 @@ What was run on 26 Nov 2026, the night of the first build:
   tokens, and a call made once the budget is spent is refused. It is checked between calls only: a node in flight, a
   worker that never reports, a `parallel()` fan-out admitted before the first charge, Task subagents and every harness
   but Claude are not bounded or not counted (`docs/concepts.md` §7 item 6).
+- **Typed into a dialog.** A send or steer typed in the instant Claude draws a permission dialog can still land in the
+  dialog, and its Enter answers the default (Yes), so a typed message can approve a command (waves/S6.md, defect B).
+  hc checks `blocked` against the OSC 7501 word, which lags the drawing. The chat's send queue now waits 700 ms after
+  `working` begins, reads the screen once and refuses `blocked` while it shows a dialog (FXB). That narrows the race;
+  it does not close it. A dialog drawn between that read and hc's typing is still answered, a dialog wording the
+  detector does not know is not seen, a failed read lets the send go, and only a Bash permission dialog was checked
+  against a real Claude screen (receipts/FXB/real-dialog-053758.txt). Only hc reading the screen at typing time would close it.
 - **Status model.** chat-status's `StatusModel` and hc-client's `coreModel` still each model a core's terminals. The
   dedupe is on branch `wp/K2`, not landed.
 

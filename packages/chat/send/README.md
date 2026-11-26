@@ -47,6 +47,27 @@ terminal.send { terminal, text, caller: 'floor:chat', wait: false, if?: 'idle' }
 - `prepareText` adds the closing space after a trailing `@mention`, and after a trailing `\` for claude
   and pi. Both rules come from Ovis `composer.ts`. The shown `text` and the evidence key have no space.
 
+## The screen guard (FXB, defect B)
+
+Claude draws a permission dialog before hc's OSC 7501 word says `blocked`, so hc's atomic `blocked` check at typing
+time can miss it, and a steer's Enter then answers the dialog's default (Yes) (waves/S6.md, run 1). With the optional
+`dialogOf(worker)` (the service passes the worker's reader's `screenDialog`, which only Claude's reader has):
+
+- no typing within `settleMs` (`SETTLE_MS`, 700 ms) of the status turning `working`; the hold restarts if the status
+  turns `working` again during it (at most five rounds);
+- then one `terminal.read { terminal, lines: 0, caller }` (2 s), and `refused` with reason `blocked`, nothing typed,
+  when the screen shows a dialog, or when the status moved to `blocked` (`finished` for `closed`) meanwhile. That is
+  the receipt hc's own `blocked` refusal gives, so the page keeps the text and the item never reads `accepted`; what was
+  queued behind it is held `after-refused`;
+- the item is `sending` and in flight while it is looked at: nothing behind it goes first and `cancel` cannot take it.
+
+Known gaps: it narrows the race, it does not close it. A dialog drawn between the read and hc's typing is still
+answered. A read that fails or runs over lets the send go (hc's own check still holds). `claudeScreenDialog` knows the
+`Do you want …?` question over numbered choices, a picker's `❯ 1.` cursor with its `Enter to select`/`Esc to cancel`
+hint, and fake-claude's `(y/n)` line; its shapes were not measured against a real Claude 2.1.33x dialog screen, and a
+wording it does not know is not seen. Every guarded send costs one screen read, and a steer right after `working`
+waits up to 700 ms. Specs: `test/screen-guard.spec.ts` (fake screens; the real detector).
+
 ## Wiring it (for C7)
 
 ```ts

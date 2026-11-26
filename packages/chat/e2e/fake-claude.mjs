@@ -17,7 +17,9 @@
 //   (N3) draws an answer of <n> numbered lines on the screen one line per FAKE_CLAUDE_STREAM_MS (default 500), its
 //   last line <word> (default END), and writes the text block to the transcript only when it is whole, as Claude Code
 //   2.1.331 does (L1). FAKE_CLAUDE_STREAM_PLANT (N3b): text put at the end of line 3 of that answer (a fake token,
-//   for the live preview's redaction proof). Anything else gets a one-line help answer.
+//   for the live preview's redaction proof). `slowrun <cmd>` (FXB) is `run`, but OSC 7501 says `blocked` only
+//   FAKE_CLAUDE_BLOCKED_LAG_MS (default 1500) after the dialog is drawn, as Claude's word lags its dialog (waves/S6.md,
+//   defect B); the report is dropped if the dialog was answered first. Anything else gets a one-line help answer.
 // - `run`: runs the matching PermissionRequest hooks of the --settings files (exec form `{command, args}` with no
 //   shell, or shell form `{command}`) with a hook event on stdin, and draws its own dialog at the same time; the first
 //   answer wins. The hook gets up to 60 s (or its `timeout`). Its allow writes tool_use and tool_result
@@ -40,6 +42,7 @@ const MODEL = 'claude-fake-1'
 const STEP_MS = Number(process.env.FAKE_CLAUDE_STEP_MS ?? 300)
 const STREAM_MS = Number(process.env.FAKE_CLAUDE_STREAM_MS ?? 500)
 const STREAM_PLANT = process.env.FAKE_CLAUDE_STREAM_PLANT ?? ''
+const BLOCKED_LAG_MS = Number(process.env.FAKE_CLAUDE_BLOCKED_LAG_MS ?? 1500)
 const PERMISSION_WAIT_MS = 60_000
 const TOLD_WAIT_MS = 10_000
 const ESC = '\u001b'
@@ -250,7 +253,7 @@ function answerText(text) {
 }
 
 /** Asks to run `command` with the Bash tool: the hooks and the screen's dialog race; the first answer wins. */
-function ask(command, description) {
+function ask(command, description, lagMs = 0) {
   return new Promise((resolve) => {
     let settled = false
     const answer = (decision) => {
@@ -262,7 +265,8 @@ function ask(command, description) {
     }
     dialog = { answer, typed: '' }
     screen(`\nBash command\n  ${command}\n  ${description}\nDo you want to proceed? (y/n) `)
-    report('blocked', { kind: 'permission', msg: `Bash command: ${command}` })
+    if (lagMs > 0) setTimeout(() => { if (!settled) report('blocked', { kind: 'permission', msg: `Bash command: ${command}` }) }, lagMs)
+    else report('blocked', { kind: 'permission', msg: `Bash command: ${command}` })
     const event = {
       ...baseEvent('PermissionRequest'), tool_name: 'Bash', tool_input: { command, description },
       permission_suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: command }], behavior: 'allow', destination: 'localSettings' }],
@@ -311,7 +315,7 @@ async function prompt(text) {
   report('working', { title: text.split('\n')[0].slice(0, 60) })
   await tell('UserPromptSubmit', { prompt: text })
   const say = /^say\s+([\s\S]+)$/.exec(text.trim())
-  const run = /^run\s+([\s\S]+)$/.exec(text.trim())
+  const run = /^(slow)?run\s+([\s\S]+)$/.exec(text.trim())
   const stream = /^stream\s+(\d{1,4})(?:\s+(\S+))?$/.exec(text.trim())
   if (!(await step())) return endTurn('interrupted')
   if (stream) {
@@ -339,14 +343,14 @@ async function prompt(text) {
     turn.last = help
     return endTurn('completed')
   }
-  const command = run[1].trim()
+  const command = run[2].trim()
   const description = `Run ${command}`
   const id = `msg_fake_${++count}`
   const toolUseId = `toolu_fake_${count}`
   assistant(id, { type: 'text', text: `I will run ${command}.` })
   const asked = assistant(id, { type: 'tool_use', id: toolUseId, name: 'Bash', input: { command, description } }, 'tool_use')
   turn.forTool = true
-  const decision = await ask(command, description)
+  const decision = await ask(command, description, run[1] ? BLOCKED_LAG_MS : 0)
   if (!turn) return
   if (decision.behavior === 'allow') {
     report('working', { title: description })
