@@ -138,7 +138,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   const hcLog: string[] = []
   const timings: Record<string, number> = {}
   const verbs: Record<string, number> = {}
-  const revs: { rev: number; id: string | null }[] = []
+  const revs: { rev: number; id: string | null; verb: string; at: number }[] = []
   const statusPath: { at: number; status: string; kind?: string; turn: number; seen: number | null }[] = []
   const pendingPath = new Map<string, SendState[]>()
   const approvalEvents: { at: number; cards: ApprovalCard[] }[] = []
@@ -181,7 +181,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     events.push({ at: run.ms(), ev })
     if (ev.type === 'conversation') {
       verbs[ev.change.verb] = (verbs[ev.change.verb] ?? 0) + 1
-      revs.push({ rev: ev.rev, id: m.id })
+      revs.push({ rev: ev.rev, id: m.id, verb: ev.change.verb, at: run.ms() })
     }
     if (ev.type === 'worker') {
       const w = ev.worker
@@ -343,7 +343,13 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       check(view!.stale === false, 'the reducer never saw a rev gap (not stale)')
       const mine = revs.filter((x) => x.rev > snapRev)
       check(mine.length > 0 && mine.every((x, i) => x.rev === snapRev + i + 1 && x.id === String(x.rev)), 'conversation events: rev = previous + 1 from the snapshot\'s, SSE id = rev', mine.map((x) => x.rev))
-      check((verbs['append'] ?? 0) + (verbs['patch-last'] ?? 0) > 0, 'the turns came as appends (or patches of the last turn)', verbs)
+      // The first read of a new transcript is one replace (the service's 'open'). Whether 'say hello' and 'hello' land
+      // in that replace or in appends after it depends on when the follower first reads the file (measured 26 Nov
+      // 02:13 under load 6: one replace held both). So here only the order is pinned; the approval step below, on a
+      // transcript already open, requires appends.
+      const firstIncremental = mine.findIndex((x) => x.verb !== 'replace')
+      check(firstIncremental === -1 || mine.slice(firstIncremental).every((x) => x.verb === 'append' || x.verb === 'patch-last'),
+        'a replace only while the transcript opens, then appends or patches of the last turn', mine.map((x) => x.verb))
       check(JSON.stringify(pendingPath.get('page-say')) === JSON.stringify(['sending', 'accepted', 'delivered']), 'pending: sending, accepted, delivered', pendingPath.get('page-say'))
       const path = statusPath.filter((s) => s.at >= t0).map((s) => s.status)
       check(path.includes('working') && path.lastIndexOf('done') > path.indexOf('working'), 'worker events: working, then done', path)
@@ -371,6 +377,9 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       const again = await post(`approvals/${encodeURIComponent(held.id)}`, { decision: 'allow' })
       check(again.status === 404, 'a second answer to the same card is 404 (answered once)', { status: again.status, body: again.json })
       check(delivered('page-allow'), 'the prompt was delivered', pendingPath.get('page-allow'))
+      const changes = revs.filter((x) => x.at >= t0).map((x) => x.verb)
+      check(changes.length > 0 && changes.every((v) => v === 'append' || v === 'patch-last'),
+        'on the open transcript the new turns came as appends (or patches of the last turn), never a replace', changes)
     })
 
     await step('seen: POST seen; terminal.get shows herdr.seen equal to the turn', async () => {
