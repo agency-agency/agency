@@ -1,7 +1,8 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/core-model.test.ts
-// Changed: vitest; no host option (the floor's model is Linux-local).
+// Changed: vitest; no host option (the floor's model is Linux-local). K2: cases for what the model keeps of each terminal
+// (seq, the label filter, a reseed, the held second rest report, the sticky app), which chat-status's StatusModel reads.
 import { describe, expect, it } from 'vitest'
-import { coreModel } from '../src/core-model.ts'
+import { coreModel, terminalAgent, terminalShown } from '../src/core-model.ts'
 
 /** A model as a consumer makes one: each terminal's first turn is the one it had when first seen. */
 function model() {
@@ -54,5 +55,78 @@ describe('coreModel', () => {
     expect(core.seed([{ address: 't1', turn: 0 }, { address: 't2', turn: 0 }])).toEqual([])
     expect(core.event({ type: 'finished', terminal: 't1', data: { reason: 'killed', signal: 1 } })).toEqual([{ type: 'closed', terminal: 't1' }])
     expect(core.event({ type: 'finished', terminal: 't2', data: { reason: 'exited', exit_code: 3 } })).toEqual([{ type: 'exited', terminal: 't2' }, { type: 'closed', terminal: 't2' }])
+  })
+})
+
+describe('coreModel: the terminals it keeps (K2)', () => {
+  const shown = (core: ReturnType<typeof coreModel>, address: string) => {
+    const terminal = core.terminal(address)
+    return terminal && terminalShown(terminal)
+  }
+
+  it('keeps each terminal\'s facts; a title and a lost program change them, a finished one is no longer live', () => {
+    const core = coreModel()
+    core.seed([{ address: 't1', name: 'w1', cwd: '/w', argv: ['claude'], pid: 7, turn: 2, labels: { a: 'b', n: 1 }, status: { ...idle, progress: 5, title: 'x' }, reported: true, foreground: { pid: 9, name: 'claude' } }], 3)
+    expect(core.terminal('t1')).toMatchObject({ address: 't1', name: 'w1', cwd: '/w', argv: ['claude'], pid: 7, turn: 2, firstTurn: 2, labels: { a: 'b' }, status: { ...idle, progress: 5, title: 'x' }, app: 'claude-code', reported: true, foreground: { pid: 9, name: 'claude', argv: ['claude'], cwd: '' }, live: true, held: false })
+    expect(core.seq).toBe(3)
+    expect(core.event({ type: 'title', terminal: 't1', data: { title: 'hi' } })).toEqual([])
+    expect(core.terminal('t1')?.title).toBe('hi')
+    expect(core.event({ type: 'lost', terminal: 't1', data: { reason: 'holder_lost' } })).toEqual([{ type: 'updated', terminal: 't1' }])
+    expect(core.terminal('t1')).toMatchObject({ pid: null, foreground: null, reason: 'holder_lost', live: true })
+    const before = core.terminal('t1')
+    core.event({ type: 'finished', terminal: 't1', data: { reason: 'exited', exit_code: 2 } })
+    expect(core.terminal('t1')).toMatchObject({ live: false, reason: 'exited', exitCode: 2 })
+    // a new object on every change: what a caller held stays as it was
+    expect(before?.live).toBe(true)
+  })
+
+  it('an event at or below the last seq is stale; a seed takes its seq as it is', () => {
+    const core = coreModel()
+    core.seed([{ address: 't1', turn: 0 }], 10)
+    expect(core.event({ type: 'status', terminal: 't1', data: { status: working } }, 10)).toEqual([])
+    expect(core.event({ type: 'status', terminal: 't1', data: { status: working } }, 11)).toEqual([{ type: 'status', terminal: 't1', status: working, shown: 'working', agent: 'claude' }])
+    expect(core.seq).toBe(11)
+    core.seed([{ address: 't1', turn: 0 }], 0)
+    expect(core.seq).toBe(0)
+    expect(core.event({ type: 'turn', terminal: 't1', data: { turn: 1 } }, 1)).toEqual([])
+    expect(core.terminal('t1')?.turn).toBe(1)
+  })
+
+  it('a seed replaces everything: a terminal it no longer lists is closed', () => {
+    const core = coreModel()
+    core.seed([{ address: 't1', turn: 0 }, { address: 't2', turn: 0 }])
+    expect(core.seed([{ address: 't2', turn: 0 }, { address: 't3', turn: 0 }])).toEqual([{ type: 'closed', terminal: 't1' }])
+    expect(core.terminals().map((terminal) => terminal.address)).toEqual(['t2', 't3'])
+  })
+
+  it('a label filter: a terminal that stops matching is closed, one that starts matching arrives with its record', () => {
+    const core = coreModel({ labels: { 'floor.id': '1' } })
+    core.seed([{ address: 't1', turn: 0, labels: { 'floor.id': '1' } }, { address: 't9', turn: 0, labels: {} }])
+    expect(core.terminals().map((terminal) => terminal.address)).toEqual(['t1'])
+    expect(core.event({ type: 'labels', terminal: 't1', data: { labels: { 'floor.id': '2' } } })).toEqual([{ type: 'closed', terminal: 't1' }])
+    expect(core.event({ type: 'labels', terminal: 't5', data: { labels: { 'floor.id': '1' }, record: { address: 't5', turn: 0, labels: { 'floor.id': '1' } } } })).toEqual([{ type: 'created', terminal: 't5' }])
+    expect(core.terminals().map((terminal) => terminal.address)).toEqual(['t5'])
+  })
+
+  it('a second rest report before the turn event waits for it too', () => {
+    const core = coreModel()
+    core.seed([{ address: 't1', status: working, turn: 3, labels: { 'herdr.seen': '3' } }])
+    expect(core.event({ type: 'status', terminal: 't1', data: { status: idle } })).toEqual([])
+    expect(core.event({ type: 'status', terminal: 't1', data: { status: { ...idle, state: 'done' } } })).toEqual([])
+    expect(shown(core, 't1')).toBe('working')
+    expect(core.event({ type: 'turn', terminal: 't1', data: { turn: 4 } })).toEqual([{ type: 'status', terminal: 't1', status: { ...idle, state: 'done' }, shown: 'done', agent: 'claude' }])
+  })
+
+  it('the last 7501 app names the agent until hc clears the status; a restarted program replaces the record', () => {
+    const core = coreModel()
+    core.seed([{ address: 't1', argv: ['sh'], status: idle, turn: 0 }])
+    core.event({ type: 'status', terminal: 't1', data: { status: { state: 'working' } } })
+    expect(terminalAgent(core.terminal('t1')!)).toBe('claude')
+    core.event({ type: 'status', terminal: 't1', data: { status: null } })
+    expect(terminalAgent(core.terminal('t1')!)).toBeNull()
+    expect(core.event({ type: 'restarted', terminal: 't1', data: { address: 't1', argv: ['codex'], status: { state: 'working', app: 'codex' }, turn: 0 } })).toEqual([
+      { type: 'updated', terminal: 't1' },
+      { type: 'status', terminal: 't1', status: { state: 'working', app: 'codex' }, shown: 'working', agent: 'codex' },
+    ])
   })
 })

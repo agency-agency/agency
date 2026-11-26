@@ -1,128 +1,41 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/snapshot.ts
 // Port (C4): one worker's state (WorkerState) instead of a Herdr v1 pane, plus toWorkerCard and markSeen. X1: the
 // pure status helpers of snapshot.ts (onOtherMachine, isRecord, agyPlanReview, agentStatusOf, foregroundOf) are
-// @factory-floor/hc-client's, the one home of the Ovis rips (orchestrator resolution 14); this file keeps the card
-// mapping over them.
+// @factory-floor/hc-client's, the one home of the Ovis rips (orchestrator resolution 14). K2: so is the state itself:
+// a WorkerState is hc-client's CoreTerminal, read from records by its terminalOf and shown by its terminalShown and
+// terminalAgent. This file keeps the card mapping over them.
 //
 // One worker's state as hc's records and events tell it, and what the page shows of it.
 import type { WorkerCard } from '@factory-floor/chat-model/api'
-import type { HcForeground, HcStatus } from '@factory-floor/chat-model/hc-port'
 import type { HarnessId } from '@factory-floor/chat-model/reader'
-import { agentStatusOf, agyPlanReview, foregroundOf as hcForegroundOf, isRecord, onOtherMachine, paneAgent } from '@factory-floor/hc-client'
-import { SEEN_LABEL, seenTurnOf, shownStatusOfWord } from './words.ts'
+import { agyPlanReview, type CoreTerminal, terminalAgent, terminalShown } from '@factory-floor/hc-client'
+import { knownStatus, SEEN_LABEL, seenTurnOf } from './words.ts'
+
+/**
+ * hc-client's record readers under chat's names: `stateOf(record, firstTurn?)` is one terminal record as a WorkerState
+ * (null when it is not this core's own), `foregroundOf` the process in front with all four fields, `statusOf` and
+ * `labelsOf` a 7501 record and a label set as hc sends them.
+ */
+export { coreForegroundOf as foregroundOf, labelsOf, statusOf, terminalOf as stateOf } from '@factory-floor/hc-client'
 
 type ShownStatus = WorkerCard['status']
 
-/** What the status model keeps of one terminal: only what the card and the status rules read. */
-export interface WorkerState {
-  /** hc's address (`t7`) */
-  address: string
-  name: string | null
-  /** the launch folder; `foreground.cwd` is where it is now */
-  cwd: string
-  argv: string[]
-  pid: number | null
-  /** the terminal's own title (OSC 0/2) */
-  title: string | null
-  labels: Record<string, string>
-  /** the root OSC 7501 record; null when the program never said, or after it exited */
-  status: HcStatus | null
-  /**
-   * The last 7501 `app` the program named. Each report replaces the whole record, and a report may leave `app` out, so
-   * it is kept until hc clears the status (the program exited, or the shell came back to the front).
-   */
-  app: string | null
-  reported: boolean
-  turn: number
-  /** the turn the terminal had when this process first saw it (the done rule without a `herdr.seen` label) */
-  firstTurn: number
-  foreground: HcForeground | null
-  /** false once hc says `finished` */
-  live: boolean
-  /** why it ended (exited, killed, server_stop, ...), or why its program was lost */
-  reason: string | null
-  exitCode: number | null
-  /**
-   * A working → idle/done report waiting for the `turn` event that follows it: a turn decides done, not the status
-   * before it (Ovis core-model rule; hc sends the status first, then the turn).
-   */
-  held: boolean
-}
-
-/** A 7501 record as hc sends it in a terminal record or a `status` event; null when it is none. */
-export function statusOf(value: unknown): HcStatus | null {
-  if (!isRecord(value) || typeof value['state'] !== 'string') return null
-  const out: HcStatus = { state: value['state'] }
-  for (const key of ['kind', 'msg', 'app', 'title'] as const) {
-    const v = value[key]
-    if (typeof v === 'string') out[key] = v
-  }
-  if (typeof value['progress'] === 'number') out.progress = value['progress']
-  return out
-}
-
-/** hc's record of the process in front of a terminal (hc-client's foregroundOf), in chat's shape: argv defaults to its
- * name alone, cwd to ''. null for none or another shape. */
-export function foregroundOf(value: unknown): HcForeground | null {
-  const front = hcForegroundOf(value)
-  return front && { pid: front.pid, name: front.name, argv: front.argv ?? [front.name], cwd: front.cwd ?? '' }
-}
-
-/** A terminal's labels as hc sends them, string values only. */
-export function labelsOf(labels: unknown): Record<string, string> {
-  if (!isRecord(labels)) return {}
-  return Object.fromEntries(Object.entries(labels).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
-}
-
-/**
- * One terminal record (`terminal.list`, a snapshot, a `created` or `restarted` event) as a WorkerState; null when it is
- * not a record of this core's own. `firstTurn` is the turn this process first saw it at, when it saw it before.
- */
-export function stateOf(record: unknown, firstTurn?: number): WorkerState | null {
-  if (!isRecord(record) || typeof record['address'] !== 'string' || onOtherMachine(record['address'])) return null
-  const turn = typeof record['turn'] === 'number' ? record['turn'] : 0
-  const argv = record['argv']
-  return {
-    address: record['address'],
-    name: typeof record['name'] === 'string' && record['name'] !== '' ? record['name'] : null,
-    cwd: typeof record['cwd'] === 'string' ? record['cwd'] : '',
-    argv: Array.isArray(argv) && argv.every((word) => typeof word === 'string') ? argv : [],
-    pid: typeof record['pid'] === 'number' ? record['pid'] : null,
-    title: typeof record['title'] === 'string' && record['title'] !== '' ? record['title'] : null,
-    labels: labelsOf(record['labels']),
-    status: statusOf(record['status']),
-    app: statusOf(record['status'])?.app ?? null,
-    reported: record['reported'] === true,
-    turn,
-    // a remembered first turn past this record's turn is another terminal's (a core that started afresh)
-    firstTurn: firstTurn !== undefined && firstTurn <= turn ? firstTurn : turn,
-    foreground: foregroundOf(record['foreground']),
-    live: record['state'] !== 'finished',
-    reason: typeof record['reason'] === 'string' ? record['reason'] : null,
-    exitCode: typeof record['exit_code'] === 'number' ? record['exit_code'] : null,
-    held: false,
-  }
-}
+/** What the status model keeps of one terminal: hc-client's core model's facts of it (CoreTerminal). */
+export type WorkerState = CoreTerminal
 
 /**
  * What a worker shows. Status comes only from OSC 7501: a program that never reported is unknown, whatever its title or
- * foreground say. A finished terminal is closed. A working → idle/done report shows working until its turn event.
+ * foreground say. A finished terminal is closed. A working → idle/done report shows working until its turn event. The
+ * rule is hc-client's (terminalShown); chat shows the words it knows (words.ts), every other one as unknown.
  */
 export function shownStatusOf(state: WorkerState): ShownStatus {
   if (!state.live) return 'closed'
-  if (state.held) return 'working'
-  return shownStatusOfWord(agentStatusOf(state.status), state.turn, state.labels, state.firstTurn)
+  return knownStatus(terminalShown(state))
 }
 
-/** The harness a worker runs, read from hc's facts (hc-client's paneAgent; the sticky `app` first). */
+/** The harness a worker runs, read from hc's facts (hc-client's terminalAgent; the sticky `app` first). */
 export function harnessOf(state: WorkerState): HarnessId | null {
-  const front = state.foreground
-  return paneAgent({
-    reported: state.status?.app ?? state.app,
-    foreground: front?.argv.length ? front.argv : front?.name ? [front.name] : null,
-    foregroundPid: front?.pid ?? null,
-    launcher: state.argv.length ? { argv: state.argv, pid: state.pid } : null,
-  })
+  return terminalAgent(state)
 }
 
 const BLOCKED_KINDS = new Set(['permission', 'question', 'auth'])
