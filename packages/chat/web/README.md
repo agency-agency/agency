@@ -66,6 +66,10 @@ on a larger rev marks itself stale and refetches the snapshot. It also refetches
 - Only assistant prose goes through Words, and only through the formatted path (`createDomRenderer` in the page,
   `createHtmlRenderer` in Node) with `WORDS_OPTIONS`: never core `renderToHtml`, never `allowedHtml`. Tool input and
   output, thinking, prompts, notices and approval bodies are `textContent`.
+- A settled turn that ended on commentary (a stopped partial answer, or one cut at the output limit) shows that
+  text as its answer, not folded as "1 step" (`settledParts` in `rows.ts`, M1); a live turn keeps it in the open work
+  block. A notice names its source only when its text does not already say it: the stop mark reads `Stopped`
+  (`noticeLine`).
 - The CSP's `style-src 'self'` blocks Words' inline `style` attributes: table alignment is lost, and math and code
   highlighting are off for that reason (20 Nov row 2.19).
 - **Steer, queue and cancel (C14, `src/client/controls.ts`).** Send reads Queue while the worker works (mode auto
