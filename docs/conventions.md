@@ -152,6 +152,17 @@ Restated from deepseek-ai/deepseek-harness@4b399c3 `AGENTS.md` (section Conventi
 - Apply bounds to the complete result. Publish state only at its commit point. Give shared state an owner; use no
   module-level singleton.
 
+The agency core (`packages/agency`, see its `README.md`) adds these Context services:
+- `commands`: the command table (`@agency/commands`);
+- `commandsSocket`: that table served on the core socket (`@agency/commands-socket`);
+- `agencies`: the agencies on this machine, read-only (`@agency/agencies/service`);
+- `storage`: the storage hub (`@agency/storage`), and `storageDomain`, typed tables over it
+  (`@agency/storage-domain`);
+- `cmdlineArgs`, `appExit`, `appReady`: the launch services of a one-shot mode (`@agency/cmdline`, optional,
+  read with `ctx.get`).
+
+Their names are taken: a floor plugin injects them and does not provide its own under the same name.
+
 ## Lineage
 
 - A lifted or ported file starts, in its first five lines, with
