@@ -1,6 +1,7 @@
 // N3: the live preview. LiveTail alone over a scripted host, then ChatService over FakeHc: a followed, working Claude
 // worker's screen is read with terminal.read (lines 0), its answer goes to the page as `live` events, and the preview
 // is cleared when the transcript lands the same text; nothing is read while idle or unfollowed.
+// N3b: only a worker labelled floor.chat.live=1 is read at all, and the text the page gets is redacted and capped.
 import { describe, expect, it } from 'vitest'
 
 import type { ChatEvent, LivePreview } from '@factory-floor/chat-model/api'
@@ -8,6 +9,7 @@ import type { HarnessReader } from '@factory-floor/chat-model/reader'
 import { createClaudeReader } from '@factory-floor/chat-reader-claude'
 
 import { LiveTail, screenTextLanded, type LiveTailHost } from '../src/live.ts'
+import { REDACTED } from '../src/live-redact.ts'
 import { ChatService } from '../src/service.ts'
 import { FakeHc, assistantLine, claudeHome, cleanup, sleep, term, turnEndLine, userLine, waitFor } from './helpers.ts'
 
@@ -98,9 +100,42 @@ describe('LiveTail', () => {
   })
 })
 
+describe('LiveTail redaction (N3b)', () => {
+  const token = ['sk', 'ant', 'api03', 'Zq9'.repeat(20)].join('-')
+
+  it('hands out only the redacted text, and still clears when the transcript lands the raw one', async () => {
+    const t = host()
+    t.show(`1. the key is ${token} today\n2. next`)
+    const tail = new LiveTail(t.h, { pollMs: 10 })
+    tail.working()
+    await waitFor(() => t.emitted.length === 1, 2_000, 'the preview')
+    expect(t.emitted[0]?.text).toBe(`1. the key is ${REDACTED} today\n2. next`)
+    expect(tail.shown?.text).not.toContain('Zq9Zq9')
+    expect(tail.counts.redactions).toBe(1)
+    t.land(`1. the key is ${token} today\n2. next`)
+    tail.transcriptChanged()
+    expect(t.emitted.at(-1)).toBeNull()
+    tail.stop()
+  })
+
+  it('caps the handed-out text at maxChars, keeping the end', async () => {
+    const t = host()
+    t.show(Array.from({ length: 50 }, (_, i) => `line ${i + 1}`).join('\n'))
+    const tail = new LiveTail(t.h, { pollMs: 10, maxChars: 40 })
+    tail.working()
+    await waitFor(() => t.emitted.length === 1, 2_000, 'the preview')
+    const text = t.emitted[0]!.text
+    expect(text.length).toBeLessThanOrEqual(42)
+    expect(text.endsWith('line 50')).toBe(true)
+    expect(text.startsWith('…\n')).toBe(true)
+    tail.stop()
+  })
+})
+
 describe('ChatService live preview over hc', () => {
   const FAST = { pollMs: 15, watch: false, lingerMs: 60, relocateMs: 40 }
   const RULE = '─'.repeat(80)
+  const LIVE = { 'floor.chat.live': '1' }
   const screen = (answer: string[]) => ['❯ write the list', '', `⏺ ${answer[0]}`, ...answer.slice(1).map((l) => `  ${l}`),
     '✽ Flambéing… (esc to interrupt)', RULE, '❯ ', RULE, '  ⏵⏵ auto mode on'].join('\n')
 
@@ -118,7 +153,7 @@ describe('ChatService live preview over hc', () => {
   it('reads the screen only while a page follows a working worker, previews the answer, and clears it when the turn lands', async () => {
     const { hc, home, service, draw } = setup()
     home.write(userLine('write the list'))
-    hc.snapshot([term({ labels: home.labels() })])
+    hc.snapshot([term({ labels: { ...home.labels(), ...LIVE } })])
     const events: ChatEvent[] = []
     const off = service.follow('w1', (e) => events.push(e))
     cleanup(off)
@@ -159,7 +194,7 @@ describe('ChatService live preview over hc', () => {
   it('stops reading when the last page leaves', async () => {
     const { hc, home, service, draw } = setup()
     home.write(userLine('write the list'))
-    hc.snapshot([term({ labels: home.labels() })])
+    hc.snapshot([term({ labels: { ...home.labels(), ...LIVE } })])
     const off = service.follow('w1', () => {})
     draw(screen(['streaming']))
     hc.status('t1', 'working')
@@ -168,5 +203,63 @@ describe('ChatService live preview over hc', () => {
     const reads = hc.of('terminal.read').length
     await sleep(80)
     expect(hc.of('terminal.read').length).toBeLessThanOrEqual(reads + 1)
+  })
+  it('N3b: without the floor.chat.live opt-in a followed working worker is never read (zero terminal.read calls)', async () => {
+    const { hc, home, service, draw } = setup()
+    home.write(userLine('write the list'))
+    hc.snapshot([term({ labels: home.labels() })])
+    const events: ChatEvent[] = []
+    cleanup(service.follow('w1', (e) => events.push(e)))
+    await service.snapshot('w1')
+    draw(screen(['1. one', '2. two']))
+    hc.status('t1', 'working')
+    await sleep(150)
+    expect(hc.of('terminal.read')).toHaveLength(0)
+    expect(events.filter((e) => e.type === 'live')).toHaveLength(0)
+    expect((await service.snapshot('w1')).live).toBeNull()
+    // a label other than the opt-in, and an opt-in value that is not a yes, change nothing
+    hc.emit('labels', 't1', { labels: { ...home.labels(), 'floor.chat.live': '0', other: 'x' } })
+    await sleep(100)
+    expect(hc.of('terminal.read')).toHaveLength(0)
+  })
+
+  it('N3b: the opt-in is read live: labelling a working worker starts the reads, removing the label clears the preview and stops them', async () => {
+    const { hc, home, service, draw } = setup()
+    home.write(userLine('write the list'))
+    hc.snapshot([term({ labels: home.labels() })])
+    const events: ChatEvent[] = []
+    cleanup(service.follow('w1', (e) => events.push(e)))
+    await service.snapshot('w1')
+    draw(screen(['1. one']))
+    hc.status('t1', 'working')
+    await sleep(60)
+    expect(hc.of('terminal.read')).toHaveLength(0)
+
+    hc.emit('labels', 't1', { labels: { ...home.labels(), ...LIVE } })
+    await waitFor(() => events.some((e) => e.type === 'live' && e.live?.text === '1. one'), 2_000, 'the preview after the opt-in')
+
+    hc.emit('labels', 't1', { labels: home.labels() })
+    await waitFor(() => events.at(-1)?.type === 'live' && (events.at(-1) as { live: unknown }).live === null, 2_000, 'the clear')
+    const reads = hc.of('terminal.read').length
+    await sleep(100)
+    expect(hc.of('terminal.read').length).toBeLessThanOrEqual(reads + 1)
+    expect((await service.snapshot('w1')).live).toBeNull()
+  })
+
+  it('N3b: a token drawn on the screen reaches the page and the snapshot masked', async () => {
+    const { hc, home, service, draw } = setup()
+    const token = 'gh' + 'p_' + 'Ab3De5Gh7Jk9'.repeat(3)
+    home.write(userLine('write the list'))
+    hc.snapshot([term({ labels: { ...home.labels(), ...LIVE } })])
+    const events: ChatEvent[] = []
+    cleanup(service.follow('w1', (e) => events.push(e)))
+    await service.snapshot('w1')
+    draw(screen(['1. one', `2. export GITHUB_TOKEN=${token}`]))
+    hc.status('t1', 'working')
+    await waitFor(() => events.some((e) => e.type === 'live' && e.live !== null), 2_000, 'the preview')
+    const shown = events.flatMap((e) => (e.type === 'live' && e.live ? [e.live.text] : []))
+    expect(shown.join('\n')).not.toContain('Ab3De5')
+    expect(shown.at(-1)).toBe(`1. one\n2. export GITHUB_TOKEN=${REDACTED}`)
+    expect((await service.snapshot('w1')).live?.text).toBe(`1. one\n2. export GITHUB_TOKEN=${REDACTED}`)
   })
 })

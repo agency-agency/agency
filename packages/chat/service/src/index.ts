@@ -4,8 +4,9 @@
 export * from './service.ts'
 export * from './follower.ts'
 export * from './live.ts'
+export * from './live-redact.ts'
 // the labels a bound worker carries and the shared read bit, chat-model's (orchestrator resolution 16)
-export { CHAT_LABELS } from '@factory-floor/chat-model/labels'
+export { CHAT_LABELS, liveOptedIn } from '@factory-floor/chat-model/labels'
 export { SEEN_LABEL } from '@factory-floor/chat-model/api'
 export * from './readers.ts'
 export * from './hc-like.ts'

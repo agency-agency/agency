@@ -16,7 +16,8 @@
 // - Prompt grammar: `say <text>` answers <text>; `run <cmd>` asks to run <cmd> with the Bash tool; `stream <n> [<word>]`
 //   (N3) draws an answer of <n> numbered lines on the screen one line per FAKE_CLAUDE_STREAM_MS (default 500), its
 //   last line <word> (default END), and writes the text block to the transcript only when it is whole, as Claude Code
-//   2.1.331 does (L1). Anything else gets a one-line help answer.
+//   2.1.331 does (L1). FAKE_CLAUDE_STREAM_PLANT (N3b): text put at the end of line 3 of that answer (a fake token,
+//   for the live preview's redaction proof). Anything else gets a one-line help answer.
 // - `run`: runs the matching PermissionRequest hooks of the --settings files (exec form `{command, args}` with no
 //   shell, or shell form `{command}`) with a hook event on stdin, and draws its own dialog at the same time; the first
 //   answer wins. The hook gets up to 60 s (or its `timeout`). Its allow writes tool_use and tool_result
@@ -38,6 +39,7 @@ const APP = 'claude-code'
 const MODEL = 'claude-fake-1'
 const STEP_MS = Number(process.env.FAKE_CLAUDE_STEP_MS ?? 300)
 const STREAM_MS = Number(process.env.FAKE_CLAUDE_STREAM_MS ?? 500)
+const STREAM_PLANT = process.env.FAKE_CLAUDE_STREAM_PLANT ?? ''
 const PERMISSION_WAIT_MS = 60_000
 const TOLD_WAIT_MS = 10_000
 const ESC = '\u001b'
@@ -315,6 +317,7 @@ async function prompt(text) {
   if (stream) {
     // the screen gets each line as it is "generated"; the transcript gets the whole block once, at its end
     const lines = Array.from({ length: Number(stream[1]) }, (_, i) => `${i + 1}. fake line ${i + 1} of the streamed answer`)
+    if (STREAM_PLANT && lines.length >= 3) lines[2] += ` ${STREAM_PLANT}`
     lines.push(stream[2] ?? 'END')
     for (const [i, line] of lines.entries()) {
       screen(i === 0 ? `\n● ${line}\n` : `  ${line}\n`)

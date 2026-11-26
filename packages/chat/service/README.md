@@ -169,11 +169,34 @@ node --experimental-transform-types packages/chat/service/bin/chat-dev.mjs --soc
   parameter property.
 - The server binds 127.0.0.1 only and refuses port 3082. It builds the client when `dist/client` has no manifest.
 
+## The live preview (N3, opt-in since N3b; `src/live.ts`, `src/live-redact.ts`)
+
+While a page follows a **working** Claude worker that **opted in**, `LiveTail` reads its visible screen through hc
+(`terminal.read`, `lines: 0`) every `livePollMs` (the chat plugin's key, 1,000 ms; 0 turns it off everywhere) and hands
+the page the answer drawn there as a `live` event (and `snapshot.live`). It goes when the transcript lands the turn.
+
+- **The opt-in is the worker label `floor.chat.live`** (1, on, true or yes). Set it with
+  `hc label <terminal> floor.chat.live=1`; `floor.chat.live=` takes it back, and the page clears its preview at once.
+  The label is read live from the hc subscription, so no restart is needed. Without it no `LiveTail` exists and the
+  screen is never read. Chat never writes this label.
+- **Every preview text is redacted, then capped**, before it leaves the service: `redactLive` masks known secret shapes
+  with `[redacted]` and keeps the last 2,000 characters (`maxChars`), cut at a line start. It catches **known shapes
+  only**: `sk-ant-…`, `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`, `github_pat_…`, `AKIA`/`ASIA` key ids, Slack `xox?-…`,
+  `Bearer <value>`, values of `…key=`, `…secret=`, `…token=`, `…password=` (and `name: "value"`), PEM private key
+  blocks (also half drawn, or with only their END line on screen), and runs of 32+ token characters that mix upper
+  case, lower case and digits. A token the screen hard-wrapped is followed onto the next line. A secret of any other
+  shape (a short password in prose, a token whose prefix scrolled off and whose rest is short) is shown.
+- **The transcript turns are not redacted.** The turn that replaces the preview a few seconds later shows the text as
+  Claude wrote it. The filter makes the preview no less private than that turn; it does not make the page private.
+- The raw screen text stays inside `LiveTail` (the change test and the landed match). It is never stored or logged;
+  the `live:` log line holds counts only, with the number of spans redacted.
+
 ## Labels
 
 `bind` writes chat-model's `CHAT_LABELS` (`floor.chat.harness`, `floor.chat.session`, `floor.chat.config`), the
 namespace every reader's `locate` reads first (orchestrator resolution 16). The read bit is the shared `herdr.seen`.
 Sends carry `caller: 'floor:chat'` (`CHAT_CALLER`). This package re-exports `CHAT_LABELS` and `SEEN_LABEL`.
+`CHAT_LABELS.live` (`floor.chat.live`) is the live preview's opt-in: chat reads it (`liveOptedIn`) and never writes it.
 
 ## Specs
 
@@ -185,4 +208,6 @@ Sends carry `caller: 'floor:chat'` (`CHAT_CALLER`). This package re-exports `CHA
 | `test/hc-like.spec.ts` (2) | `hcLikeOf` over a stand-in `HcConnection`: calls with their timeout, errors keep kind and uncertain; subscribe params, snapshot, newer events with seq, lost and a fresh snapshot after a gap, stop closes the stream |
 | `test/adopt.spec.ts` (12) | `adopt()`: the foreground first; the job walk under a wrapper, nearest first; an agent known by its program alone; only the labelled harness; a throwing locate; `maxProcesses`; `labelsToWrite`. The service: adoption on page open with one label write; eager adoption with no page; adoption after the first record; one deferred try after the gap; a floor-launched worker's labels left alone; a new agent adopted afresh. `followWorkers`: the whole list, each change, seen written here or elsewhere, lost and snapshot as whole lists, gone |
 | `test/adopt.rt.spec.ts` (1, runtime) | `./check-runtime packages/chat/service/test/adopt.rt.spec.ts`: a private core, one fake-claude launched the floor's way and one by hand under `sh -c`; the page sends to the hand-started worker, which is adopted (pid below `sh`), labelled and shown; the index puts its unseen finish first; POST seen writes `herdr.seen` = turn and the index hears it back |
+| `test/live.spec.ts` (12) | `LiveTail` over a scripted host (reads while working, changes only, the landed clear, the hold, failures, redacted text out and raw text for the landed match, the cap); the service over FakeHc: no `terminal.read` without the `floor.chat.live` opt-in, the opt-in added and taken back live, a token on the screen masked in the event and the snapshot |
+| `test/live-redact.spec.ts` (21) | `redactLive`: each token shape, PEM (whole, half drawn, END only), bearer, the assignment forms, long mixed runs; what it leaves alone (prose, hashes, paths, code); hostile cases (a hard wrap, escape sequences, zero-width and full-width prefixes, half-drawn tokens, back-to-back secrets, a 400 KB run); the cap after redaction |
 | `test/dev.spec.ts` (3) | chat-dev `--file` served and followed over HTTP, 3082 and bad arguments refused, `--socket` refused outside the sandbox |

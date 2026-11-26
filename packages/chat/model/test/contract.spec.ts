@@ -3,7 +3,7 @@
 // survives a JSON round trip. Synthetic text only.
 import { describe, expect, it } from 'vitest'
 import {
-  CHAT_CALLER, CHAT_LABELS, CHAT_MESSAGE_MAX, JOURNAL_FORMAT, JournalWindow, LineDecoder, MAX_TURNS, PAGE_OPTIONS, PAGE_PROMPTS,
+  CHAT_CALLER, CHAT_LABELS, CHAT_MESSAGE_MAX, liveOptedIn, JOURNAL_FORMAT, JournalWindow, LineDecoder, MAX_TURNS, PAGE_OPTIONS, PAGE_PROMPTS,
   SEEN_LABEL, TOOL_OUTPUT_CHARS, TRANSCRIPT_WINDOW_BYTES, emptyStats, paginate, textKey,
 } from '../src/index.ts'
 import type {
@@ -268,6 +268,15 @@ describe('ChatApi', () => {
         MAX_TURNS: 100, SEEN_LABEL: 'herdr.seen', CHAT_CALLER: 'floor:chat',
       })
     // orchestrator resolution 16: chat's labels sit in the floor's namespace; the read bit stays Herdr's
-    expect(CHAT_LABELS).toEqual({ harness: 'floor.chat.harness', session: 'floor.chat.session', config: 'floor.chat.config' })
+    // N3b: floor.chat.live is the live preview's per-worker opt-in, which chat reads and never writes
+    expect(CHAT_LABELS).toEqual({ harness: 'floor.chat.harness', session: 'floor.chat.session', config: 'floor.chat.config', live: 'floor.chat.live' })
+  })
+
+  it('N3b: liveOptedIn reads floor.chat.live: 1, on, true or yes is in; absent or anything else is off', () => {
+    for (const v of ['1', 'on', 'true', 'yes', ' ON ']) expect(liveOptedIn({ 'floor.chat.live': v }), v).toBe(true)
+    for (const v of ['', '0', 'off', 'false', 'no', '2']) expect(liveOptedIn({ 'floor.chat.live': v }), v).toBe(false)
+    expect(liveOptedIn({})).toBe(false)
+    expect(liveOptedIn(undefined)).toBe(false)
+    expect(liveOptedIn({ 'floor.chat.liveX': '1', 'floor.chat.harness': 'claude' })).toBe(false)
   })
 })

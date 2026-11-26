@@ -24,6 +24,11 @@
 #                      stops it with Claude's stop mark) with a private CLAUDE_CONFIG_DIR; implies --only interrupt unless
 #                      --only live is given (then the fake draws `stream 30 LIVEEND`, a line every 400 ms, and writes the
 #                      (E2E_FAKE_STREAM_LINES sets the 30; 60 is taller than hc's 40-row screen)
+#                      N3b: the preview is opt-in per worker (the floor.chat.live label). --only live labels the bound
+#                      worker floor.chat.live=1 with hc label; E2E_LIVE=off leaves it unlabelled, and the page must then
+#                      show no preview while the answer streams and the floor log must hold no screen read. With --fake,
+#                      E2E_PLANT=1 has the fake draw a fake Anthropic-shaped token on line 3 (built here, at run time);
+#                      the preview must show [redacted] there and never the token.
 #                      block to its transcript only at the end), and the page types the first prompt itself (the fake
 #                      takes no brief).
 #
@@ -340,7 +345,15 @@ if [ "$fake" = 1 ]; then
   argv_json="[\"$(readlink -f "$(command -v node)")\", \"$repo/packages/chat/e2e/fake-claude.mjs\", \"--session-id\", \"{sessionId}\"]"
   fake_step=20000
   if [ "$only" = live ]; then fake_step=1000; fi
-  env_json="{ \"CLAUDE_CONFIG_DIR\": \"$account\", \"FAKE_CLAUDE_STEP_MS\": \"$fake_step\", \"FAKE_CLAUDE_STREAM_MS\": \"400\" }"
+  plant_json=''
+  if [ "${E2E_PLANT:-0}" = 1 ]; then
+    # N3b: a fake token of the Anthropic shape, put together here so no such literal sits in the repository
+    # (short enough that line 3 fits the 120-column screen unwrapped: the fake draws raw text, not Claude's wrap)
+    plant_token="sk-""ant-api03-N3bFakeNotRealN3bFakeNotReal$(date +%s)XyZ"
+    export E2E_PLANT_TAIL=${plant_token: -20}
+    plant_json=", \"FAKE_CLAUDE_STREAM_PLANT\": \"ANTHROPIC_API_KEY=$plant_token\""
+  fi
+  env_json="{ \"CLAUDE_CONFIG_DIR\": \"$account\", \"FAKE_CLAUDE_STEP_MS\": \"$fake_step\", \"FAKE_CLAUDE_STREAM_MS\": \"400\"$plant_json }"
 else
   argv_json="[\"$claude\", \"{brief}\", \"--model\", \"haiku\", \"--permission-mode\", \"default\",
                \"--mcp-config\", \"{mcpConfig}\", \"--strict-mcp-config\",
@@ -435,6 +448,14 @@ worker=$(jq -r .binding.name "$root/show.json")
 address=$(jq -r .binding.address "$root/show.json")
 note "\$ agency ticket show $ticket --json   -> binding $(jq -c '.binding | {state, name, address, recipe, core}' "$root/show.json")"
 note "\$ hc get $address   -> $(hc get "$address" | jq -c '{name, state, identity, labels}')"
+live_optin=${E2E_LIVE:-on}
+if [ "$only" = live ] && [ "$live_optin" = on ]; then
+  # N3b: the per-worker opt-in to the live preview
+  hc label "$address" floor.chat.live=1 >/dev/null || fail "hc label $address floor.chat.live=1 failed"
+  note "\$ hc label $address floor.chat.live=1   -> labels $(hc get "$address" | jq -c '.labels | with_entries(select(.key | startswith("floor.chat.live")))')"
+elif [ "$only" = live ]; then
+  note "(E2E_LIVE=off: $address has no floor.chat.live label; the page must show no preview)"
+fi
 listed() { [ "$(http "/chat/api/workers")" != "000 -" ] && jq -e --arg w "$worker" 'any(.[]; .worker == $w)' "$root/body" >/dev/null; }
 until_true "$worker on /chat/api/workers" 30 listed
 note "ok: $worker is on /chat/api/workers: $(jq -c --arg w "$worker" '.[] | select(.worker == $w) | {status, harness, bound, source}' "$root/body")"
@@ -446,6 +467,7 @@ note "\$ node --experimental-transform-types $driver --base http://127.0.0.1:$we
 set +e
 only_args=()
 if [ -n "$only" ]; then only_args=(--only "$only"); fi
+if [ "$only" = live ] && [ "${E2E_LIVE:-on}" = off ]; then only_args+=(--live-expect off); fi
 if [ "$fake" = 1 ] && [ "$only" = live ]; then only_args+=(--first "stream ${E2E_FAKE_STREAM_LINES:-30} LIVEEND")
 elif [ "$fake" = 1 ]; then only_args+=(--first "say I2 fake interrupt"); fi
 node --experimental-transform-types --no-warnings "$driver" --base "http://127.0.0.1:$web_port" --worker "$worker" --out "$out" \
@@ -494,6 +516,19 @@ if [ "$only" = live ]; then
   else snap_ok=0; note "FAIL: the snapshot still carries a live preview: $(jq -c .live "$root/body" | cut -c1-200)"; fi
   note "the chat service's screen-read counts (floor log, 'live:' lines):"
   note "$(grep -F 'live:' "$floor_log" | sed 's/^/  /' | tail -20)"
+  if [ "${E2E_LIVE:-on}" = off ]; then
+    # N3b: no opt-in, no LiveTail: the service never read the screen, so it never logged a 'live:' count
+    if grep -qF 'live:' "$floor_log"; then snap_ok=0; note "FAIL: the floor log holds 'live:' lines without the opt-in"
+    else note "ok: the floor log holds no 'live:' line: no screen read without the opt-in"; fi
+  else
+    grep -qF 'live:' "$floor_log" && note "ok: the floor log holds the 'live:' read counts" || { snap_ok=0; note "FAIL: no 'live:' line in the floor log with the opt-in"; }
+  fi
+  if [ -n "${E2E_PLANT_TAIL:-}" ]; then
+    # the preview's events never reach the floor log; the snapshot's live is null (above); the landed turn holds the
+    # token verbatim (the transcript is not redacted), so the receipt scrubs it after the run
+    if grep -qF "$E2E_PLANT_TAIL" "$floor_log"; then snap_ok=0; note "FAIL: the floor log holds the planted token"
+    else note "ok: the floor log does not hold the planted token"; fi
+  fi
 fi
 # The page's Stopped comes from the reader's stop mark: the projection holds a lone user-role notice from it (L1).
 if [ "$only" != live ]; then

@@ -112,6 +112,11 @@ What was run on 26 Nov 2026, the night of the first build:
 - **Brain.** No real Claude brain has decided a candidate yet; only the testkit fake brain has. Without a brain, a
   person decides each candidate with `agency eval decide`.
 - **Unbuilt verbs.** `agency discover` and `agency handover` call methods that no handler answers yet (exit 3).
+- **Live preview (opt-in).** A Claude worker labelled `floor.chat.live=1` (`hc label <t> floor.chat.live=1`) shows its
+  answer on `/chat/<worker>` while it streams, read from the terminal screen once a second. Unlabelled workers are never
+  read. The preview is masked by a filter that catches **known secret shapes only** (`sk-ant-`, `ghp_`/`github_pat_`,
+  AWS key ids, Slack `xox?-`, bearer values, `…key=`/`…token=`/`…password=` values, PEM private keys, long generated-
+  looking runs) and capped at 2,000 characters. Any other secret passes, and the landed turn is shown unmasked.
 - **Live floor.** The scheduled and intent Sources are off in the live profile. The unit is linked but not enabled.
 - **Readers.** Of the chat readers, only Claude's has run against a real harness under hc.
 

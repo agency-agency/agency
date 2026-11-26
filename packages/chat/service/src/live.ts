@@ -7,7 +7,14 @@
 //
 // Cost: one hc call per `pollMs` per working worker with a page open; nothing while idle or unfollowed. The text is a
 // preview only: never typed, never stored, never turned into a turn.
+//
+// N3b: the service starts a LiveTail only for a worker that opted in (the `floor.chat.live` label, service.ts), and
+// every text it hands out (the event and `shown`, which snapshot.live carries) has been through redactLive
+// (./live-redact.ts: known secret shapes masked, then capped). The raw screen text stays inside this class, for the
+// change test and the landed match only.
 import type { LivePreview } from '@factory-floor/chat-model/api'
+
+import { LIVE_PREVIEW_MAX, redactLive } from './live-redact.ts'
 
 export interface LiveOptions {
   /** Read the screen this often while the worker works and a page follows it (1000 ms). 0 turns the preview off. */
@@ -16,6 +23,8 @@ export interface LiveOptions {
   holdMs?: number
   /** One screen read's timeout (2000 ms). */
   readTimeoutMs?: number
+  /** The preview's length cap after redaction, in characters (LIVE_PREVIEW_MAX, 2000). */
+  maxChars?: number
 }
 
 export interface LiveTailHost {
@@ -50,20 +59,35 @@ export function screenTextLanded(shown: string, landed: string | null | undefine
   return bare(landed).includes(s.slice(-200))
 }
 
+/**
+ * The screen's width as its longest line (Claude's input box rules span it), for the redaction's wrap test: the
+ * reader strips a 2-column indent, so an answer line of `width - 2` was hard-wrapped.
+ */
+function screenWidth(screen: string): number {
+  let width = 0
+  for (const line of screen.split('\n')) width = Math.max(width, [...line].length)
+  return width
+}
+
 export class LiveTail {
   readonly #host: LiveTailHost
   readonly #pollMs: number
   readonly #holdMs: number
   readonly #readTimeoutMs: number
+  readonly #maxChars: number
   #timer: ReturnType<typeof setTimeout> | undefined
   #hold: ReturnType<typeof setTimeout> | undefined
+  /** What the page shows: redacted and capped. */
   #shown: LivePreview | null = null
+  /** The reader's answer as the screen had it, never handed out: for the change test and the landed match. */
+  #raw: string | null = null
   #polling = false
   #reading = false
   #stopped = false
   #reads = 0
   #failures = 0
   #changes = 0
+  #redactions = 0
   #since = 0
 
   constructor(host: LiveTailHost, opts: LiveOptions = {}) {
@@ -71,13 +95,14 @@ export class LiveTail {
     this.#pollMs = opts.pollMs ?? LIVE_POLL_MS
     this.#holdMs = opts.holdMs ?? LIVE_HOLD_MS
     this.#readTimeoutMs = opts.readTimeoutMs ?? LIVE_READ_TIMEOUT_MS
+    this.#maxChars = opts.maxChars ?? LIVE_PREVIEW_MAX
   }
 
   get shown(): LivePreview | null { return this.#shown }
   get polling(): boolean { return this.#polling }
-  /** For tests and the receipt: screen reads made, failed, and preview changes handed out. */
-  get counts(): { reads: number; failures: number; changes: number } {
-    return { reads: this.#reads, failures: this.#failures, changes: this.#changes }
+  /** For tests and the receipt: screen reads made, failed, preview changes handed out, spans redacted in them. */
+  get counts(): { reads: number; failures: number; changes: number; redactions: number } {
+    return { reads: this.#reads, failures: this.#failures, changes: this.#changes, redactions: this.#redactions }
   }
 
   /** The worker works and a page follows it: read the screen now and every pollMs. */
@@ -105,7 +130,7 @@ export class LiveTail {
 
   /** The transcript changed: a preview it now holds is cleared at once. */
   transcriptChanged(): void {
-    if (this.#shown !== null && screenTextLanded(this.#shown.text, this.#host.landed())) this.#set(null)
+    if (this.#raw !== null && screenTextLanded(this.#raw, this.#host.landed())) this.#set(null)
   }
 
   /** No page follows the worker any more, or it is gone: stop, and forget the preview without an event. */
@@ -114,6 +139,7 @@ export class LiveTail {
     if (this.#hold !== undefined) clearTimeout(this.#hold)
     this.#hold = undefined
     this.#shown = null
+    this.#raw = null
     this.#stopped = true
   }
 
@@ -122,7 +148,7 @@ export class LiveTail {
     if (this.#timer !== undefined) clearTimeout(this.#timer)
     this.#timer = undefined
     const seconds = Math.max(0, (this.#host.now() - this.#since) / 1000)
-    this.#host.log(`live: ${this.#reads} screen reads (${this.#failures} failed) in ${seconds.toFixed(1)} s of polling, ${this.#changes} preview changes so far`)
+    this.#host.log(`live: ${this.#reads} screen reads (${this.#failures} failed) in ${seconds.toFixed(1)} s of polling, ${this.#changes} preview changes so far, ${this.#redactions} spans redacted`)
   }
 
   async #tick(): Promise<void> {
@@ -132,9 +158,9 @@ export class LiveTail {
       this.#reads += 1
       const screen = await this.#host.read(this.#readTimeoutMs)
       if (!this.#polling) return
-      const text = this.#host.answer(screen, this.#shown !== null)
+      const text = this.#host.answer(screen, this.#raw !== null)
       if (text === null || screenTextLanded(text, this.#host.landed())) this.#set(null)
-      else if (this.#shown?.text !== text) this.#set({ text, at: this.#host.now() })
+      else if (this.#raw !== text) this.#set(text, screenWidth(screen) - 2)
     } catch (error) {
       this.#failures += 1
       if (this.#failures === 1 || this.#failures % 30 === 0) {
@@ -149,10 +175,19 @@ export class LiveTail {
     }
   }
 
-  #set(live: LivePreview | null): void {
-    if (live === null && this.#shown === null) return
-    this.#shown = live
+  /** Takes the reader's raw text (or null), and hands the page its redacted, capped form when that changed. */
+  #set(raw: string | null, wrapCols?: number): void {
+    if (raw === null && this.#raw === null) return
+    this.#raw = raw
+    if (raw === null) {
+      this.#shown = null
+    } else {
+      const { text, redactions } = redactLive(raw, { maxChars: this.#maxChars, ...(wrapCols !== undefined && wrapCols > 0 ? { wrapCols } : {}) })
+      if (this.#shown?.text === text) return
+      this.#redactions += redactions
+      this.#shown = { text, at: this.#host.now() }
+    }
     this.#changes += 1
-    this.#host.emit(live)
+    this.#host.emit(this.#shown)
   }
 }

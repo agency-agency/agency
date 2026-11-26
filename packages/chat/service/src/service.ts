@@ -27,7 +27,7 @@ import { basename } from 'node:path'
 
 import type { Alert, ChatApi, ChatEvent, ChatSnapshot, SendReceipt, TurnChange, WorkerCard, WorkersEvent } from '@factory-floor/chat-model/api'
 import { CHAT_CALLER } from '@factory-floor/chat-model/api'
-import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
+import { CHAT_LABELS, liveOptedIn } from '@factory-floor/chat-model/labels'
 import type { HcEventLike, HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
 import type { JournalEvent } from '@factory-floor/chat-model/journal-contract'
 import { HistoryChangedError } from '@factory-floor/chat-model/paging'
@@ -503,6 +503,11 @@ export class ChatService implements ChatApi {
         if (event.type === 'restarted') void this.#rebind(key, 'the terminal restarted')
       }
     }
+    // N3b: a labels change may add or take back the floor.chat.live opt-in, though the card shows no change
+    if (event.type === 'labels' && typeof event.terminal === 'string') {
+      const state = this.#model.get(event.terminal)
+      if (state) this.#liveCheck(keyOf(state))
+    }
     // a new process in front may be a new agent, though the card shows no change (C13)
     if (event.type === 'foreground' && typeof event.terminal === 'string') {
       const state = this.#model.get(event.terminal)
@@ -803,11 +808,19 @@ export class ChatService implements ChatApi {
 
   // ---- the live preview (N3) -----------------------------------------------------------------------------------------
 
-  /** Starts the screen reads of a followed, working worker whose reader can read its screen; settles them otherwise. */
+  /**
+   * Starts the screen reads of a followed, working worker that opted in (N3b: the floor.chat.live label) and whose
+   * reader can read its screen; settles them otherwise. Without the opt-in no LiveTail exists, so no terminal.read.
+   */
   #liveCheck(key: string): void {
     const entry = this.#entries.get(key)
     if (!entry || entry.file || !this.#hc || this.#closed || (this.#live.pollMs ?? LIVE_POLL_MS) <= 0) return
     if (entry.listeners.size === 0) return this.#liveStop(entry)
+    if (!liveOptedIn(this.#model.find(key)?.labels)) {
+      // the opt-in was taken back while a preview showed: the page clears it now
+      if (entry.live?.shown) this.#emit(key, { type: 'live', live: null })
+      return this.#liveStop(entry)
+    }
     const harness = this.#harnessOf(key)
     const reader = entry.binding?.reader ?? (harness !== undefined ? this.#readerOf(harness) : undefined)
     if (!reader?.screenAnswer) return

@@ -27,6 +27,9 @@
 // is only watched, never typed into after --first. It checks that the live preview (#chat > .live-preview) shows text
 // while the worker works and before any assistant turn holds the word, that the text grows, that it is read-only, and
 // that it is gone once the transcript's turn landed; every 150 ms sample is kept in report.live.samples.
+// N3b: --live-expect off (the worker has no floor.chat.live opt-in): the preview must never show while the answer
+// streams, and the turn still lands. E2E_PLANT_TAIL (env, so it is never echoed): a piece of a fake token the worker
+// draws; no sample of the preview may hold it, and one must hold [redacted].
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -51,8 +54,10 @@ const only = arg('only', '')
 const first = arg('first', '')
 // --word WORD (with --only live): the last line of the streamed answer; an assistant turn holding it means the turn landed.
 const endWord = arg('word', 'LIVEEND')
-if (!base || !worker || !out || !file || !Number.isInteger(sleepSeconds) || !['', 'interrupt', 'live'].includes(only)) {
-  console.error('usage: chat-buttons.mjs --base URL --worker NAME --out DIR --file NAME [--sleep N] [--only interrupt|live] [--first TEXT] [--word WORD]')
+const liveExpect = arg('live-expect', 'on')
+const plantTail = process.env.E2E_PLANT_TAIL ?? ''
+if (!base || !worker || !out || !file || !Number.isInteger(sleepSeconds) || !['', 'interrupt', 'live'].includes(only) || !['on', 'off'].includes(liveExpect)) {
+  console.error('usage: chat-buttons.mjs --base URL --worker NAME --out DIR --file NAME [--sleep N] [--only interrupt|live] [--first TEXT] [--word WORD] [--live-expect on|off]')
   process.exit(2)
 }
 if (/:3082(\/|$)/.test(base)) {
@@ -269,8 +274,11 @@ async function liveRunning() {
   const landed = (x) => x.turns.some((t) => t.cls.includes('assistant') && new RegExp(`\\b${endWord}\\b`).test(t.tail))
   const samples = []
   report.live = { endWord, samples }
+  report.live.plant = plantTail ? { planted: true, seenInPreview: 0, redactedSamples: 0 } : { planted: false }
   const sample = (x) => {
     const text = x.live?.text ?? ''
+    if (plantTail && text.includes(plantTail)) report.live.plant.seenInPreview += 1
+    if (plantTail && text.includes('[redacted]')) report.live.plant.redactedSamples += 1
     samples.push({ at: ms(), status: x.status, shown: x.live ? !x.live.hidden : null, length: text.length,
       last: text.split('\n').at(-1)?.slice(0, 80) ?? '', landed: landed(x) })
   }
@@ -279,8 +287,12 @@ async function liveRunning() {
   check(working(v), `the preview shows while the worker works (status ${v.status})`, v.status)
   check(!landed(v), `no assistant turn holds ${endWord} yet: the transcript has not got the answer`, v.turns.at(-1))
   check(v.live.editable === 0, 'the preview is read-only: no input, button or contenteditable in it', v.live.editable)
-  report.live.firstText = v.live.text.slice(0, 300)
+  report.live.firstText = plantTail ? '(not kept: a token is planted)' : v.live.text.slice(0, 300)
   await shot('live-streaming')
+  if (plantTail) {
+    v = await until((x) => { sample(x); return landed(x) || (x.live && !x.live.hidden && x.live.text.includes('[redacted]')) }, 'the preview showing [redacted]', 60_000, 150)
+    if (!landed(v)) await shot('live-redacted')
+  }
   const firstLength = v.live.text.length
   v = await until((x) => { sample(x); return landed(x) || (x.live && !x.live.hidden && x.live.text.length > firstLength + 20) }, 'the preview growing', 60_000, 150)
   if (!landed(v)) {
@@ -306,12 +318,39 @@ async function liveRunning() {
   const shownSamples = samples.filter((x) => x.shown)
   report.live.shownSamples = shownSamples.length
   report.live.distinctTexts = new Set(shownSamples.map((x) => `${x.length}:${x.last}`)).size
+  if (plantTail) {
+    check(report.live.plant.seenInPreview === 0, `the planted token never showed in the preview (${report.live.plant.seenInPreview} samples held it)`)
+    check(report.live.plant.redactedSamples > 0, `the preview showed [redacted] where the token was drawn (${report.live.plant.redactedSamples} samples)`)
+  }
   v = await until(settled, 'the worker settled after the answer', 60_000)
   report.live.settledStatus = v.status
   await sleep(1_500)
   v = await view()
   check(!v.live || v.live.hidden, 'the preview stays gone once the worker settled', v.live)
   await shot('settled')
+}
+
+/** N3b: no opt-in, so no preview: sampled every 150 ms from the first working state until the turn landed. */
+async function liveAbsent() {
+  const landed = (x) => x.turns.some((t) => t.cls.includes('assistant') && new RegExp(`\\b${endWord}\\b`).test(t.tail))
+  const samples = []
+  report.live = { endWord, expect: 'off', samples }
+  const sample = (x) => {
+    samples.push({ at: ms(), status: x.status, shown: x.live ? !x.live.hidden && x.live.text.length > 0 : null, landed: landed(x) })
+  }
+  const start = ms()
+  // a few seconds into the stream, while the worker works and the transcript has none of the answer
+  let v = await until((x) => { sample(x); return landed(x) || ms() - start > 5_000 }, 'five seconds of the streaming answer', 60_000, 150)
+  check(working(v) && !landed(v), `five seconds in, the worker works (status ${v.status}) and no turn holds ${endWord}`, v.status)
+  await shot('live-off-streaming')
+  v = await until((x) => { sample(x); return landed(x) }, `an assistant turn holding ${endWord} (the turn landed)`, 180_000, 150)
+  await shot('live-off-landed')
+  const shown = samples.filter((x) => x.shown)
+  report.live.shownSamples = shown.length
+  report.live.workingSamples = samples.filter((x) => x.status === 'working').length
+  check(shown.length === 0, `no live preview in any of ${samples.length} samples (${report.live.workingSamples} while working)`, shown.slice(0, 5))
+  v = await until(settled, 'the worker settled after the answer', 60_000)
+  report.live.settledStatus = v.status
 }
 
 let exitCode = 1
@@ -330,7 +369,7 @@ try {
       check(true, `the page renders ${worker}: "${v.header}", ${v.turns.length} turns`)
       await shot('open-working')
     })
-    await step('live', liveRunning)
+    await step('live', liveExpect === 'off' ? liveAbsent : liveRunning)
   } else if (only === 'interrupt') {
     await step('open-working', async () => {
       await page.send('Page.navigate', { url: `${base}/chat/${encodeURIComponent(worker)}` })

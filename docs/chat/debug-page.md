@@ -91,9 +91,23 @@ Deny.
 - **Scope.** Nothing is installed in anyone's own Claude settings. The hub never allows anything by itself.
   Hand-started sessions that the page adopted have no hook, so their dialogs show only in the terminal.
 
+## The live preview (opt-in)
+
+A Claude worker writes a text block to its transcript only when the block ends, so a long answer shows nothing until
+then. A worker labelled `floor.chat.live=1` shows the answer while it streams, in a box with a dashed border under the
+running turn ("live · from the terminal screen, not yet in the transcript"). It updates once a second, is plain text and
+read-only, and goes when the turn lands.
+
+- Turn it on for one worker: `hc label <terminal> floor.chat.live=1`. Off again: `hc label <terminal> floor.chat.live=`.
+  It takes effect at once. Unlabelled workers are never read.
+- The text is masked before it reaches the page: known token shapes, `…key=` and `…password=` values, bearer values and
+  private keys show as `[redacted]`, and the box keeps the last 2,000 characters. **Known shapes only**: anything else
+  shows as it is, and so does the landed turn, which is never masked.
+- `livePollMs: 0` in the chat plugin's row turns the preview off for every worker.
+
 ## What the page never does
 
-- It never scrapes the screen.
+- It never scrapes the screen, except for the live preview of a worker that opted in (below).
 - It never writes a transcript: readers open files read-only.
 - It never installs a global hook.
 - It never retries an uncertain send, and never sends held text by itself.
