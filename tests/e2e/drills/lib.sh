@@ -74,15 +74,21 @@ drill_outer() {
   local wrapper="$HOME/.local/bin/runtime-test"
   [ -x "$wrapper" ] || { echo "$drill: $wrapper is missing; a drill never runs against the live runtime" >&2; exit 1; }
   units() { systemctl --user list-units 'hc-*' 'dshd*' 'herdr*' --all --no-legend --plain --no-pager 2>&1 || true; }
-  entries() { find "/run/user/$uid/herdr-core" "/run/user/$uid/agency-floor" -maxdepth 1 -printf '%p %y %i %T@\n' 2>/dev/null | sort || true; }
+  entries() { find "$@" -maxdepth 1 -printf '%p %y %i %T@\n' 2>/dev/null | sort || true; }
+  # The live floor (factory-floor.service) owns the real agency-floor dir: its entries are compared only while the same
+  # live process ran throughout, as its own restart replaces its socket.
+  live_floor() { systemctl --user show -p ExecMainPID --value factory-floor.service 2>/dev/null || true; }
+  local core_dir="/run/user/$uid/herdr-core" floor_dir="/run/user/$uid/agency-floor"
   root=$(mktemp -d /var/tmp/ff-drill-XXXXXX)
   chmod 0700 "$root"
   if [ -n "$transcript" ]; then : >"$transcript"; fi
   note "$drill: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?')"
   note "$drill: root $root; the steps run inside $wrapper"
-  local units_before entries_before units_after entries_after left code bad=0
+  local units_before entries_before floor_before live_before units_after entries_after floor_after live_after left code bad=0
   units_before=$(units)
-  entries_before=$(entries)
+  entries_before=$(entries "$core_dir")
+  floor_before=$(entries "$floor_dir")
+  live_before=$(live_floor)
   local args=(--inner "$root")
   if [ -n "$transcript" ]; then args+=(--transcript "$transcript"); fi
   set +e
@@ -93,12 +99,18 @@ drill_outer() {
   note "== $drill outer: after runtime-test (the steps exited $code)"
   left=$(marked "$root" | tr '\n' ' ')
   units_after=$(units)
-  entries_after=$(entries)
+  entries_after=$(entries "$core_dir")
+  floor_after=$(entries "$floor_dir")
+  live_after=$(live_floor)
   if [ -n "$left" ]; then note "LEAK: processes of the test tree still run on the host: $left"; bad=1; else note "ok: no process on the host carries $MARK=$root"; fi
   if [ "$units_after" = "$units_before" ]; then note "ok: the live user units (hc-*, dshd*, herdr*) are identical before and after"; else
     note "CHANGED: the live user units differ:"; note "$(diff <(printf '%s\n' "$units_before") <(printf '%s\n' "$units_after") || true)"; bad=1; fi
-  if [ "$entries_after" = "$entries_before" ]; then note "ok: the real /run/user/$uid/{herdr-core,agency-floor} entries are identical before and after"; else
-    note "CHANGED: the real /run/user/$uid entries differ:"; note "$(diff <(printf '%s\n' "$entries_before") <(printf '%s\n' "$entries_after") || true)"; bad=1; fi
+  if [ "$entries_after" = "$entries_before" ]; then note "ok: the real $core_dir entries are identical before and after"; else
+    note "CHANGED: the real $core_dir entries differ:"; note "$(diff <(printf '%s\n' "$entries_before") <(printf '%s\n' "$entries_after") || true)"; bad=1; fi
+  if [ "$live_after" != "$live_before" ]; then
+    note "note: the live factory-floor.service main pid went ${live_before:-none} -> ${live_after:-none} during the drill (restarted outside it), so $floor_dir was not compared"
+  elif [ "$floor_after" = "$floor_before" ]; then note "ok: the real $floor_dir entries are identical before and after (live floor pid ${live_after:-none})"; else
+    note "CHANGED: the real $floor_dir entries differ:"; note "$(diff <(printf '%s\n' "$floor_before") <(printf '%s\n' "$floor_after") || true)"; bad=1; fi
   if [ "$keep" = 0 ]; then rm -rf -- "$root"; else note "$drill: kept $root"; fi
   if [ "$code" = 0 ] && [ "$bad" = 0 ]; then note "DRILL OK: $drill"; exit 0; fi
   note "DRILL FAILED: $drill (steps $code, outer checks $bad)"
