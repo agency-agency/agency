@@ -101,7 +101,9 @@ describe('hc executor: a step recipe ends on its exit', () => {
     const binding = f.binding(ticket.id)!
     expect(binding.step).toEqual({ program, sha256: createHash('sha256').update(readFileSync(program)).digest('hex') })
     expect(binding.ended).toMatchObject({ verdict: 'completed', exitCode: 0 })
-    expect(binding.removedAt).toBeDefined()
+    // The floor ended the Ticket on the step's own end, so its stop waits stopGraceSeconds (F25), then the terminal goes.
+    await f.advance(f.tunables.stopGraceSeconds * 1000 + 1000, 1000)
+    expect(f.binding(ticket.id)!.removedAt).toBeDefined()
     expect(() => f.hc.peek(binding.address!)).toThrow()
     expect(f.relays.some(text => text.includes('unlinked: 0'))).toBe(true)
   })
