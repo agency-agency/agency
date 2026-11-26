@@ -1,0 +1,23 @@
+# Derived from agency-agency/factory-floor@48a82bd (MIT), packages/bundle-base/cordis.patch.yml
+# Changed: the agency core row set - logger, timer, commands, commands-socket, storage, storage-json, agencies, agencies-commands, inventory; no hc row and no floor-domain names
+- insert:
+    - id: logger
+      name: '@deepseek-ai/cordis-plugin-logger-console'
+    - id: timer
+      name: '@deepseek-ai/cordis-plugin-timer'
+    - id: commands
+      name: '@agency/commands'
+    - id: commands-socket
+      name: '@agency/commands-socket'
+    - id: storage
+      name: '@agency/storage'
+    - id: storage-json
+      name: '@agency/storage-json'
+      config:
+        root: !!js agencyHomePath('storages')
+    - id: agencies
+      name: '@agency/agencies/service'
+    - id: agencies-commands
+      name: '@agency/agencies/commands'
+    - id: inventory
+      name: '@agency/inventory'

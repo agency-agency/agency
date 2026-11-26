@@ -1,0 +1,1 @@
+{ "private": true, "type": "module", "agency": { "profile": { "bundles": ["@agency/bundle-core"] } } }
