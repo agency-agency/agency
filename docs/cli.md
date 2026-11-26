@@ -20,8 +20,9 @@ hc itself: only `attach` runs hc, and only to attach.
 
 ## Process verbs
 
-- `agency serve --profile <name|dir> [--patch <file>]... [--require <id>]... [--dump-config]`: Run the floor: the Cordis service with its profile's bundles.
+- `agency serve --profile <name|dir> [--patch <file>]... [--require <id>]... [--no-watch] [--dump-config]`: Run the floor: the Cordis service with its profile's bundles.
 - `agency --dump-config --profile <name|dir> [--patch <file>]...`: Print the composed entry rows as JSON, without starting.
+- `agency plugin --profile <name|dir> [ls | add <spec>... | remove <spec>...]`: List or edit the profile's bundles; a serving floor recomposes on its own.
 - `agency mcp [--profile <name>] [--socket <path>]`: The stdio MCP bridge a harness in a worker's terminal starts.
 - `agency --version`: Print the version.
 

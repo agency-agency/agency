@@ -1,7 +1,7 @@
 // `agency --help`, `agency <verb> --help`, and docs/cli.md, all from the verb table: the docs are the help, so they
 // cannot drift (a spec compares docs/cli.md with `cliDocs()`; `scripts/with-node node --experimental-transform-types
 // packages/cli/scripts/docs.ts` rewrites it).
-import { SERVE_USAGE } from '@factory-floor/boot'
+import { PLUGIN_USAGE, SERVE_USAGE } from '@factory-floor/boot'
 import { EXIT_CODES } from '@factory-floor/control'
 import { COMMON, type OptionSpec, type Usage, type Verb } from './cli.ts'
 
@@ -9,6 +9,7 @@ import { COMMON, type OptionSpec, type Usage, type Verb } from './cli.ts'
 export const PROCESS_LINES: readonly (readonly [string, string])[] = [
   [SERVE_USAGE.replace(/^usage: agency /, ''), 'Run the floor: the Cordis service with its profile\'s bundles.'],
   ['--dump-config --profile <name|dir> [--patch <file>]...', 'Print the composed entry rows as JSON, without starting.'],
+  [PLUGIN_USAGE.replace(/^usage: agency /, ''), 'List or edit the profile\'s bundles; a serving floor recomposes on its own.'],
   ['mcp [--profile <name>] [--socket <path>]', 'The stdio MCP bridge a harness in a worker\'s terminal starts.'],
   ['--version', 'Print the version.'],
 ]
