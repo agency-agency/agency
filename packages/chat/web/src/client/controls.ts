@@ -108,6 +108,12 @@ export type InterruptState =
   | { phase: 'sending'; base: StopBaseline }
   | { phase: 'sent'; base: StopBaseline }
   | { phase: 'stopped' }
+  /**
+   * The interrupt went out, but the worker settled on a new answer with no stop mark: there was no running turn left to
+   * stop (a turn that ended as the person confirmed, or a model that put the command in the background while OSC 7501
+   * still said working). A stop mark that shows later still makes it Stopped.
+   */
+  | { phase: 'ended'; base: StopBaseline }
   | { phase: 'failed'; reason: string; maybeSent: boolean; base: StopBaseline }
 
 export const IDLE_INTERRUPT: InterruptState = { phase: 'idle' }
@@ -193,17 +199,25 @@ export function interruptAnswered(s: InterruptState, outcome: ReturnType<typeof 
  * (the projector shows two stops in a row as one).
  */
 export function observeInterrupt(s: InterruptState, turns: readonly ConversationTurn[], status: ShownStatus): InterruptState {
-  if (s.phase !== 'sending' && s.phase !== 'sent' && s.phase !== 'failed') return s
+  if (s.phase !== 'sending' && s.phase !== 'sent' && s.phase !== 'failed' && s.phase !== 'ended') return s
   if (s.phase === 'failed' && !s.maybeSent) return s
   if (newStop(turns, s.base)) return { phase: 'stopped' }
   const last = turns.at(-1)
-  if (s.phase === 'sent' && status !== 'working' && status !== 'blocked' && last !== undefined && isStopTurn(last)) return { phase: 'stopped' }
+  const settled = status !== 'working' && status !== 'blocked'
+  if (s.phase === 'sent' && settled && last !== undefined && isStopTurn(last)) return { phase: 'stopped' }
+  if (s.phase === 'sent' && settled && answeredSince(turns, s.base)) return { phase: 'ended', base: s.base }
   return s
 }
 
-/** A new send clears a finished interrupt line. */
+/** An assistant turn that started after everything shown when the person confirmed (the turn then running is not one). */
+function answeredSince(turns: readonly ConversationTurn[], base: StopBaseline): boolean {
+  if (base.after === null) return false
+  return turns.slice(-STOP_TAIL).some((t) => t.role === 'assistant' && typeof t.ts === 'string' && t.ts > base.after!)
+}
+
+/** A new send clears the interrupt line: a finished one, and a wait for a stop mark the person has moved on from. */
 export function afterSend(s: InterruptState): InterruptState {
-  return s.phase === 'stopped' || s.phase === 'failed' ? IDLE_INTERRUPT : s
+  return s.phase === 'stopped' || s.phase === 'failed' || s.phase === 'sent' || s.phase === 'ended' ? IDLE_INTERRUPT : s
 }
 
 /** The words beside the Interrupt button. */
@@ -214,6 +228,7 @@ export function interruptLine(s: InterruptState): string {
     case 'sending': return 'Interrupting…'
     case 'sent': return 'Interrupt sent; waiting for the stop mark in the transcript.'
     case 'stopped': return 'Stopped.'
+    case 'ended': return 'The turn ended with no stop mark: nothing was running to stop.'
     case 'failed': return s.maybeSent ? `Interrupt: ${s.reason}; it may have reached the worker.` : `Interrupt failed (${s.reason}).`
   }
 }
