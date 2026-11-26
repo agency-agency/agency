@@ -87,7 +87,7 @@ async function start(ctx: Context, config: Config): Promise<void> {
   const controlSocket = controlSocketPath({ profile: profileName(ctx) })
   const hc = ctx.hc
   const floor = new FloorComposition({
-    store: ctx.store, machine, log: ctx.logger, idleNudgeMax: tunables.idleNudgeMax,
+    store: ctx.store, machine, log: ctx.logger, idleNudgeMax: tunables.idleNudgeMax, config: { path: config.configPath, raw },
     executor: host => new HcExecutor(host, {
       hc: hc.portAs(caller(host.masterId)), tunables, controlSocket, follow: handlers => hc.subscribe(handlers),
       // The `{mcpConfig}` placeholder: one stdio server, `agency mcp`, with the worker's own AGENCY_* in its environment,
@@ -112,9 +112,10 @@ export { QueueAssessor, AssessmentRefused, PersonOutcomeSchema, personTicketName
 export { AssessmentSchema, EvalReadSchema, type Assessment, type EvalRead } from './app/tools/main.ts'
 export { needsMe, ticketNeedsMe, decisionNeedsMe, latestBinding, IDLE_NUDGE_MAX, WOULD_ACCEPT_MS, type NeedsMeItem, type NeedsMeWhy } from './app/needs-me.ts'
 export { BootSummary, bootLine, NO_RESUME, type BootCounts, type ResumeCounts } from './app/boot-summary.ts'
-export { floorConfig, readFloorConfig, FloorConfigError, FloorConfigSchema, RecipeSchema, DEFAULT_CONFIG_PATH, CREDENTIAL_NAME } from './floor-config.ts'
+export { floorConfig, readFloorConfig, reloadRecipes, FloorConfigError, RecipeReloadRefused, FloorConfigSchema, RecipeSchema, DEFAULT_CONFIG_PATH,
+  CREDENTIAL_NAME } from './floor-config.ts'
 export type * from './runtime-types.ts'
-export type { Machine, Owner, Recipe } from './machine.ts'
+export type { LoadedConfig, Machine, Owner, Recipe, RecipeReload } from './machine.ts'
 export type { ExecutorPort } from './executor/port.ts'
 export { HcExecutor, LaunchRefused, InfraFailure, BINDING, INFRA, type HcExecutorHost, type HcExecutorOptions, type HeldLaunch } from './executor/hc-executor.ts'
 export { executorTunables, ExecutorTunablesSchema, DEFAULT_TUNABLES, recipeProblems, CREDENTIAL_ENV, PLACEHOLDERS, type ExecutorTunables } from './executor/recipes.ts'

@@ -15,7 +15,7 @@ import type { Tool } from './app/tools/tool.ts'
 import type { LinkTarget } from './app/views/records.ts'
 import type { ExecutorPort } from './executor/port.ts'
 import type { Commands } from './infra/commands.ts'
-import type { Machine } from './machine.ts'
+import type { Machine, RecipeReload } from './machine.ts'
 import type { Health, SourceHost } from './sources/host.ts'
 import type { SourceRegistry } from './sources/registry.ts'
 
@@ -144,6 +144,11 @@ export interface FloorRuntime extends SourceHost {
   links(): LinkTarget
   /** The execution environment variables of a Ticket. */
   ticketEnvironment(ticket: Ticket): Variable[]
+  /**
+   * `recipe.reload`: reads the host config again and swaps `machine.recipes` and `machine.defaultRecipe` in one step.
+   * @throws `RecipeReloadRefused` (the floor keeps its recipes) when the file is broken, or the floor was built without one.
+   */
+  reloadRecipes(): RecipeReload
   /** Idempotent stop. */
   stop(): Promise<void>
 }

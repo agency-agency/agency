@@ -1,6 +1,9 @@
 /** `floor.jsonc` into the Machine (`src/floor-config.ts`): JSONC with comments, other parts' blocks kept, and every refusal named. */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FloorConfigError, floorConfig } from '../src/floor-config.ts'
+import { FloorConfigError, RecipeReloadRefused, floorConfig, readFloorConfig, reloadRecipes } from '../src/floor-config.ts'
 
 const recipe = { harness: 'claude', argv: ['claude', '{brief}'] }
 const text = (value: Record<string, unknown>) => JSON.stringify({ owner: { id: 'tom' }, recipes: { claude: recipe }, defaultRecipe: 'claude', ...value })
@@ -33,5 +36,29 @@ describe('floor.jsonc', () => {
 
   it('names a JSONC syntax error with its offset', () => {
     expect(() => floorConfig('{ "owner": ', '/state', '/etc/floor.jsonc')).toThrow(/^\/etc\/floor\.jsonc is not JSONC: \w+ at offset \d+$/)
+  })
+})
+
+describe('reloadRecipes', () => {
+  it('refuses a file that drops a standing worker\'s recipe, and keeps the blocks it does not reload', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'floor-reload-'))
+    try {
+      const path = join(directory, 'floor.jsonc')
+      const brain = { harness: 'claude', argv: ['claude'] }
+      writeFileSync(path, text({ recipes: { claude: recipe, brain }, standing: [{ name: 'brain', role: 'brain', recipe: 'brain' }] }))
+      const { machine, raw } = readFloorConfig(path, '/state')
+      const file = { path, raw }
+      writeFileSync(path, text({ recipes: { claude: recipe } }))
+      let refused: unknown
+      try { reloadRecipes(machine, file) } catch (error) { refused = error }
+      expect(refused).toBeInstanceOf(RecipeReloadRefused)
+      expect(refused).toMatchObject({ kind: 'invalid_params', data: { problems: ['the standing worker brain runs under recipe brain, which the file no longer has'] } })
+      expect(Object.keys(machine.recipes)).toEqual(['claude', 'brain'])
+      // standing changes in the file are named, not applied.
+      writeFileSync(path, text({ recipes: { claude: recipe, brain: { ...brain, model: 'haiku' } }, standing: [] }))
+      expect(reloadRecipes(machine, file)).toMatchObject({ changed: ['brain'], notReloaded: ['standing'] })
+      expect(machine.standing).toEqual([{ name: 'brain', role: 'brain', recipe: 'brain' }])
+      expect(machine.recipes.brain!.model).toBe('haiku')
+    } finally { rmSync(directory, { recursive: true, force: true }) }
   })
 })

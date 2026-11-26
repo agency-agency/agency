@@ -67,6 +67,29 @@ it('provides the floor as ctx.orchestrator with the Machine from floor.jsonc, an
   await close()
 })
 
+it('reloads the recipes and defaultRecipe from floor.jsonc into the Machine the executor reads; a broken file keeps them', async () => {
+  const { ctx, close } = await base()
+  const path = configAt(CONFIG)
+  const fiber = ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2 })
+  await fiber
+  const floor = ctx.get('orchestrator')!
+  writeFileSync(path, CONFIG.replace('"defaultRecipe": "fake"', `"defaultRecipe": "fake-two"`)
+    .replace('"caveat": "" } }', '"caveat": "" }, "fake-two": { "harness": "shell", "argv": ["fake-worker", "{brief}"], "maxWorkers": 1 } }')
+    .replace('"watchSeconds": 30', '"watchSeconds": 10'))
+  expect(floor.reloadRecipes()).toMatchObject({ path, recipes: ['fake', 'fake-two'], defaultRecipe: 'fake-two', previousDefault: 'fake',
+    added: ['fake-two'], removed: [], changed: [], notReloaded: ['executor'] })
+  expect(floor.machine.defaultRecipe).toBe('fake-two')
+  // The executor reads the same Machine: a retry may now name the new recipe.
+  expect(() => floor.executor.reroute!('t-any', 'fake-two')).not.toThrow()
+  writeFileSync(path, CONFIG.replace('"recipes": {', '"recipes": { "bad": { "harness": "x", "argv": ["x", "{nope}"] },'))
+  expect(() => floor.reloadRecipes()).toThrow(expect.objectContaining({ kind: 'invalid_params', message: expect.stringContaining('bad: unknown placeholder {nope}'),
+    data: { path, problems: [expect.stringContaining('bad: unknown placeholder {nope}')] } }))
+  expect(Object.keys(floor.machine.recipes)).toEqual(['fake', 'fake-two'])
+  expect(floor.machine.defaultRecipe).toBe('fake-two')
+  await fiber.dispose()
+  await close()
+})
+
 it('stays inert with engine false: no composition and no orchestrator service', async () => {
   const { ctx, close } = await base()
   const fiber = ctx.plugin(orchestrator, { configPath: join(directory, 'missing.jsonc'), engine: false, passSeconds: 2 })

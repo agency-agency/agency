@@ -1,6 +1,7 @@
 // The floor's host facts: what dsh-superagent-prototype@27e244b's `Deployment`, `Machine` and the dsh `Agent` type gave its
 // modules, re-expressed for workers that run as hc terminals. `floor.jsonc` (F8) is read into a `Machine` once at start;
-// `recipes.ts` (F9) parses its `recipes` block into `Recipe` values. Nothing here reads a file or the environment.
+// `recipe.reload` swaps its `recipes` and `defaultRecipe` later (`floor-config.ts` `reloadRecipes`). `recipes.ts` (F9)
+// checks the recipes and turns one into a worker's argv. Nothing here reads a file or the environment.
 
 /** The person the floor works for: the sender a `direct` Trigger (`agency say`) carries, and who adopts workers. */
 export interface Owner {
@@ -92,4 +93,31 @@ export interface StandingWorker {
    * a recipe), such as `["claude", "--resume", "{sessionId}"]`. Absent: a lost terminal can only start fresh.
    */
   resume?: string[]
+}
+
+/** The host config file a floor started from, and its blocks as the floor runs them (`recipe.reload` reads it again). */
+export interface LoadedConfig {
+  /** The `floor.jsonc` path. */
+  path: string
+  /** Every top-level block as read at start; a reload replaces only `recipes` and `defaultRecipe`. */
+  raw: Record<string, unknown>
+}
+
+/** What `recipe.reload` changed: the recipes and default recipe it swapped in, and the blocks it left for a restart. */
+export interface RecipeReload {
+  /** The file read. */
+  path: string
+  /** Every recipe name now, in the file's order. */
+  recipes: string[]
+  defaultRecipe: string
+  /** The default before the reload, when it changed. */
+  previousDefault?: string
+  /** Recipe names the file added, removed, or changed in any field. */
+  added: string[]
+  removed: string[]
+  changed: string[]
+  /** Top-level blocks the file changed since the start that a reload does not apply (`standing`, `executor`, …). */
+  notReloaded: string[]
+  /** One line on what was and was not reloaded. */
+  note: string
 }
