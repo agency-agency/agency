@@ -1,7 +1,7 @@
 // @factory-floor/web: the `web` Cordis function plugin, the floor's read-only JSON API and its plain panel on the one
 // `webServer` listener. A row names it `@factory-floor/web` (bundle-web). Its routes:
 //   GET /healthz, GET /api/health   200 while the floor serves (503 once it stops), with the status line as JSON
-//   GET /api/floor/{overview, threads, tickets, tickets/<id>, workers, views, views/<name>}
+//   GET /api/floor/{overview, threads, tickets, tickets/<id>, workers, estate, views, views/<name>}
 //   GET /api/floor/events           Server-Sent Events over the `event` table (?after=<seq>), at most `maxStreams` open
 //   GET /                           the panel: server-rendered HTML, no script
 // Every route answers loopback, same-origin requests only (`trustedRequest`), and none writes. `/chat` and `/api/chat` belong
@@ -37,6 +37,8 @@ export interface Config {
   refreshSeconds: number
   /** How many event rows the panel lists. */
   recentEvents: number
+  /** How many open Intents the panel's estate lists; the rest are counted. */
+  estateIntents: number
   /** How often an event stream reads new rows, in milliseconds. */
   eventPollMs: number
   /** A keepalive comment after this many seconds without an event. */
@@ -50,6 +52,7 @@ export const Config: Schema<ConfigInput, Config> = Schema.object({
   idleNudgeMax: Schema.natural().description('Idle nudges before a worker needs its person; default the executor\'s idleNudgeMax, else 2.'),
   refreshSeconds: Schema.natural().max(3600).default(10).description('The panel reloads itself on this period, in seconds; 0 never.'),
   recentEvents: Schema.natural().min(1).max(500).default(30).description('How many event rows the panel lists.'),
+  estateIntents: Schema.natural().min(1).max(1000).default(50).description('How many open Intents the panel\'s estate lists; the rest are counted.'),
   eventPollMs: Schema.natural().min(50).max(60_000).default(500).description('How often an event stream reads new rows, in milliseconds.'),
   keepaliveSeconds: Schema.natural().min(1).max(3600).default(15).description('A keepalive comment after this many seconds without an event.'),
   maxStreams: Schema.natural().min(1).max(64).default(8).description('The most event streams open at once; a new one evicts the oldest.'),
@@ -73,7 +76,7 @@ function panelHeaders(nonce: string): Record<string, string> {
 export function apply(ctx: Context, config: Config): void {
   const floor: WebFloor = ctx.orchestrator
   const deps: WebDeps = { floor, hc: () => ctx.get('hc') as WebHc | undefined, version: VERSION, idleNudgeMax: config.idleNudgeMax ?? executorNudgeMax(floor.executor),
-    recentEvents: config.recentEvents }
+    recentEvents: config.recentEvents, estateIntents: config.estateIntents }
   // Open event streams end with the plugin: unregistering a route does not touch the responses it already holds.
   const streams = new AbortController()
   ctx.effect(() => () => { streams.abort() }, 'web event streams')
@@ -84,7 +87,7 @@ export function apply(ctx: Context, config: Config): void {
   healthRoute('/api/health')
 
   registerPluginRoute(ctx, { mode: 'unary', kind: 'prefix', path: API_PREFIX, methods: ['GET'], budget: 'fast', handler: async io => {
-    try { return floorApi(deps, io.url) } catch (error) {
+    try { return await floorApi(deps, io.url) } catch (error) {
       ctx.logger.warn('web: %s failed: %s', io.url.pathname, error instanceof Error ? error.stack ?? error.message : String(error))
       return { status: 500, value: { error: 'internal', message: error instanceof Error ? error.message : String(error) } }
     }
@@ -99,7 +102,7 @@ export function apply(ctx: Context, config: Config): void {
 
   // The panel answers HTML, which a unary plugin route (JSON by construction) cannot, so it registers directly and applies
   // the same discipline itself: the method list first, then `trustedRequest`.
-  const panel = (req: IncomingMessage, res: ServerResponse): void => {
+  const panel = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { allow: 'GET, HEAD', 'cache-control': 'no-store' })
       res.end()
@@ -108,7 +111,7 @@ export function apply(ctx: Context, config: Config): void {
     if (!trustedRequest(req)) { json(res, 403, { error: 'forbidden' }); return }
     const nonce = randomBytes(16).toString('base64')
     let page: string
-    try { page = panelPage(deps, { nonce, refreshSeconds: config.refreshSeconds }) } catch (error) {
+    try { page = await panelPage(deps, { nonce, refreshSeconds: config.refreshSeconds }) } catch (error) {
       ctx.logger.warn('web: the panel failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
       json(res, 500, { error: 'internal' })
       return

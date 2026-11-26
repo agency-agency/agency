@@ -4,7 +4,7 @@
 import type { FloorRuntime, WorkerState } from '@factory-floor/floor/runtime-types'
 
 /** The parts of the `orchestrator` service the routes and the panel read. Nothing here writes. */
-export type WebFloor = Pick<FloorRuntime, 'masterId' | 'store' | 'sources' | 'health' | 'executor' | 'workers' | 'lifetime'
+export type WebFloor = Pick<FloorRuntime, 'masterId' | 'machine' | 'store' | 'sources' | 'health' | 'executor' | 'workers' | 'lifetime'
   | 'paused' | 'closing' | 'needsMe' | 'links'>
 
 /** One hc terminal as the `hc` service's stream shows it: whether it runs, and the status word its harness reported last. */
@@ -34,6 +34,8 @@ export interface WebDeps {
   readonly idleNudgeMax: number
   /** How many event rows the panel lists. */
   readonly recentEvents: number
+  /** How many open Intents the panel's estate lists; the rest are counted. */
+  readonly estateIntents: number
 }
 
 /** A worker as the panel and `/api/floor/workers` show it: its binding joined with what hc's stream says of its terminal now. */

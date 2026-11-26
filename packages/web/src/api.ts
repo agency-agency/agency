@@ -5,6 +5,7 @@
  * (`app/views/*`) and the named SQL views of `agency view`. Nothing here changes the floor; a person changes it through the
  * `agency` CLI, so every change has its record.
  */
+import { floorEstate } from '@factory-floor/floor/estate'
 import { policyVersion } from '@factory-floor/floor/policy'
 import { overview } from '@factory-floor/floor/views/overview'
 import { THREAD_FILTERS, threadList } from '@factory-floor/floor/views/threads'
@@ -53,9 +54,10 @@ export function overviewAnswer(deps: WebDeps) {
 /**
  * Answers one GET under `/api/floor`.
  * @param url - the request URL; its path picks the route, its query the page and filter.
- * @returns the status and JSON value; an unknown path or record is a 404.
+ * @returns the status and JSON value; an unknown path or record is a 404. Only `estate`, which reads the intent directory,
+ * answers asynchronously.
  */
-export function floorApi(deps: WebDeps, url: URL): ApiAnswer {
+export function floorApi(deps: WebDeps, url: URL): ApiAnswer | Promise<ApiAnswer> {
   const { floor } = deps
   const host = { store: floor.store, sources: floor.sources, links: floor.links() }
   const rest = url.pathname === API_PREFIX ? '' : url.pathname.slice(API_PREFIX.length + 1)
@@ -78,6 +80,9 @@ export function floorApi(deps: WebDeps, url: URL): ApiAnswer {
     }
     case 'workers':
       return parts.length === 1 ? { status: 200, value: { workers: workerRows(deps, flag(query, 'all')) } } : notFound(url.pathname)
+    // `agency status --estate` and the brain's `orchestrator_estate` answer the same `floorEstate`.
+    case 'estate':
+      return parts.length === 1 ? floorEstate(deps.floor).then(value => ({ status: 200, value })) : notFound(url.pathname)
     case 'views': {
       if (parts.length === 1) return { status: 200, value: { views: VIEW_NAMES.map(name => ({ name, description: viewDescription(name) })) } }
       const name = parts[1] ?? ''

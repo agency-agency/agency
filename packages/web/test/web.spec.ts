@@ -6,12 +6,16 @@
  */
 import { once } from 'node:events'
 import { request, type ClientRequest, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http'
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import WebServer from '../../webserver/src/index.ts'
 import { KV } from '../../store/src/index.ts'
 import type { ConwipHold } from '../../floor/src/executor/port.ts'
 import { DIRECT_SETTINGS, said, testFloor } from '../../floor/test/composition-fixture.ts'
+import { floorEstate, type Estate } from '../../floor/src/estate.ts'
+import { intentDir, intentKind } from '../../floor/src/sources/intent.ts'
 import * as web from '../src/index.ts'
 import type { WebFloor, WebHc, WebTerminal } from '../src/index.ts'
 
@@ -29,7 +33,9 @@ async function tearDown(): Promise<void> {
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
   await floor?.remove(); floor = undefined
 }
+const home = process.env.HOME
 afterEach(async () => {
+  process.env.HOME = home
   for (const client of clients) client.destroy()
   clients = []
   await tearDown()
@@ -38,6 +44,8 @@ afterEach(async () => {
 /** A floor with one accepted Ticket whose title is markup, its worker bound on the stand-in hc, a brain, and one held launch. */
 async function setUp(options: { stopping?: () => boolean; tunables?: { idleNudgeMax: number }; config?: web.ConfigInput } = {}) {
   floor = await testFloor({ settings: DIRECT_SETTINGS })
+  // With no intent Source the estate reads that Source's default, the home directory's agency: an empty temporary one here.
+  process.env.HOME = join(floor.directory, 'home')
   const f = floor.floor
   f.receive(said('1', 'rename the build job'))
   await f.idle()
@@ -56,7 +64,7 @@ async function setUp(options: { stopping?: () => boolean; tunables?: { idleNudge
   const holds: ConwipHold[] = [{ assignment: 'a-held', ticket: ticket.id, axis: 'recipe', subject: 'stand-in', cap: 1 }]
   // The real composition, with the executor's CONWIP report (the stand-in executor has none) and a switchable stop.
   const runtime: WebFloor = {
-    masterId: f.masterId, store: f.store, sources: f.sources, get health() { return f.health }, workers: f.workers, lifetime: f.lifetime,
+    masterId: f.masterId, machine: f.machine, store: f.store, sources: f.sources, get health() { return f.health }, workers: f.workers, lifetime: f.lifetime,
     executor: { ...f.executor, conwip: () => ({ max: 4, used: 1, held: holds }), ...options.tunables ? { tunables: options.tunables } : {} },
     paused: () => f.paused(), closing: options.stopping ?? (() => f.closing()), needsMe: () => f.needsMe(), links: () => f.links(),
   }
@@ -117,7 +125,7 @@ describe('web plugin', () => {
     expect(web).not.toHaveProperty('default')
     expect(web.name).toBe('web')
     expect(web.inject).toEqual(['webServer', 'orchestrator'])
-    expect(web.Config({})).toEqual({ refreshSeconds: 10, recentEvents: 30, eventPollMs: 500, keepaliveSeconds: 15, maxStreams: 8 })
+    expect(web.Config({})).toEqual({ refreshSeconds: 10, recentEvents: 30, estateIntents: 50, eventPollMs: 500, keepaliveSeconds: 15, maxStreams: 8 })
   })
 
   it('counts the needs-me view\'s nudges against the executor\'s idleNudgeMax unless the row sets one', async () => {
@@ -268,7 +276,64 @@ describe('web plugin', () => {
     expect(body).toMatch(/Needs you <span class="count">1<\/span>/)
     expect(at('needs-me')).toBeLessThan(at('workers'))
     expect(at('workers')).toBeLessThan(at('held'))
-    expect(at('held')).toBeLessThan(at('events'))
+    expect(at('held')).toBeLessThan(at('estate'))
+    expect(at('estate')).toBeLessThan(at('events'))
+    // The estate: CONWIP's 4 minus the one running worker is the stand-in recipe's idle capacity; no intent Source, its default directory.
+    expect(body).toContain('Floor: 1/4 in process, 3 idle.')
+    expect(body).toContain('Estate <span class="count">3 idle · 0 open intents</span>')
+    expect(body).toContain(`Intents in <code>${join(floor!.directory, 'home', '.agency', 'intent')}</code> (the intent Source is off: read for this view only)`)
     expect((await send(port, '/', { method: 'HEAD' })).body).toBe('')
+  })
+
+  it('answers /api/floor/estate with the estate of agency status --estate, and shows it on the panel, escaped and bounded', async () => {
+    const { port, f } = await setUp({ config: { estateIntents: 2 } })
+    const root = join(floor!.directory, 'agency')
+    const dir = intentDir({ agencyRoot: root })
+    mkdirSync(dir, { recursive: true })
+    const write = (slug: string, text: string, at: number) => {
+      writeFileSync(join(dir, `${slug}.md`), text)
+      utimesSync(join(dir, `${slug}.md`), at, at)
+    }
+    write('oldest', `# ${XSS}\n`, 1_700_000_000)
+    write('middle', 'no heading\n', 1_700_000_100)
+    write('newest', '# Newest\n', 1_700_000_200)
+    writeFileSync(join(dir, 'Not A Slug.md'), '# skipped\n')
+    const unregister = f.sources.register(intentKind({ agencyRoot: root, pollSeconds: 30 }))
+
+    const estate = await getJson<Estate>(port, '/api/floor/estate')
+    const { at: _at, ...same } = await floorEstate({ machine: f.machine, store: f.store, sources: f.sources, workers: f.workers,
+      paused: () => f.paused(), executor: { conwip: () => ({ max: 4, used: 1, held: [] }) } })
+    expect({ ...estate, at: undefined }).toEqual({ ...same, at: undefined })
+    expect(estate.floor).toEqual({ max: 4, running: 1, idle: 3 })
+    expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', cap: null, running: 1, idle: 3, limit: 'floor', use_when: 'tests' }])
+    expect(estate.intents).toMatchObject({ source: 'on', directory: dir, worked: 0, skipped: 1 })
+    expect(estate.intents.open.map(row => [row.slug, row.state])).toEqual([['oldest', 'unread'], ['middle', 'unread'], ['newest', 'unread']])
+    expect((await send(port, '/api/floor/estate/more')).status).toBe(404)
+    expect((await send(port, '/api/floor/estate', { method: 'POST' })).status).toBe(405)
+
+    const body = (await send(port, '/')).body
+    const section = body.slice(body.indexOf('id="estate"'), body.indexOf('id="events"'))
+    expect(section).toContain('<code>stand-in</code>')
+    expect(section).toContain('the intent Source reads it')
+    expect(section).toContain('3 with no live Ticket, 0 worked on, 1 skipped')
+    // estateIntents 2: the two oldest are listed, the third counted; the title is text, never markup.
+    expect(section).toContain('<code title="' + join(dir, 'oldest.md') + '">oldest</code>')
+    expect(section).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;')
+    expect(section).not.toContain('<script')
+    expect(section).toContain('>middle</code>')
+    expect(section).not.toContain('>newest</code>')
+    expect(section).toContain('and 1 more: <code>agency status --estate</code>')
+
+    // An intent directory that cannot be read leaves the page whole and says why in the estate section; its API answer is a 500.
+    unregister()
+    const broken = join(floor!.directory, 'broken')
+    mkdirSync(join(broken, '.agency'), { recursive: true })
+    writeFileSync(intentDir({ agencyRoot: broken }), 'a file, not a directory\n')
+    f.sources.register(intentKind({ agencyRoot: broken, pollSeconds: 30 }))
+    const page = await send(port, '/')
+    expect(page.status).toBe(200)
+    expect(page.body).toMatch(/The estate could not be read: ENOTDIR/)
+    expect(page.body).toContain('id="events"')
+    expect((await send(port, '/api/floor/estate')).status).toBe(500)
   })
 })

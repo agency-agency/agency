@@ -182,7 +182,7 @@ function wipOf(floor: Pick<EstateFloor, 'workers'>, reported: WipCount[] | undef
 }
 
 /** The estate of a running floor now; a read, as `estate` is. */
-export function floorEstate(floor: EstateFloor): Promise<Estate> {
+export async function floorEstate(floor: EstateFloor): Promise<Estate> {
   const conwip = floor.executor.conwip?.()
   return estate({ recipes: floor.machine.recipes, max: conwip?.max ?? null, wip: wipOf(floor, conwip?.wip), paused: floor.paused(),
     store: floor.store, intents: estateIntents(floor) })

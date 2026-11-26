@@ -1,8 +1,10 @@
 // `GET /`: the floor panel, server-rendered HTML with no build step, no framework and no script. It shows what needs the person
 // first (`docs/upstream/000-philosophy.md`): the status line, needs-me, the problems, the running
-// workers, the launches CONWIP holds back, then the recent events. It never writes; the person acts through `agency`.
+// workers, the launches CONWIP holds back, the estate (idle capacity beside unaddressed Intents), then the recent events. It
+// never writes; the person acts through `agency`.
 // Every value reaches the page through `html`, which escapes it, so a Ticket title cannot become markup.
 import type { NeedsMeItem } from '@factory-floor/floor'
+import { floorEstate, type Estate, type EstateIntent } from '@factory-floor/floor/estate'
 import type { OverviewView } from '@factory-floor/floor/views/overview'
 import type { WebDeps, WebFloor, WorkerRow } from './floor.ts'
 import { workerRows } from './floor.ts'
@@ -44,12 +46,25 @@ export interface PanelModel {
   workers: WorkerRow[]
   held: HeldLaunch[]
   events: EventRow[]
+  /** The estate (`floorEstate`, as `agency status --estate` reads it), or why it could not be read. */
+  estate: Estate | { error: string }
+  /** How many open Intents the estate section lists. */
+  estateIntents: number
   /** Ticket titles by id, for the rows that name a Ticket. */
   titles: Record<string, string>
   now: number
 }
 
-export function panelModel(deps: WebDeps, now = Date.now()): PanelModel {
+/**
+ * Everything the panel shows, read now. The estate reads the intent directory, so the model is a promise; a failed read
+ * leaves the rest of the page and says why in the estate section.
+ */
+export async function panelModel(deps: WebDeps, now = Date.now()): Promise<PanelModel> {
+  const estate = await floorEstate(deps.floor).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
+  return { ...floorModel(deps, now), estate, estateIntents: deps.estateIntents }
+}
+
+function floorModel(deps: WebDeps, now: number): Omit<PanelModel, 'estate' | 'estateIntents'> {
   const { floor } = deps
   const answer = overviewAnswer(deps)
   const events = floor.store.read.recentEvents(deps.recentEvents)
@@ -154,6 +169,39 @@ function heldSection(model: PanelModel) {
     ${model.held.map(hold => html`<li>${ticketRef(hold.ticket, model.titles)} <span class="dim">${hold.text}</span></li>`)}</ul></section>`
 }
 
+/** An Intent's state word with what `last` and `decision` add, as `agency status --estate` prints it. */
+function intentState(row: EstateIntent, now: number) {
+  if (row.state === 'ended' && row.last) return html`ended ${row.last.outcome} (${ticketRef(row.last.ticket, { [row.last.ticket]: row.last.title })})`
+  return row.decision && row.state === row.decision.kind ? html`${row.state} ${when(row.decision.at, now)}` : row.state
+}
+
+/** Tom's R15: what compute is idle beside what intent no live Ticket works on. */
+function estateSection(model: PanelModel) {
+  const { estate } = model
+  if ('error' in estate) {
+    return html`<section id="estate"><h2>Estate</h2><p class="empty">The estate could not be read: ${estate.error}</p></section>`
+  }
+  const { floor, intents } = estate
+  const idle = floor.idle === null ? 'no cap' : `${String(floor.idle)} idle`
+  const capacity = floor.max === null ? `${String(floor.running)} in process, no floor cap reported` : `${String(floor.running)}/${String(floor.max)} in process, ${idle}`
+  const recipes = estate.recipes.map(row => html`<tr><td><code>${row.recipe}</code></td><td>${row.harness}</td><td>${row.cap ?? '—'}</td>
+    <td>${row.running}</td><td class="${row.idle === 0 ? 'state-blocked' : ''}">${row.idle ?? 'no cap'}</td><td class="dim">${row.limit ?? '—'}</td>
+    <td class="dim">${row.use_when}</td></tr>`)
+  const listed = intents.open.slice(0, model.estateIntents)
+  const rest = intents.open.length - listed.length
+  const rows = listed.map(row => html`<tr><td><code title="${row.path}">${row.slug}</code></td><td>${intentState(row, model.now)}</td>
+    <td>${when(row.modified, model.now)}</td><td>${row.title ?? html`<span class="dim">—</span>`}</td></tr>`)
+  const source = intents.source === 'on' ? 'the intent Source reads it' : 'the intent Source is off: read for this view only'
+  return html`<section id="estate"><h2>Estate <span class="count">${idle} · ${intents.open.length} open intents</span></h2>
+    <p>${estate.paused ? html`<span class="chip warn">paused: idle capacity waits for resume</span> ` : ''}Floor: ${capacity}.</p>
+    ${recipes.length ? html`<table><thead><tr><th>recipe</th><th>harness</th><th>cap</th><th>running</th><th>idle</th><th>limit</th><th>use when</th></tr></thead><tbody>${recipes}</tbody></table>`
+      : html`<p class="empty">No recipe is configured.</p>`}
+    <p class="dim">Intents in <code>${intents.directory}</code> (${source}): ${intents.open.length} with no live Ticket, ${intents.worked} worked on${intents.skipped ? `, ${String(intents.skipped)} skipped` : ''}.</p>
+    ${rows.length ? html`<table><thead><tr><th>intent</th><th>state</th><th>modified</th><th>title</th></tr></thead><tbody>${rows}</tbody></table>`
+      : html`<p class="empty">No open Intent without a live Ticket.</p>`}
+    ${rest > 0 ? html`<p class="dim">and ${rest} more: <code>agency status --estate</code></p>` : ''}</section>`
+}
+
 function eventsSection(model: PanelModel) {
   const rows = model.events.map(event => html`<tr><td class="dim">${event.seq}</td><td>${when(event.at, model.now)}</td>
     <td><code>${event.type}</code></td><td>${ticketRef(event.ticket, model.titles)}</td><td class="dim">${event.run ?? event.thread ?? ''}</td></tr>`)
@@ -192,15 +240,15 @@ export function renderPanel(model: PanelModel, options: { nonce: string; refresh
 <title>${title}</title>${options.refreshSeconds > 0 ? html`<meta http-equiv="refresh" content="${options.refreshSeconds}">` : ''}
 <style nonce="${options.nonce}">${new Html(STYLE)}</style></head><body>
 <header><h1>agency floor <code>${status.floor.id}</code></h1>${statusChips(status)}</header>
-<main>${needsMeSection(model)}${problemsSection(model)}${workersSection(model)}${heldSection(model)}${eventsSection(model)}</main>
+<main>${needsMeSection(model)}${problemsSection(model)}${workersSection(model)}${heldSection(model)}${estateSection(model)}${eventsSection(model)}</main>
 <footer>Read-only. Act with <code>agency</code> (<code>agency status</code>, <code>agency eval ls</code>, <code>agency ticket ls</code>).
-JSON: <code>/api/floor/overview</code>, <code>/api/floor/workers</code>, <code>/api/floor/views/needs-me</code>; events: <code>/api/floor/events</code>.
+JSON: <code>/api/floor/overview</code>, <code>/api/floor/workers</code>, <code>/api/floor/estate</code>, <code>/api/floor/views/needs-me</code>; events: <code>/api/floor/events</code>.
 ${status.floor.version}</footer>
 </body></html>`.value}\n`
 }
 
 /** The page for the runtime now. */
-export function panelPage(deps: WebDeps, options: { nonce: string; refreshSeconds: number }): string {
-  return renderPanel(panelModel(deps), options)
+export async function panelPage(deps: WebDeps, options: { nonce: string; refreshSeconds: number }): Promise<string> {
+  return renderPanel(await panelModel(deps), options)
 }
 
