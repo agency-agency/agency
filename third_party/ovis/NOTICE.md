@@ -60,6 +60,9 @@ Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/li
 | `packages/chat/web/src/client/work-blocks.ts` | `src/lib/workBlocks.ts` (with `turnSkills` from `src/lib/skillActivity.ts` and the todo-tool names of `src/lib/todos.ts`) | near-verbatim | C8 | `splitTurn`, `turnSegments`, `runNames`, `answerItems`, `workStartsOpen`, `workBlockStartsOpen`, `workSummary`, `workFailed`, `formatWorkDuration`, `isLiveWorkTurn`, `endedOnAnswer`, `visibleWorkParts`, `isWaitingWorkTurn`; `t()` fills the English templates |
 | `packages/chat/web/src/client/chat-rows.ts` | `src/lib/chatRows.ts` (with `conversationTurnAnchor` from `shared/conversation-search.ts`) | near-verbatim | C8 | the row slot keys (`createChatRowSlots`, insert, prepend, append, `growChatRowSlots`) and `insertedTurns` |
 | `packages/chat/reader-pi/src/decoder.ts` | `server/transcript-records.ts` | port | Y1 | `piMessage`, `piResults`, `piNotice` and the pi rules of the omp/pi transcript parser |
+| `packages/chat/reader-grok/src/decoder.ts` | `server/acp/updates.ts` | port | Y4 | `projectUpdates` rules, and `grokEvent` envelope check from `server/grok.ts` |
+| `packages/chat/reader-grok/fixtures/native-tool.jsonl` | `server/fixtures/grok/native-tool.jsonl` | verbatim | Y4 | the whole fixture |
+| `packages/chat/reader-grok/fixtures/native-replay.jsonl` | `server/fixtures/grok/native-replay.jsonl` | verbatim | Y4 | the whole fixture |
 
 Later work packages append their rows to this table (C1 records and tool summaries, C4 status and alert policy,
 C5 approvals, C6 send, and the ported Ovis spec suites of the fan-out).
