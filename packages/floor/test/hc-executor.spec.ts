@@ -244,6 +244,35 @@ describe('hc executor: CONWIP', () => {
     expect(f.executor.conwip().held).toEqual([{ assignment: latestAssignment(f.get(b.id))!.id, axis: 'recipe', subject: 'agent', cap: 1 }])
   })
 
+  it('held launches take a freed slot oldest first, even when a later one comes due first (the conwip drill)', async () => {
+    const f = floor({ maxWorkers: 3, recipes: { agent: { ...AGENT, maxWorkers: 1 } }, tunables: { stopGraceSeconds: 0 } })
+    const a = await f.ticket('30')
+    const b = await f.ticket('31')
+    await f.advance(3_000)
+    const c = await f.ticket('32')
+    // b's held launch retries at 5 s and comes due again at 10 s; c's comes due at 8 s, first after the slot frees.
+    await f.advance(2_000)
+    const [heldB, heldC] = [latestAssignment(f.get(b.id))!.id, latestAssignment(f.get(c.id))!.id]
+    expect(f.executor.conwip().held.map(item => item.assignment)).toEqual([heldB, heldC])
+    await f.report(a.id, 'ready', 'done')
+    expect(f.binding(a.id)!.state).toBe('ended')
+    await f.advance(3_000)
+    expect(latestAssignment(f.get(c.id))!.state).toBe('pending')
+    await f.advance(2_000)
+    expect(f.binding(b.id)!.state).toBe('running')
+    expect(latestAssignment(f.get(c.id))!.state).toBe('pending')
+    expect(f.executor.conwip().held).toEqual([{ assignment: heldC, axis: 'recipe', subject: 'agent', cap: 1 }])
+  })
+
+  it('a held launch holds back no later launch that its cap does not bind', async () => {
+    const f = floor({ maxWorkers: 3, recipes: { agent: { ...AGENT, maxWorkers: 1 }, other: { ...AGENT, argv: ['other-agent', '--print'] } } })
+    await f.ticket('33')
+    const b = await f.ticket('34')
+    const c = await f.ticket('35', { meta: { recipe: 'other' } })
+    expect(f.binding(c.id)!.state).toBe('running')
+    expect(f.executor.conwip().held).toEqual([{ assignment: latestAssignment(f.get(b.id))!.id, axis: 'recipe', subject: 'agent', cap: 1 }])
+  })
+
   it('R3: five infrastructure failures leave the agent budget untouched; the sixth records the Ticket failed', async () => {
     const f = floor({ tunables: { infraAttempts: 5 } })
     f.hc.failNext('run', { kind: 'spawn_failed', times: 5 })

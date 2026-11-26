@@ -15,7 +15,8 @@
  * exception: it never reports, so its own exit is its report (`step.ts`), read with the tail of what it printed.
  *
  * CONWIP: a launch is admitted only when the floor cap (settings `executor.maxWorkers`) and its recipe's cap
- * (`maxWorkers`) have slack; a held launch throws `Later` naming the binding cap and waits without expiring (R1). Only
+ * (`maxWorkers`) have slack; a held launch throws `Later` naming the binding cap and waits without expiring (R1), and held
+ * launches take a freed slot oldest first (`admit`). Only
  * Tickets hold slots: a workflow run waiting on its nodes holds none (R5). `WorkerSlots.reserve` runs before the first
  * `await`, so two launches cannot take the last slot.
  */
@@ -30,7 +31,7 @@ import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVe
 import type { BrainInbox } from '../app/brain-inbox.ts'
 import { reportRelay } from '../app/notices.ts'
 import { executionRoot } from '../app/execution-environment.ts'
-import { conwipCaps, conwipVerdict, heldBy, type ConwipCap, type WipCount } from '../conwip.ts'
+import { conwipCaps, conwipVerdict, heldBy, type ConwipCap, type ConwipItem, type WipCount } from '../conwip.ts'
 import { LIMITS } from '../limits.ts'
 import type { Machine, Recipe } from '../machine.ts'
 import type { Settings } from '../policy.ts'
@@ -165,8 +166,8 @@ export class HcExecutor implements ExecutorPort {
   private readonly stopping = new Map<string, { ticketId: string; recipe: string }>()
   /** Stops that wait for their worker's turn to end (`holdForTurn`), by Assignment ID: an event of that worker looks again at once. */
   private readonly graceful = new Map<string, EffectPayloads['hc-stop']>()
-  /** Launches a CONWIP cap holds now, by Assignment ID. */
-  private readonly held = new Map<string, ConwipCap>()
+  /** Launches a CONWIP cap holds now, by Assignment ID, in the order they were first held: the queue a freed slot serves. */
+  private readonly held = new Map<string, { cap: ConwipCap; ticketId: string; recipe: string; by: 'launch' | 'person' }>()
   /** Launches of work from before the start, or after a cut, that wait for `resumeDelaySeconds`. */
   private readonly resumeHeld = new Set<string>()
   /** Looks in a row that found a terminal still `spawn_pending`, by Assignment ID. */
@@ -286,7 +287,7 @@ export class HcExecutor implements ExecutorPort {
   /** The CONWIP state for `agency status`: the floor cap, the slots in use, the launches a cap holds now, and the work in process by recipe. */
   conwip(): { max: number; used: number; held: HeldLaunch[]; wip: WipCount[] } {
     return { max: this.host.settings().executor.maxWorkers, used: this.slots.used(),
-      held: [...this.held].map(([assignment, cap]) => ({ assignment, axis: cap.axis, subject: cap.subject, cap: cap.cap })), wip: this.wip() }
+      held: [...this.held].map(([assignment, { cap }]) => ({ assignment, axis: cap.axis, subject: cap.subject, cap: cap.cap })), wip: this.wip() }
   }
 
   // ---- workers and caps ------------------------------------------------------------------------------------------
@@ -311,13 +312,24 @@ export class HcExecutor implements ExecutorPort {
   /**
    * Admits a launch by CONWIP: the floor cap (`maxWorkers`, one more for a person's launch) and the recipe's cap. A refusal
    * throws `Later` naming the binding cap; the launch waits, as queued work never expires (R1).
+   *
+   * Held launches go first, oldest first: each held launch retries on its own `Later` delay, so the one whose retry comes
+   * due first after a slot frees would otherwise take it, whatever its place. A launch held before this one that the caps
+   * would admit now counts as admitted already (`pendingAdmits`), so this one waits behind it on the cap they share.
    */
-  private admit(assignmentId: string, recipe: string, by: 'launch' | 'person'): void {
-    const max = this.host.settings().executor.maxWorkers + (by === 'person' ? 1 : 0)
-    const verdict = conwipVerdict({ recipe }, { caps: conwipCaps(max, recipeCaps(this.host.machine.recipes), []), wip: this.wip() }, [])
+  private admit(ticketId: string, assignmentId: string, recipe: string, by: 'launch' | 'person'): void {
+    const wip = this.wip(), recipes = recipeCaps(this.host.machine.recipes)
+    const context = (who: 'launch' | 'person') => ({ caps: conwipCaps(this.host.settings().executor.maxWorkers + (who === 'person' ? 1 : 0), recipes, []), wip })
+    const ahead: ConwipItem[] = []
+    for (const [id, hold] of this.held) {
+      if (id === assignmentId) break
+      if (this.stillPending(hold.ticketId, id) && conwipVerdict({ recipe: hold.recipe }, context(hold.by), ahead).admissible) ahead.push({ recipe: hold.recipe })
+    }
+    const verdict = conwipVerdict({ recipe }, context(by), ahead)
     if (verdict.admissible) { this.held.delete(assignmentId); return }
     const cap = verdict.binding!
-    this.held.set(assignmentId, cap)
+    // Setting a key the map holds keeps its place, so a launch held again keeps its turn.
+    this.held.set(assignmentId, { cap, ticketId, recipe, by })
     throw new Later(heldBy(cap.axis === 'floor' && by === 'person' ? { ...cap, cap: cap.cap - 1 } : cap))
   }
   /** A launch is a person's when a person retried the Ticket or a person's message woke it: it may take one slot more. */
@@ -379,7 +391,7 @@ export class HcExecutor implements ExecutorPort {
     }
     const by = this.launchedBy(ticket, assignment)
     // Synchronous up to the reservation: no await between the cap check and the slot, so two launches cannot take the last one.
-    this.admit(assignmentId, recipe.name, by)
+    this.admit(ticketId, assignmentId, recipe.name, by)
     this.slots.reserve(ticketId, by)
     this.launching.set(assignmentId, recipe.name)
     try { await this.launch(ticket, assignment, stored, recipe) }
@@ -602,6 +614,8 @@ export class HcExecutor implements ExecutorPort {
   }
   /** Records a failed launch on its Ticket and relays it to the brain; the Ticket waits for a person's message or a retry. */
   private launchFailed(ticketId: string, assignmentId: string, error: unknown): void {
+    // A refused launch is no longer held, so it holds back no later one.
+    this.held.delete(assignmentId)
     const ticket = this.host.store.tickets.get(ticketId)
     if (!ticket || !liveTicket(ticket) || latestAssignment(ticket)?.id !== assignmentId) return
     this.host.store.atomic(() => { this.report(ticketId, { state: 'failed', summary: message(error) }) })
