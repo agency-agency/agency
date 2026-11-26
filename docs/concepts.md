@@ -225,8 +225,13 @@ a person (`agency workflow start`), the brain (`orchestrator_workflow_start`) or
 5. `agency workflow abort <run>` disposes the run's Cordis fiber, which cancels the run and stops its open node
    Tickets.
 6. `--max-agents <n>` caps a run's `agent()` calls (default 1000). `--budget <tokens>` is the interpreter's token ceiling
-   (`budgetTotal`, read by the script as `budget`; none by default). It counts the output tokens nodes report, and node
-   Tickets report none yet, so on the floor it is read but never reached.
+   (`budgetTotal`, read by the script as `budget`; none by default). It counts the output tokens nodes report. Once a
+   node's Ticket ends, the workflow Source waits for its workers to end (at most the Source's `usageWaitSeconds`, 30 s),
+   asks the `floor/worker-usage` listeners for each worker's tokens, and puts the sum on the node's answer. The chat
+   plugin answers from the worker's transcript, so a node is charged only when bundle-chat runs and its reader reads the
+   harness (Claude today). A call made once the budget is spent throws in the script, which catches it or fails. The
+   ended worker's tokens also stay on its hc binding, so `agency workflow status` counts the node as measured.
+   `tests/e2e/workflow-budget.sh` proves it on a private floor (`--haiku` with one real haiku worker).
 
 ```sh
 agency workflow start tests/e2e/fixture-3.workflow.js --recipe fake --args '{"tag":"demo"}'
