@@ -780,6 +780,9 @@ importers:
 
   packages/web:
     dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
       '@factory-floor/floor':
         specifier: workspace:*
         version: link:../floor
