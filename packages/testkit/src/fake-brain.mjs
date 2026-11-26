@@ -2,7 +2,9 @@
 // fake-brain.mjs: the program that stands in for the brain worker in end-to-end tests.
 //
 // It reads candidate cards on stdin, finds eval ids, and decides each new id once. A line that names an eval_id (the
-// floor's card also carries the trigger_id) decides only that; a line with only a trigger_id decides that.
+// floor's card also carries the trigger_id) decides only that; a line with only a trigger_id decides that. A JSON line
+// whose `kind` is not `candidate` (the floor's notices and relays, such as `worker_report`, which name their Ticket's
+// trigger_id) decides nothing.
 // A line containing FAKE:ignore is decided 'ignore'; every other new id is 'accept'.
 // A line exactly 'quit' exits 0.
 //
@@ -70,8 +72,19 @@ process.stdout.write(`fake-brain ready terminal=${terminal}\n`)
 osc(`state=idle:app=${APP}`)
 
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
+/** Whether `line` is one of the floor's JSON messages other than a candidate card. */
+function notCard(line) {
+  try {
+    const parsed = JSON.parse(line)
+    return !!parsed && typeof parsed === 'object' && typeof parsed.kind === 'string' && parsed.kind !== 'candidate'
+  } catch {
+    return false
+  }
+}
+
 rl.on('line', (line) => {
   if (line === 'quit') process.exit(0)
+  if (notCard(line)) return
   const matches = [...line.matchAll(EVAL_ID)]
   // A floor's candidate card names its eval_id and its trigger_id: the Eval is the one to decide.
   const named = matches.some((match) => match[1] !== 'trigger_id')

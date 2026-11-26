@@ -138,6 +138,12 @@ describe('fake brain', () => {
     expect(out.log).toEqual(['eval decide e9 {"decision":"accept"}'])
   }, 10_000)
 
+  it('decides nothing for the floor\'s notices, which name their Ticket\'s trigger_id', async () => {
+    const notice = '{"kind":"worker_report","ticket":{"ticket_id":"t1","state":"completed"},"trigger_id":"intent:hello","state":"ready"}\n'
+    const out = await run(fakeBrainPath, [], `${notice}{"kind":"candidate","eval_id":"e8","trigger_id":"direct:x"}\n`)
+    expect(out.log).toEqual(['eval decide e8 {"decision":"accept"}'])
+  }, 10_000)
+
   it('merges FAKE_BRAIN_OUTCOME into the outcome', async () => {
     const out = await run(fakeBrainPath, [], 'trigger_id: e3\n', { FAKE_BRAIN_OUTCOME: '{"title":"t"}' })
     expect(out.log).toEqual(['eval decide e3 {"title":"t","decision":"accept"}'])
