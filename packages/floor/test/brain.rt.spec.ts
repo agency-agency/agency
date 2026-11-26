@@ -96,8 +96,16 @@ describe('the brain on a private core', () => {
       await until('a Ticket', () => ctx.orchestrator.store.tickets.list().length > 0)
       const [ticket] = ctx.orchestrator.store.tickets.list()
       expect(ticket).toMatchObject({ title: 'hello' })
-      const screen = await ctx.hc.port.read(address, 200)
+      // The brain's own screen: the card as one line, the CLI's answer, then the fake brain's line once the CLI exits.
+      let screen = ''
+      const deadline = Date.now() + WAIT_MS
+      while (!/fake-brain decided \S+ accept \(exit 0\)/.test(screen) && Date.now() < deadline) {
+        screen = await ctx.hc.port.read(address, 200)
+        await new Promise(wake => setTimeout(wake, 200))
+      }
       expect(screen).toMatch(/fake-brain decided \S+ accept \(exit 0\)/)
+      // agency eval decide's own answer names the Ticket that appeared.
+      expect(screen).toContain(`: accept, ticket ${ticket!.id}`)
 
       const down = await person.call<{ worker: string; action: string }[]>('down', { reason: 'the spec is over' })
       expect(down).toEqual([expect.objectContaining({ worker: 'brain', action: 'stopped' })])
