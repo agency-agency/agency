@@ -36,8 +36,8 @@ const temp = () => { const dir = mkdtempSync(join(tmpdir(), 'ff-service-')); scr
 describe('examples/floor.jsonc', () => {
   const { machine, raw } = floorConfig(readFileSync(example('floor.jsonc'), 'utf8'), '/tmp/ff-state', 'examples/floor.jsonc')
 
-  it('is a floor config with the seven recipes, each one launchable as written', () => {
-    expect(Object.keys(machine.recipes).sort()).toEqual(['chats-link-check', 'claude', 'claude-brain', 'codex', 'dsh', 'fake', 'shell'])
+  it('is a floor config with the eight recipes, each one launchable as written', () => {
+    expect(Object.keys(machine.recipes).sort()).toEqual(['chats-link-check', 'claude', 'claude-brain', 'codex', 'dsh', 'fake', 'opencode', 'shell'])
     expect(machine.recipes[machine.defaultRecipe]).toBeDefined()
     expect(executorTunables(raw)).toMatchObject({ resumeDelaySeconds: 300, idleNudgeMax: 2, infraAttempts: 5 })
     for (const [name, recipe] of Object.entries(machine.recipes)) {
@@ -75,6 +75,18 @@ describe('examples/floor.jsonc', () => {
     expect(patch).toMatch(/\/packages\/service\/examples\/dsh-gufo\.patch\.yml$/)
     expect(readFileSync(example('dsh-gufo.patch.yml'), 'utf8')).toMatch(/id: agent-default-model\n {2}config:\n {4}model: qwen3\.8-flash-next\n {4}provider: gufo\n {4}reasoningEffort: !!js undefined/)
     expect(machine.recipes.dsh!.env).toHaveProperty('AGENCY_NODE')
+    // opencode on Gufo (I3): `opencode run {brief}`, the shipped provider config (no key), its own XDG dirs, never a seat.
+    const opencode = machine.recipes.opencode!
+    expect(opencode.argv).toEqual([expect.stringMatching(/\/opencode$/), 'run', '{brief}'])
+    const ocConfig = opencode.env!['OPENCODE_CONFIG']!
+    expect(ocConfig).toMatch(/\/packages\/service\/examples\/opencode-gufo\.json$/)
+    const shipped = JSON.parse(readFileSync(example('opencode-gufo.json'), 'utf8')) as Record<string, any>
+    expect(shipped['model']).toBe(`gufo/${opencode.model}`)
+    expect(shipped['provider']['gufo']['options']).toEqual({ baseURL: 'http://strix-coordinator:8731/v1' })
+    expect(JSON.stringify(shipped)).not.toMatch(/apiKey|token|secret|password/i)
+    for (const kind of ['DATA', 'CONFIG', 'STATE', 'CACHE']) expect(opencode.env![`XDG_${kind}_HOME`]).toMatch(/\/agency-floor\/opencode\//)
+    expect(JSON.stringify(opencode.env)).not.toMatch(/seats|\.local\/share\/opencode/)
+    expect(opencode.env).toHaveProperty('AGENCY_NODE')
     // The step recipe runs a promoted protocol step (F33).
     expect(machine.recipes['chats-link-check']).toMatchObject({ step: true, argv: [expect.stringMatching(/\/steps\/link$/), '--check'] })
   })

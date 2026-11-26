@@ -205,6 +205,9 @@ export interface OpencodeExportOptions {
 /** One session's export: the NDJSON file the follower tails, kept current by a poll of the store. */
 export class OpencodeExport {
   readonly file: string
+  readonly dbPath: string
+  readonly sessionId: string
+  readonly opts: OpencodeExportOptions
   #db: DatabaseSync | null = null
   #flavor: StoreFlavor = 'unknown'
   #seen = new Map<string, string>()
@@ -213,7 +216,10 @@ export class OpencodeExport {
   #after = 0
   #stopped = false
 
-  constructor(readonly dbPath: string, readonly sessionId: string, readonly opts: OpencodeExportOptions = {}) {
+  constructor(dbPath: string, sessionId: string, opts: OpencodeExportOptions = {}) {
+    this.dbPath = dbPath
+    this.sessionId = sessionId
+    this.opts = opts
     const dir = opts.dir ?? opencodeExportDir()
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     const tag = createHash('sha256').update(dbPath).digest('hex').slice(0, 12)
