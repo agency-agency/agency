@@ -1,11 +1,13 @@
 # @factory-floor/chat-e2e
 
-End-to-end runs of the chat packages (plan P3 C10; the page-level run C11 adds `page/`). The package is private and
+End-to-end runs of the chat packages (plan P3 C10, and C11's page-level run in `page/`). The package is private and
 nothing in the floor imports it.
 
 - `fake-claude.mjs` is a deterministic stand-in for Claude Code. It has no dependencies, uses no model and never
   executes a command.
 - `run-packages.mjs` joins the chat packages against a real, private hc core with fake-claude as the worker.
+- `page/run-page.mjs` puts ChatService and the `/chat` page in front of the same kind of core and drives it over HTTP,
+  then in a headless Chromium (see "The page-level run" below).
 
 ## Run it
 
@@ -90,6 +92,52 @@ Measured on the NAS (26 Nov 2026, hc 0.1.22, node 24.18.0), times from one run:
 | settle deny, to the status leaving blocked | about 20 ms |
 | terminal answer, to the status leaving blocked | about 35 ms |
 
+## The page-level run (C11)
+
+```
+NODE=$(nix shell nixpkgs#nodejs_24 nixpkgs#pnpm -c which node)
+/home/tom/notes/journal/2026/11/25/factory-floor-overnight/tools/hc-sandbox.sh -- $NODE packages/chat/e2e/page/run-page.mjs
+#   optional: --out <dir>      copies C11-report.json, C11-approval.png, C11-page.png and C11-page.dom.html there
+#             --no-browser     the HTTP steps only
+```
+
+It lasts about 9 s and ends with `run-page: all passed: 14/14 steps`. The exit codes and the sandbox gate are
+run-packages's (it reuses `sandboxRefusal`).
+
+What it joins:
+- `ChatService` (C7) over `LineHc` on `$HC_SOCKET`, with `createClaudeReader` and `chatApprovals({ runtimeDir: null })`
+  in `$HC_SANDBOX_ROOT/state/chat`.
+- `createChatHandler` (C8) on `node:http`, bound to `127.0.0.1` port 0 (never 3082).
+- fake-claude launched as a wrapper: `prepareLaunch({ harness: 'claude', argv: [node, fake-claude.mjs], argStart: 2,
+  version: '2.1.331', ... })`, then `terminal.run`, then `bind(name, binding)`.
+- Every `terminal.send` is counted on the way to hc.
+
+After the launch the run uses HTTP only, as the page does. The SSE stream is folded by the page's own reducer
+(`fromSnapshot` and `applyEvent` from `@factory-floor/chat-web/client-logic`).
+
+| Step | What it proves |
+|---|---|
+| core, client, serve | hc 0.1.22 answers; the client bundle is built (or already there); the server is on 127.0.0.1 with an ephemeral port |
+| launch | `--settings <0600 hub file>` and `--session-id <uuid>` after the wrapper; the binding names the transcript; `bind` writes the three chat labels (`CHAT_LABELS`) |
+| workers | `GET /chat/api/workers`: the card goes idle, harness claude, turn 0; the snapshot binds it (`claude-jsonl`) |
+| page | `GET /chat/<worker>`: 200 with exactly the plan's CSP, `X-Frame-Options: DENY`, nosniff, `#chat`; its hashed script is served |
+| follow | the SSE stream opens with `ready`; the snapshot seeds the reducer |
+| say hello | `POST send` takes it; conversation events (`replace` when the transcript appears, then `append`) with rev = previous + 1 and SSE id = rev; the reducer is never stale; the user and assistant turns; pending sending, accepted, delivered; worker events working, then done |
+| approval | `run echo hi` gives an `approvals` event with the Bash card and a blocked (permission) card; `POST approvals/<id>` allow is 200; the card list empties; the tool part reads `ran: echo hi`, state ok; a second answer is 404 |
+| seen | `POST seen`; `terminal.get` shows `herdr.seen` = turn; a worker event shows idle, seen = turn |
+| guards | no `x-ff-chat`: 403; a foreign Origin: 403; `text/plain`: 415; a foreign Host: 403; an unknown worker: 404; none of them sends |
+| browser | headless Chromium (the newest `/nix/store/*-chromium-1*`, or `FF_E2E_CHROMIUM`) over the DevTools protocol on a pipe, viewport 1100x1400. The page renders the conversation, with the answer through Words. Typing in the composer and clicking Send gives one `terminal.send`, `li.send.delivered` and the answer. A `run` shows `article.approval` with Allow and Deny (screenshot `C11-approval.png`); clicking Allow gives the tool result. The page writes `herdr.seen` itself. No exception, no console error, no CSP violation. The DOM is dumped (`C11-page.dom.html`) and the page photographed (`C11-page.png`) |
+| sends | one `terminal.send` per prompt (4), no `force`, caller `ff:chat`; every prompt delivered, none uncertain |
+| close | `terminal.kill` shows closed over SSE; the config dir holds only the transcript; no `settings.json` under HOME |
+
+The browser is driven over the protocol, not by `--dump-dom --screenshot --virtual-time-budget`. C8 measured two
+problems with those flags: the virtual time budget never runs out while the page's EventSource is open, and
+`--dump-dom` dumps the skeleton before the async render. With `--remote-debugging-pipe` the browser listens on no port.
+If no Chromium is found, or it cannot start, the browser step is skipped and the run says so. The HTTP steps still
+decide the exit code.
+
+`test/page.spec.ts` covers the SSE parser, the Chromium finder and the gate, with no core and no browser.
+
 ## fake-claude
 
 ```
@@ -147,4 +195,5 @@ fake-claude [--session-id <uuid>] [--settings <file|json>]... [--version]
   - an hc reconnect;
   - the alert scheduler.
 - **The service's follower.** `src/follower.ts` is a 50 ms poll of one file. ChatService (C7) owns the real follower.
-- **No ChatService, no page and no HTTP.** C11 covers those.
+- **No ChatService, no page and no HTTP** in `run-packages`. The page-level run (C11) covers those. It does not
+  cover Load earlier, Deny or Interrupt by click, or an SSE reconnect in the browser.
