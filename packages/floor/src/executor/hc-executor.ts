@@ -116,6 +116,8 @@ export interface HcExecutorOptions {
   follow?: (handlers: HcFeedHandlers) => () => void
   /** Writes the MCP config of one worker and returns its path, for a recipe whose argv reads `{mcpConfig}` (F13). */
   mcpConfig?: (worker: { worker: string; ticket: string; assignment: string; tokenFile: string }) => Promise<string>
+  /** Removes what `mcpConfig` wrote for an Assignment; called wherever its launch token is revoked. */
+  forgetMcpConfig?: (assignment: string) => Promise<void>
   /** The environment `passEnv` names are read from; this process's by default. */
   environment?: () => NodeJS.ProcessEnv
   /** The clock, in ms since the epoch; the Engine's clock must agree with it. */
@@ -196,6 +198,7 @@ export class HcExecutor implements ExecutorPort {
   }
   /** Follows the shared hc event stream, so a bound worker's turn, status or end is looked at without waiting for its poll. */
   install(): void {
+    this.host.health.set({ state: 'ready', detail: 'No relaunch waits', at: this.iso() })
     if (this.unfollow || !this.options.follow) return
     this.unfollow = this.options.follow({
       // After any gap, every bound worker is looked at again from hc itself.
@@ -775,6 +778,9 @@ export class HcExecutor implements ExecutorPort {
   private async revoke(assignmentId: string): Promise<void> {
     await revokeToken(join(this.host.machine.stateDir, 'tokens'), assignmentId).catch((error: unknown) => {
       this.host.log.warn('the floor could not remove the launch token of %s: %s', assignmentId, message(error))
+    })
+    await this.options.forgetMcpConfig?.(assignmentId).catch((error: unknown) => {
+      this.host.log.warn('the floor could not remove the MCP config of %s: %s', assignmentId, message(error))
     })
   }
 

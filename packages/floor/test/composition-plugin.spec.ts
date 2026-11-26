@@ -8,10 +8,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
+import { FakeHc } from '@factory-floor/hc/fake'
 import * as store from '@factory-floor/store/plugin'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as orchestrator from '../src/index.ts'
 import { FloorComposition } from '../src/app/composition.ts'
+import { HcExecutor } from '../src/executor/hc-executor.ts'
 
 const CONFIG = `{
   // The owner's requests come through the direct Source.
@@ -23,8 +25,12 @@ const CONFIG = `{
 }`
 
 let directory: string
-beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'floor-plugin-')) })
-afterEach(() => { vi.restoreAllMocks(); rmSync(directory, { recursive: true, force: true }) })
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), 'floor-plugin-'))
+  // The workers' control socket path is computed, never bound, here.
+  vi.stubEnv('AGENCY_FLOOR_SOCKET', join(directory, 'control.sock'))
+})
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(directory, { recursive: true, force: true }) })
 
 /** A Context with the timer, the store on a temp state directory and an `hc` service that follows no core; `close` lets the store go. */
 async function base(): Promise<{ ctx: Context; close: () => Promise<void> }> {
@@ -32,7 +38,11 @@ async function base(): Promise<{ ctx: Context; close: () => Promise<void> }> {
   await ctx.plugin(Timer)
   const opened = ctx.plugin(store, { stateDir: join(directory, 'state'), lockWaitMs: 0 })
   await opened
-  await ctx.plugin({ name: 'hc-stand-in', apply: (child: Context) => { child.provide('hc', { state: { core: null }, terminal: () => undefined }) } })
+  // The hc service's surface the floor reads: a FakeHc port per caller, and a shared stream that never says anything.
+  const hc = new FakeHc()
+  await ctx.plugin({ name: 'hc-stand-in', apply: (child: Context) => {
+    child.provide('hc', { state: { core: null }, terminal: () => undefined, portAs: () => hc, subscribe: () => () => {} } as never)
+  } })
   return { ctx, close: async () => { await opened.dispose() } }
 }
 const configAt = (text: string) => { const path = join(directory, 'floor.jsonc'); writeFileSync(path, text); return path }
@@ -48,8 +58,9 @@ it('provides the floor as ctx.orchestrator with the Machine from floor.jsonc, an
     use_when: 'tests', caveat: '' })
   expect(floor!.masterId).toMatch(/^floor-[0-9a-f]{12}$/)
   expect(floor!.health.runtime?.state).toBe('ready')
-  // Until the hc executor is wired, launches wait and the worker health says so.
-  expect(floor!.health.worker).toMatchObject({ state: 'paused' })
+  // The hc executor runs the workers: its health is ready once it resumed.
+  expect(floor!.executor).toBeInstanceOf(HcExecutor)
+  expect(floor!.health.worker).toMatchObject({ state: 'ready' })
   await fiber.dispose()
   expect(floor!.closing()).toBe(true)
   expect(ctx.get('orchestrator')).toBeUndefined()
@@ -65,7 +76,7 @@ it('stays inert with engine false: no composition and no orchestrator service', 
   await close()
 })
 
-it('logs start_failed and exits 1 on a broken or missing floor.jsonc', async () => {
+it('logs start_failed and exits 78 on a broken or missing floor.jsonc', async () => {
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
   for (const [path, message] of [
     [configAt('{ "owner": { "id": "tom" }, "recipes": {}, "defaultRecipe": "fake" }'), 'recipes: At least one recipe'],
@@ -79,5 +90,6 @@ it('logs start_failed and exits 1 on a broken or missing floor.jsonc', async () 
     expect(ctx.get('orchestrator')).toBeUndefined()
     await close()
   }
-  expect(exit.mock.calls).toEqual([[1], [1]])
+  // A host config error is EX_CONFIG (78), which the unit does not restart.
+  expect(exit.mock.calls).toEqual([[78], [78]])
 })

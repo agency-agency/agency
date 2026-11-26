@@ -1,0 +1,41 @@
+#!/bin/sh
+# agency-service: what factory-floor.service runs (dotfiles home/factory-floor.nix: its store launcher execs this file,
+# with no arguments). It maps the unit's FACTORY_FLOOR_* environment onto the floor's own names, then execs
+# `agency serve --profile floor`, so the process systemd watches is the floor itself.
+#
+#   FACTORY_FLOOR_STATE_DIR   -> AGENCY_FLOOR_STATE_DIR (the store row's stateDir: the database, briefs, tokens, mcp)
+#   FACTORY_FLOOR_CONFIG_DIR  -> AGENCY_FLOOR_CONFIG=<dir>/floor.jsonc (the orchestrator row's configPath)
+#   FACTORY_FLOOR_HOST        -> AGENCY_FLOOR_WEB_HOST (the webserver row's host; loopback)
+#   FACTORY_FLOOR_PORT        -> AGENCY_FLOOR_WEB_PORT (the webserver row's port)
+#   FACTORY_FLOOR_WORK_DIR    -> AGENCY_FLOOR_HOME (where profiles/floor lives; `serve` creates it on first use)
+#   node on PATH              -> AGENCY_NODE (an absolute path; workers' `agency report` and `agency mcp` use it)
+#   this checkout             -> AGENCY_BIN=<checkout>/bin/agency (the command each worker's MCP config names)
+# An unset FACTORY_FLOOR_* leaves the floor's own default. Extra arguments go to `agency serve` (e.g. --patch <file>).
+#
+# Exit 78 (EX_CONFIG; the unit sets RestartPreventExitStatus=78) when the host config is missing or no node is found:
+# restarting would not help. The orchestrator exits 78 too when floor.jsonc does not parse.
+set -eu
+self=$(readlink -f "$0")
+root=$(cd "$(dirname "$self")/.." && pwd)
+EX_CONFIG=78
+fail() { echo "agency-service: $*" >&2; exit "$EX_CONFIG"; }
+
+if [ -n "${FACTORY_FLOOR_STATE_DIR:-}" ]; then export AGENCY_FLOOR_STATE_DIR="$FACTORY_FLOOR_STATE_DIR"; fi
+if [ -n "${FACTORY_FLOOR_CONFIG_DIR:-}" ]; then export AGENCY_FLOOR_CONFIG="$FACTORY_FLOOR_CONFIG_DIR/floor.jsonc"; fi
+if [ -n "${FACTORY_FLOOR_HOST:-}" ]; then export AGENCY_FLOOR_WEB_HOST="$FACTORY_FLOOR_HOST"; fi
+if [ -n "${FACTORY_FLOOR_PORT:-}" ]; then export AGENCY_FLOOR_WEB_PORT="$FACTORY_FLOOR_PORT"; fi
+if [ -n "${FACTORY_FLOOR_WORK_DIR:-}" ]; then export AGENCY_FLOOR_HOME="$FACTORY_FLOOR_WORK_DIR"; fi
+
+config=${AGENCY_FLOOR_CONFIG:-$HOME/.config/agency/factory-floor/floor.jsonc}
+[ -f "$config" ] || fail "no floor config at $config: write one (packages/service/examples/floor.jsonc shows every block)"
+
+node=${AGENCY_NODE:-}
+if [ -z "$node" ]; then
+  node=$(command -v node 2>/dev/null) || fail 'no node on PATH and AGENCY_NODE is unset'
+fi
+case "$node" in /*) ;; *) fail "AGENCY_NODE must be an absolute path: $node" ;; esac
+[ -x "$node" ] || fail "AGENCY_NODE is not an executable: $node"
+export AGENCY_NODE="$node"
+export AGENCY_BIN="$root/bin/agency"
+
+exec "$root/bin/agency" serve --profile floor "$@"

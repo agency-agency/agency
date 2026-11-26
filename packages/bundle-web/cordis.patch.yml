@@ -1,2 +1,14 @@
-# @factory-floor/bundle-web: one patch layer over the empty profile root. F17 fills it.
-[]
+# @factory-floor/bundle-web: the one loopback listener (`webServer`) and the floor's read-only API and panel, one insert
+# over the base bundle. The listener's address comes from the environment when it names one (bin/agency-service maps
+# the unit's FACTORY_FLOOR_HOST and FACTORY_FLOOR_PORT onto these), else the webserver's defaults, 127.0.0.1:3082:
+#   AGENCY_FLOOR_WEB_HOST    webserver.host   (a concrete loopback literal; the webserver refuses a wildcard)
+#   AGENCY_FLOOR_WEB_PORT    webserver.port   (0 asks the system for a free port, as specs do)
+# P3's @factory-floor/bundle-chat mounts /chat/<worker> on the same listener; list it after this bundle.
+- insert:
+    - id: webserver
+      name: '@factory-floor/webserver'
+      config:
+        host: !!js "process.env.AGENCY_FLOOR_WEB_HOST || undefined"
+        port: !!js "process.env.AGENCY_FLOOR_WEB_PORT === undefined || process.env.AGENCY_FLOOR_WEB_PORT === '' ? undefined : Number(process.env.AGENCY_FLOOR_WEB_PORT)"
+    - id: web
+      name: '@factory-floor/web'

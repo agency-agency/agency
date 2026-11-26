@@ -1,0 +1,23 @@
+# An example profile layer over bundle-base and bundle-web. Run it in place:
+#   bin/agency serve --profile packages/service/examples/profile --dump-config
+# A row's `config` here replaces the bundle's whole config for that row: restate every key it needs.
+#
+# Turn the scheduled Source on. With no config it reads the floor's own inbox, <stateDir>/inbox/scheduled, which
+# nothing writes yet. The heartbeat writes /home/tom/.agency/state/master/inbox/scheduled; point the row there only
+# once no other orchestrator reads that inbox, by giving it a config:
+#   config:
+#     inbox: /home/tom/.agency/state/master/inbox/scheduled
+- id: source-scheduled
+  disabled: false
+# Read the owner's Intents from an agency's .agency/intent directory (read-only; the floor never writes there).
+# Left off here, as in the live profile:
+#   - id: source-intent
+#     disabled: false
+#     config:
+#       agencyRoot: /home/tom
+#       pollSeconds: 30
+# Serve the panel on another loopback port than the live floor's 3082.
+- id: webserver
+  config:
+    host: 127.0.0.1
+    port: 3182
