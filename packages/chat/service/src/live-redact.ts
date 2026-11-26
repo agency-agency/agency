@@ -63,7 +63,8 @@ const BEARER = /\b(bearer)(\s+)[A-Za-z0-9._~+/=-]{6,}/gi
 // `name=value` / `name: value` where the name ends in key, secret, token, password (FOO_API_KEY=…, "client_secret": "…",
 // --password=…). `=` masks any value; `:` masks only a quoted value or one with no space that holds a digit, so prose
 // like "the key: idea" stays.
-const NAME = '[A-Za-z0-9_.-]*(?:key|secret|token|passw(?:or)?d|pwd)'
+// (The name's prefix is bounded, so a long `a.a.a…` costs linear time, not quadratic.)
+const NAME = '[A-Za-z0-9_.-]{0,64}(?:key|secret|token|passw(?:or)?d|pwd)'
 const ASSIGN_EQ = new RegExp(`(\\b${NAME}["']?\\s*=(?![=>])\\s*)(?:"[^"\\n]*"|'[^'\\n]*'|[^\\s"',;&]+)`, 'gi')
 const ASSIGN_COLON = new RegExp(`(\\b${NAME}["']?\\s*:\\s*)(?:"[^"\\n]+"|'[^'\\n]+'|(?=[^\\s"']*\\d)[^\\s"',;]{6,})`, 'gi')
 

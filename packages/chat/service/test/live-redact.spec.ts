@@ -139,6 +139,11 @@ describe('redactLive: hostile cases', () => {
     const got = r(big)
     expect(Date.now() - started).toBeLessThan(1_000)
     expect(got.text).toBe(REDACTED)
+    // many word boundaries (`a.a.a…`) once made the assignment rule quadratic: 40 KB took 5.8 s
+    const dots = 'a.'.repeat(20_000)
+    const t0 = Date.now()
+    expect(r(dots).redactions).toBe(0)
+    expect(Date.now() - t0).toBeLessThan(1_000)
   })
 })
 
