@@ -1,0 +1,305 @@
+// The control methods on a real socket: identity by hello and launch token, the role gate of every method, a worker that
+// reports only on its own Ticket, closure reasons, the views (needs-me lists a blocked worker), status with a CONWIP hold,
+// the guarded send, and the event stream.
+import { afterEach, describe, expect, it } from 'vitest'
+import { KV } from '@factory-floor/store'
+import { ControlError, METHODS } from '../src/index.ts'
+import { controlFloor, MASTER, type ControlFixture } from './floor.ts'
+
+let fx: ControlFixture | undefined
+afterEach(async () => {
+  const errors = fx?.errors ?? []
+  await fx?.close(); fx = undefined
+  expect(errors).toEqual([])
+})
+const setup = async () => (fx = await controlFloor())
+
+/** The control error a call fails with. */
+async function failure(call: Promise<unknown>): Promise<ControlError> {
+  const error = await call.then(() => undefined, (caught: unknown) => caught)
+  expect(error).toBeInstanceOf(ControlError)
+  return error as ControlError
+}
+
+describe('hello', () => {
+  it('is the person without a terminal, and a worker of its own Ticket with its terminal and launch token', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    expect(await person.call('whoami')).toEqual({ role: 'person', floor: { id: MASTER, version: '0.1.0' } })
+    const ticket = await f.ticket()
+    const w = await f.worker(ticket)
+    const client = await f.connect()
+    expect(await client.call('hello', { terminal: w.address, token: w.token })).toEqual({ role: 'worker', worker: w.name, ticket: ticket.id,
+      assignment: w.assignment, recipe: 'fake', floor: { id: MASTER, version: '0.1.0' } })
+    // The worker name serves as well as the terminal address (the MCP bridge falls back to AGENCY_WORKER).
+    const byName = await f.connect()
+    expect(await byName.call('hello', { terminal: w.name, token: w.token })).toMatchObject({ role: 'worker', ticket: ticket.id })
+  })
+
+  it('refuses an unknown terminal, a missing or wrong token, a binding on another core, and a standing helper', async () => {
+    const f = await setup()
+    const ticket = await f.ticket()
+    const w = await f.worker(ticket)
+    expect((await failure((await f.connect()).call('hello', { terminal: 't999', token: w.token }))).kind).toBe('forbidden')
+    expect((await failure((await f.connect()).call('hello', { terminal: w.address }))).kind).toBe('forbidden')
+    expect((await failure((await f.connect()).call('hello', { terminal: w.address, token: 'x'.repeat(43) }))).kind).toBe('forbidden')
+    expect((await failure((await f.connect()).call('hello', { token: w.token }))).kind).toBe('invalid_params')
+    const helper = await f.brain('worker')
+    expect((await failure((await f.connect()).call('hello', { terminal: helper.address, token: helper.token }))).message).toContain('standing helper')
+    // A refused hello poisons the connection: it is not the person afterwards.
+    const refused = await f.connect()
+    await failure(refused.call('hello', { terminal: 't999', token: 'nope' }))
+    expect((await failure(refused.call('status'))).kind).toBe('forbidden')
+    // A binding on a core hc no longer follows names nothing.
+    f.h.store.set(KV.hc.binding(w.assignment), { ...f.h.store.get(KV.hc.binding(w.assignment))!, core: 'old-core' })
+    expect((await failure((await f.connect()).call('hello', { terminal: w.address, token: w.token }))).kind).toBe('forbidden')
+  })
+
+  it('is the brain for its standing binding', async () => {
+    const f = await setup()
+    const b = await f.brain()
+    const brain = await f.connect({ terminal: b.address, token: b.token })
+    expect(await brain.call('whoami')).toMatchObject({ role: 'brain', worker: 'fl-brain', recipe: 'claude' })
+    expect(await brain.call('status')).toMatchObject({ brain: { worker: 'fl-brain', address: b.address, live: true } })
+  })
+})
+
+describe('role gates', () => {
+  it('lets a worker report only, and only on its own Ticket', async () => {
+    const f = await setup()
+    const mine = await f.ticket('tidy the changelog', 'tidy-changelog')
+    const other = await f.ticket('fix the README', 'fix-readme')
+    const w = await f.worker(mine)
+    const worker = await f.connect({ terminal: w.address, token: w.token })
+    for (const method of ['ticket.close', 'ticket.retry', 'say', 'eval.decide', 'pause', 'worker.send', 'ticket.handoff']) {
+      expect((await failure(worker.call(method, { id: other.id }))).kind, method).toBe('forbidden')
+    }
+    // A Ticket id in the params is ignored: the report lands on the worker's own Ticket.
+    expect(await worker.call('report', { state: 'ready', summary: 'Changelog tidied.', ticket: other.id }))
+      .toMatchObject({ ticket: mine.id, state: 'ready', reported: true })
+    expect(f.h.store.tickets.get(mine.id)!.ended?.outcome).toBe('completed')
+    expect(f.h.store.tickets.get(other.id)!.ended).toBeUndefined()
+    // The person and the brain do not report.
+    expect((await failure((await f.connect()).call('report', { state: 'ready', summary: 'x' }))).kind).toBe('forbidden')
+  })
+
+  it('refuses a blocked report without human_action, and answers an unknown method not_found', async () => {
+    const f = await setup()
+    const ticket = await f.ticket()
+    const w = await f.worker(ticket)
+    const worker = await f.connect({ terminal: w.address, token: w.token })
+    expect((await failure(worker.call('report', { state: 'blocked', summary: 'stuck' }))).kind).toBe('invalid_params')
+    expect((await failure(worker.call('no.such'))).kind).toBe('not_found')
+  })
+
+  it('serves every built-in method of the table except those other parts register', async () => {
+    const f = await setup()
+    const registered = new Set(f.control.methods().map(item => item.method))
+    const missing = Object.keys(METHODS).filter(method => method !== 'hello' && !registered.has(method))
+    expect(missing.sort()).toEqual(['down', 'recipe.reload', 'up', 'worker.adopt', 'worker.discover', 'worker.handover'])
+    for (const { method, roles } of f.control.methods()) expect(roles).toEqual(METHODS[method as keyof typeof METHODS].roles)
+  })
+})
+
+describe('tickets', () => {
+  it('closes only with a closure reason, recording <reason>:<target>', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const ticket = await f.ticket()
+    expect(await failure(person.call('ticket.close', { id: ticket.id }))).toMatchObject({ kind: 'invalid_params', data: { code: 'missing_reason' } })
+    expect(await failure(person.call('ticket.close', { id: ticket.id, reason: 'bored' }))).toMatchObject({ data: { code: 'unknown_reason' } })
+    expect(await failure(person.call('ticket.close', { id: ticket.id, reason: 'superseded' }))).toMatchObject({ data: { code: 'missing_target' } })
+    const closed = await person.call<{ ended: { reason: string; outcome: string; by: string } }>('ticket.close',
+      { id: ticket.id, reason: 'superseded', target: 'tk-next' })
+    expect(closed.ended).toMatchObject({ outcome: 'stopped', by: 'human', reason: 'superseded:tk-next' })
+    expect((await failure(person.call('ticket.close', { id: ticket.id, reason: 'canceled' }))).kind).toBe('conflict')
+    expect((await failure(person.call('ticket.close', { id: 'nope', reason: 'canceled' }))).kind).toBe('not_found')
+  })
+
+  it('lists, shows, notes, retries under another recipe, and hands off', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const ticket = await f.ticket()
+    const w = await f.worker(ticket)
+    expect(await person.call('ticket.ls', { open: true })).toEqual([expect.objectContaining({ id: ticket.id, title: 'tidy the changelog' })])
+    const shown = await person.call<{ ticket: { id: string }; binding: Record<string, unknown>; events: { type: string }[] }>('ticket.show', { id: ticket.id })
+    expect(shown.ticket.id).toBe(ticket.id)
+    expect(shown.binding).toMatchObject({ name: w.name, address: w.address })
+    expect(shown.binding).not.toHaveProperty('tokenSha256')
+    expect(await person.call('ticket.note', { id: ticket.id, text: 'The README moved.' })).toMatchObject({ ticket: ticket.id })
+    // A running worker is not retryable; once it reports failed it is, and the recipe change reaches the executor first.
+    expect((await failure(person.call('ticket.retry', { id: ticket.id }))).kind).toBe('conflict')
+    f.h.engine.report(ticket.id, { state: 'failed', summary: 'tests red' })
+    expect((await failure(person.call('ticket.retry', { id: ticket.id, recipe: 'nope' }))).kind).toBe('invalid_params')
+    const retried = await person.call<{ assignment: string }>('ticket.retry', { id: ticket.id, recipe: 'claude' })
+    expect(f.reroute).toHaveBeenCalledWith(ticket.id, 'claude')
+    expect(retried.assignment).not.toBe(w.assignment)
+    // A handoff of a running Ticket ends its Assignment and starts one under the new recipe, with the closure recorded.
+    f.h.launch()
+    const handed = await person.call<{ assignment: string; closure: string }>('ticket.handoff', { id: ticket.id, to: 'fake' })
+    expect(handed.closure).toBe('handed_off_to:fake')
+    expect(f.reroute).toHaveBeenLastCalledWith(ticket.id, 'fake')
+    const after = f.h.store.tickets.get(ticket.id)!
+    expect(after.ended).toBeUndefined()
+    expect(after.assignments.at(-1)!.id).toBe(handed.assignment)
+    expect(after.assignments.at(-2)!.endedReason).toBe('retried')
+    const events = await person.call<{ events: { type: string; data: { closure?: string } }[] }>('ticket.show', { id: ticket.id })
+    expect(events.events.find(item => item.type === 'ticket.handoff')!.data.closure).toBe('handed_off_to:fake')
+  })
+
+  it('blocks a Ticket with an open question its worker is told of, and resolves it with an answer', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const ticket = await f.ticket()
+    const blocked = await person.call<{ attention: { question: string } }>('ticket.block', { id: ticket.id, on: 'tk-db', why: 'needs the new schema' })
+    expect(blocked.attention.question).toBe('Blocked on tk-db: needs the new schema')
+    const stored = f.h.store.tickets.get(ticket.id)!
+    expect(stored.attention?.question).toBe('Blocked on tk-db: needs the new schema')
+    expect(stored.inputs.some(input => input.kind === 'trigger' && input.human)).toBe(true)
+    const needs = await person.call<{ rows: unknown[][]; columns: string[] }>('view', { name: 'needs-me' })
+    expect(needs.rows.map(row => row[needs.columns.indexOf('id')])).toEqual([ticket.id])
+    expect(await person.call('ticket.resolve', { id: ticket.id, text: 'The schema landed.' })).toMatchObject({ resolved: 'Blocked on tk-db: needs the new schema' })
+    expect(f.h.store.tickets.get(ticket.id)!.attention).toBeUndefined()
+    expect((await failure(person.call('ticket.resolve', { id: ticket.id }))).kind).toBe('conflict')
+  })
+})
+
+describe('views and status', () => {
+  it('lists a blocked worker in needs-me, the running one in running, and events in recent; --sql only returns the query', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const quiet = await f.ticket('tidy the changelog', 'tidy-changelog')
+    const stuck = await f.ticket('fix the README', 'fix-readme')
+    await f.worker(quiet)
+    const w = await f.worker(stuck, { lastStatus: 'blocked' })
+    const needs = await person.call<{ columns: string[]; rows: unknown[][]; sql: string }>('view', { name: 'needs-me' })
+    const column = (name: string) => needs.columns.indexOf(name)
+    expect(needs.rows).toHaveLength(1)
+    expect(needs.rows[0]![column('id')]).toBe(stuck.id)
+    expect(needs.rows[0]![column('worker')]).toBe(w.name)
+    expect(needs.rows[0]![column('why')]).toBe('blocked')
+    expect(needs.sql).toContain('FROM ticket t')
+    const running = await person.call<{ rows: unknown[][] }>('view', { name: 'running' })
+    expect(running.rows).toHaveLength(2)
+    const recent = await person.call<{ columns: string[]; rows: unknown[][] }>('view', { name: 'recent', limit: 5 })
+    expect(recent.columns).toEqual(['seq', 'at', 'type', 'ticket', 'thread', 'run'])
+    expect(await person.call('view', { name: 'held', sql: true })).toMatchObject({ rows: [], sql: expect.stringContaining('FROM decision d') })
+    expect(await person.call('view', { name: 'parked' })).toMatchObject({ name: 'parked', rows: [] })
+    expect((await failure(person.call('view', { name: 'everything' }))).kind).toBe('invalid_params')
+    // A person who answered a failed report takes it off needs-me (the TS half of the view).
+    f.h.store.set(KV.hc.binding(w.assignment), { ...f.h.store.get(KV.hc.binding(w.assignment))!, lastStatus: 'idle' })
+    f.h.engine.report(quiet.id, { state: 'failed', summary: 'tests red' })
+    const failed = await person.call<{ rows: unknown[][] }>('view', { name: 'needs-me' })
+    expect(failed.rows.map(row => row[column('id')])).toEqual([quiet.id])
+    await person.call('say', { text: 'try again with the fixture', to: quiet.id })
+    expect((await person.call<{ rows: unknown[][] }>('view', { name: 'needs-me' })).rows).toEqual([])
+  })
+
+  it('shows a held launch with the cap that binds it, hc, counts and the web port', async () => {
+    const f = await setup()
+    const ticket = await f.ticket()
+    f.holds.push({ assignment: ticket.assignments.at(-1)!.id, ticket: ticket.id, axis: 'recipe', subject: 'fake', cap: 1 })
+    const status = await (await f.connect()).call<Record<string, unknown>>('status')
+    expect(status).toMatchObject({ paused: false, conwip: { max: 4, held: [{ axis: 'recipe', subject: 'fake', cap: 1, ticket: ticket.id }] },
+      hc: { connected: true, core: f.fake.coreId, version: '0.1.22' }, counts: { open: 1, running: 1, evaluating: 0, needsMe: 0 },
+      brain: null, web: { port: 4321 } })
+  })
+
+  it('pauses and resumes with a reason, as the person or the brain', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    expect((await failure(person.call('pause', {}))).kind).toBe('invalid_params')
+    expect(await person.call('pause', { reason: 'lunch' })).toEqual({ paused: true })
+    expect(f.floor.paused()).toBe(true)
+    expect(await person.call('resume')).toEqual({ paused: false })
+    const recent = await person.call<{ rows: unknown[][] }>('view', { name: 'recent' })
+    expect(recent.rows.map(row => row[2])).toEqual(expect.arrayContaining(['floor.paused', 'floor.resumed']))
+  })
+})
+
+describe('candidates, workers, tools', () => {
+  it('lists a said candidate, reads it, and decides it as the person', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const said = await person.call<{ trigger: string; thread: string }>('say', { text: 'please tidy the changelog' })
+    const listed = await person.call<{ evalId: string; triggers: { id: string }[] }[]>('eval.ls')
+    expect(listed).toHaveLength(1)
+    expect(listed[0]!.triggers[0]!.id).toBe(said.trigger)
+    expect(await person.call('eval.read', { evalId: listed[0]!.evalId })).toMatchObject({ thread: said.thread, strength: 'explicit' })
+    expect((await failure(person.call('eval.read', { evalId: 'nope' }))).kind).toBe('not_found')
+    const decision = await person.call<{ kind: string; ticketId: string }>('eval.decide',
+      { evalId: listed[0]!.evalId, outcome: { kind: 'accept', title: 'Tidy', scope: 'Tidy the changelog', reason: 'asked', name: 'tidy' } })
+    expect(decision.kind).toBe('accept')
+    expect(await person.call('eval.ls')).toEqual([])
+    expect((await failure(person.call('eval.decide', { evalId: 'nope', outcome: { kind: 'ignore', reason: 'x' } }))).kind).toBe('not_found')
+  })
+
+  it('lists, reads and guards sends to the floor\'s own workers: a blocked program refuses with kind blocked', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const ticket = await f.ticket()
+    const w = await f.worker(ticket)
+    const ps = await person.call<{ worker: string; hc: { state: string } }[]>('ps')
+    expect(ps).toEqual([expect.objectContaining({ worker: w.name, ticket: ticket.id, hc: expect.objectContaining({ state: 'live' }) })])
+    f.fake.print(w.address, 'hello from the worker')
+    expect(await person.call('worker.read', { worker: w.name })).toMatchObject({ address: w.address, text: expect.stringContaining('hello from the worker') })
+    expect(await person.call('worker.send', { worker: w.name, text: 'status?' })).toMatchObject({ worker: w.name })
+    f.fake.reportStatus(w.address, 'blocked', { kind: 'permission' })
+    expect(await failure(person.call('worker.send', { worker: w.name, text: 'go on' }))).toMatchObject({ kind: 'blocked', data: { hc: 'blocked' } })
+    expect(f.fake.peek(w.address).state).toBe('live')
+    expect((await failure(person.call('worker.send', { worker: 'fl-nobody', text: 'x' }))).kind).toBe('not_found')
+    // A terminal without this floor's label is never typed into.
+    const foreign = await f.fake.run({ argv: ['sh'], cwd: '/', env: {}, outlive_parent: true, no_parent: true, no_notify: true, labels: { owner: 'tom' }, name: 'tom-shell' })
+    f.h.store.set(KV.workers.binding('tom-shell'), { worker: 'tom-shell', core: f.fake.coreId, address: foreign.address, recipe: 'claude', role: 'worker',
+      restore: 'fresh', boundAt: new Date().toISOString() })
+    expect((await failure(person.call('worker.send', { worker: 'tom-shell', text: 'x' }))).kind).toBe('forbidden')
+  })
+
+  it('lists and checks recipes against hc templates and the host', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const recipes = await person.call<{ name: string; default: boolean }[]>('recipe.ls')
+    expect(recipes.map(item => item.name).sort()).toEqual(['claude', 'fake', 'ghost', 'stand-in'])
+    expect(await person.call('recipe.show', { name: 'fake' })).toMatchObject({ name: 'fake', harness: 'fake', maxWorkers: 1 })
+    const checks = await person.call<{ name: string; ok: boolean; problems: string[] }[]>('recipe.check')
+    const by = Object.fromEntries(checks.map(item => [item.name, item]))
+    expect(by.claude!.ok).toBe(true)
+    expect(by.ghost!.problems).toEqual(['hc has no template ghost', 'cwd /nonexistent/ghost is not an existing directory'])
+    expect((await failure(person.call('recipe.show', { name: 'nope' }))).kind).toBe('not_found')
+  })
+
+  it('lists and calls the caller\'s tools; workflow methods are unavailable while the workflow Source is off', async () => {
+    const f = await setup()
+    const ticket = await f.ticket()
+    const w = await f.worker(ticket)
+    const worker = await f.connect({ terminal: w.address, token: w.token })
+    const listing = await worker.call<{ tools: { name: string }[] }>('tools.list')
+    expect(listing.tools.map(tool => tool.name)).toContain('orchestrator_report')
+    const result = await worker.call<{ content: { text: string }[]; isError?: boolean }>('tools.call',
+      { name: 'orchestrator_report', arguments: { state: 'progress', summary: 'halfway' } })
+    expect(result.isError).toBeUndefined()
+    expect(f.h.store.tickets.get(ticket.id)!.assignments.at(-1)!.report?.summary).toBe('halfway')
+    expect((await failure((await f.connect()).call('tools.list'))).kind).toBe('forbidden')
+    expect((await failure((await f.connect()).call('workflow.ls'))).kind).toBe('unavailable')
+  })
+})
+
+describe('events.watch', () => {
+  it('streams event rows after since, until the connection closes', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const seen: { type: string; seq: number }[] = []
+    const watcher = await f.connect()
+    const stream = await watcher.subscribe<{ since: number }>('events.watch', {}, item => { seen.push(item as { type: string; seq: number }) })
+    await person.call('pause', { reason: 'watch me' })
+    await person.call('resume')
+    await expect.poll(() => seen.map(item => item.type)).toEqual(['floor.paused', 'floor.resumed'])
+    expect(seen[0]!.seq).toBeGreaterThan(stream.result.since)
+    // A second watcher from 0 sees the whole log in order.
+    const replay: number[] = []
+    await (await f.connect()).subscribe('events.watch', { since: 0 }, item => { replay.push((item as { seq: number }).seq) })
+    await expect.poll(() => replay.length).toBeGreaterThanOrEqual(2)
+    expect(replay).toEqual([...replay].sort((a, b) => a - b))
+    stream.close()
+  })
+})

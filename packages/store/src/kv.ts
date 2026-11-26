@@ -98,6 +98,8 @@ export interface WorkerBinding {
   harness?: string
   cwd?: string
   role: 'brain' | 'worker'
+  /** The sha256 of the token its control `hello` presents (`issueToken`); never the token itself. */
+  tokenSha256?: string
   /** How its harness thread came back the last time the floor bound it. */
   restore: 'resumed' | 'rebuilt' | 'fresh'
   /** The harness thread id, for `--resume`, with its transcript and config directory. */
