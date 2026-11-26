@@ -179,14 +179,39 @@ fake-claude [--session-id <uuid>] [--settings <file|json>]... [--version]
 - `FAKE_CLAUDE_STEP_MS` (default 300) is the pause before each answer, and `FAKE_CLAUDE_LOG` names a trace file. The
   screen stays quiet while idle, because hc's first send to a young terminal waits for its output to settle.
 
+## The real-Claude run (C12)
+
+```
+NODE=$(nix shell nixpkgs#nodejs_24 nixpkgs#pnpm -c which node)
+/home/tom/notes/journal/2026/11/25/factory-floor-overnight/tools/hc-sandbox.sh -- $NODE packages/chat/e2e/real/run-real.mjs
+#   optional: --out <dir>   copies C12-report.json and measured.md there
+#             --fake        the same steps against fake-claude: no model, no tokens, nothing under ~/.claude-work
+```
+
+**This spends subscription tokens.** It launches one real Claude Code (`claude --model haiku --permission-mode default
+--strict-mcp-config`, decorated by `prepareLaunch`) with `CLAUDE_CONFIG_DIR=/home/tom/.claude-work`, given only in
+`terminal.run`'s env. A hard counter refuses a sixth prompt. Most steps get one attempt; the approval step gets two.
+It lasts about 17 s. The sandbox gate is `sandboxRefusal` (exit 2, `test/real.spec.ts`).
+
+| Step | What it proves |
+|---|---|
+| preflight | hc 0.1.22; a new, empty cwd (`/tmp/ff-overnight/real-claude-cwd`, else `-2`, `-3`, ...); `claude` on the sandbox PATH; `settings.json` hashed; no `CLAUDE_CONFIG_DIR` in the core's env |
+| serve, launch | as C11, with the real program: the version gate reads `claude --version` and adds `--settings`; `--session-id` comes first; `bind` writes the `floor.chat.*` labels |
+| ready | Claude's folder-trust dialog has its cursor on **"No, exit"** (2.1.331): the run moves it to "Yes, I trust this folder" (`down`), checks the screen, then presses `enter`. Ready when hc shows 7501 `idle` |
+| pong | `Reply with the single word PONG.`: the answer arrives over SSE; the send is reconciled to delivered |
+| approve | `echo ff-approval-probe` first. Claude runs that read-only command without asking, so the second attempt is `touch ff-approval-probe.txt`. The card arrives, then `POST allow`; the status leaves blocked; the tool part is ok; the file exists |
+| deny | `touch ff-deny-probe.txt`: the card arrives, then `POST deny`; the tool part is an error; the file does not exist; Claude stops ("Interrupted") |
+| seen, sends | `herdr.seen` = turn; one `terminal.send` per prompt, none forced, all delivered |
+
+At the end `terminal.kill`, then `measured.md`: whether `--session-id` was honoured, which hooks fired, the 7501 words,
+allow/deny to leaving blocked, the delivery paths, `settings.json hash unchanged: yes|no`, and whether `.claude.json`
+was written (mtime only; its content is never read). Screens are read with `lines: 0` only (never scrolled) and
+e-mail addresses are redacted from the copies kept in the report.
+
 ## Not covered here
 
-- **Real Claude Code** (C12). That covers:
-  - the 7501 words a real Claude reports, and when it reports them;
-  - whether 2.1.331 takes the exec-form hook from a `--settings` file;
-  - the real transcript and the real session file;
-  - the release inference with a real dialog;
-  - a real Claude's queued prompts.
+- **Real Claude Code** is the real-Claude run's (C12, above). It still does not cover a real Claude's queued prompts,
+  or a dialog answered in the terminal while a card is held.
 - **Prompts queued while working.** fake-claude only replays them after the turn as ordinary prompts. It writes no
   `queued_command` attachment and no `queue-operation`.
 - **Not exercised:**

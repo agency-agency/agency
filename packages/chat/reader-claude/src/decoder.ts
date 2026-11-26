@@ -615,6 +615,17 @@ export class ClaudeJsonlDecoder implements JournalDecoder<ClaudeDecoderState> {
         this.notice(r, src, { kind: subtype, ...level, text, source: 'informational' })
         return this.kind(key, 'mapped')
       }
+      case 'stop_hook_summary': {
+        // C12 (measured on 2.1.331): Claude writes one after every Stop hook run, and the approval hub's private
+        // --settings gives every floor-launched Claude a Stop hook. A clean one (no error, nothing prevented) is
+        // bookkeeping; a failed or blocking hook still reads as a notice.
+        const errors = Array.isArray(r.hookErrors) ? r.hookErrors.length : 0
+        if (errors === 0 && r.preventedContinuation !== true) return this.kind(key, 'skipped')
+        const reason = typeof r.stopReason === 'string' ? capNotice(stripTerminalControls(r.stopReason).trim()) : ''
+        const text = r.preventedContinuation === true && reason ? reason : `A Stop hook failed (${errors} error${errors === 1 ? '' : 's'})`
+        this.notice(r, src, { kind: subtype, ...level, text, source: 'stop-hook' })
+        return this.kind(key, 'mapped')
+      }
       default: {
         const text = typeof r.content === 'string' ? capNotice(stripTerminalControls(r.content).trim()) : SYSTEM_NOTICE_TEXT[subtype] ?? ''
         this.notice(r, src, { kind: subtype, ...level, ...(text ? { text, source: subtype.replace(/_/g, '-') } : {}) })

@@ -155,6 +155,20 @@ describe('Ovis rules', () => {
     expect(Object.values(decoder.stats().byKind).reduce((n, k) => n + k.unknown, 0)).toBe(0)
   })
 
+  it('skips a clean stop_hook_summary and keeps a failed or blocking one as a notice (C12, 2.1.331)', () => {
+    const summary = { type: 'system', subtype: 'stop_hook_summary', level: 'suggestion', content: null, hookCount: 1, hookInfos: [{ command: 'node', durationMs: 40 }], stopReason: '', hasOutput: false }
+    const { events, decoder } = decode(jsonl(
+      { ...summary, uuid: 's1', hookErrors: [], preventedContinuation: false },
+      { ...summary, uuid: 's2', hookErrors: ['exit 1'], preventedContinuation: false },
+      { ...summary, uuid: 's3', hookErrors: [], preventedContinuation: true, stopReason: 'Tests must pass first' },
+    ))
+    expect(ofType(events, 'notice')).toEqual([
+      { kind: 'stop_hook_summary', level: 'suggestion', text: 'A Stop hook failed (1 error)', source: 'stop-hook' },
+      { kind: 'stop_hook_summary', level: 'suggestion', text: 'Tests must pass first', source: 'stop-hook' },
+    ])
+    expect(decoder.stats().byKind['system.stop_hook_summary']).toEqual({ seen: 3, mapped: 2, skipped: 1, unknown: 0 })
+  })
+
   it('turns bash mode into command/run and command/done with the command and its streams', () => {
     const { events } = decode(fixture('synthetic/bash-mode.jsonl'))
     expect(ofType(events, 'command/run').map(c => [c.kind, c.command])).toEqual([['bash', 'git status']])
