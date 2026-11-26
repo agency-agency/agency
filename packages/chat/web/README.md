@@ -28,6 +28,7 @@ accepted besides the loopback names), `log`.
 | `GET /chat/api/<worker>/events` | SSE: `event: ready` first (`resync: true` after a Last-Event-ID), then one `data:` per `ChatEvent`; a conversation event has `id: <rev>`; `: hb` every 15 s; `gone` ends the stream |
 | `POST /chat/api/<worker>/send` | `{text, clientId, mode?}` → the `SendReceipt`; empty or over `CHAT_MESSAGE_MAX` is 400 `refused` (`EMPTY_PROMPT`, `PROMPT_REFUSED`) |
 | `POST /chat/api/<worker>/interrupt`, `/seen` | `{ok: true}` |
+| `POST /chat/api/<worker>/cancel` | (C14) `{clientId}` → `{ok: true}` when a `queued` or `held` send was taken back; 409 `not_cancellable` when it was typed, settled or unknown; 503 `unavailable` for a ChatApi without `cancel` |
 | `POST /chat/api/<worker>/approvals/<id>` | `{decision: 'allow' \| 'deny'}` → `{ok: true}` |
 
 `<worker>` is the WorkerCard's `worker` (the hc terminal name) or its `id` (the address).
@@ -67,6 +68,14 @@ on a larger rev marks itself stale and refetches the snapshot. It also refetches
   output, thinking, prompts, notices and approval bodies are `textContent`.
 - The CSP's `style-src 'self'` blocks Words' inline `style` attributes: table alignment is lost, and math and code
   highlighting are off for that reason (20 Nov row 2.19).
+- **Steer, queue and cancel (C14, `src/client/controls.ts`).** Send reads Queue while the worker works (mode auto
+  waits for the turn to end); Steer sends at once into the running turn (Ctrl+Shift+Enter; Ctrl+Enter is Send) and is
+  off while the worker is blocked. The pending list has Cancel on `queued` and `held` items and Send again on `held`
+  ones (a re-press with the same clientId); a cancelled text comes back into an empty box. Interrupt asks first
+  (Stop it / Keep going, 8 s), then POSTs interrupt; its line reads Stopped only when a stop mark shows that was not
+  there at the confirm (the user-role turn whose lone part is the `stopped` notice), or when the worker went idle and
+  the newest turn is one. Selectors: `button.steer`, `button.interrupt-confirm`, `button.interrupt-keep`,
+  `.stop-note[data-phase]`, `li.send[data-mode='steer'] .item-actions button.act.{resend|cancel}`.
 - A send's box is cleared only once the server took it. A POST that fails after it may have reached the server leaves
   the send `uncertain` ("may have been sent, not retried"); the page never retries it.
 
@@ -84,7 +93,8 @@ Serves `FixtureChatApi` (`src/dev/fixture-api.ts`, also exported as `@factory-fl
 `127.0.0.1`; port 3082 is refused. It builds the client first when `dist/client/manifest.json` is missing. Workers:
 `demo` (a paged Claude-shaped conversation with tools, a notice and a compaction), `busy` (blocked on an approval) and
 `plain` (no transcript). On `demo`, a send plays a scripted exchange; `say hello` gets a canned answer, and
-`run echo hi` raises an approval card first.
+`run echo hi` raises an approval card first. C14: a Steer send walks through `agent-queued`; a send to `busy` is held
+(Send again, Cancel); Interrupt on a working or blocked worker adds the Stopped notice.
 
 ## Checks
 
