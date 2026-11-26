@@ -287,6 +287,30 @@ describe('hc executor: CONWIP', () => {
     expect(latestAssignment(f.get(c.id))!.state).toBe('pending')
     expect(f.executor.conwip().held[0]).toMatchObject({ axis: 'floor', cap: 1 })
   })
+
+  it("a person's reroute moves a Ticket's next Assignments to another recipe (ticket.retry --recipe, ticket.handoff)", async () => {
+    const f = floor({ recipes: { agent: AGENT, other: { ...AGENT, argv: ['other-agent', '--print'] } } })
+    const t = await f.ticket('27r')
+    expect(f.binding(t.id)!.recipe).toBe('agent')
+    f.hc.terminal(f.binding(t.id)!.address!).exit(1)
+    await f.settle()
+    expect(latestAssignment(f.get(t.id))!.report!.state).toBe('failed')
+    // As the control server does it: the reroute and the retry in one transaction.
+    f.store.atomic(() => { f.executor.reroute(t.id, 'other'); f.engine.retryTicket(t.id) })
+    await f.advance(10_000)
+    const second = f.binding(t.id, 2)!
+    expect(second).toMatchObject({ state: 'running', recipe: 'other' })
+    expect(f.hc.peek(second.address!).labels[LABEL.recipe]).toBe('other')
+    expect((runs(f).at(-1)!.args[0] as { argv: string[] }).argv.slice(0, 2)).toEqual(['other-agent', '--print'])
+    // It stays moved: a later plain retry keeps the recipe the person chose.
+    f.hc.terminal(second.address!).exit(1)
+    await f.settle()
+    f.engine.retryTicket(t.id)
+    await f.advance(10_000)
+    expect(f.binding(t.id, 3)).toMatchObject({ state: 'running', recipe: 'other' })
+    expect(() => { f.executor.reroute(t.id, 'nope') }).toThrow(/no recipe nope/)
+    expect(f.store.get(KV.hc.recipe(t.id))).toBe('other')
+  })
 })
 
 describe('hc executor: adoption and the boot sweep', () => {
