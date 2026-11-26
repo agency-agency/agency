@@ -61,10 +61,14 @@ describe('a node\'s tokens on its run\'s budget', () => {
     const { h, script, directory, workerUsage } = start(); await h.started
     const started = h.runs.startRun({ script, cwd: directory, budget: 300 })
     await running(h, 'one')
-    bind(h, 'one', directory, { inputTokens: 8, outputTokens: 404, cacheReadTokens: 167222, cacheWriteTokens: 18581 }, 'ended')
+    const whole = { inputTokens: 8, outputTokens: 404, cacheReadTokens: 167222, cacheWriteTokens: 18581 }
+    const { assignment } = bind(h, 'one', directory, whole, 'ended')
     await h.report('one', 'first answer')
     await until(() => h.run(started.run_id)?.state === 'completed')
     expect(h.run(started.run_id)?.result).toEqual({ one: 'first answer', two: null, refused: 'budget', spent: 404, remaining: 0 })
+    // The ended worker's usage is final: its binding keeps it, and the run's status counts the node as measured.
+    expect(h.store.get(KV.hc.binding(assignment))?.usage).toEqual(whole)
+    expect(h.runs.status(started.run_id)[0]?.usage).toEqual({ total: whole, measured_nodes: 1, unmeasured_nodes: 0 })
     // The second node never became a Trigger: the interpreter refused it at its admission.
     expect(h.received().map(([label]) => label)).toEqual(['one'])
     // The hook was asked once, with the worker's view of its binding.
@@ -107,13 +111,15 @@ describe('a node\'s tokens on its run\'s budget', () => {
     const { h, script, directory } = start(); await h.started
     const started = h.runs.startRun({ script, cwd: directory, budget: 300 })
     await running(h, 'one')
-    bind(h, 'one', directory, { inputTokens: 4, outputTokens: 236 })
+    const { assignment } = bind(h, 'one', directory, { inputTokens: 4, outputTokens: 236 })
     await h.report('one', 'a')
     await running(h, 'two')
     bind(h, 'two', directory, { inputTokens: 1, outputTokens: 1 })
     await h.report('two', 'b')
     await until(() => h.run(started.run_id)?.state === 'completed')
     expect(h.run(started.run_id)?.result).toMatchObject({ refused: 'none', spent: 237 })
+    // A worker that had not ended keeps no usage on its binding: what was read is not final.
+    expect(h.store.get(KV.hc.binding(assignment))?.usage).toBeUndefined()
   })
 
   it('charges a failed node\'s tokens too, and reads a Ticket that a failed report left open at once', async () => {

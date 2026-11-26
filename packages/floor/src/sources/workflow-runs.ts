@@ -444,8 +444,9 @@ export class WorkflowRuns implements WorkflowToolRuns {
    * as a budget is better charged too little than not at all; undefined when none is known. A Ticket that ended first waits
    * for its workers to end, at most `usageWaitSeconds`: the worker's report ends the Ticket from inside a turn whose last
    * responses it has not written yet (measured on haiku: 236 of the turn's 404 output tokens are in the transcript at the
-   * report, all 404 once the worker ended, 2.3 s later). A Ticket still open (a failed or blocked report) is read at once. A
-   * listener that throws is logged and counts as unknown.
+   * report, all 404 once the worker ended, 2.3 s later). A Ticket still open (a failed or blocked report) is read at once. The
+   * usage of a worker that ended goes on its hc binding too, where `nodeUsage` and the run's status read it. A listener that
+   * throws is logged and counts as unknown.
    */
   private async ticketUsage(source: SourceContext, ticketId: string, signal: AbortSignal): Promise<TokenUsage | undefined> {
     const ask = this.hooks.workerUsage
@@ -461,7 +462,13 @@ export class WorkflowRuns implements WorkflowToolRuns {
         this.logger.warn('workflow: the usage of worker %s is not known: %s', binding.name, String(error))
         return undefined
       }))
-      if (used) total = total ? addUsage(total, used) : used
+      if (!used) continue
+      total = total ? addUsage(total, used) : used
+      // A worker that ended wrote its whole transcript: its usage is final, so its binding keeps it (`nodeUsage`, the status).
+      if (binding.state === 'ended' && !signal.aborted) source.atomic(() => {
+        const latest = source.state.get(KV.hc.binding(assignment.id))
+        if (latest?.state === 'ended' && !latest.usage) source.state.set(KV.hc.binding(assignment.id), { ...latest, usage: used })
+      })
     }
     return total
   }

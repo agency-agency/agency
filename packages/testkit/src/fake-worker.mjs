@@ -17,9 +17,18 @@
 //   FAKE_WORKER_STEP_MS  pause between steps in ms (default 200)
 //   AGENCY_BIN           agency command (default 'agency')
 //   FAKE_WORKER_REPORT   JSON argv template (default ["report","{state}","{summary}"])
+//   FAKE_WORKER_TRANSCRIPT=claude  with `--session-id <id>` in argv, the worker also writes a Claude Code 2.1.331
+//                        transcript of its one turn at <CLAUDE_CONFIG_DIR or ~/.claude>/projects/<cwd as Claude names it>/<id>.jsonl,
+//                        as a real haiku floor worker does (N4): its responses before the report, then, after the report and
+//                        FAKE_WORKER_TAIL_MS (default 1000), the closing response and the turn's end. FAKE_WORKER_TOKENS
+//                        (default "145,91,98,70", the counts measured on haiku) gives each response's output tokens; the last
+//                        one is the closing response.
 
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const APP = 'fake-worker'
@@ -97,6 +106,49 @@ function briefText(raw) {
   return strings.join('\n')
 }
 
+/**
+ * The Claude Code transcript of the worker's one turn (FAKE_WORKER_TRANSCRIPT=claude), or null: `before` writes the prompt and
+ * every response but the last (each a tool call, the last of them the report), `after` the closing response and the turn's end.
+ */
+function claudeTranscript(args, brief) {
+  if (process.env.FAKE_WORKER_TRANSCRIPT !== 'claude') return null
+  const at = args.indexOf('--session-id')
+  const session = at >= 0 ? args[at + 1] : undefined
+  const cwd = process.cwd()
+  const project = cwd.replace(/[^a-zA-Z0-9]/g, '-')
+  if (!session || project.length > 200) return null
+  const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', project)
+  const path = join(dir, `${session}.jsonl`)
+  const counts = (process.env.FAKE_WORKER_TOKENS ?? '145,91,98,70').split(',').map(Number).filter((n) => Number.isInteger(n) && n >= 0)
+  const now = () => new Date().toISOString()
+  const write = (row) => {
+    mkdirSync(dir, { recursive: true })
+    appendFileSync(path, `${JSON.stringify({ uuid: randomUUID(), timestamp: now(), sessionId: session, cwd, version: '2.1.331', isSidechain: false, ...row })}\n`)
+  }
+  const response = (n, i, content, stop) => write({ type: 'assistant', requestId: `req-${i}`, message: { id: `msg-${session}-${i}`, type: 'message',
+    model: 'claude-fake-1', role: 'assistant', content, stop_reason: stop, stop_sequence: null,
+    usage: { input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: n } } })
+  const result = (call, text) => write({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: text, is_error: false }] } })
+  return {
+    path,
+    before() {
+      write({ type: 'user', message: { role: 'user', content: brief.slice(0, 2000) }, origin: { kind: 'human' }, permissionMode: 'default' })
+      const tools = counts.slice(0, -1)
+      tools.forEach((n, i) => {
+        const last = i === tools.length - 1
+        response(n, i + 1, [{ type: 'tool_use', id: `call-${i + 1}`, name: last ? 'mcp__orchestrator__orchestrator_report' : 'Bash', input: last ? { state: 'ready' } : { command: 'true' } }], 'tool_use')
+        if (!last) result(`call-${i + 1}`, '')
+      })
+    },
+    after() {
+      const tools = counts.length - 1
+      if (tools > 0) result(`call-${tools}`, 'reported')
+      if (counts.length > 0) response(counts.at(-1), counts.length, [{ type: 'text', text: 'Done.' }], 'end_turn')
+      write({ type: 'system', subtype: 'turn_duration', durationMs: 1000, isMeta: false })
+    },
+  }
+}
+
 function report(state, summary) {
   const parts = template(process.env.FAKE_WORKER_REPORT, ['report', '{state}', '{summary}'])
   const argv = fill(parts, { state, summary })
@@ -138,7 +190,9 @@ async function staySilent() {
 
 async function main() {
   const args = process.argv.slice(2)
-  const given = args.join(' ')
+  // A `--session-id <id>` pair (FAKE_WORKER_TRANSCRIPT) is not the brief's.
+  const at = args.indexOf('--session-id')
+  const given = (at >= 0 ? [...args.slice(0, at), ...args.slice(at + 2)] : args).join(' ')
   const file = /Read your brief at (\S+)/.exec(given)
   const brief = briefText(file ? readFileSync(file[1], 'utf8') : given)
 
@@ -182,7 +236,15 @@ async function main() {
     if (report('failed', summary)) osc('state=error')
     await stayAlive()
   } else {
-    if (report('ready', summary)) osc('state=done')
+    const turn = claudeTranscript(args, brief)
+    turn?.before()
+    const reported = report('ready', summary)
+    if (turn) {
+      await sleep(Number(process.env.FAKE_WORKER_TAIL_MS ?? 1000))
+      turn.after()
+      process.stdout.write(`transcript ${turn.path}\n`)
+    }
+    if (reported) osc('state=done')
     await stayAlive()
   }
 }
