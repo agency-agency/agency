@@ -14,7 +14,7 @@ import type { Ticket } from '@factory-floor/core'
 import { KV, Later } from '@factory-floor/store'
 import { workflowKind } from '../../src/sources/workflow.ts'
 import { namesRunNodeRule } from '../../src/sources/workflow-admission.ts'
-import { WorkflowRuns, type RunsConfig } from '../../src/sources/workflow-runs.ts'
+import { WorkflowRuns, type RunsConfig, type RunsHooks } from '../../src/sources/workflow-runs.ts'
 import { KvJournal } from '../../src/sources/workflow-store.ts'
 import { floorHost } from '../fixture.ts'
 
@@ -26,12 +26,12 @@ export const until = (check: () => unknown) => vi.waitFor(async () => { if (!awa
 
 /**
  * One process's worth of the workflow Source on the Store in `directory`. `config` replaces the Source's machine settings,
- * polling every 5 ms unless it names its own `pollMs`; `settings` are saved over the Store's, and `slots`, `now` and `ready`
+ * polling every 5 ms unless it names its own `pollMs`; `settings` are saved over the Store's, `workerUsage` is the runs' usage hook (none by default), and `slots`, `now` and `ready`
  * go to the floor fixture.
  */
 export function workflowHost(directory: string, options: { slots?: number; config?: Partial<RunsConfig>; settings?: unknown; now?: () => string
-  ready?: Promise<void> } = {}) {
-  const { config, ...floor } = options
+  ready?: Promise<void>; workerUsage?: RunsHooks['workerUsage'] } = {}) {
+  const { config, workerUsage, ...floor } = options
   const h = floorHost(directory, floor)
   const relayFailure = vi.fn((requestId: string, text: string) => { h.brain.relay(requestId, text) })
   const stopTicket = vi.fn((ticketId: string, reason: string) => { h.engine.stopTicket(ticketId, reason) })
@@ -41,8 +41,8 @@ export function workflowHost(directory: string, options: { slots?: number; confi
   const cordis = new Context()
   const workflowEngine = new WorkflowEngine(cordis)
   const runs = new WorkflowRuns({ sources: h.sources, context: h.context },
-    { pollMs: { get: () => 5 }, offeredWarnSeconds: { get: () => Infinity }, concurrency: 16, maxAttempts: 1, recipe: '', ...config },
-    logger, { relayFailure, stopTicket }, cordis)
+    { pollMs: { get: () => 5 }, offeredWarnSeconds: { get: () => Infinity }, usageWaitSeconds: { get: () => 0 }, concurrency: 16, maxAttempts: 1, recipe: '', ...config },
+    logger, { relayFailure, stopTicket, ...workerUsage && { workerUsage } }, cordis)
   const unprovide = workflowEngine.registerProvider(runs.provider)
   const unregister = h.sources.register(workflowKind(runs))
   const started = runs.start()

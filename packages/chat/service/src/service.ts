@@ -23,16 +23,19 @@
 //   also tried eagerly, without a page, when a terminal changes and a reader takes what runs in it. A new agent in front
 //   of an adopted terminal (the person quit claude and started it again) is adopted afresh.
 // - followWorkers is the index's one stream: every card once, then each card that changed, and `gone`.
+// - usage reads a transcript whole and sums the tokens its model responses used (N4: a workflow node's budget charge).
+import { readFile, stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 
 import type { Alert, ChatApi, ChatEvent, ChatSnapshot, SendReceipt, TurnChange, WorkerCard, WorkersEvent } from '@factory-floor/chat-model/api'
 import { CHAT_CALLER } from '@factory-floor/chat-model/api'
 import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
 import type { HcEventLike, HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
-import type { JournalEvent } from '@factory-floor/chat-model/journal-contract'
+import type { JournalDecoder, JournalEvent } from '@factory-floor/chat-model/journal-contract'
 import { HistoryChangedError } from '@factory-floor/chat-model/paging'
 import type { ConversationResponse } from '@factory-floor/chat-model/protocol'
 import type { HarnessId, HarnessReader, LaunchPlan, TranscriptRef, WorkerProbe } from '@factory-floor/chat-model/reader'
+import { transcriptUsage, type TranscriptUsage } from '@factory-floor/chat-model/usage'
 import type { ChatApprovals, CommandEvent, TurnEvent } from '@factory-floor/chat-approvals'
 import { evidenceOf, receiptOf, SendQueue, type SendQueueOptions } from '@factory-floor/chat-send'
 import {
@@ -170,6 +173,8 @@ const RELOCATE_MS = 2_000
 /** A status-driven locate is skipped within this long of the last one (the retry timer covers the rest). */
 const LOCATE_GAP_MS = 250
 const EVIDENCED_KEPT = 4_096
+/** The largest transcript `usage` reads whole (64 MiB); a bigger one is left unmeasured. */
+export const USAGE_MAX_BYTES = 64 * 1024 * 1024
 
 export class ChatService implements ChatApi {
   readonly #hc: HcLike | null
@@ -412,6 +417,27 @@ export class ChatService implements ChatApi {
       await this.#writeLabels(worker, ref)
     } catch (error) {
       this.#log(`bind of ${worker} failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  /**
+   * The tokens a transcript's model responses used so far (N4), read whole with its harness's reader: the floor charges a
+   * workflow node's Ticket the output tokens its worker reported. Undefined when no reader of this service reads the harness,
+   * the file is missing or over `USAGE_MAX_BYTES`, or no response reported usage. Never throws.
+   */
+  async usage(ref: TranscriptRef): Promise<TranscriptUsage | undefined> {
+    const reader = this.#readerOf(ref.harness)
+    if (!reader) return undefined
+    try {
+      if ((await stat(ref.path)).size > USAGE_MAX_BYTES) {
+        this.#log(`usage of ${ref.path} not read: over ${USAGE_MAX_BYTES} bytes`)
+        return undefined
+      }
+      const decoder = (reader.createDecoder as (checkpoint?: unknown, r?: TranscriptRef) => JournalDecoder<unknown>)(undefined, ref)
+      return transcriptUsage(decoder, await readFile(ref.path))
+    } catch (error) {
+      this.#log(`usage of ${ref.path} not read: ${error instanceof Error ? error.message : String(error)}`)
+      return undefined
     }
   }
 

@@ -16,3 +16,5 @@ export * from './records.ts'
 export * from './project.ts'
 export * from './projector.ts'
 export * from './paging.ts'
+// N4: the tokens a transcript's model responses used.
+export * from './usage.ts'

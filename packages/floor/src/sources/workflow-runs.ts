@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-runs.ts
-// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK); a node of an ended run whose Ticket ended reads `stopped` (H3); a run's token `budget`, kept on its record and passed through the engine's start request to the interpreter's `budgetTotal` (L2).
+// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK); a node of an ended run whose Ticket ended reads `stopped` (H3); a run's token `budget`, kept on its record and passed through the engine's start request to the interpreter's `budgetTotal` (L2); a settled node is charged the tokens its workers' transcripts report (`workerUsage`, N4).
 /**
  * Starts, drives, resumes and reports workflow runs: each run is the interpreter over its pinned script and a `TicketBackend`.
  * The runs go through the floor's workflow contract, the `workflowEngine` service: the Source is its provider, and a run
@@ -15,27 +15,35 @@ import { UserError, key, reasonText, threadKey, type Ticket } from '@factory-flo
 import { KV } from '@factory-floor/store'
 import { extractMeta, runWorkflow, type LoadedJournal, type RunResult, type WorkflowSource } from '@factory-floor/workflow'
 import { engineMeta, engineSink, type WorkflowEmit, type WorkflowProvider, type WorkflowRun as EngineRun, type WorkflowStartRequest } from '@factory-floor/workflow-engine'
-import { addUsage, type TokenUsage } from '../executor/usage.ts'
+import { addUsage, usageValue, type TokenUsage } from '../executor/usage.ts'
+import { workerViewOf } from '../executor/view.ts'
+import type { WorkerView } from '../runtime-types.ts'
 import { sourceContext, type SourceContext, type SourceHost } from './host.ts'
 import { retriedOnResume, TicketBackend, ticketOf, TicketWaiter, untaken, type Waited } from './workflow-backend.ts'
 import { KvJournal, type JournalLine, type WorkflowRun, type WorkflowState } from './workflow-store.ts'
 import { MAX_BUDGET, type WorkflowStart, type WorkflowToolRuns } from './workflow-tools.ts'
 import { MAX_ATTEMPTS, nodeThread, nodeTriggerId, SOURCE } from './workflow-trigger.ts'
 
+/** How often a node whose Ticket ended looks whether its workers ended, before it reads their usage (`usageWaitSeconds`). */
+const USAGE_POLL_MS = 100
 /** What the workflow Source logs through: the plugin's Cordis logger. */
 export interface RunsLogger { info(format: string, ...args: unknown[]): void; warn(format: string, ...args: unknown[]): void }
 /**
  * The workflow Source's machine settings, as the plugin's Config declares them; `pollMs` and `offeredWarnSeconds` are read at
  * each use. `concurrency` is a run's own fan-out (agent() calls in flight at once); the worker slots are the Executor's.
  */
-export interface RunsConfig { pollMs: Volatile<number>; offeredWarnSeconds: Volatile<number>; concurrency: number; maxAttempts: number; recipe: string }
+export interface RunsConfig { pollMs: Volatile<number>; offeredWarnSeconds: Volatile<number>; usageWaitSeconds: Volatile<number>; concurrency: number; maxAttempts: number; recipe: string }
 /** A start request: `recipe` is the default worker recipe of the run's nodes, `pair` its former name, accepted as an alias. */
 export type StartRequest = WorkflowStart
 export interface StartResult { run_id: string; state: 'started' | 'already-started'; script_sha256: string; name: string; max_agents?: number; budget?: number }
-/** What the runs do outside the Source: tell the brain of a run that failed, and stop a node Ticket of an aborted run. */
+/**
+ * What the runs do outside the Source: tell the brain of a run that failed, stop a node Ticket of an aborted run, and ask the
+ * tokens a node's worker used (the `floor/worker-usage` listeners, N4; absent, nothing is charged to a run's budget).
+ */
 export interface RunsHooks {
   relayFailure(requestId: string, text: string): void
   stopTicket(ticketId: string, reason: string): void
+  workerUsage?(worker: WorkerView): Promise<TokenUsage | undefined>
 }
 /** A run's journal, line by line, as the interpreter wrote it. */
 export interface RunTrace { run_id: string; lines: JournalLine[] }
@@ -347,7 +355,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
       if (signal.aborted) resolve(parkedResult())
       else signal.addEventListener('abort', () => { resolve(parkedResult()) }, { once: true })
     })
-    const backend = new TicketBackend({ source, run, waiter: this.waiter!, signal })
+    const backend = new TicketBackend({ source, run, waiter: this.waiter!, signal, usage: ticket => this.ticketUsage(source, ticket, signal) })
     // A run that wrote its first line resumes from its journal, which writes no second `launched` line.
     const resumeFrom: LoadedJournal | undefined = run.seq > 0 ? KvJournal.load(source, run.id) : undefined
     const ended = runWorkflow(request.script, {
@@ -430,6 +438,45 @@ export class WorkflowRuns implements WorkflowToolRuns {
         }))
       }
     })
+  }
+  /**
+   * The tokens the workers of a node's Ticket used, from each Assignment's transcript (`workerUsage`): the sum of those known,
+   * as a budget is better charged too little than not at all; undefined when none is known. A Ticket that ended first waits
+   * for its workers to end, at most `usageWaitSeconds`: the worker's report ends the Ticket from inside a turn whose last
+   * responses it has not written yet (measured on haiku: 236 of the turn's 404 output tokens are in the transcript at the
+   * report, all 404 once the worker ended, 2.3 s later). A Ticket still open (a failed or blocked report) is read at once. A
+   * listener that throws is logged and counts as unknown.
+   */
+  private async ticketUsage(source: SourceContext, ticketId: string, signal: AbortSignal): Promise<TokenUsage | undefined> {
+    const ask = this.hooks.workerUsage
+    if (!ask || !source.tickets.get(ticketId)) return undefined
+    await this.workersEnded(source, ticketId, signal)
+    const ticket = source.tickets.get(ticketId)
+    if (!ticket || signal.aborted) return undefined
+    let total: TokenUsage | undefined
+    for (const assignment of ticket.assignments) {
+      const binding = source.state.get(KV.hc.binding(assignment.id))
+      if (!binding) continue
+      const used = usageValue(await ask(workerViewOf(assignment.id, binding)).catch((error: unknown) => {
+        this.logger.warn('workflow: the usage of worker %s is not known: %s', binding.name, String(error))
+        return undefined
+      }))
+      if (used) total = total ? addUsage(total, used) : used
+    }
+    return total
+  }
+  /** Resolves once every worker of the ended Ticket `ticketId` has ended, `usageWaitSeconds` have passed, or `signal` aborts. */
+  private async workersEnded(source: SourceContext, ticketId: string, signal: AbortSignal): Promise<void> {
+    const until = Date.now() + this.config.usageWaitSeconds.get() * 1000
+    const running = (ticket: Ticket) => ticket.assignments.some(({ id }) => {
+      const binding = source.state.get(KV.hc.binding(id))
+      return binding !== undefined && binding.state !== 'ended'
+    })
+    for (;;) {
+      const ticket = source.tickets.get(ticketId)
+      if (!ticket?.ended || !running(ticket) || signal.aborted || Date.now() >= until) return
+      await new Promise<void>(resolve => { setTimeout(resolve, USAGE_POLL_MS) })
+    }
   }
   private runStatus(source: SourceContext, run: WorkflowRun): RunStatus {
     const journal = KvJournal.load(source, run.id)

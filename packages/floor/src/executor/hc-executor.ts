@@ -34,7 +34,7 @@ import { conwipCaps, conwipVerdict, heldBy, type ConwipCap, type WipCount } from
 import { LIMITS } from '../limits.ts'
 import type { Machine, Recipe } from '../machine.ts'
 import type { Settings } from '../policy.ts'
-import type { WorkerLaunch, WorkerState, WorkerView } from '../runtime-types.ts'
+import type { WorkerLaunch, WorkerView } from '../runtime-types.ts'
 import { batchOf, composeBrief, inherited, inputMessage, sourceTrigger, ticketExecution } from './brief.ts'
 import { workerName } from './names.ts'
 import { IDLE_NUDGE, nudgeStep, resting } from './nudge.ts'
@@ -45,6 +45,7 @@ import { selectRecipe } from './route.ts'
 import { WorkerSlots } from './slots.ts'
 import { DEFAULT_TAIL_LINES, isStep, outputTail, stepFile, stepLabel, stepReport, type StepOutput } from './step.ts'
 import { endFacts, infraSummary, settlementOf, verdictOf, type EndFacts } from './verdict.ts'
+import { workerViewOf } from './view.ts'
 
 /**
  * How long the stop of a worker whose own report ended its Ticket waits for the turn that holds the report to end: until
@@ -1018,14 +1019,6 @@ export class HcExecutor implements ExecutorPort {
   // ---- views -----------------------------------------------------------------------------------------------------
 
   /** A worker as the launch events show it (`ctx.orchestrator.workers` shows the same). */
-  private view(assignmentId: string, binding: HcBinding): WorkerView {
-    const state: WorkerState = binding.state === 'launching' ? 'launching' : binding.state === 'ended' ? 'ended'
-      : binding.lastStatus === 'blocked' ? 'blocked' : binding.lastStatus === 'idle' || binding.lastStatus === 'done' ? 'idle' : 'running'
-    return { worker: binding.name, role: 'worker', address: binding.address ?? '', core: binding.core, recipe: binding.recipe,
-      harness: binding.harness ?? '', cwd: binding.cwd ?? '', ...binding.ticket ? { ticket: binding.ticket } : {}, assignment: assignmentId,
-      ...binding.sessionId ? { sessionId: binding.sessionId } : {}, ...binding.transcriptPath ? { transcriptPath: binding.transcriptPath } : {},
-      ...binding.configDir ? { configDir: binding.configDir } : {}, state }
-  }
+  private view(assignmentId: string, binding: HcBinding): WorkerView { return workerViewOf(assignmentId, binding) }
   private iso(): string { return new Date(this.now()).toISOString() }
 }
-

@@ -7,11 +7,13 @@
 // - what the reader learned (session id, transcript path, config dir) goes on `launch.binding`, which the floor keeps
 //   on the worker's binding and shows on its WorkerView.
 // `floor/worker-started` then binds the worker (ChatService.bind writes the chat labels through `terminal.label`), and
-// `floor/worker-ended` forgets the approvals the worker still held.
+// `floor/worker-ended` forgets the approvals the worker still held, and `floor/worker-usage` reads the tokens its
+// transcript says it used (N4).
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { PreparedLaunch, PrepareLaunch } from '@factory-floor/chat'
 import type { TranscriptRef } from '@factory-floor/chat-model/reader'
+import type { TranscriptUsage } from '@factory-floor/chat-model/usage'
 import { defaultConfigDir, transcriptPath } from '@factory-floor/chat-reader-claude'
 import type { WorkerLaunch, WorkerView } from '@factory-floor/floor/runtime-types'
 
@@ -22,6 +24,8 @@ export const SESSION_PLACEHOLDER = '{sessionId}'
 export interface ChatLaunchSide {
   prepareLaunch(p: PrepareLaunch): Promise<PreparedLaunch>
   bind(worker: string, ref: TranscriptRef): Promise<void>
+  /** The tokens a transcript's model responses used so far; undefined when unknown. Never throws. */
+  usage?(ref: TranscriptRef): Promise<TranscriptUsage | undefined>
 }
 
 export interface ChatLaunchesOptions {
@@ -138,6 +142,22 @@ export class ChatLaunches {
   ended(view: WorkerView): void {
     this.#refs.delete(view.worker)
     try { this.#forget(view.worker) } catch (error) { this.#log(`forget of ${view.worker} failed: ${message(error)}`) }
+  }
+
+  /**
+   * The `floor/worker-usage` listener (N4): the tokens the worker's transcript says its model responses used so far, read
+   * from the transcript the launch set on its binding (`refOfView`), or undefined when the view names none a reader reads,
+   * so another listener may answer. Never throws.
+   */
+  async usage(view: WorkerView): Promise<TranscriptUsage | undefined> {
+    const ref = refOfView(view, this.#harnesses)
+    if (!ref || !this.#chat.usage) return undefined
+    try {
+      return await this.#chat.usage(ref)
+    } catch (error) {
+      this.#log(`usage of ${view.worker} not read: ${message(error)}`)
+      return undefined
+    }
   }
 
   /** The ref a decorated launch got (tests, the debug log). */
