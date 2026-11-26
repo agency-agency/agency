@@ -64,4 +64,5 @@ export).
 |---|---|
 | `test/hc-adapter.spec.ts` (3) | call passthrough with options, errors unchanged, one subscription per subscribe |
 | `test/plugin.spec.ts` (16) | exports, one subscription and dispose, unknown reader; the waterfall: Claude argv0, approvals on and off, `{sessionId}` for Claude and for a harness with no reader, a node wrapper, a shell launch untouched, a throwing decorate, the executor's failure; bind on worker-started (launched and resumed), no bind when nothing is known; forget on worker-ended |
+| `test/floor.rt.spec.ts` (1, runtime) | the whole floor on a private core (`./check-runtime`): bundle-base, bundle-web and bundle-chat, a `fake-claude` recipe as `--session-id {sessionId}`; a person's accept launches it through the waterfall, the chat labels and the binding (`ps`) carry the session, and the page's send gets the answer onto the page |
 | `test/compose.spec.ts` (1) | `bin/agency serve` with `bundle-chat`, a store, a stand-in hc row and the web server on port 0: `/chat/api/workers` is 200, the page carries the CSP, its client script is served |
