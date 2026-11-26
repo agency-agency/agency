@@ -55,8 +55,9 @@ it('boots bundle-chat through the Loader with a stand-in hc and serves /chat on 
   const port = await new Promise<number>((done, fail) => {
     const timer = setInterval(() => {
       const hit = /PROBE web port=(\d+)/.exec(err)
-      // the page is mounted after the client build, which may come after the port is bound
-      if (hit && /chat page at \/chat\//.test(err)) { clearInterval(timer); done(Number(hit[1])) }
+      // the page is mounted after the client build, which may come after the port is bound; the launcher says it
+      // serves only after the plugin's apply returns, so under load that line can come later still (C13 saw it)
+      if (hit && /chat page at \/chat\//.test(err) && /serving profile profile/.test(err)) { clearInterval(timer); done(Number(hit[1])) }
       if (child!.exitCode !== null) { clearInterval(timer); fail(new Error(`agency exited ${child!.exitCode}:\n${err}`)) }
     }, 50)
     setTimeout(() => { clearInterval(timer); fail(new Error(`no port and page in 50 s:\n${err}`)) }, 50_000)
