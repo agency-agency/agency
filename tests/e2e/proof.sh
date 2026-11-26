@@ -1,0 +1,488 @@
+#!/usr/bin/env bash
+# tests/e2e/proof.sh: the whole floor end to end on a private hc core, driven only through the `agency` CLI, as a person
+# would drive it (plan P2 F20).
+#
+#   tests/e2e/proof.sh [--transcript FILE] [--keep]
+#
+#   --transcript FILE  also write the transcript (every command, the answers that prove each step) to FILE, and the
+#                      floor's own log beside it as <FILE without .txt>-floor.log. E2E_TRANSCRIPT=FILE does the same.
+#   --keep             leave the test root (/var/tmp/ff-e2e-*) in place.
+#
+# Outside ~/.local/bin/runtime-test it first records the live user units (hc-*, dshd*, herdr*) and the entries of the real
+# /run/user/<uid>/{herdr-core,agency-floor}, then runs itself inside the wrapper (through scripts/with-node), and afterwards
+# checks that both are unchanged and that no process of the test tree is left on the host. Inside the wrapper (this re-run,
+# or ./check-runtime through tests/e2e/proof.spec.ts) it runs the steps:
+#   1. asserts the private runtime, starts a private herdr-core (the fleet 0.1.22) from a cleared environment, checks 0.1.22;
+#   2. writes a host: floor.jsonc with the testkit fake worker as recipe `fake`, an agency root holding
+#      .agency/intent/hello.md, and the profile patch that turns the intent Source on; starts bin/agency-service exactly
+#      as factory-floor.service does (FACTORY_FLOOR_* only, web on port 0, the core's HC_SOCKET) and waits for status;
+#   3. `agency eval ls` shows the Intent's candidate; a person accepts it with `agency eval decide --accept --recipe fake`;
+#   4. the Ticket's Assignment runs: one terminal on the private core carries the floor.* labels and an fl-… name, and
+#      `agency ps` shows its worker working;
+#   5. the fake worker runs the real `agency report ready …` with its launch token; the Ticket completes, the terminal is
+#      removed, and `agency view recent` holds trigger.received … ticket.ended. Then the same for `agency say` accepted
+#      through the JSON form the fake brain types, and a person's closure (`agency ticket close --reason canceled`) of a
+#      worker that never reports;
+#   6. `agency workflow start tests/e2e/fixture-3.workflow.js --recipe fake`: three node Tickets and never a candidate,
+#      the run completed with each node's reply carried into the next wave, and no `tokens` of 0 in its journal;
+#   7. the panel, /healthz and /api/floor/overview answer on the port `agency status` reports;
+#   8. SIGTERM ends the floor with 0 and removes its control socket; the core stops; no process of the test tree is left.
+# It exits 0 only when every step held.
+set -euo pipefail
+
+self=$(readlink -f "$0")
+repo=$(cd "$(dirname "$self")/../.." && pwd)
+uid=$(id -u)
+MARK=FF_E2E_ROOT
+
+transcript=${E2E_TRANSCRIPT:-}
+keep=0
+inner=0
+root=''
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --transcript) transcript="$2"; shift 2 ;;
+    --keep) keep=1; shift ;;
+    --inner) inner=1; root="$2"; shift 2 ;;
+    -h|--help) sed -n '2,32p' "$self"; exit 0 ;;
+    *) echo "proof: unknown argument $1 (try --help)" >&2; exit 2 ;;
+  esac
+done
+if [ -n "$transcript" ]; then
+  mkdir -p "$(dirname "$transcript")"
+  transcript=$(readlink -f "$transcript")
+fi
+
+note() {
+  printf '%s\n' "$*" >&2
+  if [ -n "$transcript" ]; then printf '%s\n' "$*" >>"$transcript"; fi
+}
+fail() { note "FAIL: $*"; exit 1; }
+inside() { [ "$(cat /proc/1/comm 2>/dev/null)" = bwrap ]; }
+
+# The host pids of this user whose environment carries the test tree's marker.
+marked() {
+  local d pid
+  for d in /proc/[0-9]*; do
+    [ -O "$d" ] || continue
+    pid=${d#/proc/}
+    [ "$pid" = "$$" ] && continue
+    if { tr '\0' '\n' <"$d/environ"; } 2>/dev/null | grep -qxF "$MARK=$1"; then echo "$pid"; fi
+  done
+}
+
+# ---------------------------------------------------------------- outer: around runtime-test
+if [ "$inner" = 0 ] && ! inside; then
+  wrapper="$HOME/.local/bin/runtime-test"
+  [ -x "$wrapper" ] || { echo "proof: $wrapper is missing; the proof never runs against the live runtime" >&2; exit 1; }
+  units() { systemctl --user list-units 'hc-*' 'dshd*' 'herdr*' --all --no-legend --plain --no-pager 2>&1 || true; }
+  entries() { find "/run/user/$uid/herdr-core" "/run/user/$uid/agency-floor" -maxdepth 1 -printf '%p %y %i %T@\n' 2>/dev/null | sort || true; }
+  root=$(mktemp -d /var/tmp/ff-e2e-XXXXXX)
+  chmod 0700 "$root"
+  if [ -n "$transcript" ]; then : >"$transcript"; fi
+  note "proof: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?')"
+  note "proof: root $root; the steps run inside $wrapper"
+  units_before=$(units)
+  entries_before=$(entries)
+  note "proof: live user units before (hc-*, dshd*, herdr*):"
+  note "$(printf '%s\n' "$units_before" | sed 's/^/  /')"
+  note "proof: entries of the real /run/user/$uid/{herdr-core,agency-floor} before:"
+  note "$(printf '%s\n' "$entries_before" | sed 's/^/  /')"
+  args=(--inner "$root")
+  if [ -n "$transcript" ]; then args+=(--transcript "$transcript"); fi
+  set +e
+  "$repo/scripts/with-node" "$wrapper" -- "$self" "${args[@]}"
+  code=$?
+  set -e
+  note ""
+  note "== outer: after runtime-test (the steps exited $code)"
+  left=$(marked "$root" | tr '\n' ' ')
+  units_after=$(units)
+  entries_after=$(entries)
+  bad=0
+  if [ -n "$left" ]; then note "LEAK: processes of the test tree still run on the host: $left"; bad=1; else note "ok: no process on the host carries $MARK=$root"; fi
+  if [ "$units_after" = "$units_before" ]; then note "ok: the live user units are identical before and after"; else
+    note "CHANGED: the live user units differ:"; note "$(diff <(printf '%s\n' "$units_before") <(printf '%s\n' "$units_after") || true)"; bad=1; fi
+  if [ "$entries_after" = "$entries_before" ]; then note "ok: the real /run/user/$uid/{herdr-core,agency-floor} entries are identical before and after"; else
+    note "CHANGED: the real /run/user/$uid entries differ:"; note "$(diff <(printf '%s\n' "$entries_before") <(printf '%s\n' "$entries_after") || true)"; bad=1; fi
+  if [ "$keep" = 0 ]; then rm -rf -- "$root"; else note "proof: kept $root"; fi
+  if [ "$code" = 0 ] && [ "$bad" = 0 ]; then note "PROOF OK"; exit 0; fi
+  note "PROOF FAILED (steps $code, outer checks $bad)"
+  [ "$code" = 0 ] && exit 1
+  exit "$code"
+fi
+
+# ---------------------------------------------------------------- inner: the steps, inside runtime-test
+inside || fail "not inside ~/.local/bin/runtime-test (pid 1 is $(cat /proc/1/comm 2>/dev/null)); run tests/e2e/proof.sh or ./check-runtime"
+own_root=0
+if [ -z "$root" ]; then
+  own_root=1
+  root=$(mktemp -d /var/tmp/ff-e2e-XXXXXX)
+  chmod 0700 "$root"
+  note "proof: $(date -Is), root $root (inside runtime-test already: the outer host checks do not run)"
+fi
+for tool in jq curl node; do command -v "$tool" >/dev/null || fail "$tool is not on PATH"; done
+node=$(readlink -f "$(command -v node)")
+hcbin=$(readlink -f "${FLOOR_TEST_HC_BIN:-/etc/profiles/per-user/$(id -un)/bin/herdr-core}")
+case "$hcbin" in "$HOME"/bin/*|"$HOME"/.local/share/herdr-core/*) fail "refusing the hand-installed hc at $hcbin" ;; esac
+fake_worker="$repo/packages/testkit/src/fake-worker.mjs"
+fixture="$repo/tests/e2e/fixture-3.workflow.js"
+
+hcdir="$root/hc"
+floor="$root/floor"
+mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home,cwd,agency/.agency/intent}
+chmod 0700 "$hcdir/run" "$floor/state" "$floor/home"
+floor_log="$root/floor.log"
+floor_pid=''
+floor_socket="$XDG_RUNTIME_DIR/agency-floor/floor.sock"
+
+# The core starts from a cleared environment: nothing of this shell (no SSH markers, no tokens, no HC_* of a live session)
+# reaches it or the terminals it starts. The marker rides along, so every process of the tree can be found afterwards.
+core_env=(PATH="$(dirname "$hcbin"):/run/current-system/sw/bin" HOME="$hcdir/home" LANG=C.UTF-8
+  XDG_STATE_HOME="$hcdir/state" XDG_CONFIG_HOME="$hcdir/config" XDG_RUNTIME_DIR="$hcdir/run"
+  HC_SESSION=e2e HC_SOCKET="$hcdir/run/hc.sock" HC_SETTLE_MS=0 "$MARK=$root")
+hc() { env -i "${core_env[@]}" "$hcbin" --json "$@"; }
+# The person at the floor: a cleared environment, the sandbox's private runtime dir, so the CLI finds the floor's default
+# control socket there (as `agency` does on the NAS), and no HC_TERMINAL_ID or token file, so the floor takes it as its person.
+person_env=(PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR")
+agq() { env -i "${person_env[@]}" "$repo/bin/agency" "$@" 2>>"$root/agency.err"; }
+# ag ARGS...: one verb, written to the transcript with its answer (cut to 40 lines); the answer also goes to stdout.
+ag() {
+  local out code=0 compact
+  out=$(env -i "${person_env[@]}" "$repo/bin/agency" "$@" 2>"$root/ag.err") || code=$?
+  note "\$ agency $*"
+  if [ -n "$out" ] && compact=$(jq -c . <<<"$out" 2>/dev/null); then
+    if [ "${#compact}" -gt 700 ]; then compact="${compact:0:700}… (${#compact} chars)"; fi
+    note "  $compact"
+  elif [ -n "$out" ]; then note "$(printf '%s\n' "$out" | head -40 | sed 's/^/  /')"; fi
+  if [ -s "$root/ag.err" ]; then note "$(head -10 "$root/ag.err" | sed 's/^/  stderr: /')"; fi
+  if [ "$code" != 0 ]; then note "  (exit $code)"; fi
+  printf '%s' "$out"
+  return "$code"
+}
+# until_true DESC SECONDS FUNC ARGS...: poll FUNC every 200 ms until it succeeds.
+until_true() {
+  local desc=$1 seconds=$2 deadline
+  shift 2
+  deadline=$((SECONDS + seconds))
+  until "$@"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then fail "no $desc within ${seconds}s"; fi
+    if [ -n "$floor_pid" ] && ! kill -0 "$floor_pid" 2>/dev/null; then fail "the floor exited while waiting for $desc"; fi
+    sleep 0.2
+  done
+}
+
+finish() {
+  local code=$?
+  set +e
+  if [ -n "$floor_pid" ] && kill -0 "$floor_pid" 2>/dev/null; then kill -KILL "$floor_pid"; wait "$floor_pid" 2>/dev/null; fi
+  if [ -S "$hcdir/run/hc.sock" ]; then hc server stop >/dev/null 2>&1; fi
+  if [ -n "$transcript" ] && [ -f "$floor_log" ]; then cp "$floor_log" "${transcript%.txt}-floor.log"; fi
+  if [ "$code" != 0 ] && [ -f "$floor_log" ]; then
+    note "-- the floor's last lines:"
+    note "$(tail -60 "$floor_log" | sed 's/^/  /')"
+  fi
+  if [ "$own_root" = 1 ] && [ "$keep" = 0 ]; then rm -rf -- "$root"; fi
+  exit "$code"
+}
+trap finish EXIT
+
+# ---------------------------------------------------------------- 1. private runtime and core
+note ""
+note "== step 1: the private runtime and a private core"
+[ "${XDG_RUNTIME_DIR:-}" = "/run/user/$uid" ] || fail "XDG_RUNTIME_DIR is ${XDG_RUNTIME_DIR:-unset}, not the private /run/user/$uid"
+[ ! -e "/run/user/$uid/bus" ] || fail "/run/user/$uid/bus exists: this is the live runtime dir"
+[ ! -e "/run/user/$uid/systemd/private" ] || fail "/run/user/$uid/systemd/private exists: a user manager is reachable"
+[ ! -e "/run/user/$uid/herdr-core" ] || fail "/run/user/$uid/herdr-core exists inside the sandbox"
+note "ok: pid 1 is bwrap; /run/user/$uid is the sandbox's own (no bus, no systemd/private, no herdr-core)"
+version=$("$hcbin" --version)
+[ "$version" = "hc 0.1.22" ] || fail "the fleet hc is '$version', not hc 0.1.22"
+cat >"$hcdir/config/herdr-core/config.toml" <<'TOML'
+shell = ["sh"]
+notes = true
+headless = "120x40"
+history_mb = 8
+wait_timeout = 60
+TOML
+started=$(hc server start) || fail "hc server start failed"
+note "\$ hc server start   (HC_SOCKET=$hcdir/run/hc.sock, cleared environment)"
+note "  $started"
+[ "$(jq -r .version <<<"$started")" = 0.1.22 ] || fail "the private core is not 0.1.22"
+core_id=$(jq -r .core.id <<<"$started")
+note "ok: private core $core_id, hc $(jq -r .version <<<"$started"), binary $hcbin"
+
+# ---------------------------------------------------------------- 2. host, profile, Intent, floor
+note ""
+note "== step 2: a host, an Intent, the profile patch, and bin/agency-service"
+cat >"$floor/config/floor.jsonc" <<JSON
+// floor.jsonc of the e2e proof: the testkit fake worker as the only recipe.
+{
+  "owner": { "id": "tom", "name": "Tom" },
+  "defaultRecipe": "fake",
+  "cwd": "$floor/cwd",
+  "passEnv": ["HOME", "PATH"],
+  "executor": { "watchSeconds": 2, "resumeDelaySeconds": 0 },
+  "recipes": {
+    "fake": {
+      "harness": "fake",
+      "argv": ["$node", "$fake_worker", "{brief}"],
+      "reportsStatus": true,
+      "maxWorkers": 2,
+      "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "1500" },
+      "use_when": "the end-to-end proof",
+      "caveat": "does no work: it reports ready with its summary marker"
+    }
+  }
+}
+JSON
+cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
+# The proof's layer over bundle-base and bundle-web: the intent Source reads the test's own agency root.
+- id: source-intent
+  disabled: false
+  config:
+    agencyRoot: $floor/agency
+    pollSeconds: 2
+YAML
+cat >"$floor/agency/.agency/intent/hello.md" <<'MD'
+# Say hello
+
+Write one hello line, and nothing else.
+MD
+note "host: $floor/config/floor.jsonc (recipe fake = node $fake_worker {brief}; AGENCY_BIN=$repo/bin/agency)"
+note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, agencyRoot $floor/agency, every 2 s)"
+note "intent: $floor/agency/.agency/intent/hello.md"
+env -i PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$MARK=$root" \
+  FACTORY_FLOOR_STATE_DIR="$floor/state" FACTORY_FLOOR_CONFIG_DIR="$floor/config" FACTORY_FLOOR_WORK_DIR="$floor/work" \
+  FACTORY_FLOOR_HOST=127.0.0.1 FACTORY_FLOOR_PORT=0 HC_SOCKET="$hcdir/run/hc.sock" \
+  "$repo/bin/agency-service" >"$floor_log" 2>&1 &
+floor_pid=$!
+note "\$ bin/agency-service &   (FACTORY_FLOOR_{STATE,CONFIG,WORK}_DIR under $floor, FACTORY_FLOOR_PORT=0, HC_SOCKET of the private core): pid $floor_pid"
+status_ready() { agq status --json >"$root/status.json" && jq -e '.hc.connected == true' "$root/status.json" >/dev/null; }
+until_true "agency status with hc connected" 60 status_ready
+ready=$(grep -m1 -o 'agency: serving profile floor ([0-9]* rows* active[^)]*)' "$floor_log" || true)
+note "floor: ${ready:-no ready line}"
+if grep -q 'start_failed' "$floor_log"; then fail "a row failed to start: $(grep -m1 start_failed "$floor_log")"; fi
+status=$(ag status --json)
+[ "$(jq -r .hc.version <<<"$status")" = 0.1.22 ] || fail "status.hc.version is not 0.1.22"
+[ "$(jq -r .hc.core <<<"$status")" = "$core_id" ] || fail "the floor follows another core than $core_id"
+web_port=$(jq -r .web.port <<<"$status")
+[[ "$web_port" =~ ^[0-9]+$ ]] && [ "$web_port" != 3082 ] || fail "web.port is '$web_port'"
+floor_id=$(ag whoami --json | jq -r .floor.id)
+[ -n "$floor_id" ] && [ "$floor_id" != null ] || fail "whoami names no floor id"
+[ "$(agq whoami --json | jq -r .role)" = person ] || fail "the CLI is not the floor's person here"
+[ -S "$floor_socket" ] || fail "no control socket at $floor_socket"
+rows_on=$(env -i "${person_env[@]}" AGENCY_FLOOR_HOME="$floor/work" "$repo/bin/agency" --dump-config --profile floor \
+  | jq -r '[.[] | select(.disabled != true) | .id] | join(" ")')
+note "\$ agency --dump-config --profile floor   -> rows on: $rows_on"
+[[ " $rows_on " == *" source-intent "* && " $rows_on " == *" web "* ]] || fail "the served profile does not have source-intent and web on"
+note "ok: floor $floor_id follows core $core_id (hc 0.1.22); control socket $floor_socket; web port $web_port; the CLI is the person"
+
+# ---------------------------------------------------------------- 3..5. one Ticket's whole life
+# life TRIGGER_JQ DECIDE...: the candidate of the Trigger TRIGGER_JQ selects, decided by `agency eval decide <eval> DECIDE...`,
+# then the Ticket through its Assignment, its worker's report and its end. Sets: ticket, worker, address.
+candidate_for() { agq eval ls --json >"$root/evals.json" && jq -e --arg want "$1" '[.[] | select(any(.triggers[]; .id == $want))] | length == 1' "$root/evals.json" >/dev/null; }
+running() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding.state == "running" or (.ticket.ended != null)' "$root/show.json" >/dev/null; }
+working() { agq ps --json >"$root/ps.json" && jq -e --arg w "$worker" 'any(.[]; .worker == $w and .hc.status == "working")' "$root/ps.json" >/dev/null; }
+ended() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.ticket.ended != null' "$root/show.json" >/dev/null; }
+removed() { hc ls --all >"$root/terminals.json" && jq -e --arg a "$address" 'all(.terminals[]; .address != $a)' "$root/terminals.json" >/dev/null; }
+
+assignment_runs() {
+  until_true "a running Assignment of $ticket" 30 running
+  jq -e '.ticket.ended == null' "$root/show.json" >/dev/null || fail "Ticket $ticket ended before its worker ran: $(jq -c .ticket.ended "$root/show.json")"
+  worker=$(jq -r .binding.name "$root/show.json")
+  address=$(jq -r .binding.address "$root/show.json")
+  local assignment
+  assignment=$(jq -r '.ticket.assignments[-1].id' "$root/show.json")
+  note "\$ agency ticket show $ticket --json   -> binding $(jq -c '.binding | {state, name, address, recipe, core}' "$root/show.json")"
+  [[ "$worker" =~ ^fl-[a-z0-9-]+-${ticket:0:12}-a1$ ]] && [ "${#worker}" -le 32 ] || fail "worker name '$worker' is not fl-<words>-${ticket:0:12}-a1 within 32 characters"
+  [ "$(jq -r .binding.core "$root/show.json")" = "$core_id" ] || fail "the binding names another core"
+  # hc's own view: exactly one terminal carries this Ticket's label, with the floor's labels and name.
+  local listed labels
+  listed=$(hc ls --all --label "floor.ticket=$ticket")
+  note "\$ hc ls --all --label floor.ticket=$ticket   -> $(jq -c '[.terminals[] | {address, name, state}]' <<<"$listed")"
+  [ "$(jq -r '[.terminals[].address] | join(" ")' <<<"$listed")" = "$address" ] \
+    || fail "the private core does not list exactly the terminal $address under floor.ticket=$ticket"
+  labels=$(hc get "$address" | jq -c '{name, state, labels}')
+  note "\$ hc get $address   -> $labels"
+  jq -e --arg id "$floor_id" --arg t "$ticket" --arg a "$assignment" --arg w "$worker" '
+    .name == $w and .labels["floor.id"] == $id and .labels["floor.ticket"] == $t and .labels["floor.assignment"] == $a
+    and .labels["floor.recipe"] == "fake" and .labels["floor.worker"] == $w and .labels["floor.role"] == "worker"' <<<"$labels" >/dev/null \
+    || fail "the terminal's labels or name are not the floor's"
+  note "ok: one terminal $address on core $core_id, named $worker, labelled floor.id floor.ticket floor.assignment floor.recipe floor.worker floor.role"
+  until_true "agency ps showing $worker working" 20 working
+  note "\$ agency ps --json   -> $(jq -c --arg w "$worker" '.[] | select(.worker == $w) | {worker, address, recipe, ticket, state, hc}' "$root/ps.json")"
+  note "ok: agency ps shows $worker working"
+}
+
+ticket_ends() {
+  local outcome=$1
+  until_true "the end of Ticket $ticket" 60 ended
+  note "\$ agency ticket show $ticket --json   -> ended $(jq -c .ticket.ended "$root/show.json"), report $(jq -c '.ticket.assignments[-1].report | {state, summary}' "$root/show.json")"
+  [ "$(jq -r .ticket.ended.outcome "$root/show.json")" = "$outcome" ] || fail "Ticket $ticket ended $(jq -c .ticket.ended "$root/show.json"), not $outcome"
+  until_true "the removal of terminal $address" 30 removed
+  note "ok: Ticket $ticket $outcome; terminal $address is gone from the private core"
+}
+
+note ""
+note "== step 3: the Intent's candidate, accepted by a person"
+intent_candidate() { agq eval ls --json >"$root/evals.json" && jq -e 'any(.[]; any(.triggers[]; .source == "intent"))' "$root/evals.json" >/dev/null; }
+until_true "the Intent's candidate" 30 intent_candidate
+ag eval ls >/dev/null
+eval_id=$(jq -r '[.[] | select(any(.triggers[]; .source == "intent"))][0].evalId' "$root/evals.json")
+intent_trigger=$(jq -r '[.[] | select(any(.triggers[]; .source == "intent"))][0].triggers[0].id' "$root/evals.json")
+[ "$(jq -r --arg e "$eval_id" '.[] | select(.evalId == $e) | .strength' "$root/evals.json")" = explicit ] || fail "the Intent's candidate is not explicit"
+note "ok: candidate $eval_id for Trigger $intent_trigger (strength explicit: the owner's own request, no Policy rule seeded)"
+decided=$(ag eval decide "$eval_id" --accept --title hello --scope 'write one hello line, nothing else' \
+  --reason "the owner's Intent asks for it" --recipe fake --json)
+ticket=$(jq -r .ticketId <<<"$decided")
+[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the accept made no Ticket"
+note "ok: accepted as Ticket $ticket"
+
+note ""
+note "== step 4: the Assignment runs as an hc terminal"
+assignment_runs
+intent_ticket=$ticket intent_worker=$worker
+
+note ""
+note "== step 5: the fake worker reports through agency report; the Ticket completes"
+ticket_ends completed
+summary=$(jq -r '.ticket.assignments[-1].report | select(.state == "ready") | .summary' "$root/show.json")
+[ "$summary" = 'fake worker finished' ] || fail "the ready report's summary is '$summary'"
+ag view recent --limit 40 >/dev/null
+view=$(agq view recent --limit 200 --json)
+rows=$(jq -c '[.rows[] | if type == "array" then {seq: .[0], at: .[1], type: .[2], ticket: .[3], thread: .[4]} else . end]' <<<"$view")
+jq -e '.[] | select(.type == "trigger.received" and .thread == "intent:hello")' <<<"$rows" >/dev/null || fail "view recent has no trigger.received on intent:hello"
+jq -e --arg t "$ticket" '.[] | select(.type == "ticket.ended" and .ticket == $t)' <<<"$rows" >/dev/null || fail "view recent has no ticket.ended for $ticket"
+note "ok: view recent, oldest first, for this Ticket's thread: $(jq -r --arg t "$ticket" '[.[] | select(.thread == "intent:hello" or .ticket == $t)] | sort_by(.seq) | map(.type) | join(" -> ")' <<<"$rows")"
+
+note ""
+note "== step 5b: agency say, accepted in the JSON form the fake brain types; the same life"
+said=$(ag say 'write the second hello line' --json)
+say_trigger=$(jq -r .trigger <<<"$said")
+until_true "the say candidate" 30 candidate_for "$say_trigger"
+eval_id=$(jq -r --arg want "$say_trigger" '.[] | select(any(.triggers[]; .id == $want)) | .evalId' "$root/evals.json")
+note "ok: candidate $eval_id for Trigger $say_trigger"
+decided=$(ag eval decide "$eval_id" '{"decision":"accept","title":"second hello","scope":"one more hello line","reason":"the owner said so","recipe":"fake"}' --json)
+ticket=$(jq -r .ticketId <<<"$decided")
+[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the JSON accept made no Ticket"
+assignment_runs
+ticket_ends completed
+say_ticket=$ticket
+
+note ""
+note "== step 5c: a person's closure of a worker that never reports"
+said=$(ag say 'FAKE:silent hold this terminal until a person closes the Ticket' --json)
+silent_trigger=$(jq -r .trigger <<<"$said")
+until_true "the silent candidate" 30 candidate_for "$silent_trigger"
+eval_id=$(jq -r --arg want "$silent_trigger" '.[] | select(any(.triggers[]; .id == $want)) | .evalId' "$root/evals.json")
+decided=$(ag eval decide "$eval_id" --accept --title 'silent hold' --scope 'FAKE:silent never reports' --reason 'closure drill' --recipe fake --json)
+ticket=$(jq -r .ticketId <<<"$decided")
+running_silent() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding.state == "running"' "$root/show.json" >/dev/null; }
+until_true "the silent worker running" 30 running_silent
+address=$(jq -r .binding.address "$root/show.json")
+worker=$(jq -r .binding.name "$root/show.json")
+code=0
+ag ticket close "$ticket" --json >/dev/null || code=$?
+[ "$code" = 6 ] || fail "ticket close with no reason exited $code, not 6"
+note "ok: ticket close with no reason is refused before the floor is asked (exit 6)"
+ag ticket close "$ticket" --reason canceled --json >/dev/null
+until_true "the end of Ticket $ticket" 30 ended
+note "\$ agency ticket show $ticket --json   -> ended $(jq -c .ticket.ended "$root/show.json")"
+[ "$(jq -r .ticket.ended.reason "$root/show.json")" = canceled ] || fail "the closed Ticket's reason is $(jq -c .ticket.ended "$root/show.json")"
+until_true "the removal of terminal $address" 30 removed
+note "ok: Ticket $ticket ended by the person ($(jq -c .ticket.ended "$root/show.json")); terminal $address of $worker is gone"
+closed_ticket=$ticket
+
+# ---------------------------------------------------------------- 6. a workflow run
+note ""
+note "== step 6: a 3-node workflow run, its nodes admitted without an Eval"
+started=$(ag workflow start "$fixture" --recipe fake --cwd "$floor/cwd" --args '{"tag":"e2e"}' --json)
+run=$(jq -r .run_id <<<"$started")
+[ -n "$run" ] && [ "$run" != null ] || fail "workflow start gave no run id"
+seen_workflow_candidate=0
+run_settled() {
+  agq eval ls --json >"$root/evals.json" || return 1
+  if jq -e 'any(.[]; any(.triggers[]; .source == "workflow"))' "$root/evals.json" >/dev/null; then seen_workflow_candidate=1; fi
+  agq workflow status "$run" --json >"$root/run.json" || return 1
+  jq -e '(.runs // .) | (if type == "array" then .[0] else . end) | .state != null and .state != "running"' "$root/run.json" >/dev/null
+}
+until_true "the end of run $run" 90 run_settled
+ag workflow status "$run" >/dev/null
+runjson=$(jq -c '(.runs // .) | if type == "array" then .[0] else . end' "$root/run.json")
+[ "$(jq -r .state <<<"$runjson")" = completed ] || fail "run $run ended $(jq -c '{state, error}' <<<"$runjson")"
+[ "$seen_workflow_candidate" = 0 ] || fail "a workflow node was listed as a candidate"
+nodes=$(jq -c '[.nodes[] | {label, state, ticket_id}]' <<<"$runjson")
+[ "$(jq 'length' <<<"$nodes")" = 3 ] || fail "run $run has $(jq length <<<"$nodes") nodes, not 3"
+for node_ticket in $(jq -r '.[].ticket_id' <<<"$nodes"); do
+  [ "$(agq ticket show "$node_ticket" --json | jq -r .ticket.ended.outcome)" = completed ] || fail "node Ticket $node_ticket did not complete"
+done
+note "ok: run $run completed; nodes $nodes, each node Ticket completed; no poll of eval ls listed a candidate for a node"
+# The event log: the core still opens an Eval record per node (eval.started), and the run's admission decides it at once
+# (the node-admit effect, rule run-node); no candidate reaches a person or the brain. Each node Ticket's Mandate says so.
+view=$(agq view recent --limit 500 --json)
+rows=$(jq -c '[.rows[] | if type == "array" then {seq: .[0], at: .[1], type: .[2], ticket: .[3], thread: .[4], run: .[5]} else . end]' <<<"$view")
+node_evals=$(jq -c '[group_by(.thread)[] | select(.[0].thread // "" | startswith("workflow:")) | sort_by(.seq)
+  | {thread: .[0].thread, started: (map(select(.type == "eval.started"))[0].at[11:]), decided: (map(select(.type == "decision.recorded"))[0].at[11:])}]' <<<"$rows")
+note "node Evals (eval.started -> decision.recorded): $node_evals"
+for node_ticket in $(jq -r '.[].ticket_id' <<<"$nodes"); do
+  mandate=$(agq ticket show "$node_ticket" --json | jq -c '.ticket.mandate | {strength, basis: {source: .basis.source, row: .basis.row, via: .basis.via}}')
+  jq -e '.basis.source == "workflow" and .basis.row == "run" and .basis.via == "admission"' <<<"$mandate" >/dev/null \
+    || fail "node Ticket $node_ticket was not admitted by its run: $mandate"
+done
+note "ok: each node Ticket's Mandate is the run's admission: $mandate"
+asked=$(jq -c '[.[] | select(.type == "eval.started" and ((.thread // "") | startswith("workflow:") | not)) | .thread]' <<<"$rows")
+[ "$(jq length <<<"$asked")" = 3 ] || fail "the event log has eval.started on $asked outside the run, not the three asked-for candidates"
+note "ok: outside the run, Evals started only for the three asked-for candidates: $asked"
+trace=$(agq workflow trace "$run" --json)
+printf '%s\n' "$trace" >"$root/trace.json"
+zero=$(jq '[.. | objects | select(has("tokens") and .tokens == 0)] | length' <<<"$trace")
+[ "$zero" = 0 ] || fail "the run's journal has $zero lines with tokens 0"
+result=$(jq -c '[.. | objects | select(.type? == "result")] | map({key: (.key // .label), result})' <<<"$trace")
+note "\$ agency workflow trace $run --json   -> results $result"
+grep -q 'alpha-e2e' <<<"$trace" && grep -q 'beta-e2e' <<<"$trace" || fail "the first wave's replies are not in the journal"
+jq -e '[.. | objects | select(.type? == "result") | .result | objects | select(.a1 == "alpha-e2e" and .a2 == "beta-e2e")] | length >= 1' <<<"$trace" >/dev/null \
+  || fail "b1's structured reply does not carry the first wave's replies"
+note "ok: the journal has no tokens of 0; a1=alpha-e2e and a2=beta-e2e reached b1, whose reply parsed under its schema"
+
+# ---------------------------------------------------------------- 7. the panel and the API
+note ""
+note "== step 7: the panel and the JSON API on port $web_port"
+http() { curl -sS -o "$root/body" -w '%{http_code} %{content_type}' "http://127.0.0.1:$web_port$1"; }
+got=$(http /healthz)
+note "\$ curl http://127.0.0.1:$web_port/healthz   -> $got $(jq -c '{status, hc, conwip}' "$root/body")"
+[[ "$got" == 200\ application/json* ]] && [ "$(jq -r .status "$root/body")" = ok ] || fail "/healthz answered $got $(head -c 300 "$root/body")"
+got=$(http /api/floor/overview)
+note "\$ curl http://127.0.0.1:$web_port/api/floor/overview   -> $got keys $(jq -c 'keys' "$root/body"), overview keys $(jq -c '.overview | keys' "$root/body")"
+[[ "$got" == 200\ application/json* ]] && jq -e '.overview != null' "$root/body" >/dev/null || fail "/api/floor/overview answered $got"
+got=$(http /)
+note "\$ curl http://127.0.0.1:$web_port/   -> $got, $(wc -c <"$root/body") bytes, title '$(grep -o '<title>[^<]*' "$root/body" | head -1 | sed 's/<title>//')'"
+[[ "$got" == 200\ text/html* ]] && grep -q "$intent_ticket\|hello" "$root/body" || fail "the panel answered $got without the floor's Tickets"
+note "ok: /healthz ok, /api/floor/overview, and the panel (HTML) answered"
+
+# ---------------------------------------------------------------- 8. stop
+note ""
+note "== step 8: SIGTERM ends the floor; the core stops; nothing of the test tree is left"
+kill -TERM "$floor_pid"
+set +e
+wait "$floor_pid"
+floor_exit=$?
+set -e
+pid=$floor_pid
+floor_pid=''
+[ "$floor_exit" = 0 ] || fail "the floor exited $floor_exit on SIGTERM"
+[ ! -e "$floor_socket" ] || fail "the control socket $floor_socket is still there"
+note "ok: the floor (pid $pid) exited 0 on SIGTERM and removed $floor_socket"
+errors=$(grep -c '\[E\]' "$floor_log" || true)
+[ "$errors" = 0 ] || fail "the floor logged $errors errors: $(grep -m3 '\[E\]' "$floor_log")"
+note "ok: the floor logged no error and $(grep -c '\[W\]' "$floor_log" || true) warning(s): $(grep '\[W\]' "$floor_log" | cut -c1-160 | sed 's/^/  /' | head -5)"
+left=$(hc ls --all | jq -c '[.terminals[] | {address, name, state}]')
+[ "$left" = '[]' ] || fail "terminals left on the private core: $left"
+stopped=$(hc server stop)
+note "\$ hc server stop   -> $stopped"
+gone() { [ -z "$(marked "$root")" ]; }
+until_true "the end of every process of the test tree" 15 gone
+note "ok: the private core listed no terminal before it stopped, and no process of the test tree is left in the sandbox"
+note ""
+note "evidence: floor $floor_id on core $core_id; Intent Ticket $intent_ticket (worker $intent_worker), say Ticket $say_ticket, closed Ticket $closed_ticket, workflow run $run"
+note "STEPS OK"
+if [ "$own_root" = 1 ]; then note "PROOF OK (inside runtime-test; the outer host checks ran only for tests/e2e/proof.sh run directly)"; fi
