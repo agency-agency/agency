@@ -231,7 +231,7 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "argv": ["$node", "$fake_worker", "{brief}"],
       "reportsStatus": true,
       "maxWorkers": 2,
-      "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "1500" },
+      "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "4000" },
       "use_when": "the end-to-end proof",
       "caveat": "does no work: it reports ready with its summary marker"
     },
@@ -308,6 +308,10 @@ assignment_runs() {
   note "\$ agency ticket show $ticket --json   -> binding $(jq -c '.binding | {state, name, address, recipe, core}' "$root/show.json")"
   [[ "$worker" =~ ^fl-[a-z0-9-]+-${ticket:0:12}-a1$ ]] && [ "${#worker}" -le 32 ] || fail "worker name '$worker' is not fl-<words>-${ticket:0:12}-a1 within 32 characters"
   [ "$(jq -r .binding.core "$root/show.json")" = "$core_id" ] || fail "the binding names another core"
+  # First, while the worker is still in its working step: the hc checks below are fast, the CLI calls are not.
+  until_true "agency ps showing $worker working" 20 working
+  note "\$ agency ps --json   -> $(jq -c --arg w "$worker" '.[] | select(.worker == $w) | {worker, address, recipe, ticket, state, hc}' "$root/ps.json")"
+  note "ok: agency ps shows $worker working"
   # hc's own view: exactly one terminal carries this Ticket's label, with the floor's labels and name.
   local listed labels
   listed=$(hc ls --all --label "floor.ticket=$ticket")
@@ -321,9 +325,6 @@ assignment_runs() {
     and .labels["floor.recipe"] == "fake" and .labels["floor.worker"] == $w and .labels["floor.role"] == "worker"' <<<"$labels" >/dev/null \
     || fail "the terminal's labels or name are not the floor's"
   note "ok: one terminal $address on core $core_id, named $worker, labelled floor.id floor.ticket floor.assignment floor.recipe floor.worker floor.role"
-  until_true "agency ps showing $worker working" 20 working
-  note "\$ agency ps --json   -> $(jq -c --arg w "$worker" '.[] | select(.worker == $w) | {worker, address, recipe, ticket, state, hc}' "$root/ps.json")"
-  note "ok: agency ps shows $worker working"
 }
 
 ticket_ends() {
@@ -424,13 +425,16 @@ brain_decided() {
   [ -n "$brain_ticket" ]
 }
 until_true "the brain's accept of $brain_trigger" 60 brain_decided
-ag read brain --lines 12 >/dev/null
-agq read brain --lines 40 --json | jq -r '.. | strings' | grep -q "accept, ticket $brain_ticket" \
-  || fail "the brain's screen does not show its own agency eval decide accepting into $brain_ticket"
-note "ok: the brain was typed the card of $brain_trigger and ran agency eval decide as the brain: Ticket $brain_ticket"
+# The Ticket's worker first, while it runs; the brain's screen keeps its own line until agency down.
 ticket=$brain_ticket
 assignment_runs
 ticket_ends completed
+ag read brain --lines 12 >/dev/null
+agq read brain --lines 40 --json | jq -r '.. | strings' | grep -q "accept, ticket $brain_ticket" \
+  || fail "the brain's screen does not show its own agency eval decide accepting into $brain_ticket"
+agq read brain --lines 40 --json | jq -r '.. | strings' | grep -q '(exit [1-9]' \
+  && fail "the brain's screen shows an agency eval decide that failed"
+note "ok: the brain was typed the card of $brain_trigger and ran agency eval decide as the brain: Ticket $brain_ticket"
 down=$(ag down --reason 'the proof is over' --json)
 brain_gone() { hc ls --all >"$root/terminals.json" && jq -e --arg a "$brain_address" 'all(.terminals[]; .address != $a)' "$root/terminals.json" >/dev/null; }
 until_true "the brain's terminal removed" 30 brain_gone
