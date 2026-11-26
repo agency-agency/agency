@@ -7,7 +7,8 @@
 //   FAKE:exit0           exit 0 without reporting
 //   FAKE:blocked         ask a question, wait for one stdin line, then report ready
 //   FAKE:crash           write to stderr and exit 1
-//   FAKE:summary=<text>  use <text> as the report summary
+//   FAKE:summary=<text>  use <text> as the report summary (up to the end of its line)
+// A brief that holds JSON (the floor's brief, in argv or in its file) is read as its string values, each starting a line.
 //
 // Environment:
 //   HC_TERMINAL_ID, AGENCY_TICKET, AGENCY_ASSIGNMENT  printed once at startup
@@ -72,6 +73,28 @@ function fill(parts, values) {
   })
 }
 
+/**
+ * The text the markers are read in. The floor writes a brief as one line of JSON (title, assignment, the Trigger's text), so
+ * a JSON brief is read as its string values, one after another on lines of their own: a marker then ends where its line of
+ * the Trigger's text ends, not at the end of the JSON. Any other brief is read as it is.
+ */
+function briefText(raw) {
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return raw
+  }
+  if (parsed === null || typeof parsed !== 'object') return raw
+  const strings = []
+  const walk = (value) => {
+    if (typeof value === 'string') strings.push(value)
+    else if (value !== null && typeof value === 'object') for (const item of Object.values(value)) walk(item)
+  }
+  walk(parsed)
+  return strings.join('\n')
+}
+
 function report(state, summary) {
   const parts = template(process.env.FAKE_WORKER_REPORT, ['report', '{state}', '{summary}'])
   const argv = fill(parts, { state, summary })
@@ -113,9 +136,9 @@ async function staySilent() {
 
 async function main() {
   const args = process.argv.slice(2)
-  let brief = args.join(' ')
-  const file = /Read your brief at (\S+)/.exec(brief)
-  if (file) brief = readFileSync(file[1], 'utf8')
+  const given = args.join(' ')
+  const file = /Read your brief at (\S+)/.exec(given)
+  const brief = briefText(file ? readFileSync(file[1], 'utf8') : given)
 
   const summary = SUMMARY.exec(brief)?.[1] ?? 'fake worker finished'
   const marker = MARKER.exec(brief)?.[1]

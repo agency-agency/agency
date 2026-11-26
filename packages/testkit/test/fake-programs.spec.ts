@@ -105,6 +105,19 @@ describe('fake worker', () => {
     expect(out.log).toEqual(['report failed fake worker finished'])
   }, 10_000)
 
+  it('reads the markers in the strings of a JSON brief, as the floor writes one, each ending with its own line', async () => {
+    const json = JSON.stringify({ note: 'how a worker ends', ticket_id: 't1', title: 'node b1',
+      trigger: { trigger_id: 'workflow:r1:b1', text: 'Read both files.\nFAKE:summary={"a1":"alpha","a2":"beta"}\nChange nothing.' } })
+    const inArgv = await run(fakeWorkerPath, [json])
+    expect(inArgv.log).toEqual(['report ready {"a1":"alpha","a2":"beta"}'])
+    const dir = mkdtempSync(join(tmpdir(), 'ff-testkit-'))
+    dirs.push(dir)
+    const brief = join(dir, 'brief.json')
+    writeFileSync(brief, json)
+    const inFile = await worker(`Read your brief at ${brief}`)
+    expect(inFile.log).toEqual(['report ready {"a1":"alpha","a2":"beta"}'])
+  }, 10_000)
+
   it('types the report argv from FAKE_WORKER_REPORT', async () => {
     const out = await worker('x', '', { FAKE_WORKER_REPORT: '["report","--state","{state}","--","{summary}"]' })
     expect(out.log).toEqual(['report --state ready -- fake worker finished'])
