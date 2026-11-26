@@ -102,6 +102,10 @@ export interface WorkerBinding {
   tokenSha256?: string
   /** How its harness thread came back the last time the floor bound it. */
   restore: 'resumed' | 'rebuilt' | 'fresh'
+  /** The program's pid when the floor bound it: a live terminal at the address with another pid is not this worker. */
+  pid?: number
+  /** True when a person adopted a terminal the floor did not start (`agency adopt`): `down` releases it, never kills it. */
+  adopted?: boolean
   /** The harness thread id, for `--resume`, with its transcript and config directory. */
   sessionId?: string
   transcriptPath?: string

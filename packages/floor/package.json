@@ -19,7 +19,8 @@
     "./policy": "./src/policy.ts",
     "./views/overview": "./src/app/views/overview.ts",
     "./views/threads": "./src/app/views/threads.ts",
-    "./views/tickets": "./src/app/views/tickets.ts"
+    "./views/tickets": "./src/app/views/tickets.ts",
+    "./brain": "./src/brain-plugin.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

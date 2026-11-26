@@ -67,4 +67,22 @@ export interface Machine {
   env: Record<string, string>
   /** Names copied from the floor's environment into every worker. */
   passEnv: string[]
+  /** The standing workers `agency up` keeps (`standing` in floor.jsonc), the brain first; absent: none. */
+  standing?: StandingWorker[]
+}
+
+/** A worker the floor keeps up with no Ticket: the brain, or a named helper (`standing` in floor.jsonc). */
+export interface StandingWorker {
+  /** Its hc terminal name and `worker-binding:` key: 1–32 of `[a-z0-9-_.]`, never id-shaped. */
+  name: string
+  role: 'brain' | 'worker'
+  /** The recipe it launches under. */
+  recipe: string
+  /** Its directory; absent: the recipe's, else the floor's `cwd`. Absolute. */
+  cwd?: string
+  /**
+   * The argv that brings its recorded harness thread back (`{sessionId}` holds the thread id; the other placeholders as in
+   * a recipe), such as `["claude", "--resume", "{sessionId}"]`. Absent: a lost terminal can only start fresh.
+   */
+  resume?: string[]
 }
