@@ -3,8 +3,8 @@
 factory-floor is a work floor for coding agents. It runs on [herdr-core](https://github.com/herdrdev/herdr-core)
 (`hc`), the terminal server. Work reaches the floor as **Triggers**: something you said, an Intent file, a workflow
 node, a scheduled occurrence. A person or the **brain** decides each candidate. An accepted candidate becomes a
-**Ticket**. Each **Assignment** of a Ticket runs as a **worker**, an hc terminal that runs a native agent TUI
-(Claude Code, Codex, dsh) or a plain program. The worker ends its own Ticket with `agency report`, either from its
+**Ticket**. Each **Assignment** of a Ticket runs as a **worker**, an hc terminal that runs a native agent (Claude
+Code, Codex, dsh, opencode) or a plain program. The worker ends its own Ticket with `agency report`, either from its
 shell or through the `orchestrator_report` MCP tool.
 
 The floor is one Cordis service (`agency serve`) with one state directory and one writer. You drive it with `agency`,
@@ -109,11 +109,29 @@ What was run on 26 Nov 2026, the night of the first build:
 
 ## Known gaps
 
-- **Brain.** No real Claude brain has decided a candidate yet; only the testkit fake brain has. Without a brain, a
-  person decides each candidate with `agency eval decide`.
+- **Brain.** A real Claude brain (haiku) has decided a candidate through its MCP tool, on a private core only
+  (`tests/e2e/claude-brain.sh`). The live floor has no standing brain, so a person decides with `agency eval decide`.
 - **Unbuilt verbs.** `agency discover` and `agency handover` call methods that no handler answers yet (exit 3).
 - **Live floor.** The scheduled and intent Sources are off in the live profile. The unit is linked but not enabled.
-- **Readers.** Of the chat readers, only Claude's has run against a real harness under hc.
+- **dsh.** A dsh worker on Gufo completes its Ticket on a private core (`tests/e2e/dsh-worker.sh`). On the live floor it
+  cannot report: dsh-bwrap hides `/run/user`, where the control socket is, until dotfiles DRAFT #811 lands.
+- **opencode.** An `opencode run` worker on Gufo completes its Ticket on a private core
+  (`tests/e2e/opencode-worker.sh`). It and dsh run one task and exit, so the page cannot send to them. The live config
+  has no recipe for either.
+- **Readers.** Claude's, dsh's and opencode's readers have run against a real harness under hc. Codex's, pi's, grok's
+  and agy's have not.
+- **Report grace.** A worker that reported is stopped when its turn ends, but at most `stopGraceSeconds` (5 s) after
+  the report. A longer closing turn is cut.
+- **Recipe reload.** `agency recipe reload` swaps only the recipes and `defaultRecipe`. Standing workers, executor
+  tunables and the other blocks need a restart, and running workers keep the argv they started with.
+- **Chat page.** Its buttons are clicked in headless Chromium against a real haiku worker (`tests/e2e/chat-browser.sh`),
+  except Deny and an interrupt during a tool call. A streamed answer shows only when its text ends or the turn stops.
+- **Workflow budget.** `agency workflow start --budget <tokens>` is passed to the interpreter, but it cannot be reached
+  yet: the floor's workers report no tokens, so no call is refused.
+- **Interpreter.** The vendored interpreter mints a new agentId on each retry, so a retried call's result line does not
+  pair with its start. The one-line fix is not applied; `packages/workflow` stays byte-identical to its donor.
+- **Status model.** chat-status's `StatusModel` and hc-client's `coreModel` still each model a core's terminals. The
+  dedupe is on branch `wp/K2`, not landed.
 
 ## Lineage and licence
 
