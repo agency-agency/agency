@@ -223,7 +223,10 @@ describe('status, send and seen', () => {
     await service.snapshot('w1')
     const receipt = await service.send('w1', { text: 'Reply with PONG.', clientId: 'c-pong' })
     expect(['sending', 'accepted']).toContain(receipt.state)
-    expect(hc.of('terminal.send')[0]?.params).toEqual({ terminal: 't1', text: 'Reply with PONG.', caller: 'floor:chat', wait: false, if: 'idle' })
+    // FXB: a Claude worker's screen is read once before the send
+    const sent = await waitFor(() => hc.of('terminal.send')[0])
+    expect(hc.of('terminal.read')).toHaveLength(1)
+    expect(sent.params).toEqual({ terminal: 't1', text: 'Reply with PONG.', caller: 'floor:chat', wait: false, if: 'idle' })
     await waitFor(() => r.events.some((e) => e.type === 'pending' && e.pending[0]?.state === 'accepted'))
     home.append(userLine('Reply with PONG.') + assistantLine('PONG') + turnEndLine())
     const delivered = await waitFor(() => r.events.find((e) => e.type === 'pending' && e.pending[0]?.state === 'delivered'))

@@ -42,6 +42,23 @@ const path = (events: ChatEvent[], clientId: string) => {
 }
 
 describe('steer from the page, through the transcript', () => {
+  it('FXB: a steer while Claude draws a permission dialog (hc still says working) is refused `blocked`, nothing typed', async () => {
+    const { hc, home, service, events } = setup()
+    home.write(turnLines('Fix the failing test.', 'Running the tests.'))
+    hc.answer = (method) => (method === 'terminal.read'
+      ? { complete: true, how: 'screen', text: ' Bash command\n\n   rm -rf build\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No (esc)' }
+      : {})
+    hc.snapshot([term({ labels: home.labels(), status: { state: 'working', app: 'claude-code' } })])
+    cleanup(service.follow('w1', (e) => events.push(e)))
+    await service.snapshot('w1')
+    await service.send('w1', { text: 'yes do it but also log it', clientId: 'c-race', mode: 'steer' })
+    await waitFor(() => path(events, 'c-race').includes('refused') || undefined)
+    expect(hc.of('terminal.read')).toHaveLength(1)
+    expect(hc.of('terminal.send')).toHaveLength(0)
+    expect(path(events, 'c-race')).not.toContain('accepted')
+    expect((await service.snapshot('w1')).pending[0]).toMatchObject({ clientId: 'c-race', state: 'refused', reason: 'blocked' })
+  })
+
   it('a steer send into a working Claude is accepted, then agent-queued by the enqueue, then delivered by its prompt', async () => {
     const { hc, home, service, events } = setup()
     home.write(turnLines('Fix the failing test.', 'Running the tests.'))
@@ -50,7 +67,8 @@ describe('steer from the page, through the transcript', () => {
     await service.snapshot('w1')
     const receipt = await service.send('w1', { text: 'also update the changelog', clientId: 'c-steer', mode: 'steer' })
     expect(receipt.state).toBe('sending')
-    expect(hc.of('terminal.send')[0]?.params).toEqual({ terminal: 't1', text: 'also update the changelog', caller: 'floor:chat', wait: false })
+    const sent = await waitFor(() => hc.of('terminal.send')[0])
+    expect(sent.params).toEqual({ terminal: 't1', text: 'also update the changelog', caller: 'floor:chat', wait: false })
     await waitFor(() => path(events, 'c-steer').includes('accepted') || undefined)
     await sleep(20)
     home.append(enqueue('also update the changelog'))

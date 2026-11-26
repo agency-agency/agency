@@ -52,4 +52,10 @@ export interface HarnessReader<State = unknown> {
    * it plainly goes on from it (FXR: a shared line, no tool output).
    */
   screenAnswer?(screen: string, opts?: { previous?: string | null }): string | null
+  /**
+   * FXB: whether the visible screen (hc `terminal.read` text) shows a dialog the harness is drawing, whose default a
+   * typed Enter would answer (Claude's permission or question dialog). The send queue reads the screen once before it
+   * types into such a worker and refuses the send while this says yes. Absent: nothing is read before a send.
+   */
+  screenDialog?(screen: string): boolean
 }

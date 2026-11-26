@@ -260,6 +260,13 @@ export class ChatService implements ChatApi {
           if (!state) return undefined
           return state.status?.state ?? (state.reported ? undefined : null)
         },
+        dialogOf: (worker) => {
+          // FXB: the worker's reader, when it can see its harness's dialogs on the screen (Claude)
+          const harness = this.#harnessOf(worker)
+          const reader = this.#entries.get(worker)?.binding?.reader ?? (harness !== undefined ? this.#readerOf(harness) : undefined)
+          const see = reader?.screenDialog
+          return see ? (screen: string) => see.call(reader, screen) : undefined
+        },
         ...opts.send,
         log: (message, detail) => this.#log(`send: ${message}${detail ? ` ${JSON.stringify(detail)}` : ''}`),
       })

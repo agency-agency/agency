@@ -126,3 +126,61 @@ export function claudeScreenAnswer(screen: string, opts: ScreenAnswerOptions = {
   }
   return null
 }
+
+// ---- FXB: a dialog on the screen (defect B, waves/S6.md)
+//
+// Claude Code draws a permission dialog (`Do you want to proceed?` over `❯ 1. Yes`, `2. …`, `3. No …`) or a question
+// dialog (numbered choices, `Enter to select · … · Esc to cancel`) in place of its input box, before hc's OSC 7501 word
+// says `blocked`; an Enter typed then answers the dialog's default. The send queue reads the screen once just before it
+// types and refuses when this sees one. Not measured against a real 2.1.33x dialog screen tonight: the shapes are
+// Claude Code's dialog texts as known, plus fake-claude's `Do you want to proceed? (y/n)`. Unknown dialog wording is
+// not seen.
+
+/** How many rows above the screen's last non-blank row a dialog is looked for. */
+export const DIALOG_ROWS = 30
+
+/** The dialog's question: `Do you want to proceed?`, `Do you want to make this edit to x.ts?`, `Would you like to…?`. */
+const DIALOG_ASK = /^(?:Do you want\b|Do you trust\b|Would you like\b)[^?]*\?/
+/** A numbered choice, the one under the cursor marked `❯`: `❯ 1. Yes`, `  2. Yes, and don't ask again …`. */
+const DIALOG_CHOICE = /^(?:[❯›>]\s*)?\d+\.\s+\S/
+const DIALOG_CURSOR = /^[❯›>]\s*\d+\.\s+\S/
+/** A picker's key hint: `Enter to select · ↑/↓ to navigate · Esc to cancel`. */
+const DIALOG_HINT = /\bEnter to (?:select|confirm|submit)\b|\bEsc to (?:cancel|exit)\b/i
+/** fake-claude's dialog line. */
+const DIALOG_YN = /\?\s*\((?:y\/n|Y\/n|y\/N)\)\s*$/
+
+/** A row without the dialog's frame: a leading `│ ` and a trailing ` │` go. */
+const unframed = (line: string): string => line.replace(/^\s*[│┃|]\s?/, '').replace(/\s*[│┃|]\s*$/, '').trim()
+
+/** The row of the input box's bottom rule when a box (rule, `❯` prompt rows, rule) is drawn; else -1. */
+function inputBoxBottom(lines: string[]): number {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!RULE.test(lines[i]!)) continue
+    for (let j = i - 1; j >= 0 && j >= i - 12; j--) {
+      if (!RULE.test(lines[j]!)) continue
+      // a dialog framed by rules has `❯ 1. Yes` where a box has its prompt: its question or key hint tells them apart
+      const inside = lines.slice(j + 1, i)
+      if (inside.some((line) => DIALOG_ASK.test(unframed(line)) || DIALOG_HINT.test(line))) return -1
+      return inside.some((line) => PROMPT.test(line)) ? i : -1
+    }
+    return -1
+  }
+  return -1
+}
+
+/**
+ * Whether the visible screen shows a Claude Code dialog that a typed Enter would answer. Claude hides its input box
+ * while it asks, so a dialog is looked for only under the last input box drawn (the footer), or in the bottom
+ * DIALOG_ROWS rows when no box is drawn. A question in an answer above the box is never a dialog.
+ */
+export function claudeScreenDialog(screen: string): boolean {
+  const all = screen.replace(/\r/g, '').split('\n').map((line) => line.trimEnd())
+  let end = all.length
+  while (end > 0 && all[end - 1]!.trim() === '') end--
+  const tail = all.slice(Math.max(0, end - DIALOG_ROWS), end)
+  const box = inputBoxBottom(tail)
+  const rows = (box === -1 ? tail : tail.slice(box + 1)).map(unframed)
+  const ask = rows.findIndex((row) => DIALOG_ASK.test(row))
+  if (ask !== -1 && (DIALOG_YN.test(rows[ask]!) || rows.slice(ask + 1).some((row) => DIALOG_CHOICE.test(row)))) return true
+  return rows.some((row) => DIALOG_HINT.test(row)) && rows.some((row) => DIALOG_CURSOR.test(row))
+}

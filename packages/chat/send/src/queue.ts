@@ -28,6 +28,14 @@ export const OPEN_KEEP = 50
 /** Client ids remembered after their item left a list, so a replayed request is never sent again. */
 export const KNOWN_IDS_MAX = 50_000
 export const CLIENT_ID_MAX = 128
+/**
+ * FXB (defect B, waves/S6.md): no typing into a worker whose harness draws dialogs within this long of its status
+ * turning `working`; the screen is read after the hold. Claude draws a permission dialog before hc's OSC 7501 word says
+ * `blocked`, and a typed Enter then answers the dialog's default (Yes).
+ */
+export const SETTLE_MS = 700
+/** The one terminal.read before a guarded send gets this long; a read that fails or runs over lets the send go. */
+export const SCREEN_READ_TIMEOUT_MS = 2_000
 
 /**
  * hc reply kinds that mean nothing was typed (hc checks blocked and `if` atomically at typing time, and refuses the
@@ -96,6 +104,16 @@ export interface SendQueueOptions {
    * `if: 'idle'`, as plan P3 says.
    */
   wordOf?(worker: string): string | null | undefined
+  /**
+   * FXB: how to see, on the worker's visible screen, a dialog its harness is drawing (Claude's permission or question
+   * dialog, whose default an Enter would answer); undefined for a harness without one. When it gives one, each send to
+   * that worker waits out `settleMs` after the status turned `working`, then reads the screen once (hc terminal.read,
+   * lines 0) and refuses the item `blocked`, nothing typed, when a dialog shows. It narrows the race; it does not close
+   * it: the dialog can still be drawn between that read and hc's typing.
+   */
+  dialogOf?(worker: string): ((screen: string) => boolean) | undefined
+  /** The settle hold after `working` began, for a worker `dialogOf` guards. SETTLE_MS by default. */
+  settleMs?: number
   timeoutMs?: number
   timers?: Timers
   log?(message: string, detail?: Record<string, unknown>): void
@@ -151,6 +169,8 @@ export class SendQueue {
   readonly #harnessOf: (worker: string) => HarnessId | undefined
   readonly #terminalOf: (worker: string) => string
   readonly #wordOf: ((worker: string) => string | null | undefined) | undefined
+  readonly #dialogOf: ((worker: string) => ((screen: string) => boolean) | undefined) | undefined
+  readonly #settleMs: number
   readonly #timeoutMs: number
   readonly #timers: Timers
   readonly #log: (message: string, detail?: Record<string, unknown>) => void
@@ -164,6 +184,9 @@ export class SendQueue {
   readonly #dispatched = new Set<string>()
   readonly #listeners = new Set<(worker: string, pending: PendingSend[]) => void>()
   readonly #waiters = new Map<string, ((r: SendReceipt) => void)[]>()
+  /** The last status the queue was told per worker, and when it last turned `working` (FXB settle hold). */
+  readonly #seen = new Map<string, ShownStatus>()
+  readonly #workingSince = new Map<string, number>()
   #connected = true
   #sendSeq = 0
 
@@ -175,6 +198,8 @@ export class SendQueue {
     this.#harnessOf = opts.harnessOf
     this.#terminalOf = opts.terminalOf ?? ((w) => w)
     this.#wordOf = opts.wordOf
+    this.#dialogOf = opts.dialogOf
+    this.#settleMs = opts.settleMs ?? SETTLE_MS
     this.#timeoutMs = opts.timeoutMs ?? SEND_TIMEOUT_MS
     this.#timers = opts.timers ?? defaultTimers
     this.#log = opts.log ?? (() => {})
@@ -315,6 +340,8 @@ export class SendQueue {
         return
       }
       case 'status': {
+        if (evidence.status === 'working' && this.#seen.get(worker) !== 'working') this.#workingSince.set(worker, this.#now())
+        this.#seen.set(worker, evidence.status)
         if (!q) return
         let moved = false
         if (evidence.status === 'blocked') moved = this.#hold(q, 'blocked')
@@ -330,6 +357,8 @@ export class SendQueue {
         return
       }
       case 'gone': {
+        this.#seen.delete(worker)
+        this.#workingSince.delete(worker)
         if (q && this.#refuseWaiting(q, 'gone')) this.#changed(worker)
         return
       }
@@ -441,7 +470,89 @@ export class SendQueue {
     }
     // mode auto waits out a working turn (FIFO: everything behind it waits too); hc's `if: idle` guards the race
     if (head.mode === 'auto' && status === 'working') return
-    this.#dispatch(q, head)
+    const dialogOn = this.#dialogOf?.(worker)
+    if (dialogOn) this.#look(q, head, dialogOn)
+    else this.#dispatch(q, head)
+  }
+
+  /**
+   * FXB: before typing into a worker whose harness draws dialogs, the settle hold after `working` began, then one read
+   * of the visible screen. A dialog there (or a status that moved to blocked or closed meanwhile) refuses the item as
+   * hc's own refusal would, nothing typed: the page keeps the text and the item never reads `accepted`. The item is
+   * `sending` and in flight while it is looked at, so nothing behind it goes first and cancel cannot take it back.
+   */
+  #look(q: WorkerQueue, item: Item, dialogOn: (screen: string) => boolean): void {
+    item.state = 'sending'
+    delete item.reason
+    q.inFlight = item
+    void this.#looked(q, item, dialogOn)
+  }
+
+  async #looked(q: WorkerQueue, item: Item, dialogOn: (screen: string) => boolean): Promise<void> {
+    const worker = item.worker
+    // the status can turn `working` again during the hold: wait out the newest start (bounded, a flapping status ends)
+    for (let round = 0; round < 5; round++) {
+      const since = this.#workingSince.get(worker)
+      const wait = since === undefined ? 0 : since + this.#settleMs - this.#now()
+      if (wait <= 0) break
+      await new Promise<void>((resolve) => this.#timers.set(resolve, wait))
+    }
+    const screen = await this.#readScreen(worker)
+    if (q.inFlight !== item || this.#byId.get(item.clientId) !== item || item.state !== 'sending') return
+    q.inFlight = undefined
+    const status = this.#statusOf(worker)
+    let refused: string | undefined
+    if (!this.#connected) {
+      this.#setHeld(item, 'disconnected')
+      this.#hold(q, 'disconnected')
+    } else if (item.mode === 'auto' && status === 'working') {
+      // a turn began during the hold: mode auto waits it out, as it would have before the look
+      item.state = 'queued'
+    } else if (status === 'blocked') refused = 'blocked'
+    else if (status === 'closed') refused = 'finished'
+    else if (screen !== undefined && dialogOn(screen)) refused = 'blocked'
+    else {
+      this.#dispatch(q, item)
+      this.#changed(worker)
+      return
+    }
+    if (refused !== undefined) {
+      this.#log('send refused before typing: the screen or status shows the worker is not taking input', {
+        worker, clientId: item.clientId, reason: refused, dialog: refused === 'blocked' && status !== 'blocked',
+      })
+      item.state = 'refused'
+      item.reason = refused
+      this.#settle(item)
+      // FIFO, as after hc's own refusal: what was queued behind it goes back to the person
+      this.#hold(q, 'after-refused')
+      this.#prune(q)
+    }
+    if (item.state !== 'queued') this.#pump(worker)
+    this.#changed(worker)
+  }
+
+  /** The worker's visible screen (terminal.read lines 0), or undefined when the read fails or runs over. */
+  async #readScreen(worker: string): Promise<string | undefined> {
+    let timer: unknown
+    try {
+      const read = Promise.resolve(this.#hc.call<{ text?: unknown }>(
+        'terminal.read', { terminal: this.#terminalOf(worker), lines: 0, caller: this.#caller }, { timeoutMs: SCREEN_READ_TIMEOUT_MS },
+      ))
+      const over = new Promise<undefined>((resolve) => {
+        timer = this.#timers.set(() => resolve(undefined), SCREEN_READ_TIMEOUT_MS + GUARD_GRACE_MS)
+      })
+      const r = await Promise.race([read, over])
+      if (r === undefined) {
+        this.#log('screen read before a send never answered; sending without it', { worker })
+        return undefined
+      }
+      return typeof r?.text === 'string' ? r.text : undefined
+    } catch (err) {
+      this.#log('screen read before a send failed; sending without it', { worker, error: String(err) })
+      return undefined
+    } finally {
+      if (timer !== undefined) this.#timers.clear(timer)
+    }
   }
 
   #ifFor(item: Item): 'idle' | undefined {
