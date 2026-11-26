@@ -1,0 +1,452 @@
+#!/usr/bin/env bash
+# scripts/demo: the ten steps of docs/getting-started.md, run with the fake recipe and nobody at the keyboard. It prints
+# one PASS line per step (SKIP for a step that only a person does on the live floor) and exits 0 when no step failed.
+#
+#   scripts/demo --socket PATH [--transcript FILE]
+#       Drives the floor that listens at PATH as its person (the live floor: /run/user/<uid>/agency-floor/floor.sock).
+#       There is no default: a run on a real floor names its socket. That floor needs the recipe `fake` (the testkit
+#       fake worker, as packages/service/examples/floor.jsonc has it), must not be paused, and must have no live brain (the
+#       demo decides its own candidate as the person). The demo leaves that floor as it found it: resumed, its config
+#       untouched, no worker of its own. Step 9 only reads recipes there (adding one edits floor.jsonc: a person's act),
+#       and step 10 prints SKIP: the demo never stops a floor it did not start.
+#   scripts/demo --private [--transcript FILE] [--keep] [--as-live]
+#       Runs itself inside ~/.local/bin/runtime-test (a private /run/user, PID and IPC namespaces), starts a private
+#       herdr-core and a private floor there (bin/agency-service, as factory-floor.service does; bundle-chat added with
+#       `agency plugin add`), and runs the ten steps on it: step 9 adds a recipe to its floor.jsonc, step 10 stops it.
+#       --as-live runs the steps exactly as on a floor the demo did not start (the live run's path, steps 9 and 10
+#       included), then stops the private floor anyway. --keep leaves the test root (/var/tmp/ff-demo-*) in place.
+#
+#   --transcript FILE  every command with its answer, and the PASS lines, also go to FILE (with --private, the private
+#                      floor's own log goes beside it as <FILE without .txt>-floor.log). Without it they go to a
+#                      temporary file whose tail is printed when a step fails.
+#
+# The steps (each one a section of docs/getting-started.md):
+#    1 status      agency status, agency whoami
+#    2 estate      agency status --estate, agency recipe ls, agency recipe check fake
+#    3 ask         agency say → agency eval ls → agency eval read → agency eval decide --accept --recipe fake → ticket show
+#    4 workers     agency ps, agency read, agency send --if working (the fake worker holds until then), ticket ls, view recent
+#    5 panel       GET /healthz, /api/floor/overview, / on the port agency status reports
+#    6 chat        GET /chat/ and /chat/api/workers
+#    7 workflow    agency workflow start tests/e2e/fixture-3.workflow.js --recipe fake, workflow status, trace, ls
+#    8 pause       agency pause --reason, agency status, agency resume
+#    9 recipes     agency recipe show fake; on its own floor: a new recipe in floor.jsonc, agency recipe reload (a restart
+#                  of the floor where no handler answers it), agency recipe ls, agency recipe check <new>
+#   10 stop        on its own floor: SIGTERM (what systemctl --user stop factory-floor sends), exit 0, socket gone, core empty
+# Exit codes: 0 every step passed or was skipped; 1 a step failed; 2 usage.
+set -euo pipefail
+
+self=$(readlink -f "$0")
+repo=$(cd "$(dirname "$self")/.." && pwd)
+uid=$(id -u)
+MARK=FF_DEMO_ROOT
+
+# node 24 on PATH once, so each agency call does not start its own nix shell (before the arguments are read: they go along).
+if ! command -v node >/dev/null 2>&1; then exec "$repo/scripts/with-node" "$self" "$@"; fi
+
+socket=''
+transcript=${DEMO_TRANSCRIPT:-}
+private=0
+inner=0
+keep=0
+as_live=0
+root=''
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --socket) socket="$2"; shift 2 ;;
+    --transcript) transcript="$2"; shift 2 ;;
+    --private) private=1; shift ;;
+    --keep) keep=1; shift ;;
+    --as-live) as_live=1; shift ;;
+    --inner) inner=1; private=1; root="$2"; shift 2 ;;
+    -h|--help) sed -n '2,35p' "$self"; exit 0 ;;
+    *) echo "demo: unknown argument $1 (try --help)" >&2; exit 2 ;;
+  esac
+done
+if [ "$private" = 1 ] && [ -n "$socket" ]; then echo 'demo: --socket drives an existing floor; --private starts its own' >&2; exit 2; fi
+if [ "$private" = 0 ] && [ -z "$socket" ]; then echo 'demo: name the floor: --socket PATH (an existing floor) or --private (a floor of its own); try --help' >&2; exit 2; fi
+if [ "$private" = 0 ] && { [ "$keep" = 1 ] || [ "$as_live" = 1 ]; }; then echo 'demo: --keep and --as-live go with --private' >&2; exit 2; fi
+if [ -n "$transcript" ]; then
+  mkdir -p "$(dirname "$transcript")"
+  transcript=$(readlink -f "$transcript")
+fi
+
+inside() { [ "$(cat /proc/1/comm 2>/dev/null)" = bwrap ]; }
+# The host pids of this user whose environment carries the test tree's marker.
+marked() {
+  local d pid
+  for d in /proc/[0-9]*; do
+    [ -O "$d" ] || continue
+    pid=${d#/proc/}
+    [ "$pid" = "$$" ] && continue
+    if { tr '\0' '\n' <"$d/environ"; } 2>/dev/null | grep -qxF "$MARK=$1"; then echo "$pid"; fi
+  done
+}
+
+# ---------------------------------------------------------------- --private, outside: around runtime-test
+if [ "$private" = 1 ] && [ "$inner" = 0 ]; then
+  inside && { echo 'demo: already inside runtime-test; run scripts/demo --private from a host shell' >&2; exit 2; }
+  wrapper="$HOME/.local/bin/runtime-test"
+  [ -x "$wrapper" ] || { echo "demo: $wrapper is missing; --private never runs against the live runtime" >&2; exit 1; }
+  # The live floor owns the real agency-floor/ entries and may be restarted by its manager meanwhile: its InvocationID says so.
+  entries() { find "/run/user/$uid/herdr-core" "/run/user/$uid/agency-floor" -maxdepth 1 -printf '%p %y %i %T@\n' 2>/dev/null | sort || true; }
+  live_floor() { systemctl --user show factory-floor.service -p InvocationID 2>/dev/null || true; }
+  root=$(mktemp -d /var/tmp/ff-demo-XXXXXX)
+  chmod 0700 "$root"
+  entries_before=$(entries)
+  live_before=$(live_floor)
+  args=(--inner "$root")
+  if [ -n "$transcript" ]; then args+=(--transcript "$transcript"); fi
+  if [ "$as_live" = 1 ]; then args+=(--as-live); fi
+  set +e
+  "$wrapper" -- "$self" "${args[@]}"
+  code=$?
+  set -e
+  bad=0
+  left=$(marked "$root" | tr '\n' ' ')
+  if [ -n "$left" ]; then echo "demo: LEAK: processes of the private floor still run on the host: $left" >&2; bad=1; fi
+  entries_after=$(entries)
+  if [ "$entries_after" != "$entries_before" ]; then
+    if [ "$(grep -v "^/run/user/$uid/agency-floor" <<<"$entries_after")" = "$(grep -v "^/run/user/$uid/agency-floor" <<<"$entries_before")" ] \
+      && [ "$(live_floor)" != "$live_before" ]; then
+      echo "demo: note: the live floor was restarted by its manager meanwhile (agency-floor/ changed; herdr-core/ did not)" >&2
+    else
+      echo "demo: CHANGED: the real /run/user/$uid/{herdr-core,agency-floor} entries differ" >&2
+      diff <(printf '%s\n' "$entries_before") <(printf '%s\n' "$entries_after") >&2 || true
+      bad=1
+    fi
+  fi
+  line="outer: the real /run/user/$uid/{herdr-core,agency-floor} unchanged and no process of $root left on the host: $([ "$bad" = 0 ] && echo yes || echo NO)"
+  echo "demo: $line" >&2
+  if [ -n "$transcript" ]; then printf '%s\n' "$line" >>"$transcript"; fi
+  if [ "$keep" = 0 ]; then rm -rf -- "$root"; else echo "demo: kept $root" >&2; fi
+  if [ "$code" = 0 ] && [ "$bad" = 0 ]; then exit 0; fi
+  [ "$code" = 0 ] && exit 1
+  exit "$code"
+fi
+
+# ---------------------------------------------------------------- the log, the person, the helpers
+log=$transcript
+own_log=0
+if [ -z "$log" ]; then log=$(mktemp "${TMPDIR:-/tmp}/ff-demo-log-XXXXXX"); own_log=1; fi
+if [ "$inner" = 0 ] || [ -n "$transcript" ]; then : >"$log"; fi
+note() { printf '%s\n' "$*" >>"$log"; }
+say_line() { printf '%s\n' "$*"; note "$*"; }
+step_no=0
+step_name=''
+step() { step_no=$1; step_name=$2; note ""; note "== step $1: $2"; }
+pass() { say_line "PASS $step_no $step_name${1:+: $1}"; }
+skip() { say_line "SKIP $step_no $step_name: $1"; }
+failed=0
+fail() {
+  failed=1
+  say_line "FAIL $step_no $step_name: $*"
+  if [ "$own_log" = 1 ]; then echo "-- the demo's last lines ($log):" >&2; tail -30 "$log" | sed 's/^/  /' >&2; fi
+  exit 1
+}
+for tool in jq curl node; do command -v "$tool" >/dev/null || { echo "demo: $tool is not on PATH" >&2; exit 1; }; done
+
+# The person at the floor: a cleared environment (no HC_TERMINAL_ID, no launch token), so the floor takes the CLI as its
+# person, as on a NAS shell.
+person_env=(PATH="$PATH" HOME="$HOME" LANG=C.UTF-8)
+if [ -n "${XDG_RUNTIME_DIR:-}" ]; then person_env+=(XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"); fi
+sock=()
+work=$(mktemp -d "${TMPDIR:-/tmp}/ff-demo-work-XXXXXX")
+err="$work/agency.err"
+# agq ARGS...: one quiet verb (polls). ag ARGS...: one verb, written to the log with its answer (cut to 30 lines).
+agq() { env -i "${person_env[@]}" "$repo/bin/agency" "${sock[@]}" "$@" 2>>"$err"; }
+ag() {
+  local out code=0
+  out=$(env -i "${person_env[@]}" "$repo/bin/agency" "${sock[@]}" "$@" 2>"$work/ag.err") || code=$?
+  note "\$ agency $*"
+  if [ -n "$out" ]; then note "$(printf '%s\n' "$out" | head -30 | cut -c1-240 | sed 's/^/  /')"; fi
+  if [ -s "$work/ag.err" ]; then note "$(head -8 "$work/ag.err" | sed 's/^/  stderr: /')"; fi
+  if [ "$code" != 0 ]; then note "  (exit $code)"; fi
+  printf '%s' "$out"
+  return "$code"
+}
+floor_pid=''
+# until_true DESC SECONDS FUNC ARGS...: poll FUNC every 300 ms until it succeeds.
+until_true() {
+  local desc=$1 seconds=$2 deadline
+  shift 2
+  deadline=$((SECONDS + seconds))
+  until "$@"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then fail "no $desc within ${seconds}s"; fi
+    if [ -n "$floor_pid" ] && ! kill -0 "$floor_pid" 2>/dev/null; then fail "the floor exited while waiting for $desc"; fi
+    sleep 0.3
+  done
+}
+http() { curl -sS -o "$work/body" -w '%{http_code} %{content_type}' "http://127.0.0.1:$web_port$1"; }
+
+# ---------------------------------------------------------------- --private, inside: a core and a floor of its own
+owned=0
+paused_by_demo=0
+finish() {
+  local code=$?
+  set +e
+  if [ "$code" != 0 ] && [ "$failed" = 0 ] && [ "$step_no" != 0 ]; then say_line "FAIL $step_no $step_name: a command exited $code (the log has it)"; fi
+  if [ "$paused_by_demo" = 1 ]; then agq resume --reason 'scripts/demo ended' >/dev/null; fi
+  if [ -n "$floor_pid" ] && kill -0 "$floor_pid" 2>/dev/null; then
+    kill -TERM "$floor_pid"
+    for _ in $(seq 50); do kill -0 "$floor_pid" 2>/dev/null || break; sleep 0.2; done
+    kill -KILL "$floor_pid" 2>/dev/null
+    wait "$floor_pid" 2>/dev/null
+  fi
+  if [ "$private" = 1 ] && [ -S "${hcdir:-/nonexistent}/run/hc.sock" ]; then hc server stop >/dev/null 2>&1; fi
+  if [ -n "$transcript" ] && [ -f "${floor_log:-}" ]; then cp "$floor_log" "${transcript%.txt}-floor.log"; fi
+  rm -rf -- "$work"
+  if [ "$own_log" = 1 ]; then rm -f -- "$log"; fi
+  exit "$code"
+}
+trap finish EXIT
+
+if [ "$private" = 1 ]; then
+  inside || { echo "demo: --inner runs only inside ~/.local/bin/runtime-test" >&2; exit 2; }
+  [ "${XDG_RUNTIME_DIR:-}" = "/run/user/$uid" ] && [ ! -e "/run/user/$uid/bus" ] && [ ! -e "/run/user/$uid/systemd/private" ] \
+    && [ ! -e "/run/user/$uid/herdr-core" ] || { echo 'demo: /run/user is not the sandbox'"'"'s own' >&2; exit 1; }
+  owned=$((1 - as_live))
+  node=$(readlink -f "$(command -v node)")
+  hcbin=$(readlink -f "${FLOOR_TEST_HC_BIN:-/etc/profiles/per-user/$(id -un)/bin/herdr-core}")
+  case "$hcbin" in "$HOME"/bin/*|"$HOME"/.local/share/herdr-core/*) echo "demo: refusing the hand-installed hc at $hcbin" >&2; exit 1 ;; esac
+  hcdir="$root/hc"
+  floor="$root/floor"
+  mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work,home,cwd}
+  chmod 0700 "$hcdir/run" "$floor/state" "$floor/home"
+  floor_log="$root/floor.log"
+  config="$floor/config/floor.jsonc"
+  person_env=(PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR")
+  # The core starts from a cleared environment; the marker rides along so every process of the tree can be found.
+  core_env=(PATH="$(dirname "$hcbin"):/run/current-system/sw/bin" HOME="$hcdir/home" LANG=C.UTF-8
+    XDG_STATE_HOME="$hcdir/state" XDG_CONFIG_HOME="$hcdir/config" XDG_RUNTIME_DIR="$hcdir/run"
+    HC_SESSION=demo HC_SOCKET="$hcdir/run/hc.sock" HC_SETTLE_MS=0 "$MARK=$root")
+  hc() { env -i "${core_env[@]}" "$hcbin" --json "$@"; }
+  cat >"$hcdir/config/herdr-core/config.toml" <<'TOML'
+shell = ["sh"]
+notes = true
+headless = "120x40"
+history_mb = 8
+wait_timeout = 60
+TOML
+  note "demo: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?'), private root $root"
+  started=$(hc server start) || { echo 'demo: hc server start failed' >&2; exit 1; }
+  note "\$ herdr-core server start   (HC_SOCKET=$hcdir/run/hc.sock, a cleared environment) -> hc $(jq -r .version <<<"$started"), core $(jq -r .core.id <<<"$started")"
+  # write_config [EXTRA_RECIPE_JSON]: the private floor.jsonc, with the testkit fake worker as recipe `fake`.
+  write_config() {
+    local extra=${1:-}
+    cat >"$config" <<JSON
+// floor.jsonc of scripts/demo --private: the testkit fake worker as recipe fake.
+{
+  "owner": { "id": "tom", "name": "Tom" },
+  "defaultRecipe": "fake",
+  "cwd": "$floor/cwd",
+  "passEnv": ["HOME", "PATH"],
+  "executor": { "watchSeconds": 2, "resumeDelaySeconds": 0 },
+  "recipes": {
+    "fake": {
+      "harness": "fake",
+      "argv": ["$node", "$repo/packages/testkit/src/fake-worker.mjs", "{brief}"],
+      "reportsStatus": true,
+      "maxWorkers": 4,
+      "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "200" },
+      "use_when": "Drills, proofs and scripts/demo: a program that reports working, then agency report ready.",
+      "caveat": "Does no work. Markers in the brief steer it: FAKE:hold, FAKE:fail, FAKE:silent, FAKE:blocked, FAKE:crash."
+    }$extra
+  }
+}
+JSON
+  }
+  write_config
+  note "host: $config (recipe fake = node packages/testkit/src/fake-worker.mjs {brief})"
+  added=$(env -i "${person_env[@]}" AGENCY_FLOOR_HOME="$floor/work" "$repo/bin/agency" plugin --profile floor add @factory-floor/bundle-chat 2>&1) \
+    || { echo "demo: agency plugin add @factory-floor/bundle-chat failed: $added" >&2; exit 1; }
+  note "\$ AGENCY_FLOOR_HOME=$floor/work agency plugin --profile floor add @factory-floor/bundle-chat"
+  note "$(printf '%s\n' "$added" | sed 's/^/  /')"
+  start_floor() {
+    env -i PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$MARK=$root" \
+      FACTORY_FLOOR_STATE_DIR="$floor/state" FACTORY_FLOOR_CONFIG_DIR="$floor/config" FACTORY_FLOOR_WORK_DIR="$floor/work" \
+      FACTORY_FLOOR_HOST=127.0.0.1 FACTORY_FLOOR_PORT=0 HC_SOCKET="$hcdir/run/hc.sock" \
+      "$repo/bin/agency-service" >>"$floor_log" 2>&1 &
+    floor_pid=$!
+    note "\$ bin/agency-service &   (FACTORY_FLOOR_{STATE,CONFIG,WORK}_DIR under $floor, FACTORY_FLOOR_PORT=0, the private core's HC_SOCKET): pid $floor_pid"
+    floor_ready() { agq status --json >"$work/status.json" && jq -e '.hc.connected == true' "$work/status.json" >/dev/null; }
+    until_true "agency status with hc connected" 60 floor_ready
+    note "floor: $(grep -o 'agency: serving profile floor ([0-9]* rows* active[^)]*)' "$floor_log" | tail -1)"
+  }
+  # stop_floor: SIGTERM, as systemctl --user stop sends; the floor must exit 0 and remove its control socket.
+  stop_floor() {
+    local pid=$floor_pid code=0
+    kill -TERM "$pid"
+    wait "$pid" || code=$?
+    floor_pid=''
+    note "\$ kill -TERM $pid   -> the floor exited $code"
+    [ "$code" = 0 ] || fail "the floor exited $code on SIGTERM"
+    [ ! -e "$XDG_RUNTIME_DIR/agency-floor/floor.sock" ] || fail "the control socket is still there after the floor exited"
+  }
+  start_floor
+  sock=(--socket "$XDG_RUNTIME_DIR/agency-floor/floor.sock")
+else
+  sock=(--socket "$socket")
+  note "demo: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?'), floor at $socket"
+fi
+tag="demo-$(date +%H%M%S)"
+
+# ---------------------------------------------------------------- 1. status
+step 1 status
+ag status >/dev/null || fail "agency status exited $? (is the floor up? systemctl --user status factory-floor)"
+agq status --json >"$work/status.json" || fail "agency status --json failed"
+jq -e '.hc.connected == true' "$work/status.json" >/dev/null || fail "the floor is not connected to hc: $(jq -c .hc "$work/status.json")"
+jq -e '.paused != true' "$work/status.json" >/dev/null || fail "the floor is paused: agency resume first"
+jq -e '(.brain.live // false) != true' "$work/status.json" >/dev/null || fail "a brain is live: the demo decides as the person; agency down --reason … first"
+web_port=$(jq -r .web.port "$work/status.json")
+[[ "$web_port" =~ ^[0-9]+$ ]] || fail "agency status reports no web port ($web_port)"
+role=$(ag whoami --json | jq -r .role) || fail "agency whoami failed"
+[ "$role" = person ] || fail "the floor takes this shell for $role, not its person"
+floor_id=$(jq -r '.floor.id // empty' <<<"$(agq whoami --json)")
+pass "floor $floor_id, hc $(jq -r .hc.version "$work/status.json") connected, web port $web_port, this shell is the person"
+
+# ---------------------------------------------------------------- 2. estate
+step 2 estate
+ag status --estate >/dev/null || fail "agency status --estate exited $?"
+ag recipe ls >/dev/null || fail "agency recipe ls exited $?"
+agq recipe ls --json | jq -e 'any(.[]; .name == "fake")' >/dev/null || fail "this floor has no recipe fake (packages/service/examples/floor.jsonc has one)"
+ag recipe check fake >/dev/null || fail "agency recipe check fake: the recipe has a problem"
+pass "recipes $(agq recipe ls --json | jq -r '[.[].name] | join(", ")'); fake checks"
+
+# ---------------------------------------------------------------- 3. say -> eval -> decide
+step 3 'say, eval, decide'
+said=$(ag say "$tag: change nothing. FAKE:hold until scripts/demo has seen this worker working" --json) || fail "agency say failed"
+trigger=$(jq -r .trigger <<<"$said")
+candidate() { agq eval ls --json >"$work/evals.json" && jq -e --arg t "$trigger" 'any(.[]; any(.triggers[]; .id == $t))' "$work/evals.json" >/dev/null; }
+until_true "candidate for Trigger $trigger" 60 candidate
+ag eval ls >/dev/null
+eval_id=$(jq -r --arg t "$trigger" '[.[] | select(any(.triggers[]; .id == $t))][0].evalId' "$work/evals.json")
+ag eval read "$eval_id" >/dev/null || fail "agency eval read $eval_id failed"
+decided=$(ag eval decide "$eval_id" --accept --recipe fake --title "$tag" --scope 'the fake worker changes nothing' \
+  --reason 'scripts/demo step 3' --json) || fail "agency eval decide $eval_id failed"
+ticket=$(jq -r .ticketId <<<"$decided")
+[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the accept made no Ticket: $decided"
+running() { agq ticket show "$ticket" --json >"$work/show.json" && jq -e '.binding.state == "running" or .ticket.ended != null' "$work/show.json" >/dev/null; }
+until_true "a running Assignment of Ticket $ticket" 30 running
+ag ticket show "$ticket" >/dev/null
+jq -e '.ticket.ended == null' "$work/show.json" >/dev/null || fail "Ticket $ticket ended before its worker ran: $(jq -c .ticket.ended "$work/show.json")"
+worker=$(jq -r .binding.name "$work/show.json")
+pass "Trigger $trigger -> candidate $eval_id -> Ticket $ticket, worker $worker"
+
+# ---------------------------------------------------------------- 4. ps, read, send
+step 4 'ps, read, send'
+working() { agq ps --json >"$work/ps.json" && jq -e --arg w "$worker" 'any(.[]; .worker == $w and .hc.status == "working")' "$work/ps.json" >/dev/null; }
+until_true "agency ps showing $worker working" 30 working
+ag ps >/dev/null
+ag read "$worker" --lines 8 >/dev/null || fail "agency read $worker failed"
+ag send "$worker" 'scripts/demo has seen you working: report' --if working >/dev/null || fail "agency send $worker --if working failed"
+ended() { agq ticket show "$ticket" --json >"$work/show.json" && jq -e '.ticket.ended != null' "$work/show.json" >/dev/null; }
+until_true "the end of Ticket $ticket" 60 ended
+outcome=$(jq -r .ticket.ended.outcome "$work/show.json")
+[ "$outcome" = completed ] || fail "Ticket $ticket ended $(jq -c .ticket.ended "$work/show.json"), not completed"
+ag ticket ls --limit 5 >/dev/null
+ag view recent --limit 12 >/dev/null
+pass "$worker worked, read, released with send --if working; Ticket $ticket completed ($(jq -r '.ticket.assignments[-1].report.summary // "-"' "$work/show.json"))"
+
+# ---------------------------------------------------------------- 5. the panel
+step 5 panel
+got=$(http /healthz); note "\$ curl -s http://127.0.0.1:$web_port/healthz   -> $got $(head -c 200 "$work/body")"
+[[ "$got" == 200\ application/json* ]] && [ "$(jq -r .status "$work/body")" = ok ] || fail "/healthz answered $got"
+got=$(http /api/floor/overview); note "\$ curl -s http://127.0.0.1:$web_port/api/floor/overview   -> $got keys $(jq -c 'keys' "$work/body" 2>/dev/null)"
+[[ "$got" == 200\ application/json* ]] || fail "/api/floor/overview answered $got"
+got=$(http /); title=$(grep -o '<title>[^<]*' "$work/body" | head -1 | sed 's/<title>//')
+note "\$ curl -s http://127.0.0.1:$web_port/   -> $got, $(wc -c <"$work/body") bytes, title '$title'"
+[[ "$got" == 200\ text/html* ]] || fail "/ answered $got"
+pass "http://127.0.0.1:$web_port/ ('$title'), /healthz ok, /api/floor/overview"
+
+# ---------------------------------------------------------------- 6. chat
+step 6 chat
+got=$(http /chat/); note "\$ curl -s http://127.0.0.1:$web_port/chat/   -> $got, $(wc -c <"$work/body") bytes"
+[[ "$got" == 200\ text/html* ]] || fail "/chat/ answered $got (is bundle-chat in the profile? agency plugin --profile floor ls)"
+got=$(http /chat/api/workers); note "\$ curl -s http://127.0.0.1:$web_port/chat/api/workers   -> $got $(head -c 300 "$work/body")"
+[[ "$got" == 200\ application/json* ]] && jq -e 'type == "array"' "$work/body" >/dev/null || fail "/chat/api/workers answered $got"
+pass "/chat/ and /chat/api/workers ($(jq length "$work/body") chat workers now)"
+
+# ---------------------------------------------------------------- 7. a workflow
+step 7 workflow
+started=$(ag workflow start "$repo/tests/e2e/fixture-3.workflow.js" --recipe fake --cwd "$work" --args "{\"tag\":\"$tag\"}" --json) \
+  || fail "agency workflow start failed"
+run=$(jq -r .run_id <<<"$started")
+[ -n "$run" ] && [ "$run" != null ] || fail "workflow start gave no run id: $started"
+settled() {
+  agq workflow status "$run" --json >"$work/run.json" \
+    && jq -e '(.runs // .) | (if type == "array" then .[0] else . end) | .state != null and .state != "running"' "$work/run.json" >/dev/null
+}
+until_true "the end of run $run" 120 settled
+ag workflow status "$run" >/dev/null
+state=$(jq -r '(.runs // .) | (if type == "array" then .[0] else . end) | .state' "$work/run.json")
+[ "$state" = completed ] || fail "run $run ended $state"
+ag workflow trace "$run" >/dev/null || fail "agency workflow trace $run failed"
+agq workflow trace "$run" --json | grep -q "alpha-$tag" || fail "the run's journal does not carry a1's reply alpha-$tag"
+ag workflow ls >/dev/null
+pass "run $run completed, $(jq -r '(.runs // .) | (if type == "array" then .[0] else . end) | .nodes | length' "$work/run.json") node Tickets"
+
+# ---------------------------------------------------------------- 8. pause and resume
+step 8 'pause, resume'
+paused=$(ag pause --reason 'scripts/demo step 8' --json) || fail "agency pause failed"
+paused_by_demo=1
+[ "$(jq -r .paused <<<"$paused")" = true ] || fail "pause answered $paused"
+ag status >/dev/null
+agq status --json | jq -e '.paused == true' >/dev/null || fail "agency status does not show the floor paused"
+resumed=$(ag resume --reason 'scripts/demo step 8 done' --json) || fail "agency resume failed"
+[ "$(jq -r .paused <<<"$resumed")" = false ] || fail "resume answered $resumed"
+paused_by_demo=0
+pass "paused, seen in agency status, resumed"
+
+# ---------------------------------------------------------------- 9. recipes
+step 9 recipes
+ag recipe show fake >/dev/null || fail "agency recipe show fake failed"
+if [ "$owned" = 1 ]; then
+  # A second recipe in floor.jsonc, as a person adds one: the same fake worker, its own name and cap.
+  write_config ",
+    \"fake-two\": {
+      \"harness\": \"fake\",
+      \"argv\": [\"$node\", \"$repo/packages/testkit/src/fake-worker.mjs\", \"{brief}\"],
+      \"reportsStatus\": true,
+      \"maxWorkers\": 1,
+      \"env\": { \"AGENCY_BIN\": \"$repo/bin/agency\", \"AGENCY_NODE\": \"$node\" },
+      \"use_when\": \"scripts/demo step 9: a recipe added while the floor runs.\",
+      \"caveat\": \"Does no work.\"
+    }"
+  note "edit: $config gains recipe fake-two"
+  how=''
+  reload_code=0
+  ag recipe reload >/dev/null || reload_code=$?
+  if [ "$reload_code" = 0 ]; then how='agency recipe reload'
+  elif [ "$reload_code" = 3 ]; then
+    note "recipe.reload has no handler on this floor (exit 3): restart it, as systemctl --user restart factory-floor would"
+    stop_floor
+    start_floor
+    how='a restart (no recipe.reload handler on this checkout)'
+  else fail "agency recipe reload exited $reload_code"; fi
+  ag recipe ls >/dev/null
+  agq recipe ls --json | jq -e 'any(.[]; .name == "fake-two")' >/dev/null || fail "recipe ls does not list fake-two after $how"
+  ag recipe check fake-two >/dev/null || fail "agency recipe check fake-two: the new recipe has a problem"
+  pass "fake-two added to floor.jsonc, loaded by $how, listed and checked"
+else
+  note "live only: adding a recipe edits floor.jsonc (docs/getting-started.md step 9); the demo never edits a floor's config"
+  pass "recipe show fake (adding a recipe edits floor.jsonc: live only)"
+fi
+
+# ---------------------------------------------------------------- 10. stop
+step 10 stop
+if [ "$owned" = 1 ]; then
+  stop_floor
+  errors=$(grep -c '\[E\]' "$floor_log" || true)
+  [ "$errors" = 0 ] || fail "the floor logged $errors errors: $(grep -m3 '\[E\]' "$floor_log")"
+  left=$(hc ls --all | jq -c '[.terminals[] | {address, name, state}]')
+  [ "$left" = '[]' ] || fail "terminals left on the private core: $left"
+  note "\$ herdr-core ls --all   -> $left"
+  hc server stop >/dev/null
+  note "\$ herdr-core server stop"
+  pass "SIGTERM: the floor exited 0, removed its socket, logged no error; the core held no terminal"
+else
+  note "live only: systemctl --user stop factory-floor (the demo never stops a floor it did not start)"
+  skip "live only: systemctl --user stop factory-floor"
+fi
+
+say_line "DEMO OK ($tag$([ "$private" = 1 ] && echo ", private floor$([ "$as_live" = 1 ] && echo ', as live')"))"
