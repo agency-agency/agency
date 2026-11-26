@@ -2,7 +2,7 @@
   "name": "@factory-floor/chat-e2e",
   "version": "0.1.0",
   "private": true,
-  "description": "A deterministic fake Claude Code and the package-level end-to-end run of the chat packages against a private hc core.",
+  "description": "A deterministic fake Claude Code, the package-level end-to-end run of the chat packages against a private hc core, and the page-level run over HTTP and a headless browser.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -14,15 +14,18 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "e2e": "node run-packages.mjs"
+    "e2e": "node run-packages.mjs",
+    "e2e:page": "node page/run-page.mjs"
   },
   "dependencies": {
+    "@factory-floor/chat": "workspace:*",
     "@factory-floor/chat-approvals": "workspace:*",
     "@factory-floor/chat-line-hc": "workspace:*",
     "@factory-floor/chat-model": "workspace:*",
     "@factory-floor/chat-reader-claude": "workspace:*",
     "@factory-floor/chat-send": "workspace:*",
-    "@factory-floor/chat-status": "workspace:*"
+    "@factory-floor/chat-status": "workspace:*",
+    "@factory-floor/chat-web": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

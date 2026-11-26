@@ -175,6 +175,9 @@ importers:
 
   packages/chat/e2e:
     dependencies:
+      '@factory-floor/chat':
+        specifier: workspace:*
+        version: link:../service
       '@factory-floor/chat-approvals':
         specifier: workspace:*
         version: link:../approvals
@@ -193,6 +196,9 @@ importers:
       '@factory-floor/chat-status':
         specifier: workspace:*
         version: link:../status
+      '@factory-floor/chat-web':
+        specifier: workspace:*
+        version: link:../web
     devDependencies:
       '@types/node':
         specifier: 26.1.0
