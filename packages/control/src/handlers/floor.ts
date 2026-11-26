@@ -1,8 +1,9 @@
 // The floor's own methods: `whoami`, `status`, `pause`/`resume`, `ps`, `say`, and the candidates (`eval.*`).
 import { z } from 'zod'
-import { type Candidate } from '@factory-floor/core'
+import { type Candidate, type Trigger } from '@factory-floor/core'
 import { KV } from '@factory-floor/store'
 import { say } from '@factory-floor/floor/sources/direct'
+import { isNodeTrigger } from '@factory-floor/floor/sources/workflow-admission'
 import { runView } from '@factory-floor/floor/views-sql'
 import type { WorkerView } from '@factory-floor/floor/runtime-types'
 import { ControlError } from '../wire.ts'
@@ -49,13 +50,19 @@ const SaySchema = z.object({ text: z.string(), to: z.string().min(1).optional(),
 const EvalSchema = z.object({ evalId: z.string().min(1) }).strict()
 const DecideSchema = z.object({ evalId: z.string().min(1), outcome: z.unknown() }).strict()
 
-/** The candidates whose Eval waits for a decision now, oldest first. */
+/**
+ * Whether a person or the brain decides `candidate`. One made only of workflow node Triggers is the run's to admit (its
+ * `node-admit` effect accepts it a few milliseconds after its Eval opens), so it is never listed as waiting.
+ */
+export const decidedByPeople = (candidate: { triggers: readonly Pick<Trigger, 'source' | 'meta'>[] }): boolean => !candidate.triggers.every(isNodeTrigger)
+
+/** The candidates whose Eval waits for a person's or the brain's decision now, oldest first. */
 function candidates(deps: HandlerDeps): Candidate[] {
   const { store, engine } = deps.floor
   return store.threads.active().flatMap(thread => {
     const evaluating = thread.evaluating
     const candidate = evaluating && engine.candidate(evaluating.primary ?? evaluating.triggerIds[0]!)
-    return candidate && candidate.evalId === evaluating.id ? [candidate] : []
+    return candidate && candidate.evalId === evaluating.id && decidedByPeople(candidate) ? [candidate] : []
   }).sort((a, b) => (a.thread.evaluating?.startedAt ?? '').localeCompare(b.thread.evaluating?.startedAt ?? ''))
 }
 

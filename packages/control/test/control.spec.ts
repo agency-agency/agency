@@ -3,6 +3,7 @@
 // the guarded send, and the event stream.
 import { afterEach, describe, expect, it } from 'vitest'
 import { KV } from '@factory-floor/store'
+import { decidedByPeople } from '../src/handlers/floor.ts'
 import { ControlError, METHODS } from '../src/index.ts'
 import { controlFloor, MASTER, type ControlFixture } from './floor.ts'
 
@@ -232,6 +233,14 @@ describe('candidates, workers, tools', () => {
     expect(decision.kind).toBe('accept')
     expect(await person.call('eval.ls')).toEqual([])
     expect((await failure(person.call('eval.decide', { evalId: 'nope', outcome: { kind: 'ignore', reason: 'x' } }))).kind).toBe('not_found')
+  })
+
+  it('never lists a candidate made only of workflow node Triggers, which the run admits itself', () => {
+    const node = { source: 'workflow', meta: { kind: 'workflow-node', run: 'wf-1' } }
+    const direct = { source: 'direct', meta: {} }
+    expect(decidedByPeople({ triggers: [node] })).toBe(false)
+    expect(decidedByPeople({ triggers: [direct, node] })).toBe(true)
+    expect(decidedByPeople({ triggers: [{ source: 'workflow', meta: {} }] })).toBe(true)
   })
 
   it('lists, reads and guards sends to the floor\'s own workers: a blocked program refuses with kind blocked', async () => {
