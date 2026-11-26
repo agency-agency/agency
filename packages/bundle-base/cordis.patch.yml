@@ -24,6 +24,10 @@
         configPath: !!js "process.env.AGENCY_FLOOR_CONFIG || undefined"
     - id: control
       name: '@factory-floor/control/plugin'
+    # The brain and the standing workers of floor.jsonc `standing`: brain delivery and `agency up|down|adopt`. Without
+    # this row a person decides every candidate (`agency eval decide`).
+    - id: brain
+      name: '@factory-floor/floor/brain'
     - id: source-direct
       name: '@factory-floor/floor/sources/direct'
     - id: source-workflow

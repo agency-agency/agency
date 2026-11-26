@@ -35,6 +35,16 @@
     "infraAttempts": 5
   },
 
+  // The standing workers `agency up` keeps with no Ticket, the brain first (bundle-base's `brain` row). `up --plan` says
+  // what each would be; `up` (`--existing`) keeps a live one (resumed) and rebuilds a lost one from `resume` with its
+  // recorded harness thread (rebuilt); only `up --fresh` starts the rest fresh. `agency adopt <terminal> --as brain`
+  // binds a terminal a person started instead. With no brain a person decides each candidate (`agency eval decide`).
+  // `claude-brain` would be a recipe like `claude` below whose --allowedTools are the brain's orchestrator_* tools.
+  // "standing": [
+  //   { "name": "brain", "role": "brain", "recipe": "claude-brain",
+  //     "resume": ["/etc/profiles/per-user/tom/bin/claude", "--resume", "{sessionId}", "--mcp-config", "{mcpConfig}", "--strict-mcp-config"] }
+  // ],
+
   // One recipe per way of running a worker. argv placeholders: {brief} (the brief text, or "Read your brief at
   // <file>" when it is long), {briefFile}, {worker} (the terminal name), {mcpConfig} (a per-worker MCP config whose
   // one server, `orchestrator`, runs `agency mcp`). {sessionId} needs a floor/worker-launch listener that sets one

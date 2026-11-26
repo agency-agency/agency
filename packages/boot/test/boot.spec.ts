@@ -442,7 +442,7 @@ describe('agency serve (spawned)', () => {
     const fx = fixture({
       // The default bundles hold the whole floor; booting it is a runtime spec's job (packages/service), so this one
       // serves only their logger and timer: the domain rows are switched off by an overlay (a disabled required row warns).
-      overlays: { 'spine.patch.yml': ['store', 'hc', 'orchestrator', 'control', 'source-direct', 'source-workflow', 'webserver', 'web']
+      overlays: { 'spine.patch.yml': ['store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct', 'source-workflow', 'webserver', 'web']
         .map(id => `- id: ${id}\n  disabled: true\n`).join('') },
     })
     const r = run(['serve', '--profile', 'fresh', '--patch', join(fx.root, 'overlays', 'spine.patch.yml')], fx)
