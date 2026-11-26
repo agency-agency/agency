@@ -9,7 +9,8 @@ packages:
 # dsh-superagent-prototype 27e244b (typescript, vitest, effect, ajv, zod, proper-lockfile) and DSH 4b399c3's
 # lockfile (compression, ipaddr.js, negotiator). js-yaml stays on 4.x: include 1.1.0's entryListSchema is a
 # js-yaml 4 schema that js-yaml 5.5.0 refuses (measured); 4.3.2 is the copy include itself resolves, so the tree
-# holds one js-yaml. docs/conventions.md records the reconciliation.
+# holds one js-yaml. docs/conventions.md records the reconciliation. chokidar 4.0.3 (the boot launcher's profile watch,
+# F32) is the copy hmr 1.1.0 already resolves, so the tree holds one chokidar.
 catalog:
   '@deepseek-ai/cordis': 4.1.0
   '@deepseek-ai/cordis-plugin-group': 1.1.0
@@ -27,6 +28,7 @@ catalog:
   '@types/node': 26.1.0
   '@types/proper-lockfile': 4.1.4
   ajv: 8.20.0
+  chokidar: 4.0.3
   compression: 1.8.2
   effect: 4.0.0-rc.112
   ipaddr.js: 2.5.0

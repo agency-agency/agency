@@ -13,12 +13,17 @@ import {
   ensureProfile,
   installFailLoud,
   loadProfile,
+  parseServeArgs,
   prepareProfileDir,
   PROFILE_ROOT_CONFIG,
+  profileInputs,
+  profileWatchFiles,
   ProfileError,
   readPatchFile,
   resolveProfile,
+  runPlugin,
   type FailLoudEvent,
+  type PluginIo,
 } from '../src/index.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -466,4 +471,156 @@ describe('agency serve (spawned)', () => {
     expect(b.stderr()).toMatch(/start_failed: profile .*no\/such\/dir: no package\.json there/)
     expect(existsSync(join(fx.root, 'no'))).toBe(false)
   }, 30_000)
+})
+
+// F32: the profile watch (a serving tree recomposes when its manifest bundle list, patch layer or an overlay changes)
+// and `agency plugin`, which edits the bundle list. The watch waits for a write to settle (chokidar awaitWriteFinish,
+// 2 s), so each recompose here takes a few seconds.
+describe('profile watch and agency plugin', () => {
+  const B_BUNDLE = {
+    name: 'b',
+    patch: `- insert:\n    - id: consumer-b\n      name: ${plugin('consumer.ts')}\n      config: { label: b }\n`,
+  }
+  const installation = { anchor: cliAnchor, nodeModules: join(repo, 'packages', 'cli', 'node_modules'), binName: 'agency' }
+  const io = (cwd: string, pnpm: PluginIo['pnpm'] = () => { throw new Error('pnpm must not run') }) => {
+    const out: string[] = []
+    const err: string[] = []
+    return { out, err, io: { out: (line: string) => out.push(line), err: (line: string) => err.push(line), cwd, pnpm } satisfies PluginIo }
+  }
+  const bundlesOf = (dir: string): string[] =>
+    (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { agency: { profile: { bundles: string[] } } }).agency.profile.bundles
+
+  it('parses --no-watch; the inputs change with the bundle list and the layers, not with other manifest fields', () => {
+    expect(parseServeArgs(['--profile', 'p']).watch).toBe(true)
+    expect(parseServeArgs(['--profile', 'p', '--no-watch']).watch).toBe(false)
+    const fx = fixture(PROBE_AND_CONSUMERS)
+    const overlay = join(fx.root, 'overlays', 'off.patch.yml')
+    const files = profileWatchFiles({ dir: fx.profile, patchPath: join(fx.profile, 'cordis.patch.yml'), overlayPaths: [overlay, overlay] })
+    expect(files).toEqual([join(fx.profile, 'package.json'), join(fx.profile, 'cordis.patch.yml'), overlay])
+    const first = profileInputs(files)
+    const manifest = JSON.parse(readFileSync(files[0]!, 'utf8')) as Record<string, unknown>
+    writeFileSync(files[0]!, JSON.stringify({ ...manifest, dependencies: { 'some-dep': '1.0.0' } }))
+    expect(profileInputs(files)).toBe(first)
+    writeFileSync(files[1]!, '- id: consumer-a\n  config: { label: other }\n')
+    expect(profileInputs(files)).not.toBe(first)
+  })
+
+  it('recomposes a serving profile when its patch layer changes, with no signal; a rewrite of the same text does nothing', async () => {
+    const fx = fixture(PROBE_AND_CONSUMERS)
+    const r = run(['serve', '--profile', fx.profile], fx)
+    await r.waitFor(READY)
+    expect(r.stderr()).toContain('agency: watching profile profile: package.json, cordis.patch.yml')
+    writeFileSync(join(fx.profile, 'cordis.patch.yml'), '- id: consumer-a\n  config: { label: a-watch }\n')
+    await r.waitFor(/recomposed profile profile \(watch cordis\.patch\.yml\)/, 25_000)
+    let err = r.stderr()
+    expect(err).toContain('PROBE consumer cleanup label=a-profile')
+    expect(err).toContain('PROBE consumer label=a-watch')
+    expect(err.match(/PROBE service up/g)).toHaveLength(1)
+    expect(err.match(/PROBE consumer label=b /g)).toHaveLength(1)
+    writeFileSync(join(fx.profile, 'cordis.patch.yml'), '- id: consumer-a\n  config: { label: a-watch }\n')
+    await new Promise(done => setTimeout(done, 3500))
+    err = r.stderr()
+    expect(err.match(/recomposed profile/g)).toHaveLength(1)
+    r.child.kill('SIGTERM')
+    expect((await r.exit).code).toBe(0)
+  }, 45_000)
+
+  it('agency plugin add and remove edit the bundle list, and the serving floor mounts and drops the bundle rows', async () => {
+    const fx = fixture({ ...PROBE_AND_CONSUMERS, bundles: [PROBE_AND_CONSUMERS.bundles[0]!], overlays: {} })
+    mkdirSync(join(fx.root, 'bundles', 'b'), { recursive: true })
+    writeFileSync(join(fx.root, 'bundles', 'b', 'package.json'), JSON.stringify({ name: 'fixture-b', type: 'module', agency: { bundle: { patch: './cordis.patch.yml' } } }))
+    writeFileSync(join(fx.root, 'bundles', 'b', 'cordis.patch.yml'), B_BUNDLE.patch)
+    const r = run(['serve', '--profile', fx.profile], fx)
+    await r.waitFor(READY)
+    expect(r.stderr()).not.toContain('PROBE consumer label=b')
+    const add = run(['plugin', '--profile', fx.profile, 'add', './bundles/b'], fx)
+    expect((await add.exit).code).toBe(0)
+    expect(add.stdout()).toContain('rows added: consumer-b')
+    expect(bundlesOf(fx.profile)).toEqual(['../bundles/a', join(fx.root, 'bundles', 'b')])
+    await r.waitFor(/recomposed profile profile \(watch package\.json\)/, 25_000)
+    expect(r.stderr()).toContain('PROBE consumer label=b ')
+    const ls = run(['plugin', '--profile', fx.profile], fx)
+    expect((await ls.exit).code).toBe(0)
+    expect(ls.stdout()).toContain('rows: probe consumer-a consumer-b')
+    const remove = run(['plugin', '--profile', fx.profile, 'remove', join(fx.root, 'bundles', 'b')], fx)
+    expect((await remove.exit).code).toBe(0)
+    expect(remove.stdout()).toContain('rows removed: consumer-b')
+    expect(bundlesOf(fx.profile)).toEqual(['../bundles/a'])
+    await r.waitFor(/PROBE consumer cleanup label=b/, 25_000)
+    expect(r.stderr().match(/PROBE service up/g)).toHaveLength(1)
+    r.child.kill('SIGTERM')
+    expect((await r.exit).code).toBe(0)
+  }, 60_000)
+
+  it('adds an installed bundle by name with no install, and refuses what would need pnpm in a linked profile', async () => {
+    const fx = fixture({})
+    prepareProfileDir(fx.profile, installation.nodeModules)
+    const a = io(fx.root)
+    expect(await runPlugin(['--profile', fx.profile, 'add', '@factory-floor/bundle-web'], installation, a.io)).toBe(0)
+    expect(bundlesOf(fx.profile)).toEqual(['@factory-floor/bundle-web'])
+    expect(a.out).toContain('rows added: webserver, web')
+    const again = io(fx.root)
+    expect(await runPlugin(['--profile', fx.profile, 'add', '@factory-floor/bundle-web'], installation, again.io)).toBe(0)
+    expect(again.err.join('\n')).toContain('@factory-floor/bundle-web is already listed')
+    const before = readFileSync(join(fx.profile, 'package.json'), 'utf8')
+    for (const spec of ['@someone/not-installed', 'left-pad@1.3.0', 'github:someone/bundle']) {
+      const b = io(fx.root)
+      expect(await runPlugin(['--profile', fx.profile, 'add', spec], installation, b.io)).toBe(1)
+      expect(b.err.join('\n')).toMatch(/pnpm runs only in a profile that owns its node_modules \(this one links to the installation's/)
+    }
+    expect(readFileSync(join(fx.profile, 'package.json'), 'utf8')).toBe(before)
+    const c = io(fx.root)
+    expect(await runPlugin(['--profile', fx.profile, 'remove', '@factory-floor/bundle-base'], installation, c.io)).toBe(3)
+    expect(c.err.join('\n')).toContain('lists no bundle @factory-floor/bundle-base')
+    for (const argv of [['add', 'x'], ['--profile', fx.profile, 'add'], ['--profile', fx.profile, 'frob'], ['--profile', fx.profile, '--bogus']]) {
+      expect(await runPlugin(argv, installation, io(fx.root).io)).toBe(2)
+    }
+    expect(readFileSync(join(fx.profile, 'package.json'), 'utf8')).toBe(before)
+  })
+
+  it('refuses a bundle list that does not compose, and writes nothing', async () => {
+    const fx = fixture({})
+    mkdirSync(join(fx.root, 'broken'))
+    writeFileSync(join(fx.root, 'broken', 'package.json'), JSON.stringify({ name: 'broken', agency: { bundle: { patch: './cordis.patch.yml' } } }))
+    writeFileSync(join(fx.root, 'broken', 'cordis.patch.yml'), '- insert:\n    - name: no-id\n')
+    const before = readFileSync(join(fx.profile, 'package.json'), 'utf8')
+    const a = io(fx.root)
+    expect(await runPlugin(['--profile', fx.profile, 'add', './broken'], installation, a.io)).toBe(1)
+    expect(a.err.join('\n')).toMatch(/does not compose, so it was not written: .*has no id/)
+    const b = io(fx.root)
+    expect(await runPlugin(['--profile', fx.profile, 'add', './overlays'], installation, b.io)).toBe(1)
+    expect(b.err.join('\n')).toMatch(/no package\.json at/)
+    expect(readFileSync(join(fx.profile, 'package.json'), 'utf8')).toBe(before)
+  })
+
+  it('in a profile that owns its node_modules, runs pnpm add there and lists each new dependency that declares a bundle', async () => {
+    const fx = fixture({})
+    mkdirSync(join(fx.profile, 'node_modules'))
+    const calls: { args: readonly string[]; cwd: string }[] = []
+    // A stand-in for pnpm: it records the call, installs two packages and lists them as dependencies.
+    const pnpm: PluginIo['pnpm'] = (args, cwd) => {
+      calls.push({ args, cwd })
+      const install = (name: string, manifest: Record<string, unknown>) => {
+        mkdirSync(join(cwd, 'node_modules', name), { recursive: true })
+        writeFileSync(join(cwd, 'node_modules', name, 'package.json'), JSON.stringify({ name, exports: { './package.json': './package.json' }, ...manifest }))
+      }
+      install('agency-bundle-x', { agency: { bundle: { patch: './cordis.patch.yml' } } })
+      writeFileSync(join(cwd, 'node_modules', 'agency-bundle-x', 'cordis.patch.yml'), `- insert:\n    - id: echo-x\n      name: ${plugin('echo.ts')}\n`)
+      install('plain-dep', {})
+      const manifest = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')) as Record<string, unknown>
+      writeFileSync(join(cwd, 'package.json'), JSON.stringify({ ...manifest, dependencies: { 'agency-bundle-x': '1.0.0', 'plain-dep': '2.0.0' } }))
+      return 0
+    }
+    const a = io(join(fx.root, 'overlays'), pnpm)
+    expect(await runPlugin(['--profile', fx.profile, 'add', 'agency-bundle-x@1.0.0', 'file:../bundles/x'], installation, a.io)).toBe(0)
+    expect(calls).toEqual([{ args: ['add', 'agency-bundle-x@1.0.0', `file:${join(fx.root, 'bundles', 'x')}`], cwd: fx.profile }])
+    expect(bundlesOf(fx.profile)).toEqual(['agency-bundle-x'])
+    expect(a.out).toContain('rows added: echo-x')
+    expect(a.err.join('\n')).toContain('plain-dep declares no agency.bundle; installed as a plain dependency')
+    const removed: (readonly string[])[] = []
+    const b = io(fx.root, (args) => { removed.push(args); return 0 })
+    expect(await runPlugin(['--profile', fx.profile, 'remove', 'agency-bundle-x'], installation, b.io)).toBe(0)
+    expect(bundlesOf(fx.profile)).toEqual([])
+    expect(removed).toEqual([['remove', 'agency-bundle-x']])
+  })
 })

@@ -1,7 +1,7 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), apps/cli/src/profile-boot.ts
-// Ported: runProfile with boot() and mountRootInclude() of app-boot inlined; SIGHUP recompose, hmr heal and loader.exit from the cordis-node24 spike.
+// Ported: runProfile with boot() and mountRootInclude() of app-boot inlined; SIGHUP recompose, hmr heal and loader.exit from the cordis-node24 spike; the profile watch from DSH hmr (F32).
 import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { Context } from '@deepseek-ai/cordis'
@@ -23,6 +23,7 @@ import {
   type Profile,
 } from './profile.ts'
 import { createProcessShutdown, PROCESS_SHUTDOWN_TIMEOUT_MS } from './shutdown.ts'
+import { profileInputs, profileWatchFiles, watchConfig } from './watch-config.ts'
 
 // Fiber states (cordis fiber.ts); FiberState is not a runtime export (trap T1).
 const FIBER_ACTIVE = 2
@@ -59,6 +60,8 @@ export interface ServeArgs {
   patches: string[]
   require: string[]
   dumpConfig: boolean
+  /** Recompose when the profile's manifest, patch layer or an overlay changes (`--no-watch` turns it off). */
+  watch: boolean
 }
 
 /** A command-line mistake: the CLI prints the message and the usage, and exits 2. */
@@ -66,7 +69,7 @@ export class UsageError extends Error {
   override name = 'UsageError'
 }
 
-export const SERVE_USAGE = 'usage: agency serve --profile <name|dir> [--patch <file>]... [--require <id>]... [--dump-config]'
+export const SERVE_USAGE = 'usage: agency serve --profile <name|dir> [--patch <file>]... [--require <id>]... [--no-watch] [--dump-config]'
 
 /** @throws {UsageError} for an unknown flag, a positional argument or a missing `--profile`. */
 export function parseServeArgs(argv: readonly string[]): ServeArgs {
@@ -79,15 +82,17 @@ export function parseServeArgs(argv: readonly string[]): ServeArgs {
         patch: { type: 'string', multiple: true, default: [] },
         require: { type: 'string', multiple: true, default: [] },
         'dump-config': { type: 'boolean', default: false },
+        watch: { type: 'boolean', default: true },
       },
       strict: true,
       allowPositionals: false,
+      allowNegative: true,
     }))
   } catch (error) {
     throw new UsageError((error as Error).message)
   }
   if (values.profile === undefined || values.profile === '') throw new UsageError('--profile is required')
-  return { profile: values.profile, patches: values.patch, require: values.require, dumpConfig: values['dump-config'] }
+  return { profile: values.profile, patches: values.patch, require: values.require, dumpConfig: values['dump-config'], watch: values.watch }
 }
 
 /** The installation facts the CLI hands the launcher. */
@@ -143,7 +148,9 @@ export interface ServeOptions {
  * - A required row that is enabled but not active, a required id no layer inserts, or an inactive root Include
  *   prints a `start_failed` diagnostic listing every inactive row, disposes the tree and exits 1. Other inactive
  *   rows are warnings: never silent, and never fatal.
- * - SIGHUP re-reads every layer and applies them with one `entry.update` on the root Include.
+ * - SIGHUP re-reads every layer and applies them with one `entry.update` on the root Include. Unless `--no-watch`,
+ *   a change to the profile's manifest bundle list, its `cordis.patch.yml` or an overlay does the same once the
+ *   write settles. Recomposes, heals and watch events share one queue, so tree changes never interleave.
  * @returns once the tree is up; the process lives on until a signal or a fatal failure. The exit code is set
  * (and the tree disposed) when startup fails.
  */
@@ -164,7 +171,10 @@ export async function serve(args: ServeArgs, installation: Installation, options
     process.exitCode = 1
     return undefined
   }
-  const required = [...new Set([...profile.required, ...args.require])]
+  let required = [...new Set([...profile.required, ...args.require])]
+  // What the running tree was composed from; a watch event whose inputs are the same changes nothing.
+  const watchFiles = profileWatchFiles(profile)
+  let applied = profileInputs(watchFiles)
   // The Include reports patch warnings (a missing id, a name assertion that fails) only through ctx.logger, which
   // has no exporter until a logger row mounts; compose once here so they are never silent.
   const warnPatch = (line: string): void => { process.stderr.write(`${binName}: warning: ${line}\n`) }
@@ -226,22 +236,46 @@ export async function serve(args: ServeArgs, installation: Installation, options
 
   // One queue for every tree change the launcher makes, so a recompose never interleaves with a heal.
   let queue = Promise.resolve()
-  const enqueue = (label: string, task: () => Promise<void>): void => {
+  const enqueue = (label: string, task: () => Promise<void>): Promise<void> => {
     queue = queue.then(task).catch((error: unknown) => {
       process.stderr.write(`${binName}: ${label} failed: ${error instanceof Error ? error.message : String(error)}\n`)
     })
+    return queue
   }
   // Recompose (DSH app-boot recompose()): re-read every layer, then one entry.update on the root Include, which
-  // reconciles rows by id. A broken layer is reported and the running tree is kept.
-  process.on('SIGHUP', () => enqueue('recompose', async () => {
-    profile = loadProfile(profile, { overlays: args.patches, installAnchor: installation.anchor })
-    composeEntries(profile.layers, warnPatch)
-    await rootInclude.update({ config: includeConfig() })
-    await ctx.loader.await()
-    const after = await auditEntries(ctx, { required, bootstrap: rootInclude })
-    process.stderr.write(activationWarnings(binName, after))
-    process.stderr.write(`${binName}: recomposed profile ${profile.name}: ${entryStates(ctx).join(' ')}\n`)
-  }))
+  // reconciles rows by id. A broken layer is reported and the running tree is kept. Requests that arrive while one
+  // is queued join it (a recompose reads every layer, so one run serves them all); SIGHUP always recomposes, a
+  // watch event only when the inputs differ from the ones the tree was composed from.
+  let queued: { triggers: Set<string>; force: boolean; done: Promise<void> } | undefined
+  const recompose = (trigger: string, force: boolean): Promise<void> => {
+    if (queued !== undefined) {
+      queued.triggers.add(trigger)
+      queued.force ||= force
+      return queued.done
+    }
+    const request: { triggers: Set<string>; force: boolean; done: Promise<void> } = { triggers: new Set([trigger]), force, done: queue }
+    queued = request
+    request.done = enqueue('recompose', async () => {
+      queued = undefined
+      // The tree may be going down (a signal, a fatal failure) while this request waited.
+      if (ctx.get('loader') === undefined) return
+      const inputs = profileInputs(watchFiles)
+      if (!request.force && inputs === applied) return
+      profile = loadProfile(profile, { overlays: args.patches, installAnchor: installation.anchor })
+      composeEntries(profile.layers, warnPatch)
+      required = [...new Set([...profile.required, ...args.require])]
+      profileContext.bundles = profile.bundles
+      profileContext.required = required
+      await rootInclude.update({ config: includeConfig() })
+      await ctx.loader.await()
+      applied = inputs
+      const after = await auditEntries(ctx, { required, bootstrap: rootInclude })
+      process.stderr.write(activationWarnings(binName, after))
+      process.stderr.write(`${binName}: recomposed profile ${profile.name} (${[...request.triggers].join(', ')}): ${entryStates(ctx).join(' ')}\n`)
+    })
+    return request.done
+  }
+  process.on('SIGHUP', () => { void recompose('SIGHUP', true) })
   // HMR heal (cordis-node24 G1): hmr 1.1.0 disposes the old fiber without awaiting it and constructs the new
   // plugin at once, so a service provider collides with itself and ends FAILED. Toggling the row disabled and
   // enabled again mounts a fresh fiber from the re-imported module. A patch-owned row changes in memory only.
@@ -259,6 +293,23 @@ export async function serve(args: ServeArgs, installation: Installation, options
     const after = await auditEntries(ctx, { required, bootstrap: rootInclude })
     for (const failure of after.inactive) process.stderr.write(`${binName}: warning: after hmr: row ${inactiveLine(failure)}\n`)
   }))
+  // The profile watch (DSH hmr's profile half): a watch that cannot start (an inotify limit, a vanished directory) is a
+  // warning, never a start failure; SIGHUP still recomposes.
+  if (args.watch) {
+    const watched: string[] = []
+    for (const file of watchFiles) {
+      try {
+        const close = await watchConfig(file, () => recompose(`watch ${basename(file)}`, false), (error) => {
+          process.stderr.write(`${binName}: warning: profile watch ${file}: ${error.message}\n`)
+        })
+        ctx.effect(() => close, `agency serve profile watch ${file}`)
+        watched.push(basename(file))
+      } catch (error) {
+        process.stderr.write(`${binName}: warning: not watching ${file} (${error instanceof Error ? error.message : String(error)}); SIGHUP still recomposes\n`)
+      }
+    }
+    if (watched.length > 0) process.stderr.write(`${binName}: watching profile ${profile.name}: ${watched.join(', ')}\n`)
+  }
   // The ready line comes last: whoever waits for it (a spec, a unit's health check) may signal at once, and a SIGHUP
   // that arrived before its handler would end the process (the default action) instead of recomposing.
   const active = [...ctx.loader.entries()].filter(entry => entry !== rootInclude && entry.fiber?.state === FIBER_ACTIVE).length

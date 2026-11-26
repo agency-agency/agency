@@ -19,9 +19,12 @@
     "@deepseek-ai/cordis-plugin-loader": "catalog:",
     "@deepseek-ai/cordis-plugin-logger-console": "catalog:",
     "@deepseek-ai/cordis-plugin-timer": "catalog:",
-    "js-yaml": "catalog:"
+    "chokidar": "catalog:",
+    "js-yaml": "catalog:",
+    "proper-lockfile": "catalog:"
   },
   "devDependencies": {
-    "@types/js-yaml": "catalog:"
+    "@types/js-yaml": "catalog:",
+    "@types/proper-lockfile": "catalog:"
   }
 }

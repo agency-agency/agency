@@ -1,5 +1,5 @@
 <!-- Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/boot/app-boot/README.md -->
-<!-- Ported: the profile layout, layer order and the startup failure matrix, restated for `agency serve`. -->
+<!-- Ported: the profile layout, layer order and the startup failure matrix, restated for `agency serve`; the profile watch and `agency plugin` sections added (F32). -->
 
 # @factory-floor/boot
 
@@ -8,8 +8,9 @@ config and its ordered patch layers, audits the settled tree, and owns the proce
 recomposition.
 
 ```
-agency serve --profile <name|dir> [--patch <file>]... [--require <id>]... [--dump-config]
+agency serve --profile <name|dir> [--patch <file>]... [--require <id>]... [--no-watch] [--dump-config]
 agency --dump-config --profile <name|dir> [--patch <file>]...
+agency plugin --profile <name|dir> [ls | add <spec>... | remove <spec>...]
 ```
 
 `bin/agency` runs it as `node --expose-internals --experimental-transform-types …`. The `--expose-internals`
@@ -56,7 +57,7 @@ a `name` is an assertion, a missing id is a warning. Rules the launcher adds, ea
 Required rows are the union of every bundle's `agency.bundle.required` and the `--require` flags. The root Include
 is always required.
 
-| Failure | Optional row at startup | Required row at startup | After SIGHUP recompose |
+| Failure | Optional row at startup | Required row at startup | After a recompose (SIGHUP or the watch) |
 |---|---|---|---|
 | A profile or bundle manifest, or a layer file, is missing, unreadable or malformed; a bundle does not resolve; a row has no id | `start_failed`, exit 1 | `start_failed`, exit 1 | Reported; the running tree is kept |
 | Module import fails or module evaluation throws | Warn with the import error; continue | `start_failed` listing every inactive row, dispose, exit 1 | Warn; siblings keep running |
@@ -78,6 +79,7 @@ through `ctx.logger`, which has no exporter until a logger row mounts.
 | SIGTERM | dispose the tree, exit 0 (bounded at 5 s; a second signal exits at once) |
 | SIGINT | dispose, exit 130 |
 | SIGHUP | re-read every layer, one `entry.update` on the root Include (rows reconcile by id) |
+| a watched profile file changes | the same recompose, once the write settles (see Profile watch) |
 | HMR full-reload request (`loader.exit()`) | dispose, exit 75 so systemd restarts the unit |
 | `hmr/reload` | rows left FAILED are toggled disabled and enabled again (the hmr 1.1.0 service-collision heal, cordis-node24 G1) |
 | startup audit failure | `agency: start_failed: …`, exit 1 |
@@ -86,4 +88,50 @@ through `ctx.logger`, which has no exporter until a logger row mounts.
 `serve` keeps the process alive for the root context's lifetime, so an empty profile serves until signalled.
 
 A runtime `loader.update` on a patch-owned row changes only the in-memory patch, and the next recompose reverts it
-(cordis-node24 G8). A config editor writes the profile's `cordis.patch.yml` and sends SIGHUP.
+(cordis-node24 G8). A config editor writes the profile's `cordis.patch.yml`; the watch recomposes (SIGHUP does the
+same at once, and is the way with `--no-watch`).
+
+## Profile watch
+
+Ported from DSH hmr's profile half (`packages/boot/hmr/src/watch-config.ts`). Unless `--no-watch`, `serve` watches
+the profile's `package.json`, its `cordis.patch.yml` and each `--patch` overlay with chokidar 4.0.3
+(`awaitWriteFinish`: an event comes once the file has been stable for 2 s, so a half-written file is never read).
+Each file is watched exactly, with its parent chain and none of its siblings; a file that appears later is seen.
+
+- A change queues the SIGHUP recompose. Recomposes, hmr heals and watch events share one queue, so tree changes
+  never interleave; requests that arrive while one is queued join it.
+- A watch event recomposes only when the inputs differ from the ones the running tree was composed from: the
+  manifest's `agency.profile.bundles` (a pnpm edit of `dependencies` changes nothing) and the text of the other
+  files. The watcher's first event, a touch and a rewrite of the same text do nothing. SIGHUP always recomposes.
+- A recompose that fails (a broken layer, a removed overlay, an unparsable manifest) prints
+  `agency: recompose failed: …` and keeps the running tree. The next change that composes applies.
+- The ready line is preceded by `agency: watching profile <name>: package.json, cordis.patch.yml[, overlays]`. A file
+  that cannot be watched (an inotify limit) is a warning, never a start failure.
+- Bundle patch files are not watched: they belong to installed packages. SIGHUP re-reads them.
+- Each recompose prints `agency: recomposed profile <name> (<triggers>): <row>:<state> …`.
+
+## `agency plugin`
+
+Edits a profile's `agency.profile.bundles` (ported from DSH `apps/cli/src/plugin.ts` and plugin-manager's
+`reconcile()`). It runs locally: it never talks to a floor. A serving floor sees the manifest change through its
+profile watch and recomposes.
+
+| Spec | What happens |
+|---|---|
+| a directory: `./x`, `../x`, `/x`, `~/x` (against the caller's cwd) | must hold a package.json that declares `agency.bundle.patch`; its absolute path joins the list |
+| a bundle name the profile or the CLI installation already resolves (`@factory-floor/bundle-chat`) | joins the list; nothing is installed |
+| anything else (`name@version`, `file:`, `link:`, `git+…`, a name nothing resolves) | `pnpm add <spec>` in the profile directory, then each new dependency that declares `agency.bundle` joins the list (DSH reconcile); others are reported as plain dependencies |
+
+- **pnpm runs only in a profile that owns its `node_modules`.** A profile `agency serve` prepared links
+  `node_modules` to the CLI installation's, and pnpm there would rewrite the installation a running floor loads its
+  rows from, so that case is refused (exit 1) and nothing changes.
+- The new list is composed before it is written; a list that does not compose is refused and the manifest is left
+  as it was. The write is a rename, so the watch never reads half a file. Other manifest fields are kept.
+- `remove` takes the spec as listed (a name, or a directory that resolves to the listed one). The list is written
+  first, so the floor drops the rows before pnpm removes a package the profile installed. A bundle the profile does
+  not list exits 3.
+- `ls` (the default) prints the bundles and the composed row ids. `add` of a listed bundle is a no-op.
+- `add` creates a missing *named* profile as `agency serve` would; `ls`, `remove` and directory profiles never create.
+- Runs on one profile are serialised by a lock on its `package.json` (proper-lockfile, `package.json.lock`).
+- Output: `profile <name>: bundles …`, then `rows added: …` / `rows removed: …`. Exit 0; 1 refused or failed;
+  2 usage; 3 not listed.

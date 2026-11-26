@@ -1,9 +1,10 @@
 // agency: the factory-floor CLI entry, run by bin/agency.
 // F4 dispatches --version, serve and --dump-config (the launcher lives in @factory-floor/boot); F13 adds mcp, the MCP
-// bridge a harness starts; every other verb is a call on the floor's control socket (cli.ts, verbs.ts; F15).
+// bridge a harness starts; F32 adds plugin, which edits a profile's bundle list locally; every other verb is a call on the floor's control socket (cli.ts, verbs.ts; F15).
 import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { runServe, type Installation } from '@factory-floor/boot'
+import { runPlugin, runServe, type Installation } from '@factory-floor/boot'
 import { processIo, runVerbs } from './cli.ts'
 import { usage } from './help.ts'
 import { VERBS } from './verbs.ts'
@@ -33,6 +34,8 @@ async function main(argv: readonly string[]): Promise<number | undefined> {
       return runServe(rest, installation)
     case '--dump-config':
       return runServe([...rest, '--dump-config'], installation)
+    case 'plugin':
+      return runPlugin(rest, { ...installation, nodeModules: join(dirname(ANCHOR), 'node_modules') })
     case 'mcp':
       return (await import('@factory-floor/mcp')).runBridge(rest, { version: version() })
     default:

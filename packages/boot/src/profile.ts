@@ -189,8 +189,11 @@ export function readPatchFile(file: string): PatchOptions[] {
   return data as PatchOptions[]
 }
 
-/** Resolve a bundle to its package.json: a path relative to the profile, else the profile scope, else the CLI's. */
-function resolveBundle(bundle: string, profileDir: string, installAnchor: string): string {
+/**
+ * Resolve a bundle to its package.json: a path relative to the profile, else the profile scope, else the CLI's.
+ * @throws {ProfileError} when it resolves nowhere.
+ */
+export function resolveBundle(bundle: string, profileDir: string, installAnchor: string): string {
   if (bundle.startsWith('.') || bundle.startsWith('/')) {
     const manifest = join(resolve(profileDir, bundle), 'package.json')
     if (!existsSync(manifest)) throw new ProfileError(`bundle ${JSON.stringify(bundle)}: no package.json at ${manifest}`)
@@ -219,6 +222,8 @@ export interface LoadProfileOptions {
   overlays?: readonly string[]
   /** The CLI installation's package.json: the second scope bundle names resolve from. */
   installAnchor: string
+  /** Compose this bundle list instead of the manifest's (`agency plugin` checks a change before it writes it). */
+  bundles?: readonly string[]
 }
 
 /**
@@ -234,7 +239,7 @@ export function loadProfile(location: Pick<ProfileLocation, 'name' | 'dir'>, opt
   const manifest = readJson(manifestPath)
   const profile = manifest[MANIFEST_KEY]?.profile
   if (profile !== undefined && !isRecord(profile)) throw new ProfileError(`${manifestPath}: ${MANIFEST_KEY}.profile must be an object`)
-  const bundles = stringList(profile?.bundles, `${manifestPath}: ${MANIFEST_KEY}.profile.bundles`)
+  const bundles = options.bundles !== undefined ? [...options.bundles] : stringList(profile?.bundles, `${manifestPath}: ${MANIFEST_KEY}.profile.bundles`)
   const layers: Layer[] = []
   const required: string[] = []
   for (const bundle of bundles) {
