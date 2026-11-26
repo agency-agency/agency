@@ -1,13 +1,20 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-runs.ts
-// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed.
-/** Starts, drives, resumes and reports workflow runs: each run is the interpreter over its pinned script and a `TicketBackend`. */
-import type { Volatile } from '@deepseek-ai/cordis'
+// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK).
+/**
+ * Starts, drives, resumes and reports workflow runs: each run is the interpreter over its pinned script and a `TicketBackend`.
+ * The runs go through the floor's workflow contract, the `workflowEngine` service: the Source is its provider, and a run
+ * starts as an engine run under the Source's own `wf-` id, so its `workflow/*` events reach every listener without touching
+ * the run. Each run has a Cordis fiber under the Source's: disposing it cancels the run, so an abort, a remount or the
+ * floor's disposal parks the interpreter the Cordis way.
+ */
+import type { Context, Fiber, Volatile } from '@deepseek-ai/cordis'
 import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { UserError, key, reasonText, threadKey, type Ticket } from '@factory-floor/core'
 import { KV } from '@factory-floor/store'
 import { extractMeta, runWorkflow, type LoadedJournal, type RunResult, type WorkflowSource } from '@factory-floor/workflow'
+import { engineMeta, engineSink, type WorkflowEmit, type WorkflowProvider, type WorkflowRun as EngineRun, type WorkflowStartRequest } from '@factory-floor/workflow-engine'
 import { addUsage, type TokenUsage } from '../executor/usage.ts'
 import { sourceContext, type SourceContext, type SourceHost } from './host.ts'
 import { retriedOnResume, TicketBackend, ticketOf, TicketWaiter, untaken, type Waited } from './workflow-backend.ts'
@@ -55,6 +62,22 @@ const STATUS_RUNS = 20
 const span = (seconds: number): string => seconds % 3600 === 0 ? `${seconds / 3600} h` : seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
+/** Why a run that is not aborted is cancelled: its interpreter is parked, and it resumes from its journal at the Source's next start. */
+export const PARKED = 'parked: the workflow Source stopped driving it; it resumes from its journal at the next start'
+/** What the provider answers the engine for a run. */
+type ProviderResult = Awaited<ReturnType<WorkflowProvider['start']>['result']>
+/**
+ * A run this process drives: the controller that parks its interpreter, the Cordis fiber whose disposal cancels it, its engine
+ * run, and the abort's reason once an abort ended it (else a cancellation parks it).
+ */
+interface Driven { readonly own: AbortController; fiber?: Fiber; handle?: EngineRun; reason?: string }
+/** A run's fiber (V1's `RunNode`): it holds nothing but the run's cancellation, which its effect's cleanup runs. */
+const RunFiber = {
+  name: 'workflow-run',
+  apply(ctx: Context, config: { run: string; disposed: () => void }): void {
+    ctx.effect(() => config.disposed, `workflow run ${config.run}`)
+  },
+}
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 /**
@@ -135,10 +158,19 @@ export class WorkflowRuns implements WorkflowToolRuns {
   private source: SourceContext | undefined
   private waiter: TicketWaiter | undefined
   private readonly stopped = new AbortController()
-  /** The runs this process drives, each with the controller that parks it alone (`abort`). */
-  private readonly driving = new Map<string, AbortController>()
+  /** The runs this process drives, each with the controller that parks it alone and the fiber that cancels it. */
+  private readonly driving = new Map<string, Driven>()
+  /**
+   * `cordis` is the Cordis context the runs live under: its `workflowEngine` starts them, and each run's fiber is plugged under
+   * it, so disposing it (the Source plugin's own context) cancels every run.
+   */
   constructor(private readonly host: SourceHost, private readonly config: RunsConfig, private readonly logger: RunsLogger,
-    private readonly hooks: RunsHooks) {}
+    private readonly hooks: RunsHooks, private readonly cordis: Context) {}
+  /**
+   * The Source as the engine's provider. A run's options, journal and resume input stay inside the Source: the provider reads
+   * them from the Store by the run's id, and refuses a run the Source did not start.
+   */
+  readonly provider: WorkflowProvider = { name: SOURCE, start: (request, emit) => this.run(request, emit) }
 
   /** Waits for the floor to start, then resumes every run that had not ended; it resolves once they are under way, not once they end. */
   async start(): Promise<void> {
@@ -152,10 +184,11 @@ export class WorkflowRuns implements WorkflowToolRuns {
     for (const run of this.runs()) if (run.state === 'running') this.drive(run)
     this.reportHealth()
   }
-  /** Parks every waiting call: nothing more is journaled, and the runs resume on the next start. */
+  /** Parks every waiting call and disposes every run's fiber: nothing more is journaled, and the runs resume on the next start. */
   stop(): void {
-    this.stopped.abort()
+    this.stopped.abort(PARKED)
     this.waiter?.stop()
+    for (const [id, driven] of [...this.driving]) this.dispose(id, driven)
   }
   /**
    * Starts a run of a script in a directory, once per `trigger_id`; the script's text is kept, and a resume reads that text.
@@ -207,9 +240,11 @@ export class WorkflowRuns implements WorkflowToolRuns {
     return this.runs().sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, STATUS_RUNS).map(run => this.runStatus(source, run))
   }
   /**
-   * Aborts a running run: its interpreter is parked and journals nothing more, the nodes it waits for are dropped, the run
-   * ends `failed` with the error `aborted` (and the reason given), and each open Ticket of its nodes is stopped. A node whose admission is still
-   * queued is then ignored, as its run no longer runs. A run that already ended is left as it is.
+   * Aborts a running run: the run ends `failed` with the error `aborted` (and the reason given), the nodes it waits for are
+   * dropped, each open Ticket of its nodes is stopped, and its fiber is disposed, which parks its interpreter and cancels its
+   * engine run with that error. Once the run has ended in the Store its journal takes no line, so nothing more is journaled
+   * while Cordis runs the fiber's disposers. A node whose admission is still queued is then ignored, as its run no longer
+   * runs. A run that already ended is left as it is.
    * @throws UserError when the Source is not running or `runId` names no run.
    */
   abort(runId: string, reason?: string): RunStatus {
@@ -217,11 +252,12 @@ export class WorkflowRuns implements WorkflowToolRuns {
     const run = source.state.get(KV.workflow.run(runId))
     if (!run) throw new UserError('unknownWorkflowRun', { run: runId })
     if (run.state !== 'running') return this.runStatus(source, run)
-    this.driving.get(runId)?.abort()
+    const error = reason ? `aborted: ${reason}` : 'aborted'
+    const driven = this.driving.get(runId)
     this.driving.delete(runId)
     this.waiter?.forget(`wf:${runId}:`)
     const ended = source.atomic(() => {
-      const updated: WorkflowRun = { ...run, state: 'failed', result: null, error: reason ? `aborted: ${reason}` : 'aborted', endedAt: new Date().toISOString() }
+      const updated: WorkflowRun = { ...run, state: 'failed', result: null, error, endedAt: new Date().toISOString() }
       source.state.set(KV.workflow.run(runId), updated)
       return updated
     })
@@ -229,6 +265,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
     for (const ticket of source.tickets.open().filter(item => item.origin.triggerIds.some(nodeOfRun))) {
       this.hooks.stopTicket(ticket.id, `The workflow run ${runId} was aborted.`)
     }
+    if (driven) { driven.reason = error; this.dispose(runId, driven) }
     this.logger.info('workflow: run %s aborted%s', runId, reason ? ` (${reason})` : '')
     this.reportHealth()
     return this.runStatus(source, ended)
@@ -255,31 +292,103 @@ export class WorkflowRuns implements WorkflowToolRuns {
     const source = this.source!
     return source.state.keys(KV.workflow.run).flatMap(name => { const run = source.state.get(name); return run ? [run] : [] })
   }
+  /**
+   * Drives a run that runs in the Store: it plugs the run's fiber, then starts the run on the engine under the run's id, which
+   * calls back into `run` as the engine's provider. Once the engine run settles, it is detached and its fiber disposed.
+   */
   private drive(run: WorkflowRun): void {
-    const own = new AbortController()
-    const source = this.source!, signal = AbortSignal.any([this.stopped.signal, own.signal])
+    const source = this.source!
     const script = source.state.get(KV.workflow.script(run.scriptSha256))
     if (script === undefined) { this.finish(run.id, { status: 'failed', result: null, error: `the script ${run.scriptSha256} it was started with is not kept` }); return }
+    let meta: WorkflowStartRequest['meta']
+    // A kept script whose meta no longer parses fails as the interpreter would fail it.
+    try { meta = engineMeta(script) } catch (error) { this.finish(run.id, { status: 'failed', result: null, error: String(error) }); return }
+    const driven: Driven = { own: new AbortController() }
+    this.driving.set(run.id, driven)
+    try {
+      driven.fiber = this.cordis.plugin(RunFiber, { run: run.id, disposed: () => { this.cancel(run.id, driven) } })
+    } catch {
+      // The Source's own fiber is unloading: the run stays parked, and resumes from its journal at the next start.
+      this.driving.delete(run.id)
+      return
+    }
+    const handle = driven.handle = this.cordis.workflowEngine.start({ id: run.id, script, meta, parent: {},
+      ...run.args !== undefined && { args: run.args }, ...run.recipe !== undefined && { recipe: run.recipe },
+      ...run.maxAgents !== undefined && { maxTotalAgents: run.maxAgents } })
+    void handle.result.then(() => { handle.dispose(); this.dispose(run.id, driven) })
+  }
+  /**
+   * The provider's start of a run the Source drives: the interpreter over the run's pinned script, its `TicketBackend`, its
+   * journal in the Store and, once it wrote a line, the journal it resumes from, with the interpreter's events going to the
+   * engine. Identity is the interpreter's own: content identity, failures replayed. A cancel aborts the run's controller, which
+   * parks every waiting call; the engine's result then settles `cancelled` at once while the parked interpreter writes nothing.
+   */
+  private run(request: WorkflowStartRequest & { id: string }, emit: WorkflowEmit): ReturnType<WorkflowProvider['start']> {
+    const source = this.source, driven = this.driving.get(request.id)
+    const run = source?.state.get(KV.workflow.run(request.id))
+    if (!source || !driven || run?.state !== 'running') {
+      return { result: Promise.resolve({ value: null, stopReason: 'error', errorCode: 'INVALID_ARGUMENT',
+        error: `workflow: the Source drives only the runs it started, and ${request.id} is not one it drives; start a run with orchestrator_workflow_start` }),
+      cancel() {} }
+    }
+    const signal = AbortSignal.any([this.stopped.signal, driven.own.signal])
+    const parkedResult = (): ProviderResult => ({ value: null, stopReason: 'cancelled', errorCode: 'CANCELLED',
+      error: typeof signal.reason === 'string' ? signal.reason : PARKED })
+    const parked = new Promise<ProviderResult>(resolve => {
+      if (signal.aborted) resolve(parkedResult())
+      else signal.addEventListener('abort', () => { resolve(parkedResult()) }, { once: true })
+    })
     const backend = new TicketBackend({ source, run, waiter: this.waiter!, signal })
     // A run that wrote its first line resumes from its journal, which writes no second `launched` line.
     const resumeFrom: LoadedJournal | undefined = run.seq > 0 ? KvJournal.load(source, run.id) : undefined
-    this.driving.set(run.id, own)
-    runWorkflow(script, {
+    const ended = runWorkflow(request.script, {
       backend, runId: run.id, scriptPath: run.scriptPath, ...run.args !== undefined && { args: run.args },
       journal: new KvJournal(source, run.id, signal), ...resumeFrom && { resumeFrom },
+      events: engineSink({ id: run.id, meta: request.meta }, emit),
       cacheIdentity: 'content', resumeFailures: 'replay', isRetryableFailure: retriedOnResume,
       concurrency: this.config.concurrency, maxAttempts: this.config.maxAttempts, resolveWorkflow: pinnedResolver(source, run),
       ...run.maxAgents !== undefined && { maxAgents: run.maxAgents },
     }).catch((error: unknown) => ({ status: 'failed' as const, result: null, error: String(error) }))
-      .then(result => {
+      .then((result): ProviderResult => {
         // A run parked by a stop or an abort is no longer driven here; an abort has already let its entry go.
-        if (this.driving.get(run.id) === own) this.driving.delete(run.id)
-        if (signal.aborted) return
+        if (this.driving.get(run.id) === driven) this.driving.delete(run.id)
+        if (signal.aborted) return parkedResult()
         this.finish(run.id, result)
         this.reportHealth()
+        return result.status === 'completed' ? { value: result.result ?? null, stopReason: 'completed' }
+          : { value: null, stopReason: 'error', errorCode: 'RUN_FAILED', ...result.error !== undefined && { error: result.error } }
       })
       // An unhandled rejection would end the floor, so a run whose end cannot be recorded becomes the Source's health.
-      .catch((error: unknown) => { source.report(SOURCE, { state: 'error', detail: `run ${run.id} ended unrecorded: ${String(error)}` }) })
+      .catch((error: unknown): ProviderResult => {
+        source.report(SOURCE, { state: 'error', detail: `run ${run.id} ended unrecorded: ${String(error)}` })
+        return { value: null, stopReason: 'error', errorCode: 'RUN_FAILED', error: String(error) }
+      })
+    return { result: Promise.race([ended, parked]), cancel: reason => { driven.own.abort(reason ?? PARKED) } }
+  }
+  /**
+   * Cancels a driven run, as its fiber's disposal does: its engine run is cancelled with the abort's error, or as parked, which
+   * aborts the run's controller; its waiting nodes are let go, and it is no longer driven. Its journal and record stay as they
+   * are, so a parked run resumes at the next start. Cancelling twice, or a run that has settled, changes nothing.
+   */
+  private cancel(runId: string, driven: Driven): void {
+    const reason = driven.reason ?? PARKED
+    driven.handle?.cancel(reason)
+    driven.own.abort(reason)
+    this.waiter?.forget(`wf:${runId}:`)
+    if (this.driving.get(runId) !== driven) return
+    this.driving.delete(runId)
+    if (!this.stopped.signal.aborted) this.reportHealth()
+  }
+  /**
+   * Disposes a run's fiber, whose cleanup cancels the run. A fiber disposed before its apply ran has no cleanup to run, so the
+   * cancel also follows the disposal (it changes nothing the second time).
+   */
+  private dispose(runId: string, driven: Driven): void {
+    const fiber = driven.fiber
+    if (!fiber) { this.cancel(runId, driven); return }
+    // A fiber already being disposed (its parent's unload got there first) answers undefined.
+    void Promise.resolve(fiber.dispose()).then(() => { this.cancel(runId, driven) },
+      (error: unknown) => { this.logger.warn('workflow: run %s: its fiber failed to dispose: %s', runId, String(error)); this.cancel(runId, driven) })
   }
   private finish(id: string, result: Pick<RunResult, 'status' | 'result' | 'error'>): void {
     const source = this.source!

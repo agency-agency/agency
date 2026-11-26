@@ -102,6 +102,15 @@ How the F0 pins were reconciled (plan P2 F0 against the cordis-node24 spike, che
 - The services on `Context` are `store`, `hc`, `orchestrator`, `control`, `webServer` and `chat` (the chat plugin,
   `@factory-floor/chat-plugin`, in `@factory-floor/bundle-chat`). A new one needs a note
   in this page.
+- `workflowEngine` (WK) is the floor's workflow contract: Y7's `WorkflowEngine` service from
+  `@factory-floor/workflow-engine` (row name `@factory-floor/workflow-engine/service`). It emits the six `workflow/*`
+  events, exactly one `workflow/end` per run, and holds one provider at a time. The workflow Source
+  (`source-workflow`) injects it and registers itself as its provider while it lives; its runs start on the engine
+  under the Source's own `wf-` ids, and a repeated start of an open run returns that run. Listeners (the web UI, a trace
+  view, `events.watch`) hang off `workflow/*` and never touch a run. Each run has a Cordis fiber under the Source's;
+  disposing it cancels the run, so `workflow.abort` disposes the run's fiber, and disposing the Source or the floor parks
+  every run, which resumes from its journal at the next start. The interpreter (`packages/workflow`) is unchanged: cid and
+  resume identity stay its own.
 
 ## Vocabulary
 

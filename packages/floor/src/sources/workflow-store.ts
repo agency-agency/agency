@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-store.ts
-// Changed: a run records its default `recipe` (was `pair`); imports re-pointed.
+// Changed: a run records its default `recipe` (was `pair`); imports re-pointed; a run that ended takes no more journal lines (WK).
 /** The workflow Source's records in the Store: its runs, their journals line by line, and the scripts they were started with. */
 import { family, KV } from '@factory-floor/store'
 import { parseJournal, type JournalEvent, type JournalSink, type LoadedJournal } from '@factory-floor/workflow'
@@ -41,8 +41,8 @@ const journalOf = (run: string) => family<JournalLine, [line: string]>(KV.workfl
 
 /**
  * The journal of one run in the Store: each line is its own `kv` record, written with the run's line count in one transaction,
- * so a stopped process keeps every line it wrote and a resumed run reads them back in order. Once `signal` aborts, it writes
- * nothing more.
+ * so a stopped process keeps every line it wrote and a resumed run reads them back in order. Once `signal` aborts, or once the
+ * run's record no longer runs, it writes nothing more.
  */
 export class KvJournal implements JournalSink {
   constructor(private readonly store: WorkflowState, private readonly run: string, private readonly signal?: AbortSignal) {}
@@ -51,6 +51,8 @@ export class KvJournal implements JournalSink {
     this.store.atomic(() => {
       const run = this.store.state.get(KV.workflow.run(this.run))
       if (!run) throw new Error(`workflow: run ${this.run} has no record`)
+      // A run that ended takes no more lines: an abort ends it in the Store before Cordis runs its fiber's disposers (WK).
+      if (run.state !== 'running') return
       this.store.state.set(KV.workflow.journal(this.run, lineKey(run.seq)), event)
       this.store.state.set(KV.workflow.run(this.run), { ...run, seq: run.seq + 1 })
     })

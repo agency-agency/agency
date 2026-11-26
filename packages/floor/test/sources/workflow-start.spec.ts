@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/workflow-start.spec.ts
-// Changed: on `workflow-host.ts`, the run's admission accepts each node; `recipe` for `pair`; no setup gate (its cases are the floor's `ready`); the plugin entry on a Cordis 4.1 `Context` with a stand-in `orchestrator`, and an unknown key ends the start (`start_failed`, exit 1).
+// Changed: on `workflow-host.ts`, the run's admission accepts each node; `recipe` for `pair`; no setup gate (its cases are the floor's `ready`); the plugin entry on a Cordis 4.1 `Context` with a stand-in `orchestrator`, and an unknown key ends the start (`start_failed`, exit 1); the plugin entry beside a `workflowEngine` (WK).
 // Starting workflow runs: idempotence, the run's key and recipe, status, pinned scripts and nested workflow() children, the
 // refusals the tools answer, and the Source's plugin entry.
 import { Context } from '@deepseek-ai/cordis'
@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UserError, type Trigger } from '@factory-floor/core'
 import { KV, Store } from '@factory-floor/store'
+import { WorkflowEngine } from '@factory-floor/workflow-engine'
 import * as workflowPlugin from '../../src/sources/workflow.ts'
 import { TicketWaiter } from '../../src/sources/workflow-backend.ts'
 import { WorkflowRuns } from '../../src/sources/workflow-runs.ts'
@@ -247,11 +248,15 @@ describe('the workflow tools\' refusals', () => {
 })
 
 describe('the plugin entry', () => {
-  /** A floor fixture provided as the `orchestrator` service of `ctx`, as the composition provides its runtime. */
+  /**
+   * A floor fixture provided as the `orchestrator` service of `ctx`, as the composition provides its runtime, beside the
+   * `workflowEngine` the Source provides for.
+   */
   function provide(ctx: Context): FloorHost {
     const directory = newDirectory(); directories.push(directory)
     const h = floorHost(directory); floors.push(h)
     ctx.plugin({ name: 'orchestrator-stand-in', apply: (child: Context) => { child.provide('orchestrator', h) } })
+    ctx.plugin(WorkflowEngine)
     return h
   }
   it('waits without the orchestrator service, and registers its kind once the service exists, until disposed', async () => {

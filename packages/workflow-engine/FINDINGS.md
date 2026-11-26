@@ -1,5 +1,11 @@
 # Workflow-Cordis Spike: Findings
 
+> Kept as the Y7 spike wrote it. Since WK this package is `packages/workflow-engine` (`@factory-floor/workflow-engine`),
+> the floor's workflow contract. WK settled items 2 and 5 below in the floor's Workflow Source: the provider forwards the
+> floor's own `wf-` id as the engine's run id (a caller-supplied id; a repeated start of an open run returns that run),
+> the resume input stays inside the Source, and cancellation is a run fiber's disposal over the Backend-level abort, with
+> no change to `packages/workflow`. Item 3's mapping is `engineSink` in `src/interpreter.ts`.
+
 This document records what we observed while implementing `@factory-floor/workflow-cordis` against Cordis 4.1.0 and reading `@factory-floor/workflow` (`packages/workflow/src/`) and `@factory-floor/floor` (`packages/floor/src/sources/workflow-trigger.ts`, `workflow-store.ts`). Statements about the `WorkflowEngine` Cordis service and its fake-provider behavior are **verified by running code** (`vitest` specs in `test/engine.spec.ts` and `tsc`). Statements about integrating `@factory-floor/workflow` as a `WorkflowProvider` are **inferred from reading source**, because no live integration with `packages/workflow` was run in this spike.
 
 ## What maps cleanly from the DSH seam to the floor

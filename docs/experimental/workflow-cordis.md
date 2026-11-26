@@ -1,5 +1,10 @@
 # The workflow format on actual Cordis: the wfc spike verdict
 
+**Since (WK, 26 Nov).** Steps 1 and 2 of section 4 are on the floor: Y7's engine moved to `packages/workflow-engine`
+(`@factory-floor/workflow-engine`), the floor's Workflow Source is its provider under the Source's own `wf-` ids, and each
+run has a fiber whose disposal cancels it. `RunOptions.signal` was not taken. See `docs/conventions.md` (`workflowEngine`).
+The rest of this page is the verdict as WJ wrote it; its `workflow-cordis` paths name the package before the move.
+
 Experimental. Plan P4, WP WJ (the judge), 26 Nov 2026. This page scores every variant of the overnight spike, says
 what each one proves, and recommends a direction for moving the workflow format "to actual Cordis". The direction
 keeps the vendored interpreter's cid and resume identity. Nothing here changes `packages/workflow`.

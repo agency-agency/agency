@@ -12,7 +12,7 @@ import { interpreterProvider } from "./provider.ts";
 export const CONCURRENCY = 8;
 
 export const runner: VariantRunner = {
-  name: "wfc-y7 workflow-cordis engine + vendored interpreter",
+  name: "wfc-y7 workflow-engine (Y7) + vendored interpreter",
   async run(req: WfcRunRequest): Promise<WfcRunOutcome> {
     const root = new Context();
     try {
