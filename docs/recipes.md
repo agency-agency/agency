@@ -111,10 +111,15 @@ agency recipe check          # each recipe against hc (its template) and the hos
 agency recipe reload         # read the recipes from floor.jsonc again
 ```
 
-The floor reads `floor.jsonc` once at start. A file that does not parse stops the start with exit 78, and
-`factory-floor.service` does not restart it. A running worker keeps the argv it was launched with. On a floor where
-no part registers `recipe.reload`, the verb exits 3 (not_found), and a restart (`systemctl --user restart
-factory-floor`) picks up the new recipes.
+The floor reads `floor.jsonc` at start. A file that does not parse stops the start with exit 78, and
+`factory-floor.service` does not restart it.
+
+`agency recipe reload` reads the file again and swaps the recipes and `defaultRecipe` at once. It prints the
+recipes added, removed and changed. It also names the blocks the file changed that only a restart reads
+(`standing`, `executor`, …). A file that does not load exits 6 (invalid_params) with its problems, and the floor
+keeps the recipes it had. A running worker keeps the argv it was launched with. One whose recipe was removed keeps
+running, but a relaunch of it is refused, and the answer names it. A floor booted before this verb had
+a handler answers not_found (exit 3): restart it instead (`systemctl --user restart factory-floor`).
 
 ## Step recipes
 
