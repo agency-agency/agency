@@ -60,6 +60,8 @@ export interface HcBinding {
   address?: string
   /** The terminal name: 1–32 of `[a-z0-9-_.]`. */
   name: string
+  /** The Ticket the Assignment belongs to (its `floor.ticket` label). */
+  ticket?: string
   recipe: string
   harness?: string
   cwd?: string
@@ -82,7 +84,11 @@ export interface HcBinding {
   removedAt?: string
   /** True when the ended terminal stays in hc to be read or attached. */
   kept?: boolean
+  /** The sha256 (hex) of the worker's launch token; the control socket's `hello` checks a presented token against it. */
+  tokenSha256?: string
 }
+/** The infrastructure failures (spawn, lost, cut) of one Ticket's workers since its last worker that ran to a verdict of its own. */
+export interface HcInfra { count: number; last: string; at: string }
 /** A standing worker (the brain, a named helper) that `agency up` or `agency worker adopt` bound, by worker name. */
 export interface WorkerBinding {
   worker: string
@@ -121,7 +127,9 @@ export const KV = {
   /** Per-Source resolved display names mapping a named ID to its display name. */
   sources: { labels: family<Record<string, string>, [source: string]>('source-labels:') },
   /** hc executor: the terminal binding of each Assignment it launched, by Assignment ID. */
-  hc: { binding: family<HcBinding, [assignment: string]>('hc-binding:') },
+  hc: { binding: family<HcBinding, [assignment: string]>('hc-binding:'),
+    /** The infrastructure-failure budget each Ticket has spent, by Ticket ID (rule R3: it never spends the agent budget). */
+    infra: family<HcInfra, [ticket: string]>('hc-infra:') },
   /** Standing workers: the binding of each worker the floor keeps up, by worker name. */
   workers: { binding: family<WorkerBinding, [worker: string]>('worker-binding:') },
   /**

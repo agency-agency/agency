@@ -322,6 +322,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: 'catalog:'
         version: 3.19.0
+      '@factory-floor/control':
+        specifier: workspace:*
+        version: link:../control
       '@factory-floor/core':
         specifier: workspace:*
         version: link:../core
