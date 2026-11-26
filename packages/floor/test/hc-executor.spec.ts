@@ -119,6 +119,20 @@ describe('hc executor: delivery', () => {
     expect(String(f.hc.sends(address!).at(-1)!.args[1])).toContain('the release is on Friday')
   })
 
+  it("one blocked worker's delivery holds back no other Ticket's", async () => {
+    const f = floor()
+    const a = await f.ticket('4a')
+    const b = await f.ticket('4b')
+    f.hc.terminal(f.binding(a.id)!.address!).status('blocked', { kind: 'question' })
+    await f.settle()
+    f.engine.note(a.id, 'for a')
+    await f.settle()
+    f.engine.note(b.id, 'for b')
+    await f.settle()
+    expect(f.get(a.id).undelivered).toHaveLength(1)
+    expect(f.get(b.id).undelivered).toHaveLength(0)
+  })
+
   it('records a failed delivery to a worker whose terminal ended', async () => {
     const f = floor()
     const ticket = await f.ticket('5')
@@ -249,7 +263,7 @@ describe('hc executor: CONWIP', () => {
 
   it('R5: a workflow run waiting on its nodes holds no worker slot', async () => {
     const f = floor({ maxWorkers: 1 })
-    f.store.set(KV.workflow.run('run-1'), { id: 'run-1', state: 'running' })
+    f.store.set(KV.workflow.run('run-1'), { id: 'run-1', state: 'running' } as never)
     const node = await f.ticket('26', { meta: { kind: 'workflow-node', run: 'run-1', labels: { 'floor.run': 'run-1', 'floor.node': 'n1', 'floor.id': 'forged' } } })
     expect(f.binding(node.id)!.state).toBe('running')
     const labels = f.hc.peek(f.binding(node.id)!.address!).labels

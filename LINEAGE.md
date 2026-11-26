@@ -189,11 +189,14 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/executor/brief.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dsh.ts` | port | the pure brief helpers, with `composeBrief` and `inherited` from `src/executor/dshd.ts` and `WorktreeNameSchema` from `src/app/assessment.ts` (F5) |
 | `packages/floor/src/executor/slots.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dsh.ts` | near-verbatim | `WorkerSlots` only (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd-cli.ts` | dropped | the dshd unit CLI |
-| `packages/floor/src/executor/recipes.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd-config.ts` | pending | F9: floor.jsonc recipes parse into `Machine.recipes` |
+| `packages/floor/src/executor/recipes.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd-config.ts` | port | the dshd block became the executor tunables (floor.jsonc `executor`); recipe argv placeholders, the `passEnv` credential refusal, CONWIP recipe caps, `recipeProblems` and the launch snapshot; F8's `floor-config.ts` parses the recipes themselves (F9) |
 | `packages/floor/src/executor/route.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd-route.ts` | port | renamed: `selectRecipe` over `Machine.recipes`; `recipe` wins over its alias `pair` (F5) |
 | `packages/floor/src/executor/summary.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd-summary.ts` | port | renamed: the no-answer summary of an hc worker (F5) |
 | `packages/floor/src/executor/usage.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | port | `usageValue`, `addUsage`; `TokenUsage` is the Store's (F5) |
-| `packages/floor/src/executor/hc-executor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | pending | F9: the hc executor, with dshd.ts as its skeleton |
+| `packages/floor/src/executor/hc-executor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | port | the dshd skeleton (launch effect, frozen binding before the call, bind in one transaction, watch, settle, stop, rm, resume, brief sweep) on HcPort: guarded delivery, events plus poll, nudges, CONWIP admission, an infrastructure budget, launch tokens (F9) |
+| `packages/floor/src/executor/verdict.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | port | `verdictOf` reads an hc terminal (state, reason, exit code, labels, core id); each verdict's settlement and budget made explicit (F9) |
+| `packages/floor/src/executor/nudge.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/domain/queue-stuck-sweep.ts` | concept | the wake ladder as one `hc-nudge` effect: remind an idle worker with no report, at most `idleNudgeMax` times, never end its Ticket (F9) |
+| `packages/floor/src/executor/hc-executor.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/domain/workflow-boot-sweep.ts` | concept | `resume` reports what it found (adopted, relaunched, cut, swept) and never advances state to report it (F9) |
 | `packages/floor/src/executor/port.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/port.ts` | port | explicit `ExecutorPort` interface (F5) |
 | `packages/floor/src/index.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/index.ts` | pending | F8: the floor plugin entry |
 | `packages/floor/src/infra/commands.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/commands.ts` | port | `run`, `git`, `CliError`, `commandError`, `Tally`, `validItems` only; no `gh`/`lark-cli`/`Deployment` (F5) |
@@ -239,13 +242,13 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/deployment.spec.ts` | dropped | account setup |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/docs.spec.ts` | dropped | superagent docs |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/draft.spec.ts` | dropped | code-host draft PRs |
-| `packages/floor/test/hc-executor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-briefs.spec.ts` | pending | F9: briefs through the hc executor |
+| `packages/floor/test/hc-executor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-briefs.spec.ts` | concept | brief cases re-expressed in the hc executor spec: the brief in argv, a file past `briefArgvMaxChars` or for `{briefFile}` (F9) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-cleanup.spec.ts` | dropped | dshd units |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-cli.spec.ts` | dropped | dshd units |
-| `packages/floor/test/hc-executor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-executor.spec.ts` | pending | F9: the spec pattern |
+| `packages/floor/test/hc-executor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-executor.spec.ts` | port | the spec pattern (real Store and Engine, a fake worker runtime, the test as the brain) over FakeHc (F9) |
 | `packages/floor/test/names.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-names.spec.ts` | pending | Z6 |
-| `packages/floor/test/verdict.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-outcome.spec.ts` | pending | F9: the verdict table |
-| `packages/floor/test/recipe-route.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-route.spec.ts` | pending | F9: covers `executor/route.ts` |
+| `packages/floor/test/verdict.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-outcome.spec.ts` | port | the hc verdict table row by row, and each verdict's settlement (F9) |
+| `packages/floor/test/recipe-route.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-route.spec.ts` | port | `selectRecipe` routes, plus `recipes.ts` tunables, placeholders and refusals (F9) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/engine.spec.ts` | dropped | the Runtime-level engine cases; core's are F1's `core-engine.spec.ts` |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/environment.spec.ts` | dropped | code-host credentials |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/feishu-image.spec.ts` | dropped | no Feishu Source |

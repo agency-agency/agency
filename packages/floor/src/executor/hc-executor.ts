@@ -21,7 +21,7 @@ import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { key, latestAssignment, liveTicket, runningAssignment, waitsForPerson, type AssessmentOutcome, type Assignment,
   type EngineForExecutor, type Ticket, type TicketInput, type WorkerReport } from '@factory-floor/core'
-import { issueToken, revokeToken, tokenFile, workerEnv } from '@factory-floor/control'
+import { issueToken, revokeToken, workerEnv } from '@factory-floor/control'
 import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, HcPortError, HcStatusMismatch, HcUnavailable,
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
 import { KV, Later, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type Store } from '@factory-floor/store'
@@ -155,8 +155,6 @@ export class HcExecutor implements ExecutorPort {
   private startedAt: number
   private unfollow: (() => void) | undefined
   private warnedStore = false
-  /** What the last `resume` did, for the boot line and `agency status`. */
-  lastResume: ResumeCounts = { adopted: 0, relaunched: 0, cut: 0, swept: 0 }
 
   constructor(private readonly host: HcExecutorHost, private readonly options: HcExecutorOptions) {
     this.hc = options.hc
@@ -169,7 +167,8 @@ export class HcExecutor implements ExecutorPort {
     const watchMs = this.tunables.watchSeconds * 1000
     // A held launch throws Later and is looked at again; at least one runs per pass, so a person's launch can take its +1 slot.
     effects.handle('launch', payload => this.launchQueued(payload), { limit: () => host.paused() ? 0 : Math.max(1, this.slots.launches()), retry: [5000, 300_000] })
-    effects.handle('delivery', payload => this.deliverQueued(payload), { ordered: true, retry: [2000, 60_000] })
+    // One row per Ticket keeps each Ticket's Inputs in order; unordered across Tickets, so one blocked worker holds back no other.
+    effects.handle('delivery', payload => this.deliverQueued(payload), { limit: () => 4, retry: [2000, 60_000] })
     effects.handle('hc-watch', payload => this.watch(payload), { limit: () => LIMITS.maxWorkers.max, retry: [watchMs, Math.max(watchMs, 60_000)] })
     effects.handle('hc-nudge', payload => this.nudge(payload), { limit: () => 4, retry: [Math.min(watchMs, this.tunables.idleNudgeSeconds * 1000), 300_000] })
     // Fixed: bounds on short hc calls in flight at once, not a deployment tunable.
@@ -235,7 +234,6 @@ export class HcExecutor implements ExecutorPort {
       if (binding && binding.state !== 'ended' && binding.ticket) this.stopping.set(assignmentId, { ticketId: binding.ticket, recipe: binding.recipe })
     }
     counts.swept = this.sweepEnded()
-    this.lastResume = counts
     this.host.boot?.note(counts)
     this.host.log.info('hc executor resumed: adopted=%d relaunched=%d cut=%d swept=%d', counts.adopted, counts.relaunched, counts.cut, counts.swept)
     void this.strays().catch(error => { this.host.log.warn('the hc executor could not look for stray workers: %s', message(error)) })
@@ -900,8 +898,8 @@ export class HcExecutor implements ExecutorPort {
 
   // ---- views -----------------------------------------------------------------------------------------------------
 
-  /** A worker as `ctx.orchestrator.workers` and the launch events show it. */
-  view(assignmentId: string, binding: HcBinding): WorkerView {
+  /** A worker as the launch events show it (`ctx.orchestrator.workers` shows the same). */
+  private view(assignmentId: string, binding: HcBinding): WorkerView {
     const state: WorkerState = binding.state === 'launching' ? 'launching' : binding.state === 'ended' ? 'ended'
       : binding.lastStatus === 'blocked' ? 'blocked' : binding.lastStatus === 'idle' || binding.lastStatus === 'done' ? 'idle' : 'running'
     return { worker: binding.name, role: 'worker', address: binding.address ?? '', core: binding.core, recipe: binding.recipe,
@@ -909,9 +907,6 @@ export class HcExecutor implements ExecutorPort {
       ...binding.sessionId ? { sessionId: binding.sessionId } : {}, ...binding.transcriptPath ? { transcriptPath: binding.transcriptPath } : {},
       ...binding.configDir ? { configDir: binding.configDir } : {}, state }
   }
-  /** The token file of an Assignment's worker (`AGENCY_FLOOR_TOKEN_FILE`). */
-  tokenFile(assignmentId: string): string { return tokenFile(join(this.host.machine.stateDir, 'tokens'), assignmentId) }
-
   private iso(): string { return new Date(this.now()).toISOString() }
 }
 
