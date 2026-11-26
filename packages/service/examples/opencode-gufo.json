@@ -1,0 +1,18 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "gufo/qwen3.8-flash-next",
+  "small_model": "gufo/qwen3.8-flash-next",
+  "enabled_providers": ["gufo"],
+  "share": "disabled",
+  "autoupdate": false,
+  "snapshot": false,
+  "permission": { "*": "allow" },
+  "provider": {
+    "gufo": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Gufo",
+      "options": { "baseURL": "http://strix-coordinator:8731/v1" },
+      "models": { "qwen3.8-flash-next": { "name": "qwen3.8-flash-next" } }
+    }
+  }
+}
