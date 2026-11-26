@@ -1,5 +1,5 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/core-model.ts
-// Changed: trimmed for the floor: no layout documents, no OpenCode session notes, no Letta titles, no host platform; a labels change is an `updated`, not a `layout`. K2: the one model of a core's terminals (orchestrator resolution 14): it keeps each terminal's facts (CoreTerminal) for clients to read, takes hc's seq and the subscription's label filter, a seed replaces everything, a second rest report waits for its turn too, and the last 7501 app names the agent; chat-status's StatusModel, which ripped the same file, is a view over it.
+// Changed: trimmed for the floor: no layout documents, no OpenCode session notes, no Letta titles, no host platform; a labels change is an `updated`, not a `layout`. K2: the one model of a core's terminals (orchestrator resolution 14): it keeps each terminal's facts (CoreTerminal) for clients to read, takes hc's seq and the subscription's label filter, a seed replaces everything, a second rest report waits for its turn too, the last 7501 app names the agent, and a turn that ended on a prompt (blocked) is not a finished one; chat-status's StatusModel, which ripped the same file, is a view over it.
 /**
  * The core model: what hc's snapshot and events say of a core's terminals and agents, as each
  * terminal's facts and as change records, so every consumer (the floor's executor, the chat
@@ -10,7 +10,7 @@
 import { paneAgent } from './agent-identity.ts'
 import type { AgentStatus } from './attention.ts'
 import type { HcEvent } from './events.ts'
-import { agentOf, agentStatusOf, type HcForeground, type HcStatus, foregroundOf, isRecord, onOtherMachine, reportedFacts, shownStatusOf } from './status.ts'
+import { agentOf, agentStatusOf, agyPlanReview, type HcForeground, type HcStatus, foregroundOf, isRecord, onOtherMachine, reportedFacts, shownStatusOf } from './status.ts'
 
 /**
  * What of a status the rows draw beyond its state, as `coreModel` compares reports: the kind and
@@ -80,6 +80,12 @@ export interface CoreTerminal {
   turn: number
   /** the turn the terminal had when this model first saw it (the done rule without a `herdr.seen` label) */
   firstTurn: number
+  /**
+   * The last turn that ended at rest, which the done rule reads. hc counts a turn each time the status leaves `working`,
+   * so a prompt (`blocked`) counts one too; the person answers it, and a rest straight after the answer (a deny's
+   * `idle`) ends no turn of its own. A record carries no word for its last turn: read from one, it is the turn.
+   */
+  restTurn: number
   foreground: CoreForeground | null
   /** false once hc says `finished` */
   live: boolean
@@ -116,6 +122,7 @@ export function terminalOf(record: unknown, firstTurn?: number): CoreTerminal | 
     turn,
     // a remembered first turn past this record's turn is another terminal's (a core that started afresh)
     firstTurn: firstTurn !== undefined && firstTurn <= turn ? firstTurn : turn,
+    restTurn: turn,
     foreground: coreForegroundOf(record['foreground']),
     live: record['state'] !== 'finished',
     reason: typeof record['reason'] === 'string' ? record['reason'] : null,
@@ -126,11 +133,12 @@ export function terminalOf(record: unknown, firstTurn?: number): CoreTerminal | 
 
 /**
  * What a terminal shows by the one rule: working while a rest report waits for its turn, else its program's word as
- * status.ts `shownStatusOf` shows it. A finished terminal keeps its last word here; a client shows it closed.
+ * status.ts `shownStatusOf` shows it over the last turn that ended at rest. A finished terminal keeps its last word
+ * here; a client shows it closed.
  */
-export function terminalShown(terminal: Pick<CoreTerminal, 'status' | 'held' | 'turn' | 'labels' | 'firstTurn'>): AgentStatus {
+export function terminalShown(terminal: Pick<CoreTerminal, 'status' | 'held' | 'restTurn' | 'labels' | 'firstTurn'>): AgentStatus {
   if (terminal.held) return 'working'
-  return shownStatusOf(terminal.status, terminal.turn, terminal.labels, terminal.firstTurn)
+  return shownStatusOf(terminal.status, terminal.restTurn, terminal.labels, terminal.firstTurn)
 }
 
 /** The agent a terminal runs (agent-identity.ts `paneAgent`): the last 7501 app first, then the process in front, then what it launched. */
@@ -209,11 +217,15 @@ export function coreModel({ firstTurn, observeSeen, labels: filterLabels }: Core
   let early: { event: HcEvent; seq: number | null | undefined }[] | null = []
   let lastSeq = -1
 
-  /** a record (a snapshot's, a `created`, a newly matching `labels` record) as its terminal, the first turn kept from `before` */
+  /**
+   * A record (a snapshot's, a `created`, a newly matching `labels` record) as its terminal, the first turn kept from
+   * `before`, and its last rest turn too while the turn has not moved.
+   */
   const recordOf = (record: unknown, before: CoreTerminal | undefined): CoreTerminal | null => {
     if (!isRecord(record) || typeof record['address'] !== 'string') return null
     const turn = typeof record['turn'] === 'number' ? record['turn'] : 0
-    return terminalOf(record, firstTurn ? firstTurn({ address: record['address'], turn }) : before?.firstTurn)
+    const terminal = terminalOf(record, firstTurn ? firstTurn({ address: record['address'], turn }) : before?.firstTurn)
+    return terminal && before && before.turn === terminal.turn ? { ...terminal, restTurn: before.restTurn } : terminal
   }
   const store = (terminal: CoreTerminal): void => {
     known.set(terminal.address, terminal)
@@ -265,7 +277,7 @@ export function coreModel({ firstTurn, observeSeen, labels: filterLabels }: Core
         const changes = facts !== was ? [changed('updated', address)] : []
         const status = statusOf(report)
         if (!before) return [...changes, { type: 'status', terminal: address, status, shown: agentStatusOf(status), agent: agentOf({ status, foreground: null }) }]
-        const word = shownStatusOf(status, before.turn, before.labels, before.firstTurn)
+        const word = shownStatusOf(status, before.restTurn, before.labels, before.firstTurn)
         // a turn ends with this status, then the `turn` event that counts it: whether it is done is decided there
         // (a second rest report before that turn event waits too)
         const held = (before.held || before.status?.state === 'working') && (word === 'idle' || word === 'done')
@@ -282,7 +294,9 @@ export function coreModel({ firstTurn, observeSeen, labels: filterLabels }: Core
       }
       case 'turn': {
         if (!before || typeof data['turn'] !== 'number') return []
-        const next = update(before, { turn: data['turn'], held: false })
+        // `state`: the word the turn ended on. A prompt's turn is not a finished one (agy's plan review is its rest)
+        const prompt = data['state'] === 'blocked' && !agyPlanReview(before.status)
+        const next = update(before, { turn: data['turn'], restTurn: prompt ? before.restTurn : data['turn'], held: false })
         observeSeen?.(next.address, next.turn, next.labels)
         return retell(next)
       }

@@ -79,7 +79,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/hc-client/src/events.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/event-stream.ts` | near-verbatim | `HcEvent` defined here; params and credit mode |
 | `packages/hc-client/src/event-lines.ts` | `herdrdev/herdr-app` | `3e6d564` | `src/hc.rs` | port | `EventLines` reducer, Rust → TS; `live_for` left out |
 | `packages/hc-client/src/compat.ts` | `herdrdev/herdr-app` | `3e6d564` | `src/hc.rs` | port | `check(hello)`/`USES` with the floor's method set, min 0.1.22 |
-| `packages/hc-client/src/core-model.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core-model.ts` | port | trimmed: no layout doc, no OpenCode session, no Letta title. K2: the one model of a core's terminals (CoreTerminal facts, seq, label filter, reseed, held second rest report, sticky app); chat-status's StatusModel is a view over it |
+| `packages/hc-client/src/core-model.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core-model.ts` | port | trimmed: no layout doc, no OpenCode session, no Letta title. K2: the one model of a core's terminals (CoreTerminal facts, seq, label filter, reseed, held second rest report, sticky app, a prompt's turn is not a finished one); chat-status's StatusModel is a view over it |
 | `packages/hc-client/src/status.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/snapshot.ts` | port | the pure status helpers only |
 | `packages/hc-client/src/keys.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/snapshot.ts` | near-verbatim | the key helpers only |
 | `packages/hc-client/src/attention.ts` | `devswha/ovis` | `741a7f1d` | `shared/attention.ts` | port | status words, roll-up, `herdr.seen`, `nestRows` |

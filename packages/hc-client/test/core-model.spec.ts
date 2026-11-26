@@ -129,4 +129,47 @@ describe('coreModel: the terminals it keeps (K2)', () => {
       { type: 'status', terminal: 't1', status: { state: 'working', app: 'codex' }, shown: 'working', agent: 'codex' },
     ])
   })
+
+  it('a turn that ended on a prompt is not a finished one: idle after a deny, done after the next turn (C12)', () => {
+    const core = coreModel()
+    const blocked = { app: 'claude-code', state: 'blocked', kind: 'permission', msg: 'approve Bash: touch x' }
+    core.seed([{ address: 't1', status: idle, turn: 4, labels: { 'herdr.seen': '4' } }])
+    core.event({ type: 'status', terminal: 't1', data: { status: working } })
+    core.event({ type: 'status', terminal: 't1', data: { status: blocked } })
+    // hc counts the prompt as a turn
+    expect(core.event({ type: 'turn', terminal: 't1', data: { turn: 5, state: 'blocked' } })).toEqual([])
+    expect(core.terminal('t1')).toMatchObject({ turn: 5, restTurn: 4 })
+    // deny: Claude interrupts the turn and says idle, with no turn of its own (the prompt's kind and message go: updated)
+    expect(core.event({ type: 'status', terminal: 't1', data: { status: idle } })).toEqual([{ type: 'updated', terminal: 't1' }, { type: 'status', terminal: 't1', status: idle, shown: 'idle', agent: 'claude' }])
+    // the next prompt runs and ends: that turn is done
+    core.event({ type: 'status', terminal: 't1', data: { status: working } })
+    core.event({ type: 'status', terminal: 't1', data: { status: { ...idle, state: 'done' } } })
+    expect(core.event({ type: 'turn', terminal: 't1', data: { turn: 6, state: 'done' } })).toEqual([{ type: 'status', terminal: 't1', status: { ...idle, state: 'done' }, shown: 'done', agent: 'claude' }])
+  })
+
+  it('a finished turn nobody read stays done across a prompt; agy\'s plan review ends a turn at rest', () => {
+    const core = coreModel()
+    core.seed([{ address: 't1', status: working, turn: 3, labels: { 'herdr.seen': '3' } }])
+    core.event({ type: 'status', terminal: 't1', data: { status: { ...idle, state: 'done' } } })
+    core.event({ type: 'turn', terminal: 't1', data: { turn: 4, state: 'done' } })
+    core.event({ type: 'status', terminal: 't1', data: { status: working } })
+    core.event({ type: 'status', terminal: 't1', data: { status: { app: 'claude-code', state: 'blocked', kind: 'permission' } } })
+    core.event({ type: 'turn', terminal: 't1', data: { turn: 5, state: 'blocked' } })
+    expect(core.event({ type: 'status', terminal: 't1', data: { status: idle } })).toEqual([{ type: 'updated', terminal: 't1' }, { type: 'status', terminal: 't1', status: idle, shown: 'done', agent: 'claude' }])
+    const review = { app: 'antigravity', state: 'blocked', kind: 'permission', msg: 'Approve plan' }
+    core.seed([{ address: 't2', status: { app: 'antigravity', state: 'working' }, turn: 0 }])
+    expect(core.event({ type: 'status', terminal: 't2', data: { status: review } })).toEqual([])
+    expect(core.event({ type: 'turn', terminal: 't2', data: { turn: 1, state: 'blocked' } })).toEqual([{ type: 'status', terminal: 't2', status: review, shown: 'done', agent: 'agy' }])
+  })
+
+  it('a reseed at the same turn keeps the last rest turn; a turn that moved takes the record\'s', () => {
+    const core = coreModel()
+    core.seed([{ address: 't1', status: working, turn: 4, labels: { 'herdr.seen': '4' } }])
+    core.event({ type: 'status', terminal: 't1', data: { status: { app: 'claude-code', state: 'blocked', kind: 'permission' } } })
+    core.event({ type: 'turn', terminal: 't1', data: { turn: 5, state: 'blocked' } })
+    core.seed([{ address: 't1', status: idle, turn: 5, labels: { 'herdr.seen': '4' } }])
+    expect(shown(core, 't1')).toBe('idle')
+    core.seed([{ address: 't1', status: idle, turn: 6, labels: { 'herdr.seen': '4' } }])
+    expect(shown(core, 't1')).toBe('done')
+  })
 })

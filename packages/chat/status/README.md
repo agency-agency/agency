@@ -28,6 +28,7 @@ if (write) await hc.call(write.method, write.params)  // hc's labels event then 
 | Status comes only from 7501: a program that never reported is `unknown`, whatever its title or foreground say | `worker.ts shownStatusOf`; `model.spec.ts` |
 | `error` (and any unknown word) is `unknown`, never `done` | `words.ts knownStatus`; `attention.spec.ts`, `model.spec.ts` |
 | `done` iff turn > `herdr.seen`; without the label, turn > the turn first seen (else the program's own word stands) | hc-client `shownStatusOfWord` via `words.ts`; both specs |
+| The turn that rule reads is the last one that ended at rest: hc also counts a turn at `blocked`, and a rest straight after the answer (a deny's `idle`) ends none, so the card is idle, not done (C12) | hc-client `core-model.ts` (`restTurn`); `model.spec.ts` |
 | A working → idle/done report is held (shown `working`) until the `turn` event: a turn decides done | hc-client `core-model.ts` (`held`); `model.spec.ts` |
 | Addresses with `/` (other machines) and events with `machine` are dropped | hc-client `core-model.ts`; `model.spec.ts` |
 | `finished` is `closed`; reason `killed` is `exited: false` | hc-client `core-model.ts`, `model.ts`; `model.spec.ts` |
