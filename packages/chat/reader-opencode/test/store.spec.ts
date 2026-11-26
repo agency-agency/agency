@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { JournalWindow } from '@factory-floor/chat-model'
 import type { JournalChange, JournalEvent } from '@factory-floor/chat-model'
 import {
@@ -15,15 +15,20 @@ import {
 } from '../src/index.ts'
 
 const roots: string[] = []
-afterEach(() => {
-  stopOpencodeExports()
-  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true })
-})
 function root(): string {
   const r = mkdtempSync(join(tmpdir(), 'ff-oc-store-'))
   roots.push(r)
   return r
 }
+// a locate exports into AGENCY_CHAT_EXPORT_DIR (default under the host's tmpdir): each spec gets its own
+const exportDirBefore = process.env['AGENCY_CHAT_EXPORT_DIR']
+beforeEach(() => { process.env['AGENCY_CHAT_EXPORT_DIR'] = join(root(), 'exports') })
+afterEach(() => {
+  stopOpencodeExports()
+  if (exportDirBefore === undefined) delete process.env['AGENCY_CHAT_EXPORT_DIR']
+  else process.env['AGENCY_CHAT_EXPORT_DIR'] = exportDirBefore
+  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true })
+})
 
 const SES = 'ses_dea311689ffellI0vgAHAWTblb'
 /** A 1.x store (session, message, part; session_message present and empty), as 1.19.6 makes it. */
@@ -189,6 +194,7 @@ describe('locate', () => {
     measuredRun(db)
     const ref = await locateOpencode({ worker: 'w', id: 't1', labels: { 'floor.chat.session': SES, 'floor.chat.config': join(r, 'opencode') } })
     expect(ref).toMatchObject({ harness: 'opencode', sessionId: SES, configDir: join(r, 'opencode') })
+    expect(ref!.path.startsWith(join(process.env['AGENCY_CHAT_EXPORT_DIR']!, 'opencode') + '/')).toBe(true)
     expect(decodeFile(ref!.path).filter((e) => e.type === 'turn/end')).toHaveLength(1)
   })
   it("binds a running process from its environment's store and the session it opened in its folder", async () => {
