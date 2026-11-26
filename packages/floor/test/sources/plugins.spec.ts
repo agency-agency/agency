@@ -1,10 +1,12 @@
 // Each Source is a Cordis function plugin at `@factory-floor/floor/sources/<kind>`: named exports only (a default export
-// would make the Loader drop `inject`), injecting `orchestrator`; it registers its kind while it lives and lets it go on dispose.
+// would make the Loader drop `inject`), injecting `orchestrator` (the workflow Source also the `workflowEngine` it provides
+// for); it registers its kind while it lives and lets it go on dispose.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { checkSync } from 'proper-lockfile'
+import { WorkflowEngine } from '@factory-floor/workflow-engine'
 import * as direct from '../../src/sources/direct.ts'
 import * as intent from '../../src/sources/intent.ts'
 import * as scheduled from '../../src/sources/scheduled.ts'
@@ -21,7 +23,7 @@ afterEach(async () => {
 it('exports name, inject, Config and apply, and no default', () => {
   for (const plugin of [direct, intent, scheduled, workflow]) {
     expect(plugin).not.toHaveProperty('default')
-    expect(plugin.inject).toEqual(['orchestrator'])
+    expect(plugin.inject).toEqual(plugin === workflow ? ['orchestrator', 'workflowEngine'] : ['orchestrator'])
     expect(typeof plugin.apply).toBe('function')
     expect(plugin.Config).toBeDefined()
   }
@@ -36,6 +38,7 @@ it('registers each kind on the orchestrator while plugged in, and lets it go on 
   writeFileSync(join(root, '.agency', 'intent', 'hello.md'), '# Hello\n')
   const ctx = new Context()
   ctx.plugin({ name: 'orchestrator-stand-in', apply: (child: Context) => { child.provide('orchestrator', { ...h, ready: Promise.resolve() }) } })
+  ctx.plugin(WorkflowEngine)
   const fibers = [ctx.plugin(direct), ctx.plugin(intent, { agencyRoot: root, pollSeconds: 2 }), ctx.plugin(scheduled, {}),
     ctx.plugin(workflow, { pollMs: 500 })]
   for (const fiber of fibers) await fiber

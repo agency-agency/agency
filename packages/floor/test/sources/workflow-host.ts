@@ -1,12 +1,15 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/fixtures/workflow.ts
-// Changed: built on the floor fixture (`floorHost`); no seeded settings, as the run admits its nodes; `report` and `settle` drive the node-admit effect and the stand-in executor; a person's hold and a waiting admission stand in for the brain's hold and an unanswered Eval (Z12).
+// Changed: built on the floor fixture (`floorHost`); no seeded settings, as the run admits its nodes; `report` and `settle` drive the node-admit effect and the stand-in executor; a person's hold and a waiting admission stand in for the brain's hold and an unanswered Eval (Z12); the runs go through a `workflowEngine` on a Cordis context, the Source as its provider (WK).
 /**
  * The workflow Source on the floor fixture: a real Store and Engine, the run's nodes admitted by the `node-admit` effect with
  * no Eval of the brain, and a stand-in executor that launches node Tickets on a number of slots and that the test ends by
- * reporting. A second host on the same directory is a restart.
+ * reporting. A second host on the same directory is a restart. The runs live under the host's own Cordis context, whose
+ * `workflowEngine` has the Source as its provider, as the Source plugin's context has in the composition.
  */
 import { join } from 'node:path'
 import { expect, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { WorkflowEngine } from '@factory-floor/workflow-engine'
 import type { Ticket } from '@factory-floor/core'
 import { KV, Later } from '@factory-floor/store'
 import { workflowKind } from '../../src/sources/workflow.ts'
@@ -33,9 +36,14 @@ export function workflowHost(directory: string, options: { slots?: number; confi
   const relayFailure = vi.fn((requestId: string, text: string) => { h.brain.relay(requestId, text) })
   const stopTicket = vi.fn((ticketId: string, reason: string) => { h.engine.stopTicket(ticketId, reason) })
   const logger = { info: vi.fn<(format: string, ...args: unknown[]) => void>(), warn: vi.fn<(format: string, ...args: unknown[]) => void>() }
+  // The engine is constructed on the host's context at once, as the Loader's `workflow-engine` row provides it before the
+  // Source's row starts; a plugged engine would come up a few microtasks later, after this host's first drive.
+  const cordis = new Context()
+  const workflowEngine = new WorkflowEngine(cordis)
   const runs = new WorkflowRuns({ sources: h.sources, context: h.context },
     { pollMs: { get: () => 5 }, offeredWarnSeconds: { get: () => Infinity }, concurrency: 16, maxAttempts: 1, recipe: '', ...config },
-    logger, { relayFailure, stopTicket })
+    logger, { relayFailure, stopTicket }, cordis)
+  const unprovide = workflowEngine.registerProvider(runs.provider)
   const unregister = h.sources.register(workflowKind(runs))
   const started = runs.start()
   const context = h.context({ kind: 'workflow', health: ['workflow'] })
@@ -86,11 +94,11 @@ export function workflowHost(directory: string, options: { slots?: number; confi
     return () => { spy.mockRestore() }
   }
   /** Stops this host as a killed process would leave the Store: the Source parks its calls and the Store closes. */
-  async function stop() { unregister(); runs.stop(); await started; await h.stop() }
+  async function stop() { unregister(); runs.stop(); await started; unprovide(); await h.stop() }
   const run = (id: string) => h.store.get(KV.workflow.run(id))
   const journal = (id: string) => KvJournal.text(context, id)
-  return { ...h, runs, logger, relayFailure, stopTicket, started, context, label, settle, ticketOf, report, received, holdOn, requeue,
-    blockAdmission, stop, run, journal }
+  return { ...h, runs, cordis, workflowEngine, logger, relayFailure, stopTicket, started, context, label, settle, ticketOf, report, received,
+    holdOn, requeue, blockAdmission, stop, run, journal }
 }
 export type WorkflowHost = ReturnType<typeof workflowHost>
 /** Waits until the node labelled `node` has a Ticket that a slot runs. */

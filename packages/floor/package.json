@@ -33,6 +33,7 @@
     "@factory-floor/mcp": "workspace:*",
     "@factory-floor/store": "workspace:*",
     "@factory-floor/workflow": "workspace:*",
+    "@factory-floor/workflow-engine": "workspace:*",
     "jsonc-parser": "catalog:",
     "proper-lockfile": "catalog:",
     "zod": "catalog:"

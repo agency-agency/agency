@@ -30,6 +30,9 @@
       name: '@factory-floor/floor/brain'
     - id: source-direct
       name: '@factory-floor/floor/sources/direct'
+    # The floor's workflow contract, workflowEngine (docs/conventions.md); source-workflow is its provider.
+    - id: workflow-engine
+      name: '@factory-floor/workflow-engine/service'
     - id: source-workflow
       name: '@factory-floor/floor/sources/workflow'
     - id: source-scheduled

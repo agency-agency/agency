@@ -102,6 +102,15 @@ How the F0 pins were reconciled (plan P2 F0 against the cordis-node24 spike, che
 - The services on `Context` are `store`, `hc`, `orchestrator`, `control`, `webServer` and `chat` (the chat plugin,
   `@factory-floor/chat-plugin`, in `@factory-floor/bundle-chat`). A new one needs a note
   in this page.
+- `workflowEngine` (WK) is the floor's workflow contract: Y7's `WorkflowEngine` service from
+  `@factory-floor/workflow-engine` (row name `@factory-floor/workflow-engine/service`). It emits the six `workflow/*`
+  events, exactly one `workflow/end` per run, and holds one provider at a time. The workflow Source
+  (`source-workflow`) injects it and registers itself as its provider while it lives; its runs start on the engine
+  under the Source's own `wf-` ids, and a repeated start of an open run returns that run. Listeners (the web UI, a trace
+  view, `events.watch`) hang off `workflow/*` and never touch a run. Each run has a Cordis fiber under the Source's;
+  disposing it cancels the run, so `workflow.abort` disposes the run's fiber, and disposing the Source or the floor parks
+  every run, which resumes from its journal at the next start. The interpreter (`packages/workflow`) is unchanged: cid and
+  resume identity stay its own.
 
 ## Vocabulary
 
@@ -168,7 +177,7 @@ Restated from deepseek-ai/deepseek-harness@4b399c3 `AGENTS.md` (section Conventi
 | kv families | `hc-binding:<assignment>`, `worker-binding:<name>` (standing workers, the brain) |
 | Unit | `factory-floor.service` (dotfiles `home/factory-floor.nix`, `After=`/`Wants=hc-core.service`): runs `bin/agency-service`, which maps `FACTORY_FLOOR_{STATE_DIR,CONFIG_DIR,HOST,PORT,WORK_DIR}` onto the names below and execs `agency serve --profile floor`; exit 78 is a host config error, not restarted |
 | Service env | `AGENCY_FLOOR_STATE_DIR` (store `stateDir`), `AGENCY_FLOOR_CONFIG` (orchestrator `configPath`), `AGENCY_FLOOR_WEB_HOST`, `AGENCY_FLOOR_WEB_PORT` (webserver), `AGENCY_NODE`, `AGENCY_BIN`; read by the bundle rows (`!!js`), each falling back to the plugin's default |
-| Default profile | `@factory-floor/bundle-base` (`logger timer store hc orchestrator control source-direct source-workflow`, `source-scheduled` and `source-intent` disabled; required `store hc orchestrator control`), then `@factory-floor/bundle-web` (`webserver web`; required `webserver`) |
+| Default profile | `@factory-floor/bundle-base` (`logger timer store hc orchestrator control brain source-direct workflow-engine source-workflow`, `source-scheduled` and `source-intent` disabled; required `store hc orchestrator control`), then `@factory-floor/bundle-web` (`webserver web`; required `webserver`) |
 
 ## Safety in tests
 

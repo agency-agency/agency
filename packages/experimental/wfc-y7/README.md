@@ -1,14 +1,14 @@
 # `@factory-floor/wfc-y7`: Y7's engine seam, scored
 
 Experimental (plan P4, WJ). This is not a new variant. It is the adapter the judge needed to score P3's Y7 spike
-(`@factory-floor/workflow-cordis`, the `WorkflowEngine` service) on `wfc-harness`. Y7 defines the seam and has no
+(`@factory-floor/workflow-engine` since WK, the `WorkflowEngine` service) on `wfc-harness`. Y7 defines the seam and has no
 interpreter of its own, so this package plugs the vendored interpreter into it, unchanged, as its `WorkflowProvider`.
 
 ## Design
 
 - `interpreterProvider({ backend, journal, resumeFrom, run, finished })` is a `WorkflowProvider`. Its `start()` calls
   `runWorkflow` from `@factory-floor/workflow` with the engine's `request.id` as the run id.
-- `engineSink` maps the interpreter's `EventSink` onto Y7's events:
+- `engineSink` (in `@factory-floor/workflow-engine` since WK) maps the interpreter's `EventSink` onto Y7's events:
   - `phase` becomes `workflow/phase`, and `log` becomes `workflow/log`;
   - the first `agent_started` of a call becomes `workflow/agent-start` (one per logical call, not per attempt);
   - `agent_done` becomes `workflow/agent-end`, with outcome `ok` or `failed`;

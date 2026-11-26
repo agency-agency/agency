@@ -2,7 +2,7 @@
   "name": "@factory-floor/wfc-y7",
   "version": "0.1.0",
   "private": true,
-  "description": "Experimental wfc adapter for P3's Y7: the vendored interpreter, unchanged, as the WorkflowProvider of the workflow-cordis WorkflowEngine, so Y7's seam can be scored on wfc-harness.",
+  "description": "Experimental wfc adapter for P3's Y7: the vendored interpreter, unchanged, as the WorkflowProvider of the WorkflowEngine (@factory-floor/workflow-engine), so Y7's seam can be scored on wfc-harness.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -17,7 +17,7 @@
   "dependencies": {
     "@factory-floor/wfc-harness": "workspace:*",
     "@factory-floor/workflow": "workspace:*",
-    "@factory-floor/workflow-cordis": "workspace:*"
+    "@factory-floor/workflow-engine": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "catalog:"

@@ -1,6 +1,10 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow.ts
-// Changed: `recipe` for `pair`; nodes are admitted by their run (`workflow-admission.ts`), not by an Eval; the failure relay goes to the brain; abort stops node Tickets; plugin name and imports re-pointed.
-/** Workflow Source kind and Cordis plugin entry: runs workflow scripts, each `agent()` call a node Trigger that becomes a Ticket without an Eval of its own. */
+// Changed: `recipe` for `pair`; nodes are admitted by their run (`workflow-admission.ts`), not by an Eval; the failure relay goes to the brain; abort stops node Tickets; plugin name and imports re-pointed; the Source is the `workflowEngine`'s provider (WK).
+/**
+ * Workflow Source kind and Cordis plugin entry: runs workflow scripts, each `agent()` call a node Trigger that becomes a Ticket
+ * without an Eval of its own. The plugin also injects the floor's workflow contract, the `workflowEngine` service, and is its
+ * provider while it lives: every run goes through the engine and its `workflow/*` events.
+ */
 import type { Context } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
@@ -44,7 +48,7 @@ export const workflowKind = (runs: Pick<WorkflowRuns, 'startRun' | 'status' | 'a
 })
 
 export const name = 'source-workflow'
-export const inject = SOURCE_INJECT
+export const inject = [...SOURCE_INJECT, 'workflowEngine']
 export function apply(ctx: Context, config: WorkflowConfig): void {
   knownKeys(ctx, name, config, Config.dict)
   ctx.effect(() => {
@@ -52,13 +56,15 @@ export function apply(ctx: Context, config: WorkflowConfig): void {
     const runs = new WorkflowRuns(floor, config, ctx.logger(name), {
       relayFailure: (requestId, text) => { floor.brain.relay(requestId, text) },
       stopTicket: (ticketId, reason) => { floor.engine.stopTicket(ticketId, reason) },
-    })
+    }, ctx)
+    const unprovide = ctx.workflowEngine.registerProvider(runs.provider)
     const unregister = floor.sources.register(workflowKind(runs))
     // An unhandled rejection would end the floor, so a failure that escapes the start becomes the Source's health.
     const running = runs.start().catch((error: unknown) => {
       floor.context({ kind: SOURCE, health: [SOURCE] }).report(SOURCE, { state: 'error', detail: String(error) })
     })
-    // Stop the runs first, so nothing reports to the kind's entries after they are released.
-    return async () => { runs.stop(); await running; unregister() }
+    // Stop the runs first (each run's fiber is disposed, which cancels its engine run), so nothing reports to the kind's
+    // entries after they are released; the engine then has no provider until the next start.
+    return async () => { runs.stop(); await running; unregister(); unprovide() }
   }, 'workflow: source kind and runs')
 }

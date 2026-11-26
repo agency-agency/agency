@@ -147,6 +147,9 @@ importers:
       '@factory-floor/store':
         specifier: workspace:*
         version: link:../store
+      '@factory-floor/workflow-engine':
+        specifier: workspace:*
+        version: link:../workflow-engine
 
   packages/bundle-chat:
     dependencies:
@@ -613,9 +616,9 @@ importers:
       '@factory-floor/webserver':
         specifier: workspace:*
         version: link:../webserver
-      '@factory-floor/workflow-cordis':
+      '@factory-floor/workflow-engine':
         specifier: workspace:*
-        version: link:../experimental/workflow-cordis
+        version: link:../workflow-engine
 
   packages/control:
     dependencies:
@@ -737,28 +740,13 @@ importers:
       '@factory-floor/workflow':
         specifier: workspace:*
         version: link:../../workflow
-      '@factory-floor/workflow-cordis':
+      '@factory-floor/workflow-engine':
         specifier: workspace:*
-        version: link:../workflow-cordis
+        version: link:../../workflow-engine
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 'catalog:'
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
-
-  packages/experimental/workflow-cordis:
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: 'catalog:'
-        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
-      '@types/node':
-        specifier: 26.1.0
-        version: 26.1.0
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
-      vitest:
-        specifier: 'catalog:'
-        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
 
   packages/floor:
     dependencies:
@@ -783,6 +771,9 @@ importers:
       '@factory-floor/workflow':
         specifier: workspace:*
         version: link:../workflow
+      '@factory-floor/workflow-engine':
+        specifier: workspace:*
+        version: link:../workflow-engine
       jsonc-parser:
         specifier: 'catalog:'
         version: 3.3.1
@@ -937,6 +928,25 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.0-rc.112
+
+  packages/workflow-engine:
+    dependencies:
+      '@factory-floor/workflow':
+        specifier: workspace:*
+        version: link:../workflow
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
 
 packages:
 

@@ -407,3 +407,51 @@ it('contains listener errors without losing workflow/end', async () => {
   expect(ended).toBe(true)
   expect(logs.length).toBeGreaterThan(0)
 })
+
+it('runs under a caller-supplied id, and a repeated start of an open run returns that run without a second start (WK)', async () => {
+  const { ctx, engine } = await bootEngine()
+  const starts: string[] = []
+  const ends: string[] = []
+  ctx.on('workflow/start', (info) => void starts.push(info.id))
+  ctx.on('workflow/end', (info) => void ends.push(info.id))
+  const gate = deferred<{ value: unknown; stopReason: WorkflowStopReason }>()
+  const ids: string[] = []
+  engine.registerProvider({
+    name: 'ids',
+    start(req) {
+      ids.push(req.id)
+      return { result: gate.promise, cancel() {} }
+    },
+  })
+
+  const run = engine.start(makeRequest({ id: 'wf-0123456789ab' }))
+  expect(run.id).toBe('wf-0123456789ab')
+  const again = engine.start(makeRequest({ id: 'wf-0123456789ab' }))
+  expect(again).toBe(run)
+  expect(ids).toEqual(['wf-0123456789ab'])
+  expect(starts).toEqual(['wf-0123456789ab'])
+  expect(engine.runs()).toEqual([run])
+
+  gate.resolve({ value: 1, stopReason: 'completed' })
+  expect(await run.result).toMatchObject({ value: 1, stopReason: 'completed' })
+  expect(ends).toEqual(['wf-0123456789ab'])
+  expect(() => engine.start(makeRequest({ id: '' }))).toThrow(TypeError)
+})
+
+it('starts a new run under the id of a settled open run, and the old run\'s dispose leaves the new one (WK)', async () => {
+  const { engine } = await bootEngine()
+  let n = 0
+  engine.registerProvider({
+    name: 'counting',
+    start: () => ({ result: Promise.resolve({ value: ++n, stopReason: 'completed' }), cancel() {} }),
+  })
+  const first = engine.start(makeRequest({ id: 'wf-run' }))
+  expect((await first.result).value).toBe(1)
+  const second = engine.start(makeRequest({ id: 'wf-run' }))
+  expect(second).not.toBe(first)
+  expect((await second.result).value).toBe(2)
+  first.dispose()
+  expect(engine.runs()).toEqual([second])
+  second.dispose()
+  expect(engine.runs()).toEqual([])
+})

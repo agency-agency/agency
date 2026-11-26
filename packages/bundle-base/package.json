@@ -2,7 +2,7 @@
   "name": "@factory-floor/bundle-base",
   "version": "0.1.0",
   "private": true,
-  "description": "The base bundle: logger, timer, store, hc, orchestrator, control and the Sources, as one patch layer.",
+  "description": "The base bundle: logger, timer, store, hc, orchestrator, control, the workflow engine and the Sources, as one patch layer.",
   "license": "MIT",
   "type": "module",
   "agency": {
@@ -30,6 +30,7 @@
     "@factory-floor/control": "workspace:*",
     "@factory-floor/floor": "workspace:*",
     "@factory-floor/hc": "workspace:*",
-    "@factory-floor/store": "workspace:*"
+    "@factory-floor/store": "workspace:*",
+    "@factory-floor/workflow-engine": "workspace:*"
   }
 }

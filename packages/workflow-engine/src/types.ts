@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/workflow/workflow/src/types.ts
-// Changed: merged runtime-types.ts, replaced DSH branded ids/SessionId/Agent with plain floor strings/terminal/assignment/parent, and added NO_PROVIDER, WorkflowEventMap, WorkflowEmit, and WorkflowProvider.
+// Changed: merged runtime-types.ts, replaced DSH branded ids/SessionId/Agent with plain floor strings/terminal/assignment/parent, and added NO_PROVIDER, WorkflowEventMap, WorkflowEmit, and WorkflowProvider; a caller-supplied run id (WK).
 
 export interface WorkflowPhase {
   title: string
@@ -14,6 +14,11 @@ export interface WorkflowMeta {
 }
 
 export interface WorkflowStartRequest {
+  /**
+   * The run's id, when the caller mints its own (the floor's Workflow Source names its runs `wf-…`); the engine mints a UUID
+   * otherwise. A start that names a run still open and unsettled is already started: the engine returns that run.
+   */
+  id?: string
   script: string
   meta: WorkflowMeta
   args?: unknown

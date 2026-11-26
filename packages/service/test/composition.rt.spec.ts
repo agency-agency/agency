@@ -146,7 +146,7 @@ describe('the floor composed by its bundles on a private core', () => {
     it('activates every required row of both bundles, creates the named profile and follows the private core', async () => {
       const err = floor.stderr()
       expect(err).not.toMatch(/start_failed/)
-      for (const id of ['store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct', 'source-workflow', 'webserver']) {
+      for (const id of ['store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct', 'workflow-engine', 'source-workflow', 'webserver']) {
         expect(err, id).not.toMatch(new RegExp(`warning: row ${id} `))
       }
       expect(existsSync(join(dir, 'work', 'profiles', 'floor', 'package.json'))).toBe(true)
