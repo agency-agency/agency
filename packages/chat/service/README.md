@@ -1,0 +1,142 @@
+# @factory-floor/chat
+
+`ChatService` (plan P3, C7) implements chat-model's `ChatApi` over one hc core. It joins five parts: the harness
+readers, a transcript follower per followed worker, the OSC 7501 status model, the send queue and the approval hub.
+The package is framework-free, with no Cordis import. The Cordis plugin (C9) builds one service and provides it as
+`ctx.chat`. `bin/chat-dev.mjs` serves the service behind the `/chat` page on 127.0.0.1.
+
+## Use
+
+```ts
+import { ChatService, defaultReaders } from '@factory-floor/chat'
+import { chatApprovals } from '@factory-floor/chat/approvals'   // needs node --experimental-transform-types
+
+const chat = new ChatService({
+  hc,                                   // an HcLike: LineHc in the sandbox, hcAdapter(ctx.hc) in the floor (C9)
+  readers: defaultReaders,              // claude, codex, dsh
+  approvals: chatApprovals(),           // the hub in <stateDir>/approvals; null (the default) means no hub
+  stateDir,
+})
+mountChat(ctx.webServer, chat)          // @factory-floor/chat-web
+const { argv, env, binding } = await chat.prepareLaunch({ argv, cwd, env, worker: name })   // never throws
+// terminal.run …
+if (binding) await chat.bind(name, binding)                                                  // never throws
+await chat.close()                      // on fiber dispose: subscription, followers, timers, hub
+```
+
+Options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `hc` | none | The core. Without one, the service serves only `files`. |
+| `readers` | `[]` | The harness readers, tried in order (`defaultReaders` is `[claude, codex, dsh]`). |
+| `approvals` | none | A port (`decorateLaunch`, `cards`, `answer`, `release`, `forget`, `stop`), or a factory given the service's hooks. |
+| `stateDir` | `''` | The service's own folder. `chatApprovals()` puts the hub in `<stateDir>/approvals`. |
+| `caller` | `'ff:chat'` | hc's ledger name for sends. |
+| `files` | `[]` | Workers served from a transcript file alone: read-only, with sends refused (chat-dev `--file`). |
+| `follow` | `pollMs` 500, `watch` true, `windowBytes` 16 MiB, `lingerMs` 30000, `relocateMs` 2000 | Follower tuning. The specs turn the watch off and poll fast. |
+| `alerts`, `onAlert` | Ovis timing | AlertScheduler options. Every alert also goes to the worker's pages as an `alert` event. |
+| `send` | 75 s | SendQueue `timeoutMs` and `timers`. |
+
+## How the parts join
+
+**Status.** `hc.subscribe` feeds chat-status's `StatusModel`:
+- a snapshot seeds the model, and events apply to it;
+- `lost` shows every worker `unknown` and holds new sends;
+- the next snapshot brings hc back, and nothing held is then sent on its own.
+
+The model's changes feed:
+- `feedAlerts`;
+- the send queue: `status`, then `reconnect` on `restarted` or `lost`, and `gone` on `removed`;
+- the hub: a status leaving `blocked` calls `release`, and `finished` or `removed` calls `forget`;
+- the pages: `worker` and `gone` events.
+
+**Binding.** A worker is bound lazily, on its first snapshot or follow. The service tries these in order:
+1. the launch's own ref (`prepareLaunch` or `bind`);
+2. the reader named by the `ff.chat.harness` label;
+3. the first reader whose `detect` takes the terminal (the 7501 `app`, or the foreground or launch argv).
+
+Then it calls that reader's `locate(probe)`, which reads the `ff.chat.session` and `ff.chat.config` labels first,
+then the foreground pid. The probe's pid is hc's foreground pid. A worker with no transcript still has a card
+(`bound: false`) and can be sent to. While a page follows it, locate is retried every `relocateMs` and on its status
+changes.
+
+The service binds again when:
+- a new terminal takes the worker's name;
+- the terminal is `restarted`;
+- the approval hook tells `SessionStart(clear)`. Locate then skips the session label, which names the session that
+  ended, and the new session is written to the labels.
+
+**Following.** There is one `TranscriptFollower` per worker. Every page shares it, and it stops `lingerMs` after the
+last page leaves.
+- The first load is the last 16 MiB, from the first line boundary in that window. After that only appended bytes are
+  read, by a poll every 500 ms, sped up by `fs.watch`.
+- A missing file is waited for: Claude writes its transcript at the first prompt.
+- Truncation and rotation (another dev or inode at the path) start over with a new decoder and a new projector, so a
+  new history id answers old cursors with 409.
+- Older bytes are decoded only when a page asks for them. A page that reaches the first turn held makes the follower
+  decode the chunk before the window, renumber its seqs below the window's, and prepend it. Nothing older than a
+  /clear is ever prepended.
+- The file is opened read-only, and reads never interleave (one serial chain).
+
+**Revs (C8's contract).** Each `conversation` event has rev = the previous rev + 1. `ChatSnapshot.rev` is the rev of
+the last change folded into its page. The page is cut and the rev read in one step.
+- A (re)opened file, a missing file and a cleared history are each sent as a `replace` that carries **the newest page
+  only**. The page shows a page, and a whole window can be megabytes, more than the SSE writer's 4 MiB queue.
+- A `prepend` from an older-chunk load is not sent: it widens what the server holds, not what a page shows.
+
+**Send evidence.** The follower's `user/message` and `inbox/op enqueue` events go to `SendQueue.observe` with their
+`textKey` and time. Two rules keep one prompt from settling two sends of the same text:
+- Claude's enqueue and the queued prompt it becomes count once. A queued prompt whose textKey matches an earlier
+  enqueue gives no second piece of evidence.
+- An event id that was already used (a follower re-reading the file after its linger) is skipped.
+
+**The rest.**
+- `send`: `SendQueue.enqueue`. The receipt comes back at once (`queued`, `sending` or `held`), and later states arrive
+  as `pending` events.
+- `answer`: the hub. An unknown id is `ChatError('unknown_approval')`, which the page answers with 404.
+- `markSeen`: chat-status's `markSeen` write through `terminal.label`.
+- `interrupt`: `SendQueue.interrupt`.
+
+## Launch (ctx.chat, plan §3.3)
+
+`prepareLaunch({harness?, argv, cwd, env, worker, argStart?, version?})` does three things:
+- the reader's `decorateLaunch` adds `--session-id <uuid>` for Claude;
+- the hub's `decorateLaunch` adds the private `--settings` for Claude 2.1.286 or newer;
+- it returns `{argv, env, binding}`.
+
+For a wrapper (`node fake-claude.mjs …`), pass `harness: 'claude'`, `argStart: 2` and `version`. The reader then sees
+`claude` in the agent's place. `bind(worker, ref)` records the ref and writes `ff.chat.harness`, `ff.chat.session` and
+`ff.chat.config` through `terminal.label`. Neither call ever throws into the caller: on failure the input comes back
+and the failure is logged.
+
+## chat-dev
+
+```
+node packages/chat/service/bin/chat-dev.mjs --file <transcript> --harness claude|codex|dsh [--worker file] [--port 3182]
+node --experimental-transform-types packages/chat/service/bin/chat-dev.mjs --socket "$HC_SOCKET" [--state-dir <dir>] [--port 3182]
+```
+
+- `--file` is the plan's minimal end state. It serves one worker (`file` unless `--worker` names another) at
+  `/chat/file`, read-only and following, and sends answer `refused: unavailable`. It needs no hc and runs under plain
+  `node` (type stripping).
+- `--socket` serves a core's workers through `LineHc`. LineHc refuses unless `HC_SANDBOX_ROOT` is set (inside
+  `tools/hc-sandbox.sh`) or `FF_CHAT_ALLOW_LIVE=1`.
+- `--state-dir` adds the approval hub. It needs the floor's run mode, because chat-approvals has a constructor
+  parameter property.
+- The server binds 127.0.0.1 only and refuses port 3082. It builds the client when `dist/client` has no manifest.
+
+## Labels
+
+The service writes `ff.chat.*`, because the readers as landed read that namespace. Orchestrator resolution 16 renames
+it to `floor.chat.*`. That rename belongs to the reconciliation WP (X1), which must move `src/labels.ts` and the
+readers' constants together.
+
+## Specs
+
+| File | What |
+|---|---|
+| `test/follower.spec.ts` (10) | window and line boundary, appends and split lines, a missing file, truncation and rotation (new history id, stale cursor 409), a file gone and back, older chunks paged back to byte 0, read-only, stop |
+| `test/service.spec.ts` (30) | cards, unknown worker, name or address, label and pid binding, unbound worker, revs, the shared and lingering follower, a late transcript, rotation, the file worker, send and delivered, the enqueue dedupe, the re-read dedupe, the held working → done report, lost, never-retry, seen, interrupt, alerts, gone, the approvals port (cards, answer, release, forget, the /clear rebind, stop), prepareLaunch and bind |
+| `test/approvals.spec.ts` (5) | the real hub and relay: `--settings` in `<stateDir>/approvals`, allow, deny, release on leaving blocked, SessionStart(clear) rebind |
+| `test/dev.spec.ts` (3) | chat-dev `--file` served and followed over HTTP, 3082 and bad arguments refused, `--socket` refused outside the sandbox |

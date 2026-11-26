@@ -1,0 +1,826 @@
+// ChatService (plan P3 C7): the chat API (chat-model api.ts ChatApi) over one hc core, the harness readers, a transcript
+// follower per followed worker, the OSC 7501 status model, the send queue and the approval hub. Framework-free: no
+// Cordis import; the plugin (C9) builds one and provides it as ctx.chat.
+//
+// The joins, each in one place:
+// - hc.subscribe feeds the StatusModel (a snapshot seeds it, events apply, `lost` shows every worker unknown and holds
+//   sends). Its changes go to the alert scheduler (feedAlerts), the send queue (status, reconnect, gone), the approval
+//   hub (a status leaving blocked releases held requests; finished or removed forgets them) and the followers' pages
+//   (`worker` and `gone` events).
+// - A worker is bound to a transcript lazily, on its first snapshot or follow: the launch's own ref (prepareLaunch,
+//   bind), else the reader named by the ff.chat.harness label or the first whose detect() takes the terminal, then
+//   that reader's locate() (which reads the ff.chat.session and ff.chat.config labels first). A worker with no
+//   transcript still has a card (bound false) and can be sent to. The binding is dropped and found again when a new
+//   terminal takes the worker's name, when the terminal restarts, and when the approval hook tells a /clear.
+// - One follower per worker, shared by every page that follows it and stopped `lingerMs` (30 s) after the last one
+//   left. Its card changes become `conversation` events with rev = the previous rev + 1 (the web page's contract); a
+//   (re)opened file or a cleared history is a `replace` carrying the newest page only. Its user/message and
+//   inbox/op enqueue events are the send queue's delivery evidence.
+// - send goes through the SendQueue (never a blind retry); answer through the hub; markSeen writes herdr.seen.
+import { basename } from 'node:path'
+
+import type { Alert, ChatApi, ChatEvent, ChatSnapshot, SendReceipt, TurnChange, WorkerCard } from '@factory-floor/chat-model/api'
+import { CHAT_CALLER } from '@factory-floor/chat-model/api'
+import type { HcEventLike, HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
+import type { JournalEvent } from '@factory-floor/chat-model/journal-contract'
+import { HistoryChangedError } from '@factory-floor/chat-model/paging'
+import type { ConversationResponse } from '@factory-floor/chat-model/protocol'
+import type { HarnessId, HarnessReader, LaunchPlan, TranscriptRef, WorkerProbe } from '@factory-floor/chat-model/reader'
+import type { ChatApprovals, CommandEvent, TurnEvent } from '@factory-floor/chat-approvals'
+import { receiptOf, SendQueue, type SendQueueOptions } from '@factory-floor/chat-send'
+import {
+  AlertScheduler,
+  feedAlerts,
+  markSeen as seenWrite,
+  StatusModel,
+  toWorkerCard,
+  type AlertSchedulerOptions,
+  type StatusChange,
+  type WorkerState,
+} from '@factory-floor/chat-status'
+import { ChatError, UnknownWorkerError } from '@factory-floor/chat-web'
+
+import { TranscriptFollower, type FollowReason, type FollowerInfo } from './follower.ts'
+import { CHAT_LABELS } from './labels.ts'
+
+/** What the service needs of the approval hub: chat-approvals' ChatApprovals, or a test double. */
+export type ApprovalsPort = Pick<ChatApprovals, 'decorateLaunch' | 'cards' | 'answer' | 'release' | 'forget' | 'stop'>
+
+/** The callbacks the service hands an approvals factory (see `chatApprovals` in ./approvals.ts). */
+export interface ApprovalHooks {
+  stateDir: string
+  onChange(worker: string): void
+  onTurn(worker: string, turn: TurnEvent): void
+  onCommand(worker: string, command: CommandEvent): void
+  log(line: string): void
+}
+
+/** A worker served from a transcript file alone (chat-dev --file): read-only, no hc terminal, sends refused. */
+export interface FileWorker {
+  worker: string
+  ref: TranscriptRef
+  /** The reader that decodes it; else the service's reader of `ref.harness`. */
+  reader?: HarnessReader
+}
+
+export interface FollowOptions {
+  /** Poll interval of a follower (500 ms). */
+  pollMs?: number
+  /** Use fs.watch as well as the poll (true). */
+  watch?: boolean
+  /** The first load's window (TRANSCRIPT_WINDOW_BYTES). */
+  windowBytes?: number
+  /** A follower with no page left stops after this (30 s). */
+  lingerMs?: number
+  /** A followed worker with no transcript found tries again after this (2 s). */
+  relocateMs?: number
+}
+
+export interface ChatServiceOptions {
+  /** The hc core. Absent: a service of file workers only. */
+  hc?: HcLike | null
+  readers?: readonly HarnessReader[]
+  /** The approval hub, or a factory given the service's hooks (`chatApprovals()` from ./approvals.ts); null: none. */
+  approvals?: ApprovalsPort | ((hooks: ApprovalHooks) => ApprovalsPort) | null
+  /** The service's own folder (the approval hub lives in <stateDir>/approvals). */
+  stateDir?: string
+  /** hc's ledger name for chat sends (CHAT_CALLER, 'ff:chat'). */
+  caller?: string
+  now?: () => number
+  files?: readonly FileWorker[]
+  follow?: FollowOptions
+  alerts?: Omit<AlertSchedulerOptions, 'onAlert' | 'now'>
+  /** Every alert, besides the `alert` event to the worker's pages. */
+  onAlert?: (alert: Alert) => void
+  send?: Pick<SendQueueOptions, 'timeoutMs' | 'timers'>
+  log?: (line: string) => void
+}
+
+/** ctx.chat's launch hook (plan P3 §3.3), plus where a wrapper puts the agent's own arguments. */
+export interface PrepareLaunch {
+  harness?: HarnessId
+  argv: string[]
+  cwd: string
+  env: Record<string, string>
+  worker: string
+  /**
+   * Where the agent's own arguments start in argv (1: after the program). A wrapper (`node fake-claude.mjs ...`) says
+   * 2 and names `harness`; the reader then decorates as if argv[argStart - 1] were the harness's own program.
+   */
+  argStart?: number
+  /** The agent's version, when the caller knows it (a wrapper must say it for the approval hook's version gate). */
+  version?: string | null
+}
+
+export interface PreparedLaunch {
+  argv: string[]
+  env: Record<string, string>
+  binding?: TranscriptRef
+}
+
+/** What the service holds for one worker, for tests and the debug log. */
+export interface WorkerInfo {
+  worker: string
+  binding: TranscriptRef | null
+  source: string | null
+  listeners: number
+  rev: number
+  follower: FollowerInfo | null
+}
+
+interface Binding {
+  reader: HarnessReader
+  ref: TranscriptRef
+  /** The terminal it was bound on; a new terminal under the name is a new binding. */
+  address?: string
+}
+
+interface Entry {
+  key: string
+  file?: FileWorker
+  binding?: Binding
+  locating?: Promise<void>
+  lastLocate?: number
+  /** Locate without the session label: the labelled session is over (a /clear). */
+  skipSessionLabel?: boolean
+  retry?: ReturnType<typeof setTimeout>
+  follower?: TranscriptFollower
+  linger?: ReturnType<typeof setTimeout>
+  listeners: Set<(e: ChatEvent) => void>
+  rev: number
+  /**
+   * Text keys of Claude queue enqueues whose queued prompt has not come yet: the enqueue and the prompt it becomes are
+   * one send, so the prompt gives no second piece of evidence (two sends of the same text must not both settle).
+   */
+  enqueued: string[]
+  /** Ids of the journal events already given as evidence. */
+  evidenced: Set<string>
+}
+
+const LINGER_MS = 30_000
+const RELOCATE_MS = 2_000
+/** A status-driven locate is skipped within this long of the last one (the retry timer covers the rest). */
+const LOCATE_GAP_MS = 250
+const ENQUEUED_KEPT = 64
+const EVIDENCED_KEPT = 4_096
+
+export class ChatService implements ChatApi {
+  readonly #hc: HcLike | null
+  readonly #readers: readonly HarnessReader[]
+  readonly #approvals: ApprovalsPort | null
+  readonly #model = new StatusModel()
+  readonly #alerts: AlertScheduler
+  readonly #sends: SendQueue | null
+  readonly #now: () => number
+  readonly #follow: Required<FollowOptions>
+  readonly #log: (line: string) => void
+  readonly #nonce = globalThis.crypto.randomUUID().slice(0, 8)
+  readonly #entries = new Map<string, Entry>()
+  /** Refs from prepareLaunch and bind, by worker name, until the terminal shows up (and after). */
+  readonly #launched = new Map<string, TranscriptRef>()
+  readonly #files = new Map<string, FileWorker>()
+  #connected = false
+  #closed = false
+  #unsubscribe: (() => void) | undefined
+
+  constructor(opts: ChatServiceOptions = {}) {
+    this.#hc = opts.hc ?? null
+    this.#readers = opts.readers ?? []
+    this.#now = opts.now ?? Date.now
+    this.#log = opts.log ?? ((line) => console.error(`chat: ${line}`))
+    this.#follow = {
+      pollMs: opts.follow?.pollMs ?? 500,
+      watch: opts.follow?.watch ?? true,
+      windowBytes: opts.follow?.windowBytes ?? 0,
+      lingerMs: opts.follow?.lingerMs ?? LINGER_MS,
+      relocateMs: opts.follow?.relocateMs ?? RELOCATE_MS,
+    }
+    this.#alerts = new AlertScheduler({
+      ...opts.alerts,
+      now: this.#now,
+      onAlert: (alert) => {
+        this.#emit(alert.worker, { type: 'alert', alert })
+        opts.onAlert?.(alert)
+      },
+    })
+    for (const file of opts.files ?? []) this.#files.set(file.worker, file)
+
+    const hooks: ApprovalHooks = {
+      stateDir: opts.stateDir ?? '',
+      onChange: (worker) => this.#emit(worker, { type: 'approvals', approvals: this.#approvals?.cards(worker) ?? [] }),
+      onTurn: () => {},
+      onCommand: (worker, command) => {
+        if (command.name === 'clear') void this.#rebind(worker, 'the agent cleared its context')
+      },
+      log: (line) => this.#log(line),
+    }
+    const approvals = opts.approvals ?? null
+    this.#approvals = typeof approvals === 'function' ? approvals(hooks) : approvals
+
+    if (this.#hc) {
+      const model = this.#model
+      this.#sends = new SendQueue({
+        hc: this.#hc,
+        caller: opts.caller ?? CHAT_CALLER,
+        now: this.#now,
+        statusOf: (worker) => this.#card(worker)?.status,
+        harnessOf: (worker) => this.#harnessOf(worker),
+        terminalOf: (worker) => model.find(worker)?.address ?? worker,
+        wordOf: (worker) => {
+          const state = model.find(worker)
+          if (!state) return undefined
+          return state.status?.state ?? (state.reported ? undefined : null)
+        },
+        ...opts.send,
+        log: (message, detail) => this.#log(`send: ${message}${detail ? ` ${JSON.stringify(detail)}` : ''}`),
+      })
+      this.#sends.onChange((worker, pending) => this.#emit(worker, { type: 'pending', pending }))
+      try {
+        this.#unsubscribe = this.#hc.subscribe({
+          snapshot: (terminals, seq) => this.#onSnapshot(terminals, seq),
+          event: (event) => this.#onEvent(event),
+          lost: (why) => this.#onLost(why),
+        })
+      } catch (error) {
+        this.#log(`hc subscribe failed: ${String(error)}`)
+      }
+    } else {
+      this.#sends = null
+      this.#connected = true
+    }
+  }
+
+  // ---- ChatApi ------------------------------------------------------------------------------------------------------
+
+  workers(): WorkerCard[] {
+    const cards: WorkerCard[] = []
+    for (const file of this.#files.values()) cards.push(this.#fileCard(file))
+    for (const state of this.#model.workers()) cards.push(this.#cardOf(state))
+    return cards
+  }
+
+  async snapshot(worker: string, opts: { before?: string; limit?: number } = {}): Promise<ChatSnapshot> {
+    const key = this.#keyOrThrow(worker)
+    const entry = this.#entry(key)
+    await this.#bindIfNeeded(entry)
+    const follower = this.#followerFor(entry)
+    if (entry.listeners.size === 0) this.#linger(entry)
+    const binding = entry.binding
+    const { conversation, captured: rev } = follower && binding
+      ? await follower.conversation(binding.reader.source, opts, () => entry.rev)
+      : { conversation: this.#empty(opts), captured: entry.rev }
+    const card = this.#card(key)
+    if (!card) throw new UnknownWorkerError(worker)
+    return {
+      worker: card,
+      conversation,
+      pending: this.#sends?.list(key) ?? [],
+      approvals: this.#approvals?.cards(key) ?? [],
+      rev,
+    }
+  }
+
+  follow(worker: string, onEvent: (e: ChatEvent) => void): () => void {
+    const key = this.#keyOrThrow(worker)
+    const entry = this.#entry(key)
+    entry.listeners.add(onEvent)
+    if (entry.linger !== undefined) {
+      clearTimeout(entry.linger)
+      entry.linger = undefined
+    }
+    void this.#bindIfNeeded(entry).then(() => this.#followerFor(entry))
+    let done = false
+    return () => {
+      if (done) return
+      done = true
+      entry.listeners.delete(onEvent)
+      if (entry.listeners.size === 0) this.#linger(entry)
+    }
+  }
+
+  async send(worker: string, req: { text: string; clientId: string; mode?: 'auto' | 'steer' }): Promise<SendReceipt> {
+    const key = this.#keyOrThrow(worker)
+    if (!this.#sends || this.#files.has(key)) return { clientId: req.clientId, state: 'refused', reason: 'unavailable' }
+    return receiptOf(this.#sends.enqueue(key, req))
+  }
+
+  async interrupt(worker: string): Promise<void> {
+    const key = this.#keyOrThrow(worker)
+    if (!this.#sends || this.#files.has(key)) throw new ChatError('unavailable', 'this worker has no terminal')
+    await this.#sends.interrupt(key)
+  }
+
+  async answer(worker: string, approvalId: string, decision: 'allow' | 'deny'): Promise<void> {
+    const key = this.#keyOrThrow(worker)
+    if (!this.#approvals || !this.#approvals.answer(key, approvalId, decision)) {
+      throw new ChatError('unknown_approval', 'no such request is held (answered, released or never asked)')
+    }
+  }
+
+  async markSeen(worker: string): Promise<void> {
+    const key = this.#keyOrThrow(worker)
+    if (this.#files.has(key) || !this.#hc) return
+    const state = this.#model.find(key)
+    if (!state) throw new UnknownWorkerError(worker)
+    const write = seenWrite(state)
+    if (write) await this.#hc.call(write.method, write.params)
+  }
+
+  // ---- ctx.chat's launch side (plan P3 §3.3) --------------------------------------------------------------------------
+
+  /**
+   * Decorates a launch: the reader adds what it needs to find the transcript (Claude: --session-id), the approval hub
+   * its private hook (Claude 2.1.286 or newer: --settings). Never throws: on any failure the input comes back as it was.
+   */
+  async prepareLaunch(p: PrepareLaunch): Promise<PreparedLaunch> {
+    try {
+      const argStart = p.argStart ?? 1
+      if (!Number.isInteger(argStart) || argStart < 1 || argStart > p.argv.length) return { argv: p.argv, env: p.env }
+      let plan: LaunchPlan = { argv: [...p.argv], env: { ...p.env }, cwd: p.cwd }
+      const program = p.argv.slice(argStart - 1)
+      const reader = p.harness !== undefined
+        ? this.#readers.find((r) => r.harness === p.harness)
+        : this.#readers.find((r) => r.detect({ worker: p.worker, id: '', argv: program, cwd: p.cwd }))
+      let binding: TranscriptRef | undefined
+      if (reader?.decorateLaunch) {
+        if (argStart === 1) {
+          const d = reader.decorateLaunch(plan, { worker: p.worker })
+          plan = d.plan
+          binding = d.ref
+        } else {
+          // a wrapper: show the reader the harness's own program in the agent's place, then put the wrapper back
+          const d = reader.decorateLaunch({ ...plan, argv: [reader.harness, ...p.argv.slice(argStart)] }, { worker: p.worker })
+          plan = { ...d.plan, argv: [...p.argv.slice(0, argStart), ...d.plan.argv.slice(1)] }
+          binding = d.ref
+        }
+      }
+      if (this.#approvals) {
+        const harness = reader?.harness ?? p.harness
+        plan = await this.#approvals.decorateLaunch(plan, {
+          worker: p.worker,
+          ...(harness !== undefined ? { harness } : {}),
+          argStart,
+          ...(p.version !== undefined ? { version: p.version } : {}),
+        })
+      }
+      if (binding) this.#launched.set(p.worker, binding)
+      return { argv: plan.argv, env: plan.env, ...(binding ? { binding } : {}) }
+    } catch (error) {
+      this.#log(`prepareLaunch of ${p.worker} left undecorated: ${error instanceof Error ? error.message : String(error)}`)
+      return { argv: p.argv, env: p.env }
+    }
+  }
+
+  /** Records a worker's transcript and writes the ff.chat.* labels through hc. Never throws. */
+  async bind(worker: string, ref: TranscriptRef): Promise<void> {
+    try {
+      this.#launched.set(worker, ref)
+      const key = this.#key(worker) ?? worker
+      const entry = this.#entries.get(key)
+      if (entry && !entry.file) {
+        const reader = this.#readerOf(ref.harness)
+        if (reader && !sameRef(entry.binding?.ref, ref)) this.#setBinding(entry, { reader, ref, ...addressOf(this.#model.find(key)) })
+      }
+      await this.#writeLabels(worker, ref)
+    } catch (error) {
+      this.#log(`bind of ${worker} failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  /** What the service holds for a worker (tests, the debug log). */
+  info(worker: string): WorkerInfo | undefined {
+    const key = this.#key(worker)
+    if (key === undefined) return undefined
+    const entry = this.#entries.get(key)
+    return {
+      worker: key,
+      binding: entry?.binding?.ref ?? null,
+      source: entry?.binding?.reader.source ?? null,
+      listeners: entry?.listeners.size ?? 0,
+      rev: entry?.rev ?? 0,
+      follower: entry?.follower?.info() ?? null,
+    }
+  }
+
+  /** Whether hc's subscription is up (false from a `lost` until the next snapshot). */
+  get connected(): boolean { return this.#connected }
+
+  /** Stops everything: the subscription, the followers, the timers, the approval hub. */
+  async close(): Promise<void> {
+    if (this.#closed) return
+    this.#closed = true
+    try { this.#unsubscribe?.() } catch { /* already gone */ }
+    this.#alerts.dispose()
+    const stops: Promise<void>[] = []
+    for (const entry of this.#entries.values()) {
+      if (entry.linger !== undefined) clearTimeout(entry.linger)
+      if (entry.retry !== undefined) clearTimeout(entry.retry)
+      if (entry.follower) stops.push(entry.follower.stop())
+      entry.follower = undefined
+    }
+    try { this.#approvals?.stop() } catch (error) { this.#log(`approvals stop: ${String(error)}`) }
+    await Promise.all(stops)
+  }
+
+  // ---- hc ----------------------------------------------------------------------------------------------------------
+
+  #onSnapshot(terminals: HcTerminalLike[], seq: number): void {
+    if (this.#closed) return
+    const changes = this.#model.seed(terminals, seq)
+    this.#connected = true
+    feedAlerts(this.#alerts, this.#model, changes, { seed: true })
+    this.#applyChanges(changes)
+    // the model is current again before the queue hears hc is back (statusOf is read fresh)
+    this.#sends?.connection(true)
+    for (const entry of this.#entries.values()) if (entry.listeners.size > 0) this.#emitCard(entry.key)
+  }
+
+  #onEvent(event: HcEventLike): void {
+    if (this.#closed) return
+    const changes = this.#model.apply(event)
+    feedAlerts(this.#alerts, this.#model, changes)
+    this.#applyChanges(changes)
+    if ((event.type === 'restarted' || event.type === 'lost') && typeof event.terminal === 'string') {
+      const state = this.#model.get(event.terminal)
+      if (state) {
+        const key = keyOf(state)
+        this.#sends?.observe(key, { kind: 'reconnect' })
+        if (event.type === 'restarted') void this.#rebind(key, 'the terminal restarted')
+      }
+    }
+  }
+
+  #onLost(why: string): void {
+    if (this.#closed) return
+    this.#log(`hc subscription lost (${why}): workers show unknown, sends are held`)
+    this.#connected = false
+    this.#sends?.connection(false)
+    for (const entry of this.#entries.values()) if (entry.listeners.size > 0) this.#emitCard(entry.key)
+  }
+
+  #applyChanges(changes: readonly StatusChange[]): void {
+    for (const change of changes) {
+      const key = change.worker
+      switch (change.type) {
+        case 'created': {
+          const entry = this.#entries.get(key)
+          if (entry?.binding?.address !== undefined && entry.binding.address !== change.terminal) {
+            void this.#rebind(key, 'a new terminal took the name')
+          }
+          this.#emitCard(key)
+          this.#relocateSoon(key)
+          break
+        }
+        case 'removed': {
+          this.#sends?.observe(key, { kind: 'gone' })
+          this.#approvals?.forget(key)
+          if (this.#model.find(key)) {
+            this.#emitCard(key)
+          } else {
+            this.#emit(key, { type: 'gone' })
+            this.#drop(key)
+          }
+          break
+        }
+        case 'status': {
+          this.#sends?.observe(key, { kind: 'status', status: change.shown })
+          if (change.previous === 'blocked' && change.shown !== 'blocked') this.#approvals?.release(key, 'status left blocked')
+          this.#emitCard(key)
+          this.#relocateSoon(key)
+          break
+        }
+        case 'updated':
+          this.#emitCard(key)
+          this.#relocateSoon(key)
+          break
+        case 'finished':
+          this.#approvals?.forget(key)
+          break
+      }
+    }
+  }
+
+  // ---- binding -----------------------------------------------------------------------------------------------------
+
+  async #bindIfNeeded(entry: Entry): Promise<void> {
+    if (entry.binding || this.#closed) return
+    if (entry.file) {
+      const reader = entry.file.reader ?? this.#readerOf(entry.file.ref.harness)
+      if (reader) entry.binding = { reader, ref: entry.file.ref }
+      return
+    }
+    if (entry.locating) return entry.locating
+    const launched = this.#launched.get(entry.key)
+    const state = this.#model.find(entry.key)
+    if (launched && !entry.skipSessionLabel) {
+      const reader = this.#readerOf(launched.harness)
+      if (reader) {
+        this.#setBinding(entry, { reader, ref: launched, ...addressOf(state) })
+        return
+      }
+    }
+    if (!state) return
+    const probe = probeOf(entry.key, state, entry.skipSessionLabel === true)
+    const reader = this.#pickReader(state, probe)
+    if (!reader) return
+    entry.lastLocate = this.#now()
+    const located = reader.locate(probe)
+      .then((ref) => {
+        if (!ref || entry.binding || this.#closed) return
+        this.#setBinding(entry, { reader, ref, address: state.address })
+        if (entry.skipSessionLabel) {
+          entry.skipSessionLabel = false
+          this.#launched.delete(entry.key)
+          void this.#writeLabels(entry.key, ref).catch((error) => this.#log(`labels of ${entry.key}: ${String(error)}`))
+        }
+      })
+      .catch((error) => this.#log(`locate of ${entry.key} failed: ${error instanceof Error ? error.message : String(error)}`))
+      .finally(() => {
+        entry.locating = undefined
+        if (!entry.binding) this.#retryLater(entry)
+      })
+    entry.locating = located
+    return located
+  }
+
+  #setBinding(entry: Entry, binding: Binding): void {
+    const old = entry.follower
+    entry.binding = binding
+    entry.follower = undefined
+    if (old) void old.stop()
+    if (entry.retry !== undefined) {
+      clearTimeout(entry.retry)
+      entry.retry = undefined
+    }
+    this.#emitCard(entry.key)
+    if (entry.listeners.size > 0 || old) this.#followerFor(entry)
+  }
+
+  /** Drops the binding and finds the transcript again (without the session label when it is over). */
+  async #rebind(key: string, why: string): Promise<void> {
+    const entry = this.#entries.get(key)
+    if (!entry || entry.file || this.#closed) return
+    this.#log(`rebinding ${key}: ${why}`)
+    // the launch's own ref is over only when it is the binding being dropped (a newer launch keeps its own)
+    if (sameRef(entry.binding?.ref, this.#launched.get(key))) this.#launched.delete(key)
+    entry.skipSessionLabel = why === 'the agent cleared its context'
+    const old = entry.follower
+    entry.binding = undefined
+    entry.follower = undefined
+    if (old) {
+      await old.stop()
+      // the page's conversation is over: show an empty one until the new transcript is read
+      this.#conversation(entry, { verb: 'replace', turns: [] })
+    }
+    this.#emitCard(key)
+    await this.#bindIfNeeded(entry)
+    if (entry.binding && entry.listeners.size > 0) this.#followerFor(entry)
+  }
+
+  #relocateSoon(key: string): void {
+    const entry = this.#entries.get(key)
+    if (!entry || entry.binding || entry.listeners.size === 0) return
+    if (entry.lastLocate !== undefined && this.#now() - entry.lastLocate < LOCATE_GAP_MS) return
+    void this.#bindIfNeeded(entry).then(() => this.#followerFor(entry))
+  }
+
+  #retryLater(entry: Entry): void {
+    if (entry.retry !== undefined || entry.listeners.size === 0 || this.#closed) return
+    entry.retry = setTimeout(() => {
+      entry.retry = undefined
+      if (entry.binding || entry.listeners.size === 0) return
+      void this.#bindIfNeeded(entry).then(() => this.#followerFor(entry))
+    }, this.#follow.relocateMs)
+    entry.retry.unref?.()
+  }
+
+  async #writeLabels(worker: string, ref: TranscriptRef): Promise<void> {
+    if (!this.#hc) return
+    const labels: Record<string, string> = { [CHAT_LABELS.harness]: ref.harness, [CHAT_LABELS.session]: ref.sessionId }
+    if (ref.configDir) labels[CHAT_LABELS.config] = ref.configDir
+    await this.#hc.call('terminal.label', { terminal: this.#model.find(worker)?.address ?? worker, labels })
+  }
+
+  #pickReader(state: WorkerState, probe: WorkerProbe): HarnessReader | undefined {
+    const labelled = state.labels[CHAT_LABELS.harness]
+    if (labelled) return this.#readerOf(labelled)
+    return this.#readers.find((r) => r.detect(probe) || (state.argv.length > 0 && r.detect({ ...probe, argv: state.argv })))
+  }
+
+  #readerOf(harness: string): HarnessReader | undefined {
+    return this.#readers.find((r) => r.harness === harness)
+  }
+
+  // ---- following ---------------------------------------------------------------------------------------------------
+
+  #followerFor(entry: Entry): TranscriptFollower | undefined {
+    if (entry.follower) return entry.follower
+    const binding = entry.binding
+    if (!binding || this.#closed) return undefined
+    const follower: TranscriptFollower = new TranscriptFollower({
+      ref: binding.ref,
+      reader: binding.reader,
+      pollMs: this.#follow.pollMs,
+      watch: this.#follow.watch,
+      ...(this.#follow.windowBytes > 0 ? { windowBytes: this.#follow.windowBytes } : {}),
+      nonce: this.#nonce,
+      onChange: (reason, changes) => this.#onFollow(entry, follower, reason, changes),
+      onEvents: (events) => this.#evidence(entry, binding.reader, events),
+      log: (line) => this.#log(line),
+    })
+    entry.follower = follower
+    follower.start()
+    return follower
+  }
+
+  #onFollow(entry: Entry, follower: TranscriptFollower, reason: FollowReason, changes: readonly TurnChange[]): void {
+    if (entry.follower !== follower) return
+    if (reason === 'open' || reason === 'missing') {
+      this.#conversation(entry, { verb: 'replace', turns: follower.newest() })
+      return
+    }
+    for (const change of changes) {
+      // a replace carries the newest page only: the page shows a page, and the whole window can be megabytes
+      this.#conversation(entry, change.verb === 'replace' ? { verb: 'replace', turns: follower.newest() } : change)
+    }
+  }
+
+  #conversation(entry: Entry, change: TurnChange): void {
+    entry.rev += 1
+    this.#emit(entry.key, { type: 'conversation', rev: entry.rev, change })
+  }
+
+  #evidence(entry: Entry, reader: HarnessReader, events: readonly JournalEvent[]): void {
+    const sends = this.#sends
+    if (!sends) return
+    for (const event of events) {
+      if (event.type !== 'user/message' && event.type !== 'inbox/op') continue
+      // a follower that opens the file again (after its linger, a rotation) decodes the same events again
+      if (entry.evidenced.has(event.id)) continue
+      entry.evidenced.add(event.id)
+      if (entry.evidenced.size > EVIDENCED_KEPT) entry.evidenced.delete(entry.evidenced.values().next().value as string)
+      if (event.type === 'user/message') {
+        const c = event.data.correlation
+        if (!c.textKey) continue
+        if (event.data.placement === 'queued') {
+          const at = entry.enqueued.indexOf(c.textKey)
+          if (at >= 0) {
+            entry.enqueued.splice(at, 1)
+            continue
+          }
+        }
+        sends.observe(entry.key, {
+          kind: 'user-message',
+          textKey: c.textKey,
+          ts: event.time,
+          ...(reader.echoesClientId && c.rpcId ? { correlation: c.rpcId } : {}),
+        })
+      } else if (event.type === 'inbox/op' && event.data.op === 'enqueue' && event.data.textKey) {
+        entry.enqueued.push(event.data.textKey)
+        if (entry.enqueued.length > ENQUEUED_KEPT) entry.enqueued.shift()
+        sends.observe(entry.key, { kind: 'user-message', textKey: event.data.textKey, ts: event.time })
+      }
+    }
+  }
+
+  #linger(entry: Entry): void {
+    if (entry.linger !== undefined) clearTimeout(entry.linger)
+    entry.linger = setTimeout(() => {
+      entry.linger = undefined
+      if (entry.listeners.size > 0) return
+      const follower = entry.follower
+      entry.follower = undefined
+      void follower?.stop()
+    }, this.#follow.lingerMs)
+    entry.linger.unref?.()
+  }
+
+  #drop(key: string): void {
+    const entry = this.#entries.get(key)
+    if (!entry) return
+    this.#entries.delete(key)
+    if (entry.linger !== undefined) clearTimeout(entry.linger)
+    if (entry.retry !== undefined) clearTimeout(entry.retry)
+    void entry.follower?.stop()
+    if (sameRef(entry.binding?.ref, this.#launched.get(key))) this.#launched.delete(key)
+  }
+
+  // ---- cards -------------------------------------------------------------------------------------------------------
+
+  #key(worker: string): string | undefined {
+    if (this.#files.has(worker)) return worker
+    const state = this.#model.find(worker)
+    return state ? keyOf(state) : undefined
+  }
+
+  #keyOrThrow(worker: string): string {
+    if (this.#closed) throw new ChatError('unavailable', 'the chat service is closed')
+    const key = this.#key(worker)
+    if (key === undefined) throw new UnknownWorkerError(worker)
+    return key
+  }
+
+  #entry(key: string): Entry {
+    let entry = this.#entries.get(key)
+    if (!entry) {
+      const file = this.#files.get(key)
+      entry = { key, ...(file ? { file } : {}), listeners: new Set(), rev: 0, enqueued: [], evidenced: new Set() }
+      this.#entries.set(key, entry)
+    }
+    return entry
+  }
+
+  #card(worker: string): WorkerCard | undefined {
+    const file = this.#files.get(worker)
+    if (file) return this.#fileCard(file)
+    const state = this.#model.find(worker)
+    return state ? this.#cardOf(state) : undefined
+  }
+
+  #cardOf(state: WorkerState): WorkerCard {
+    const binding = this.#entries.get(keyOf(state))?.binding
+    const card = toWorkerCard(state, binding
+      ? { harness: binding.ref.harness, bound: true, source: binding.reader.source }
+      : { bound: false })
+    if (this.#connected) return card
+    // hc is unreachable: nothing it said can be trusted to still hold
+    const { blockedKind: _k, msg: _m, progress: _p, ...rest } = card
+    return { ...rest, status: 'unknown', unseen: false }
+  }
+
+  #fileCard(file: FileWorker): WorkerCard {
+    const reader = file.reader ?? this.#readerOf(file.ref.harness)
+    return {
+      worker: file.worker,
+      id: `file:${file.worker}`,
+      harness: file.ref.harness,
+      title: basename(file.ref.path),
+      ...(file.ref.cwd ? { cwd: file.ref.cwd } : {}),
+      status: 'unknown',
+      turn: 0,
+      seenTurn: null,
+      unseen: false,
+      bound: reader !== undefined,
+      ...(reader ? { source: reader.source } : {}),
+    }
+  }
+
+  #harnessOf(worker: string): HarnessId | undefined {
+    return this.#entries.get(worker)?.binding?.ref.harness ?? this.#launched.get(worker)?.harness ?? this.#card(worker)?.harness
+  }
+
+  #emitCard(key: string): void {
+    const entry = this.#entries.get(key)
+    if (!entry || entry.listeners.size === 0) return
+    const card = this.#card(key)
+    if (card) this.#emit(key, { type: 'worker', worker: card })
+  }
+
+  #emit(key: string, event: ChatEvent): void {
+    const entry = this.#entries.get(key)
+    if (!entry) return
+    for (const listener of [...entry.listeners]) {
+      try {
+        listener(event)
+      } catch (error) {
+        this.#log(`a listener of ${key} threw: ${String(error)}`)
+      }
+    }
+  }
+
+  #empty(opts: { before?: string }): ConversationResponse {
+    if (opts.before !== undefined) throw new HistoryChangedError()
+    return { source: 'none', turns: [], history_id: `${this.#nonce}-unbound`, cursor: null }
+  }
+}
+
+function keyOf(state: WorkerState): string {
+  return state.name ?? state.address
+}
+
+function addressOf(state: WorkerState | undefined): { address?: string } {
+  return state ? { address: state.address } : {}
+}
+
+function sameRef(a: TranscriptRef | undefined, b: TranscriptRef | undefined): boolean {
+  return a !== undefined && b !== undefined && a.path === b.path && a.sessionId === b.sessionId && a.harness === b.harness
+}
+
+/** A reader's view of a worker: what runs in front of its terminal (hc's foreground), else what it launched. */
+function probeOf(worker: string, state: WorkerState, skipSessionLabel: boolean): WorkerProbe {
+  const front = state.foreground
+  const pid = front?.pid ?? state.pid ?? undefined
+  const argv = front?.argv.length ? front.argv : state.argv
+  const cwd = front?.cwd || state.cwd
+  const labels = { ...state.labels }
+  if (skipSessionLabel) delete labels[CHAT_LABELS.session]
+  return {
+    worker,
+    id: state.address,
+    ...(pid !== undefined && pid !== null ? { pid } : {}),
+    ...(cwd ? { cwd } : {}),
+    ...(argv.length > 0 ? { argv } : {}),
+    ...(state.app ? { app: state.app } : {}),
+    labels,
+  }
+}
