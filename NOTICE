@@ -19,8 +19,10 @@ Apache License 2.0 (text in licenses/Apache-2.0.txt):
 
   herdr-core, github.com/herdrdev/herdr-core at v0.1.22: the hc OpenRPC schema and tests derived from it
   herdr-app, github.com/herdrdev/herdr-app at 3e6d564: the hc event reducer
+  Communications, github.com/agency-agency/communications at 6d6c0a9 (same owner): the shape of nix/package.nix
   OpenRig, github.com/mvschwarz/openrig at 0c9c28241, Copyright 2026 Mike Schwarz: concepts only, no code
 
 Same owner, no separate licence:
 
   Substrate, github.com/agency-agency/substrate at 6e6a722: the ultracode workflow interpreter and CONWIP
+  dotfiles, github.com/mecattaf/dotfiles at 15b1b4d6: factory-floor.service and its launcher (nix/module.nix)

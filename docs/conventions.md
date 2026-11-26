@@ -176,6 +176,7 @@ Restated from deepseek-ai/deepseek-harness@4b399c3 `AGENTS.md` (section Conventi
 | Worker env | `AGENCY_FLOOR_SOCKET`, `AGENCY_FLOOR_TOKEN_FILE`, `AGENCY_TICKET`, `AGENCY_ASSIGNMENT`, `AGENCY_WORKER`, `AGENCY_RECIPE` |
 | kv families | `hc-binding:<assignment>`, `worker-binding:<name>` (standing workers, the brain) |
 | Unit | `factory-floor.service` (dotfiles `home/factory-floor.nix`, `After=`/`Wants=hc-core.service`): runs `bin/agency-service`, which maps `FACTORY_FLOOR_{STATE_DIR,CONFIG_DIR,HOST,PORT,WORK_DIR}` onto the names below and execs `agency serve --profile floor`; exit 78 is a host config error, not restarted |
+| Nix | `flake.nix`: `packages.default` (`agency`, `agency-service`, run from a workspace tree in the store with the run-mode flags) and `homeManagerModules.default` (`services.factory-floor`, the unit above); `nix/README.md`. Builds go to strix only |
 | Service env | `AGENCY_FLOOR_STATE_DIR` (store `stateDir`), `AGENCY_FLOOR_CONFIG` (orchestrator `configPath`), `AGENCY_FLOOR_WEB_HOST`, `AGENCY_FLOOR_WEB_PORT` (webserver), `AGENCY_NODE`, `AGENCY_BIN`; read by the bundle rows (`!!js`), each falling back to the plugin's default |
 | Default profile | `@factory-floor/bundle-base` (`logger timer store hc orchestrator control brain source-direct workflow-engine source-workflow`, `source-scheduled` and `source-intent` disabled; required `store hc orchestrator control`), then `@factory-floor/bundle-web` (`webserver web`; required `webserver`) |
 

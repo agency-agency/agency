@@ -40,6 +40,7 @@ quick_targets() {
       scripts/*) others+=(scripts) ;;
       tests/*) others+=(tests) ;;
       docs/*|*.md|LICENSE|NOTICE|licenses/*|.gitignore) ;;
+      nix/*|flake.nix|flake.lock) ;;
       *) echo all; return ;;
     esac
   done < <({ git diff --name-only "$base" --; git ls-files --others --exclude-standard; } | sort -u)

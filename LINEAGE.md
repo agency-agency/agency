@@ -11,6 +11,8 @@ a header without a row fails, a file row without its file or header fails, and e
 |---|---|---|---|---|
 | `mecattaf/dsh-superagent-prototype` | `27e244b` | MIT | 2026 DeepSeek Harness Team | domain: core, store, floor, workflow (tag `floor-v2.7`) |
 | `agency-agency/substrate` | `6e6a722` | own | same owner as this repository | the ultracode interpreter, CONWIP |
+| `agency-agency/communications` | `6d6c0a9` | Apache-2.0 | same owner as this repository | the Nix package shape (F30) |
+| `mecattaf/dotfiles` | `15b1b4d6` | own | same owner as this repository | factory-floor.service and its launcher (D13), as the Home Manager module (F30) |
 | `devswha/ovis` | `741a7f1d` | MIT | 2026 devswha | hc client, core model, approvals, alert policy, cards |
 | `deepseek-ai/deepseek-harness` | `4b399c3` | MIT | 2026 DeepSeek | boot, webserver, frontend-static |
 | `Norman-else/dsh-claude` | `e78e581` | MIT | 2026 dsh-claude contributors | route discipline (`src/http.ts`) |
@@ -33,6 +35,8 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/boot/src/shutdown.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `apps/cli/src/process-shutdown.ts` | near-verbatim | createProcessShutdown (F4) |
 | `packages/boot/src/serve.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `apps/cli/src/profile-boot.ts` | port | runProfile with boot() and mountRootInclude() inlined; SIGHUP recompose and hmr heal from the cordis-node24 spike (F4) |
 | `packages/boot/README.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/boot/app-boot/README.md` | port | profile layout and the startup failure matrix, restated (F4) |
+| `nix/package.nix` | `agency-agency/communications` | `6d6c0a9` | `nix/package.nix` | port | fetchPnpmDeps (fetcherVersion 4) and the pnpm 11 env; a workspace tree run from source instead of `pnpm deploy` and bundles (F30) |
+| `nix/module.nix` | `mecattaf/dotfiles` | `15b1b4d6` | `home/factory-floor.nix` | port | the same unit and launcher text (same store path in checkout mode); store mode by default, overlay, require, bundles (F30) |
 | `packages/boot/src/watch-config.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/boot/hmr/src/watch-config.ts` | port | exact-path chokidar watch with serial refresh, no Context or logger; the profile-inputs fingerprint from hmr `index.ts` lastInputs (F32) |
 | `packages/boot/src/plugin.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `apps/cli/src/plugin.ts` | port | `agency plugin`: the bundle-list edit of plugin-manager `operations.ts` reconcile() and anchorPathSpec(); no exemptions, run records or rollback; pnpm only in a profile that owns its node_modules (F32) |
 | `packages/chat/model/src/protocol.ts` | `devswha/ovis` | `741a7f1d` | `shared/protocol.ts` | near-verbatim | C0: the conversation card types only; task_result and goal_wait dropped, `source` widened |
