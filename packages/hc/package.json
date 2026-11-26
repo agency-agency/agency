@@ -2,13 +2,14 @@
   "name": "@factory-floor/hc",
   "version": "0.1.0",
   "private": true,
-  "description": "HcPort, FakeHc, the floor labels and the hc Cordis service (adapter over @factory-floor/hc-client).",
+  "description": "HcPort, FakeHc, the floor labels, the facets (named typed methods for the rest of hc's schema) and the hc Cordis service that composes them (adapter over @factory-floor/hc-client).",
   "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./service": "./src/service.ts",
-    "./fake": "./src/fake.ts"
+    "./fake": "./src/fake.ts",
+    "./fake-caller": "./src/fake-caller.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

@@ -4,7 +4,15 @@
 // - `subscribe(handlers)`, a consumer of the one shared event stream (shaped as the chat track's HcLike.subscribe);
 // - `state`, `terminals()` and `terminal(address)`: what the stream says now;
 // - the Cordis events `hc/event`, `hc/created`, `hc/status`, `hc/turn`, `hc/finished`, `hc/removed`, `hc/missed` and
-//   `hc/connection` (feed.ts says when each is told).
+//   `hc/connection` (feed.ts says when each is told), and the eight named after the rest of hc's event types
+//   (`hc/lost`, `hc/restarted`, `hc/keep`, `hc/title`, `hc/labels`, `hc/size`, `hc/foreground`, `hc/doc`;
+//   facets/stream.ts HC_NAMED_EVENTS), each told right after the `hc/event` that carries it. The shared stream names
+//   no documents, and hc's schema says documents are heard only when named: follow a document with `docs.watch`;
+//   `hc/doc` is told only for a doc event the shared stream does carry;
+// - the facets (facets/*.ts), named typed methods for the rest of hc's schema, each over the same connection, gate
+//   and caller as `port`: `launch`, `input`, `keep`, `put`, `waits`, `exec`, `files`, `docs`, `machines`, `server`,
+//   `attach`, `stream`, and `program` (program.ts, over `port`). A stream, a doc watch and an attachment end with the
+//   plugin that opened them, as a `subscribe` does.
 // It never starts a core. With none, it stays active with `state.connected` false and follows the core once one is
 // up (the declared hc-core.service): a holder the floor cannot reach is not a failure of the floor.
 // A row names it `@factory-floor/hc/service` (this module default-exports the Service class and nothing else).
@@ -24,13 +32,26 @@ import {
 import Schema from '@deepseek-ai/schemastery'
 import { createHcPort } from './adapter.ts'
 import { type HcConnectionState, HcFeed, type HcFeedHandlers, type HcSnapshot } from './feed.ts'
-import type { HcEvent, HcEventData, HcPort, HcTerminal } from './port.ts'
+import type { HcEvent, HcEventData, HcPort, HcStreamItem, HcSubscription, HcTerminal } from './port.ts'
+import { createHcAttach, type HcAttach, type HcAttachHandlers, type HcAttachment, type HcAttachOptions } from './facets/attach.ts'
+import type { FacetOptions } from './facets/call.ts'
+import { createHcDocs, type HcDocs } from './facets/docs.ts'
+import { createHcExec, type HcExec, type HcExecRequest, type HcExecResult } from './facets/exec.ts'
+import { createHcFiles, type HcFiles } from './facets/files.ts'
+import { createHcMachines, createHcServer, type HcMachines, type HcServer } from './facets/fleet.ts'
+import { createHcInput, type HcInput } from './facets/input.ts'
+import { createHcLaunch, type HcLaunch, type HcLaunchRequest, type HcLaunchResult } from './facets/launch.ts'
+import { createHcLifecycle, type HcLifecycle, type HcPutResult } from './facets/lifecycle.ts'
+import { createHcStream, HC_NAMED_EVENTS, type HcExtraEvents, type HcFullSubscribeFilter, type HcStream } from './facets/stream.ts'
+import { createHcWaits, type HcWaits } from './facets/wait.ts'
+import { type ProgramOutcome, type ProgramSpec, runProgram } from './program.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
     hc: HcService
   }
-  interface Events {
+  // `hc/lost`, `hc/restarted`, `hc/keep`, `hc/title`, `hc/labels`, `hc/size`, `hc/foreground`, `hc/doc`
+  interface Events extends HcExtraEvents {
     /**
      * Every event of the shared stream after a snapshot, in order, with the terminal as it is after it (as it was, for
      * `removed`).
@@ -116,6 +137,42 @@ function failStart(ctx: Context, why: string): never {
   throw new Error(why)
 }
 
+/**
+ * The named Cordis event an `hc/event` also tells, with its arguments (HcExtraEvents), or null: for the five types
+ * feed.ts names itself, and for a terminal event about a terminal the stream never had.
+ */
+function namedEvent(event: HcEvent, terminal: HcTerminal | undefined): [name: string, ...args: unknown[]] | null {
+  switch (event.type) {
+    case 'doc':
+      return [HC_NAMED_EVENTS.doc, event.data, ...(event.machine !== undefined ? [event.machine] : [])]
+    case 'restarted':
+      return terminal ? [HC_NAMED_EVENTS.restarted, terminal] : null
+    case 'lost':
+    case 'keep':
+    case 'title':
+    case 'labels':
+    case 'size':
+    case 'foreground':
+      return terminal ? [HC_NAMED_EVENTS[event.type], terminal, event.data] : null
+    default:
+      return null
+  }
+}
+
+/**
+ * Ties a channel the caller opened to the caller's fiber: `close` runs once, when the returned disposer is called or
+ * when that plugin unloads, whichever comes first. A fiber already gone closes it at once and throws (Cordis
+ * INACTIVE_EFFECT).
+ */
+function tie(ctx: Context, close: () => unknown, label: string): () => Promise<void> {
+  try {
+    return ctx.effect(() => () => close(), label)
+  } catch (error) {
+    void Promise.resolve().then(close).catch(() => {})
+    throw error
+  }
+}
+
 class HcService extends Service {
   static Config = config
 
@@ -125,9 +182,27 @@ class HcService extends Service {
   readonly connection: HcConnection
   /** The socket (or, for spawn, the command) the floor reaches hc at. */
   readonly endpoint: string
+  /** `terminal.keys` and `terminal.interrupt` (facets/input.ts). */
+  readonly input: HcInput
+  /** `terminal.wait` in full (`wait`, `children`) and `terminal.read` in full (`screen`) (facets/wait.ts). */
+  readonly waits: HcWaits
+  /** `file.read`, `file.write`, `file.edit` (facets/files.ts). */
+  readonly files: HcFiles
+  /** `machine.list`, `machine.connect`; read-only, no add, rename or rm (facets/fleet.ts). */
+  readonly machines: HcMachines
+  /** `server.status`, `rpc.discover`; read-only, no stop or restart (facets/fleet.ts). */
+  readonly server: HcServer
   private readonly feed: HcFeed
   private readonly ports: Map<string, HcPort>
   private readonly listenerError: (error: unknown) => void
+  private readonly facets: {
+    launch: HcLaunch
+    lifecycle: HcLifecycle
+    exec: HcExec
+    docs: HcDocs
+    attach: HcAttach
+    stream: HcStream
+  }
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'hc')
@@ -147,10 +222,33 @@ class HcService extends Service {
       recheckMs: config.recheckMs,
       log: ctx.logger,
       onListenerError: this.listenerError,
-      emit: (name, ...args) => (ctx.emit as (name: string, ...args: unknown[]) => void)(`hc/${name}`, ...args),
+      emit: (name, ...args) => {
+        (ctx.emit as (name: string, ...args: unknown[]) => void)(`hc/${name}`, ...args)
+        if (name !== 'event') return
+        const named = namedEvent(...(args as [HcEvent, HcTerminal | undefined]))
+        if (named) (ctx.emit as (name: string, ...args: unknown[]) => void)(...named)
+      },
     })
     this.ports = new Map()
     this.port = this.portAs(config.callerName)
+    // the facets: the same connection, gate and caller as `port`
+    const facet: FacetOptions = {
+      ...(config.callerName !== undefined ? { caller: config.callerName } : {}),
+      gate: () => this.feed.gate(),
+    }
+    this.input = createHcInput(this.connection, facet)
+    this.waits = createHcWaits(this.connection, facet)
+    this.files = createHcFiles(this.connection, facet)
+    this.machines = createHcMachines(this.connection, facet)
+    this.server = createHcServer(this.connection, facet)
+    this.facets = {
+      launch: createHcLaunch(this.connection, facet),
+      lifecycle: createHcLifecycle(this.connection, facet),
+      exec: createHcExec(this.connection, facet),
+      docs: createHcDocs(this.connection, facet),
+      attach: createHcAttach(this.connection, facet),
+      stream: createHcStream(this.connection, facet),
+    }
     const { feed, connection } = this
     ctx.effect(() => {
       feed.start()
@@ -208,6 +306,76 @@ class HcService extends Service {
     const feed = this.feed
     const dispose = this.ctx.effect(() => feed.subscribe(on), 'hc.subscribe()')
     return () => void dispose()
+  }
+
+  /** `terminal.run` with its whole surface, beside `port.run` and its floor policy (facets/launch.ts). */
+  launch(req: HcLaunchRequest): Promise<HcLaunchResult> {
+    return this.facets.launch(req)
+  }
+
+  /** `terminal.keep`: keep a finished terminal (or stop keeping it); the record after (facets/lifecycle.ts). */
+  keep(terminal: string, keep: boolean): Promise<HcTerminal> {
+    return this.facets.lifecycle.keep(terminal, keep)
+  }
+
+  /** `terminal.put`: one file of at most 8 MiB into the terminal's directory (facets/lifecycle.ts). */
+  put(terminal: string, name: string, data: Uint8Array): Promise<HcPutResult> {
+    return this.facets.lifecycle.put(terminal, name, data)
+  }
+
+  /** `machine.exec`: one command to its end, bytes in and out (facets/exec.ts). */
+  exec(req: HcExecRequest): Promise<HcExecResult> {
+    return this.facets.exec(req)
+  }
+
+  /**
+   * `doc.get`, `doc.set`, the compare-and-set `update`, and `watch`, which ends with the plugin that opened it
+   * (facets/docs.ts). A getter, so `watch` knows the caller's fiber: each read is a fresh object over the same facet.
+   */
+  get docs(): HcDocs {
+    const ctx = this.ctx
+    const docs = this.facets.docs
+    return {
+      ...docs,
+      watch: async (names, on) => {
+        const watch = await docs.watch(names, on)
+        const dispose = tie(ctx, () => watch.close(), 'hc.docs.watch()')
+        return { close: () => dispose() }
+      },
+    }
+  }
+
+  /** `terminal.attach` as a typed channel (facets/attach.ts); it detaches when the plugin that opened it unloads. */
+  async attach(terminal: string, options: HcAttachOptions, handlers: HcAttachHandlers): Promise<HcAttachment> {
+    const ctx = this.ctx
+    const attachment = await this.facets.attach(terminal, options, handlers)
+    const dispose = tie(ctx, () => attachment.close(), 'hc.attach()')
+    // the attachment's own members (its `automaticInput` getter among them) through the prototype; `close` releases the tie
+    return Object.create(attachment, { close: { value: () => dispose(), enumerable: true } }) as HcAttachment
+  }
+
+  /**
+   * `events.subscribe` with all four filters (`labels`, `terminal`, `children_of`, `docs`), on a channel of its own
+   * (facets/stream.ts); the shared feed is `subscribe`. A handler that throws is logged; the stream ends with the
+   * plugin that opened it.
+   */
+  async stream(filter: HcFullSubscribeFilter, on: (item: HcStreamItem) => void): Promise<HcSubscription> {
+    const ctx = this.ctx
+    const listenerError = this.listenerError
+    const subscription = await this.facets.stream(filter, (item) => {
+      try {
+        on(item)
+      } catch (error) {
+        listenerError(error)
+      }
+    })
+    const dispose = tie(ctx, () => subscription.close(), 'hc.stream()')
+    return { seq: subscription.seq, terminals: subscription.terminals, close: () => void dispose() }
+  }
+
+  /** One program as a labelled terminal, to its end, in DSH's job words (program.ts, over `port`). */
+  program(spec: ProgramSpec): Promise<ProgramOutcome> {
+    return runProgram(this.port, spec)
   }
 }
 
