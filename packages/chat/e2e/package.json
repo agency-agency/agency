@@ -15,7 +15,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "e2e": "node run-packages.mjs",
-    "e2e:page": "node page/run-page.mjs"
+    "e2e:page": "node page/run-page.mjs",
+    "e2e:real": "node real/run-real.mjs"
   },
   "dependencies": {
     "@factory-floor/chat": "workspace:*",
