@@ -765,6 +765,7 @@ export class HcExecutor implements ExecutorPort {
   private settle(ticketId: string, assignmentId: string, verdict: HcVerdict, end: EndFacts = {}): void {
     const { store } = this.host
     let ended: HcBinding | undefined
+    let interrupted: string | undefined
     store.atomic(() => {
       const binding = store.get(BINDING(assignmentId))
       if (!binding || binding.state === 'ended') return
@@ -774,13 +775,15 @@ export class HcExecutor implements ExecutorPort {
       if (!ticket || !current(ticket, assignmentId)) { if (ticket && !liveTicket(ticket)) this.removeLater(ticketId); return }
       const settlement = settlementOf(verdict, binding.name, end)
       if (settlement.kind === 'interrupt') {
-        if (!this.spendInfra(ticketId, settlement.why)) this.host.engine.assignmentInterrupted(ticketId, assignmentId)
+        if (!this.spendInfra(ticketId, settlement.why)) { this.host.engine.assignmentInterrupted(ticketId, assignmentId); interrupted = settlement.why }
         return
       }
       // A worker that ran to a verdict of its own resets the infrastructure budget.
       store.delete(INFRA(ticketId))
       if (settlement.kind === 'report') this.report(ticketId, { state: 'failed', summary: settlement.summary }, binding.name)
     })
+    // The boot line counts a bound worker as adopted before anyone looked at it; this says when it turned out gone.
+    if (interrupted) this.host.log.info('ticket %s: %s; its Assignment runs again on the infrastructure budget', ticketId, interrupted)
     if (ended) this.ended(assignmentId, ended)
   }
   /** What follows a worker's recorded end, once committed: it holds no slot or address, its token goes, listeners hear of it. */

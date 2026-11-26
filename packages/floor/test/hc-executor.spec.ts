@@ -182,6 +182,8 @@ describe('hc executor: verdicts on the running Assignment', () => {
     f.hc.terminal(first.address!).end('holder_lost')
     await f.settle()
     expect(f.binding(t.id, 1)!.ended?.verdict).toBe('cut')
+    // The operator sees it in the log (the boot line counts such a worker as adopted before anyone looked).
+    expect(f.infos.some(line => line.includes(t.id) && line.includes('was cut (holder_lost)') && line.includes('infrastructure budget'))).toBe(true)
     const ticket = f.get(t.id)
     expect(ticket.assignments[0]!.endedReason).toBe('hostRestarted')
     expect(ticket.assignments[1]!.state).toBe('pending')

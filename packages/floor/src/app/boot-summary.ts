@@ -8,7 +8,10 @@ import { KV, type Store } from '@factory-floor/store'
 
 /** What the executor's `resume` did with the workers an earlier floor left. */
 export interface ResumeCounts {
-  /** Running workers taken over as they are. */
+  /**
+   * Running workers whose bindings were taken over and watched again. The count is made before hc is asked: one that went
+   * away while the floor was down is cut by its first look afterwards, which the executor logs (`… was cut …`).
+   */
   adopted: number
   /** Assignments launched again: never started, or interrupted and due again. */
   relaunched: number

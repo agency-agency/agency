@@ -65,7 +65,7 @@ export function hcFloor(options: HcFloorOptions = {}) {
   const machine = testMachine(directory, { recipes, defaultRecipe: options.defaultRecipe ?? Object.keys(recipes)[0]! })
   const hc = options.hc ?? new FakeHc({ now })
   const candidates: Candidate[] = []
-  const relays: string[] = [], warnings: string[] = [], launches: WorkerLaunch[] = []
+  const relays: string[] = [], warnings: string[] = [], infos: string[] = [], launches: WorkerLaunch[] = []
   const started: WorkerView[] = [], ended: WorkerView[] = []
   const boot: Partial<ResumeCounts>[] = []
   const lifetime = new AbortController()
@@ -75,7 +75,7 @@ export function hcFloor(options: HcFloorOptions = {}) {
   const executor = new HcExecutor({
     get engine() { return late.engine! }, store, effects, health: board.claim('worker'), machine, masterId: MASTER, lifetime: lifetime.signal,
     brain: { relay: (_id, text) => { relays.push(text) } }, boot: { note: counts => { boot.push(counts) } },
-    log: { info: () => {}, warn: (format, ...args) => { warnings.push([format, ...args].join(' ')) }, error: (format, ...args) => { warnings.push([format, ...args].join(' ')) } },
+    log: { info: (format, ...args) => { infos.push([format, ...args].join(' ')) }, warn: (format, ...args) => { warnings.push([format, ...args].join(' ')) }, error: (format, ...args) => { warnings.push([format, ...args].join(' ')) } },
     settings: () => store.settings(), closing: () => false, paused: () => store.settings().paused,
     ticketEnvironment: ticket => [{ key: 'AGENCY_TICKET_DIR', value: ticket.execution?.directory ?? '' }],
     launch: async (launch, run) => { options.onLaunch?.(launch); launches.push(structuredClone(launch)); return run(launch) },
@@ -136,7 +136,7 @@ export function hcFloor(options: HcFloorOptions = {}) {
     lifetime.abort(); executor.dispose(); await effects.drain(); store.close()
   }
   function remove(): void { rmSync(directory, { recursive: true, force: true }) }
-  return { store, engine, effects, executor, hc, board, machine, directory, clock, candidates, relays, warnings, launches, started, ended, boot,
+  return { store, engine, effects, executor, hc, board, machine, directory, clock, candidates, relays, warnings, infos, launches, started, ended, boot,
     tunables, settle, advance, ticket, get, binding, report, stop, remove }
 }
 export type HcFloor = ReturnType<typeof hcFloor>
