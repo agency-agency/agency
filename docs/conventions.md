@@ -113,7 +113,8 @@ How the F0 pins were reconciled (plan P2 F0 against the cordis-node24 spike, che
   resume identity stay its own.
 - A worker whose own report (`ready`, `dropped`) ended its Ticket is stopped once that turn ends (its 7501 status leaves
   `working`), at the latest after `executor.stopGraceSeconds` (default 5; 0 stops at once); its slot stays held. A
-  person's closure, a retry, a cut and a superseded worker stop at once (F25, G1).
+  program that never reported a 7501 status is not killed if it exits inside that time (I1). A person's closure, a
+  retry, a cut and a superseded worker stop at once (F25, G1).
 
 ## Vocabulary
 

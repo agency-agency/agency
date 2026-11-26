@@ -919,17 +919,20 @@ export class HcExecutor implements ExecutorPort {
   /**
    * Holds a graced stop (`graceOf`) while the worker's turn goes on: hc's status says `working`, or says nothing and the
    * turn count has not passed the one at the report. `idle`, `done`, any other word (a dialog included), a cleared status
-   * on a later turn, or the grace's end lets the stop go on; so does a program that never reported a status, which has no
-   * turn to wait for. The slot stays held meanwhile, and the worker's next hc event looks again at once.
+   * on a later turn, or the grace's end lets the stop go on. A program that never reported a status (no OSC 7501: `dsh
+   * headless`, a script) has no turn to watch, so its stop waits for hc's `finished` instead: one that exits inside the
+   * grace is never killed, and its harness writes the report's result and its own end first (H1, defect A). The slot stays
+   * held meanwhile, and the worker's next hc event looks again at once.
    * @throws Later while the stop waits.
    */
   private holdForTurn(name: string, terminal: HcTerminal, payload: EffectPayloads['hc-stop']): void {
     const { grace, assignmentId } = payload
     const word = terminal.status?.state
-    const inTurn = word === 'working' || (word === undefined && terminal.turn <= (grace?.turn ?? 0))
-    if (!grace || !terminal.reported || !inTurn || this.now() >= Date.parse(grace.until)) { this.graceful.delete(assignmentId); return }
+    const inTurn = !terminal.reported || word === 'working' || (word === undefined && terminal.turn <= (grace?.turn ?? 0))
+    if (!grace || !inTurn || this.now() >= Date.parse(grace.until)) { this.graceful.delete(assignmentId); return }
     this.graceful.set(assignmentId, payload)
-    throw new Later(`worker ${name} reported; it is stopped once its turn ends, at the latest at ${grace.until}`)
+    const waits = terminal.reported ? 'once its turn ends' : 'unless it exits first'
+    throw new Later(`worker ${name} reported; it is stopped ${waits}, at the latest at ${grace.until}`)
   }
   /** Whether an ended worker's terminal stays in hc: its recipe keeps it, or `removeEnded` is off. */
   private keeps(binding: HcBinding): boolean {

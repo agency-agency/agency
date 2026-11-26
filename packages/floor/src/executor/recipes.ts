@@ -39,7 +39,8 @@ export interface ExecutorTunables {
   /**
    * How long, at most, the stop of a worker whose own report ended its Ticket waits for that turn to end (its 7501 status
    * leaves `working`), in seconds, so its harness finishes writing the turn (Claude's transcript otherwise ends before the
-   * report's own tool call); 0 stops it at once, and a person's closure always does.
+   * report's own tool call); a program that never reported a 7501 status gets as long to exit by itself; 0 stops it at
+   * once, and a person's closure always does.
    */
   stopGraceSeconds: number
 }

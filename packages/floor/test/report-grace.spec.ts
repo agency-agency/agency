@@ -2,7 +2,8 @@
  * The report grace of the hc executor (CHECKIN-2 G1, on F25's `executor.stopGraceSeconds`): the stop that follows a
  * worker's own report waits, at most `stopGraceSeconds`, for the turn that made the report to end, so the harness finishes
  * it (Claude writes the report's result and its last line) before the floor kills the terminal; a worker between turns is
- * stopped at once. Every other stop is at once, as before.
+ * stopped at once. A program that never reported a 7501 status (`dsh headless`) is not killed when it exits inside the
+ * grace (I1). Every other stop is at once, as before.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { latestAssignment } from '@factory-floor/core'
@@ -106,11 +107,59 @@ describe('hc executor: report grace', () => {
     expect(f.binding(ticketId)!.ended?.verdict).toBe('stopped')
   })
 
-  it('stops at once a worker whose program never reported a status', async () => {
+  // A program with no OSC 7501 (I1: `dsh headless` writes its report's result and its turn's end after the report, then
+  // exits by itself; H1 defect A measured the kill before that).
+  it('never kills a worker with no 7501 status that exits inside the grace', async () => {
     const f = floor()
-    const ticket = await f.ticket('g-silent')
-    expect(f.hc.peek(f.binding(ticket.id)!.address!).reported).toBe(false)
+    const ticket = await f.ticket('g-silent-exit')
+    const address = f.binding(ticket.id)!.address!
+    expect(f.hc.peek(address).reported).toBe(false)
+    const ended = await f.report(ticket.id, 'ready', 'Done.')
+    expect(ended.ended?.outcome).toBe('completed')
+    await f.advance(3_000, 1_000)
+    expect(kills(f)).toHaveLength(0)
+    expect(f.hc.peek(address).state).toBe('live')
+    expect(f.executor.conwip().used).toBe(1)
+    expect(f.binding(ticket.id)!.state).toBe('running')
+
+    // hc's finished event looks again at once: no clock moves, and the worker's own exit is what the binding records.
+    f.hc.terminal(address).exit(0)
+    await f.settle()
+    expect(kills(f)).toHaveLength(0)
+    expect(f.binding(ticket.id)!.state).toBe('ended')
+    expect(f.binding(ticket.id)!.ended).toMatchObject({ exitCode: 0 })
+    expect(f.binding(ticket.id)!.ended?.verdict).not.toBe('stopped')
+    expect(f.executor.conwip().used).toBe(0)
+    expect(f.effects.pending('hc-stop')).toBe(false)
+    expect(f.get(ticket.id).ended?.outcome).toBe('completed')
+  })
+
+  it('kills a worker with no 7501 status that is still running when the grace ends', async () => {
+    const f = floor()
+    const ticket = await f.ticket('g-silent-stays')
+    const address = f.binding(ticket.id)!.address!
     await f.report(ticket.id, 'ready', 'Done.')
+    await f.advance(4_000, 1_000)
+    expect(kills(f)).toHaveLength(0)
+    // Within one retry of the stop (2 s) after the grace's end.
+    await f.advance(3_000, 1_000)
+    expect(kills(f)).toHaveLength(1)
+    expect(kills(f)[0]!.args[0]).toBe(address)
+    expect(f.binding(ticket.id)!.ended?.verdict).toBe('stopped')
+  })
+
+  it('kills a worker with no 7501 status at once with stopGraceSeconds 0', async () => {
+    const f = floor({ tunables: { stopGraceSeconds: 0 } })
+    const ticket = await f.ticket('g-silent-zero')
+    await f.report(ticket.id, 'ready', 'Done.')
+    expect(kills(f)).toHaveLength(1)
+  })
+
+  it("stops at once on a person's closure of a worker with no 7501 status", async () => {
+    const f = floor()
+    const ticket = await f.ticket('g-silent-person')
+    f.engine.stopTicket(ticket.id, 'not needed')
+    await f.settle()
     expect(kills(f)).toHaveLength(1)
   })
 

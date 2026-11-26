@@ -171,8 +171,8 @@ seq  at                        type                ticket       thread          
   worker running.
 - `send` types one line. With `--if working`, the floor types it only while hc shows the worker working. A worker
   blocked on a question refuses a send (exit 9) unless you add `--force`.
-- After the worker's `agency report ready`, the Ticket is `ended` with report `ready`. The worker keeps its terminal for
-  `executor.stopGraceSeconds` (5 s), then the floor stops it and removes the terminal. `agency ps --all` still lists it,
+- After the worker's `agency report ready`, the Ticket is `ended` with report `ready`. The worker keeps its terminal
+  until its turn ends, at most `executor.stopGraceSeconds` (5 s), then the floor stops it and removes the terminal. `agency ps --all` still lists it,
   with no hc terminal.
 - Other views: `agency view needs-me`, `agency view running`, `agency view held` and `agency view parked`.
 - To end a Ticket yourself: `agency ticket close <id> --reason canceled`. The reasons are `no-follow-on`,
@@ -217,8 +217,9 @@ Once the terminals are gone, it prints `[]`.
   core only (C13).
 - **A worker that reports drops off the page.** The floor stops it after its own `ready` report, and with `removeEnded`
   (the default) its card goes `closed`, then `gone`.
-  - From F25 (`8c48f2f`) on, the worker first keeps running for `executor.stopGraceSeconds` (default 5), so Claude
-    finishes writing that turn.
+  - From F25 (`8c48f2f`) and G1 (`47db498`) on, the worker first keeps running until its turn ends, at most
+    `executor.stopGraceSeconds` (default 5), so Claude finishes writing that turn. A program with no OSC 7501 status
+    (`dsh headless`) is not killed if it exits inside that time (I1).
   - A floor booted before that commit kills it about 0.6 s after the report, mid-turn, and the page never shows `done`.
     The live floor booted at `d4fa55c` does this until it is restarted.
 

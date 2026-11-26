@@ -84,8 +84,9 @@ remembers the move for that Ticket.
   `keep: true` on a recipe to leave its terminals in hc, so a person can still `agency attach` to them, or read them.
 - **Stopping.** A worker whose own report (`ready`, `dropped`) ended its Ticket keeps running until that turn ends
   (its 7501 status leaves `working`), so the harness can finish writing the turn. It waits at most
-  `executor.stopGraceSeconds` (default 5), then the floor stops it. A person's closure, a retry, a cut and a
-  superseded worker stop at once.
+  `executor.stopGraceSeconds` (default 5), then the floor stops it. A program that never sends an OSC 7501 status
+  (`dsh headless`, a script) has no turn to watch: the floor waits as long for it to exit, and one that exits in time is
+  never killed. A person's closure, a retry, a cut and a superseded worker stop at once.
 
 The `executor` block holds the rest of the tunables. Every key is optional:
 
