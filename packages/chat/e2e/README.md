@@ -1,0 +1,150 @@
+# @factory-floor/chat-e2e
+
+End-to-end runs of the chat packages (plan P3 C10; the page-level run C11 adds `page/`). The package is private and
+nothing in the floor imports it.
+
+- `fake-claude.mjs` is a deterministic stand-in for Claude Code. It has no dependencies, uses no model and never
+  executes a command.
+- `run-packages.mjs` joins the chat packages against a real, private hc core with fake-claude as the worker.
+
+## Run it
+
+```
+cd ~/mecattaf/factory-floor        # or a worktree
+NODE=$(nix shell nixpkgs#nodejs_24 nixpkgs#pnpm -c which node)
+/home/tom/notes/journal/2026/11/25/factory-floor-overnight/tools/hc-sandbox.sh -- $NODE packages/chat/e2e/run-packages.mjs
+#   optional: --report <path>   writes a copy of report.json outside the sandbox root (the root is removed unless --keep)
+```
+
+The run lasts about 12 s and ends with `run-packages: all passed: 13/13 steps` and `hc-sandbox: exit=0 leaks=0`.
+
+Exit codes:
+- 0: every step passed.
+- 1: a step failed. The steps after it are skipped, so one cause shows once.
+- 2: it refused to run.
+
+It refuses before it opens any socket when any of these holds:
+- `HC_SANDBOX_ROOT` or `HC_SOCKET` is unset;
+- the socket is `default.sock` or `kitty-hc.sock`;
+- pid 1 is not bwrap;
+- `XDG_RUNTIME_DIR` has a systemd user manager or a D-Bus socket;
+- the socket is outside the private runtime dir.
+
+`LineHc` adds its own guard on top.
+
+The report goes to `$HC_SANDBOX_ROOT/logs/report.json`. It holds:
+- every step and check;
+- the timings;
+- each `terminal.send` (text, `if`, outcome);
+- the pending-state path of each prompt;
+- the hc status timeline;
+- what the hub was told;
+- the decoded journal's event counts.
+
+fake-claude logs what it did to `logs/fake-claude.log`. Everything in both files is fake content.
+
+The run uses `node --experimental-transform-types`: chat-approvals has constructor parameter properties, and Node's
+default type stripping refuses them. The launcher re-runs itself with that flag when the node it was given only
+strips types.
+
+Package specs (no hc core), which `./check` runs too:
+
+```
+scripts/with-node pnpm --filter @factory-floor/chat-e2e run test        # fake-claude over pipes, the sandbox gate
+scripts/with-node pnpm --filter @factory-floor/chat-e2e run typecheck
+```
+
+## What each step proves
+
+The run wires the packages the way ChatService (C7) will:
+- `LineHc` (C4) on `$HC_SOCKET`;
+- a `StatusModel` (C4) fed from `events.subscribe`;
+- `claudeReader` (C2) for the launch, the binding and the decoder;
+- `ChatApprovals` (C5) for `--settings` and the held cards;
+- a `SendQueue` (C6) for every prompt.
+
+A status that leaves `blocked` calls `approvals.release`, as the C5 handoff says.
+
+| Step | What it proves |
+|---|---|
+| core | `server.status` answers 0.1.22 on the plain transport, on the sandbox session's socket |
+| subscribe | the first snapshot seeds the model (an empty core, seq 0) |
+| launch | `claudeReader.decorateLaunch` puts `--session-id <uuid>` right after argv0. The ref names `<CLAUDE_CONFIG_DIR>/projects/<projectDir(cwd)>/<uuid>.jsonl`. The version gate runs `claude --version` (a shim that execs fake-claude) and gets 2.1.331, writing nothing. `approvals.decorateLaunch` adds `--settings <hub file>`. The file's PermissionRequest hook runs the relay in exec form (`<node> approval-relay.mjs --socket … --launch-file …`), and the file is 0600 in the hub folder |
+| run | `terminal.run` starts it. `terminal.label` writes `ff.chat.harness`, `ff.chat.session` and `ff.chat.config`, and `locate` by those labels gives the launch's transcript |
+| idle | 7501 `app=claude-code` gives the card idle, harness claude, turn 0 |
+| say hello | One `SendQueue` press, one `terminal.send` (`if: idle`). hc shows working, then its `turn` event, then done. The transcript decodes to `user/message` "say hello" (typed, origin human) whose `textKey` equals the send's key, then `assistant/message` "hello" and `turn/end` completed. C1's projection gives a user card and an assistant card. The pending item goes sending, accepted, delivered (by `textKey` evidence; Claude echoes no client id). The hub is told of the turn's start and end (UserPromptSubmit, Stop) |
+| locate by pid | With no labels, the foreground pid's `CLAUDE_CONFIG_DIR` (from `/proc/<pid>/environ`), `sessions/<pid>.json` and its procStart (field 22) find the same transcript |
+| seen | `markSeen` writes `herdr.seen` through hc, and the card goes from done to idle with `seenTurn` equal to the turn |
+| allow | "run echo hi" gives a held card (Bash, "Bash command", body `echo hi`) while hc reports blocked, kind permission. `answer(allow)` frees the relay. The status leaves blocked for working (nothing left to release), and the transcript gets `tool/call` Bash and `tool/result` "ran: echo hi" |
+| deny | `answer(deny)` gives the `tool/result` "denied: The user declined this command in factory-floor." (an error), then the stop mark, and `turn/end` interrupted. The command never ran. The word goes blocked to idle; the card shows done, because the turn is past the seen turn |
+| terminal answer | The card is held past the hub's 3 s grace, then the dialog is answered in the terminal (`terminal.keys y enter`). The status leaves blocked and `approvals.release` frees exactly the one held request; the hub logs it. The transcript gets "ran: echo maybe" |
+| sends | Exactly one `terminal.send` per prompt (4 in all), with no `force`, caller `ff:chat` and `wait: false`. `if: idle` is sent when the 7501 word was idle and left out when it was done (the queue's `wordOf`). All four prompts were delivered |
+| close | `terminal.kill` gives closed (`finished` killed, not exited) and no held card. The config dir then holds only the transcript (the session file went with the process) and no `settings.json`. HOME holds only the config and project dirs. The hook files are only in the hub folder. The subscription never dropped |
+
+Measured on the NAS (26 Nov 2026, hc 0.1.22, node 24.18.0), times from one run:
+
+| What | Time |
+|---|---|
+| `say hello`, from the press to delivered | about 1070 ms (hc's young-terminal settle and its 200 ms paste gap) |
+| settle allow, to the status leaving blocked | about 20 ms |
+| settle deny, to the status leaving blocked | about 20 ms |
+| terminal answer, to the status leaving blocked | about 35 ms |
+
+## fake-claude
+
+```
+fake-claude [--session-id <uuid>] [--settings <file|json>]... [--version]
+```
+
+- Claude Code 2.1.33x's shapes (the reader-claude fixtures):
+  - `<configDir>/sessions/<pid>.json` (`kind: interactive`, `procStart`);
+  - JSONL in `<configDir>/projects/<projectDir(cwd)>/<session>.jsonl`: user, assistant text and tool_use blocks (one
+    record per block), user tool_result, the stop mark, system `turn_duration`.
+- OSC 7501 with `app=claude-code`, at these points:
+
+  | When | Report |
+  |---|---|
+  | at start | idle |
+  | on a prompt | working |
+  | while a permission dialog stands | blocked, kind permission |
+  | at a turn's end | done |
+  | after an interrupt | idle |
+
+- Raw stdin, and bracketed paste is turned on (DECSET 2004), so hc pastes the text and sends Enter after its gap.
+- Prompt grammar:
+  - `say <text>` answers `<text>`.
+  - `run <cmd>` asks for the Bash tool. The matching PermissionRequest hooks run with Claude's hook event on stdin,
+    in exec form (no shell) or shell form, and the fake draws its own dialog at the same time.
+    - A hook allow gives `ran: <cmd>`.
+    - A hook deny gives `denied: <message>`, and the stop mark when it says `interrupt`.
+    - Exit 2 is a deny.
+    - No hook output, or `{}`, leaves the dialog standing. Then `y` and Enter allows, and `n` and Enter (or Esc)
+      denies.
+    - The hook gets up to 60 s.
+    - A hook still open when the dialog was answered is left alone, as Ovis measured on 2.1.330.
+  - Anything else gets a one-line help answer.
+- Keys:
+  - Esc interrupts a running turn.
+  - ctrl+c or ctrl+d on an empty prompt exits.
+  - SIGHUP (hc's kill) removes the session file and exits 0.
+- UserPromptSubmit and Stop hooks are told. SessionStart runs with source `startup`.
+- `FAKE_CLAUDE_STEP_MS` (default 300) is the pause before each answer, and `FAKE_CLAUDE_LOG` names a trace file. The
+  screen stays quiet while idle, because hc's first send to a young terminal waits for its output to settle.
+
+## Not covered here
+
+- **Real Claude Code** (C12). That covers:
+  - the 7501 words a real Claude reports, and when it reports them;
+  - whether 2.1.331 takes the exec-form hook from a `--settings` file;
+  - the real transcript and the real session file;
+  - the release inference with a real dialog;
+  - a real Claude's queued prompts.
+- **Prompts queued while working.** fake-claude only replays them after the turn as ordinary prompts. It writes no
+  `queued_command` attachment and no `queue-operation`.
+- **Not exercised:**
+  - `/clear`, compaction, subagents, the Monitor, Edit, Write, WebFetch and MCP tool cards;
+  - `terminal.interrupt` through the queue;
+  - an hc reconnect;
+  - the alert scheduler.
+- **The service's follower.** `src/follower.ts` is a 50 ms poll of one file. ChatService (C7) owns the real follower.
+- **No ChatService, no page and no HTTP.** C11 covers those.
