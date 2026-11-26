@@ -1,0 +1,5 @@
+# @factory-floor/bundle-chat: one patch layer. The chat plugin injects hc and store (bundle-base) and mounts /chat on
+# webServer (bundle-web) when that row runs. Not required: the floor keeps working when chat does not start.
+- insert:
+    - id: chat
+      name: '@factory-floor/chat-plugin'

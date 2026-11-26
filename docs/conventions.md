@@ -99,7 +99,8 @@ How the F0 pins were reconciled (plan P2 F0 against the cordis-node24 spike, che
 - A failed start logs `start_failed` and exits 1, through `startOrExit` as in the communications pattern.
 - A deployment-varying value is a `Config` field or a `floor.jsonc` key, never a literal.
 - Add no work markers and no vestigial code.
-- The services on `Context` are `store`, `hc`, `orchestrator`, `control` and `webServer`. A new one needs a note
+- The services on `Context` are `store`, `hc`, `orchestrator`, `control`, `webServer` and `chat` (the chat plugin,
+  `@factory-floor/chat-plugin`, in `@factory-floor/bundle-chat`). A new one needs a note
   in this page.
 
 ## Vocabulary
