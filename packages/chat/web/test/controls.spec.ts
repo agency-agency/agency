@@ -155,6 +155,29 @@ describe('interrupt: ask, confirm, then Stopped on the stop mark', () => {
     expect(observeInterrupt(s, shown, 'idle').phase).toBe('stopped')
   })
 
+  it('no stop mark, and the worker settles on a newer answer: the line says nothing was running to stop (I2 run 1)', () => {
+    // I2 measured it with haiku: the model put its sleep in the background, the turn ended, OSC 7501 kept saying working
+    // ("1 shell still running"), the person interrupted, and the next answer came 90 s later with no stop mark.
+    const shown = [userTurn('2026-11-26T03:06:58.436Z'), { role: 'assistant', ts: '2026-11-26T03:06:59.539Z', end_ts: '2026-11-26T03:07:01.000Z', parts: [] } as ConversationTurn]
+    let s = run(IDLE_INTERRUPT, (x) => pressInterrupt(x, 0), (x) => confirmInterrupt(x, shown), (x) => interruptAnswered(x, { ok: true }))
+    expect(s.phase).toBe('sent')
+    expect(observeInterrupt(s, shown, 'idle').phase).toBe('sent') // the turn that ran when the person confirmed is not an answer
+    const later = [...shown, userTurn('2026-11-26T03:08:29.000Z'), { role: 'assistant', ts: '2026-11-26T03:08:30.000Z', parts: [] } as ConversationTurn]
+    expect(observeInterrupt(s, later, 'working').phase).toBe('sent')
+    s = observeInterrupt(s, later, 'done')
+    expect(s.phase).toBe('ended')
+    expect(interruptLine(s)).toBe('The turn ended with no stop mark: nothing was running to stop.')
+    expect(observeInterrupt(s, [...later, stopTurn('2026-11-26T03:08:31.000Z')], 'idle')).toEqual({ phase: 'stopped' })
+    expect(afterSend(s)).toBe(IDLE_INTERRUPT)
+  })
+
+  it('a new send clears a wait for a stop mark, as it clears Stopped', () => {
+    const s = run(IDLE_INTERRUPT, (x) => pressInterrupt(x, 0), (x) => confirmInterrupt(x, interrupted.slice(0, 2)), (x) => interruptAnswered(x, { ok: true }))
+    expect(s.phase).toBe('sent')
+    expect(afterSend(s)).toBe(IDLE_INTERRUPT)
+    expect(afterSend(pressInterrupt(IDLE_INTERRUPT, 0)).phase).toBe('confirming') // a question still open stays
+  })
+
   it('a refusal (4xx, 503) did not reach the worker and ignores marks; a drop or a 5xx may have, and a mark settles it', () => {
     expect(interruptOutcome({ status: 404, error: 'unknown_worker' })).toEqual({ ok: false, reason: 'unknown_worker', maybeSent: false })
     expect(interruptOutcome({ status: 503, error: 'unavailable' })).toEqual({ ok: false, reason: 'unavailable', maybeSent: false })
