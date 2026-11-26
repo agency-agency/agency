@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto'
 import { Engine, type DomainEvent, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '@factory-floor/core'
 import type { HcTerminal } from '@factory-floor/hc'
 import { domainEventRow, Effects, HealthBoard, KV, TextCache, type HcBinding, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
+import { floorEstate } from '../estate.ts'
 import { sourceTrigger } from '../executor/brief.ts'
 import type { ExecutorPort } from '../executor/port.ts'
 import { Commands } from '../infra/commands.ts'
@@ -225,7 +226,7 @@ export class FloorComposition implements FloorRuntime {
       promptStatus: () => this.promptStatus() }
     this.tools = floorTools({ engine, store, prompts, brain, settings: this.settings, assessor, resources, sources, reservedRules: [RUN_NODE_RULE],
       requestPass: () => { passes.request() }, sendReplies: () => this.sendReplies(), quietly: work => this.quietly(work),
-      takesInput: () => executor.takesInput, warn: message => { log.warn('%s', message) } })
+      takesInput: () => executor.takesInput, warn: message => { log.warn('%s', message) }, estate: () => floorEstate(runtime) })
     this.ready = this.initialize()
   }
 

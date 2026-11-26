@@ -4,6 +4,7 @@
  */
 import { vi } from 'vitest'
 import { TextCache } from '@factory-floor/store'
+import { floorEstate, type Estate } from '../src/estate.ts'
 import { Prompts } from '../src/app/prompts.ts'
 import type { MainResourceHost } from '../src/app/resources.ts'
 import { Settings } from '../src/app/settings.ts'
@@ -17,7 +18,7 @@ import type { FloorHost } from './fixture.ts'
 export const RUN_NODE = 'run-node'
 
 /** The brain's tool names, in the order the brain set lists them. */
-export const BRAIN_TOOLS = ['orchestrator_read', 'orchestrator_route', 'orchestrator_ticket_retry', 'orchestrator_ticket_request_status',
+export const BRAIN_TOOLS = ['orchestrator_read', 'orchestrator_estate', 'orchestrator_route', 'orchestrator_ticket_retry', 'orchestrator_ticket_request_status',
   'orchestrator_ticket_note', 'orchestrator_trigger_requeue', 'orchestrator_eval', 'orchestrator_eval_read', 'orchestrator_eval_decide',
   'orchestrator_reply', 'orchestrator_thread_unsubscribe', 'orchestrator_settings_save', 'orchestrator_policy_sync', 'orchestrator_prompts_save']
 /** A worker's tool names. */
@@ -31,7 +32,11 @@ export function workerOf(ticket: Ticket, worker = `fl-${ticket.id.slice(0, 12)}-
   return { role: 'worker', worker, ticket: ticket.id, assignment: ticket.assignments.at(-1)!.id }
 }
 
-export function toolsHost(h: FloorHost) {
+/**
+ * The fixture's tool host. `estate` answers `orchestrator_estate`; by default it is `floorEstate` over the fixture's Store,
+ * Sources and recipes with no CONWIP report and no workers (register an intent kind to point it at a directory).
+ */
+export function toolsHost(h: FloorHost, options: { estate?: () => Promise<Estate> } = {}) {
   const lifetime = new AbortController()
   const prompts = new Prompts(h.store, () => h.machine.promptMaxChars, () => [])
   const requestPass = vi.fn<() => void>()
@@ -50,7 +55,9 @@ export function toolsHost(h: FloorHost) {
   const warnings: string[] = []
   const host: ToolsHost = { engine: h.engine, store: h.store, prompts, brain: h.brain, settings, assessor, resources, sources: h.sources,
     reservedRules: [RUN_NODE], requestPass, sendReplies: async () => {}, quietly: run => run(), takesInput: () => true,
-    warn: message => { warnings.push(message) } }
+    warn: message => { warnings.push(message) },
+    estate: options.estate ?? (() => floorEstate({ machine: h.machine, store: h.store, sources: h.sources, executor: {}, workers: { list: () => [] },
+      paused: () => h.store.settings().paused })) }
   return { host, tools: floorTools(host), decided, reads, warnings, requestPass, stop: () => { lifetime.abort() } }
 }
 export type ToolsFixture = ReturnType<typeof toolsHost>

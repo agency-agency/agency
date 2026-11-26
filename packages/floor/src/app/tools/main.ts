@@ -6,6 +6,7 @@ import { UserError, followupOwners, key, reasonText, type Decision, type Decisio
   from '@factory-floor/core'
 import { IM_WORDS, NOTE_WORDS, wordCount } from '@factory-floor/store'
 import type { Store } from '@factory-floor/store'
+import type { Estate } from '../../estate.ts'
 import { WorktreeNameSchema } from '../../executor/brief.ts'
 import { AdmissionDirectionSchema, RuleAssessmentSchema, directionAllowed } from '../../policy.ts'
 import type { BrainInbox } from '../brain-inbox.ts'
@@ -89,6 +90,8 @@ export interface BrainToolsHost {
   takesInput(): boolean
   /** Logs an unexpected failure of one routing item. */
   warn(message: string): void
+  /** The estate now (`floorEstate`): the same answer as the control method `estate`, which `agency status --estate` prints. */
+  estate(): Promise<Estate>
 }
 /** Schedules an Engine pass to execute the recorded routing decision and formats the tool response. */
 function routed(host: BrainToolsHost, result: { decision?: DecisionKind; reason: string; ticketId?: string | undefined }) {
@@ -226,6 +229,13 @@ export function brainTools(host: BrainToolsHost): Tool[] {
   return [
     readTool('Read one page of a resource the resource parameter lists, such as the ticket list or a ticket. Follow next_offset, and next_resource where a page names one.',
       false, (resource, offset, limit, signal) => readResource(resources, resource, offset, limit, undefined, signal)),
+    // Tom's R15: the brain reads what compute is idle beside what intent is unaddressed, as the person's `agency status --estate` does.
+    tool({
+      name: 'orchestrator_estate',
+      description: 'Read the estate, the same answer as agency status --estate: each recipe\'s idle capacity (how many more launches the CONWIP gate would admit now, and whether the recipe\'s cap or the floor\'s sets it; null idle is unbounded) beside the open Intents that no live ticket works on, oldest first, each with where it stands (unread, evaluating, ended with its last ticket, or its newest decision). While paused, idle capacity waits for resume. It changes nothing.',
+      schema: z.object({}).strict(),
+      execute: async () => host.estate(),
+    }),
     routeTool(host),
     tool({
       name: 'orchestrator_ticket_retry',

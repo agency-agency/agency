@@ -3,12 +3,16 @@
  * `worker-binding:` for standing ones) joined with the live hc terminal (here `FakeHc`), and one predicate says what needs
  * the person: a blocked worker, a report waiting on a person, exhausted nudges, an open question, a fresh `would_accept`.
  */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { latestAssignment, type Decision } from '@factory-floor/core'
 import { floorLabels } from '@factory-floor/hc'
 import { FakeHc } from '@factory-floor/hc/fake'
 import { KV, type HcBinding, type Store } from '@factory-floor/store'
 import { decisionNeedsMe, needsMe, ticketNeedsMe, WOULD_ACCEPT_MS } from '../src/app/needs-me.ts'
+import { floorEstate, type Estate } from '../src/estate.ts'
+import { intentDir, intentKind } from '../src/sources/intent.ts'
 import { runView } from '../src/views-sql.ts'
 import { DIRECT_SETTINGS, said, testFloor } from './composition-fixture.ts'
 import { BRAIN_TOOLS, WORKER_TOOLS } from './tools-host.ts'
@@ -181,5 +185,34 @@ describe('workers and needs-me', () => {
     await floor.floor.idle()
     const result = await tools.call({ role: 'brain', worker: 'brain' }, 'orchestrator_eval', { trigger_id: 'direct:8' }, new AbortController().signal)
     expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('orchestrator_route') }] })
+  })
+
+  it('answers the brain\'s orchestrator_estate with the floor\'s estate (what agency status --estate reads), and gives it no one else', async () => {
+    floor = await testFloor({ settings: DIRECT_SETTINGS })
+    const f = floor.floor
+    const root = join(floor.directory, 'agency')
+    mkdirSync(intentDir({ agencyRoot: root }), { recursive: true })
+    writeFileSync(join(intentDir({ agencyRoot: root }), 'tidy-docs.md'), '# Tidy the docs\n')
+    f.sources.register(intentKind({ agencyRoot: root, pollSeconds: 30 }))
+    const { ticketId, assignmentId } = await running(floor, '9')
+    bind(floor.store, assignmentId)
+    const signal = new AbortController().signal
+    const answer = await f.tools.call({ role: 'brain', worker: 'brain' }, 'orchestrator_estate', {}, signal)
+    expect(answer.isError).toBeUndefined()
+    const estate = JSON.parse(answer.content[0]!.text) as Estate
+    const { at: _at, ...same } = await floorEstate(f)
+    expect({ ...estate, at: undefined }).toEqual({ ...same, at: undefined })
+    // The stand-in executor reports no CONWIP, so the work in process is the floor's running worker, and nothing caps it.
+    expect(estate.floor).toEqual({ max: null, running: 1, idle: null })
+    expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', cap: null, running: 1, idle: null, limit: null, use_when: 'tests' }])
+    expect(estate.intents).toMatchObject({ source: 'on', directory: intentDir({ agencyRoot: root }), worked: 0, skipped: 0 })
+    expect(estate.intents.open.map(row => [row.slug, row.state, row.title])).toEqual([['tidy-docs', 'unread', 'Tidy the docs']])
+    // It takes no arguments, and it is the brain's only: a worker and a person are refused.
+    expect(await f.tools.call({ role: 'brain', worker: 'brain' }, 'orchestrator_estate', { all: true }, signal)).toMatchObject({ isError: true })
+    const worker = { role: 'worker' as const, worker: 'fl-request-a1', ticket: ticketId, assignment: assignmentId }
+    expect(f.tools.list(worker).tools.map(tool => tool.name)).not.toContain('orchestrator_estate')
+    expect(await f.tools.call(worker, 'orchestrator_estate', {}, signal)).toMatchObject({ isError: true,
+      content: [{ text: expect.stringContaining('no tool orchestrator_estate') }] })
+    expect(await f.tools.call({ role: 'person' }, 'orchestrator_estate', {}, signal)).toMatchObject({ isError: true })
   })
 })

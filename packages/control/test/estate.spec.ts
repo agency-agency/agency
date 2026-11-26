@@ -67,4 +67,28 @@ describe('estate', () => {
     const refused = await worker.call('estate').then(() => undefined, (error: unknown) => error)
     expect((refused as ControlError).kind).toBe('forbidden')
   })
+
+  it('gives the brain the same answer as orchestrator_estate over tools.call; a worker has no such tool', async () => {
+    const f = (fx = await controlFloor())
+    const root = agency('ship-notes')
+    f.h.sources.register(intentKind({ agencyRoot: root, pollSeconds: 30 }))
+    const ticket = await f.ticket()
+    const w = await f.worker(ticket)
+    const b = await f.brain()
+    const brain = await f.connect({ terminal: b.address, token: b.token })
+    type Called = { content: { text: string }[]; isError?: boolean }
+    const listed = await brain.call<{ tools: { name: string }[] }>('tools.list')
+    expect(listed.tools.map(tool => tool.name)).toContain('orchestrator_estate')
+    const called = await brain.call<Called>('tools.call', { name: 'orchestrator_estate', arguments: {} })
+    expect(called.isError).toBeUndefined()
+    const { at: _tool, ...fromTool } = JSON.parse(called.content[0]!.text) as Estate
+    const { at: _method, ...fromMethod } = await brain.call<Estate>('estate')
+    expect(fromTool).toEqual(fromMethod)
+    expect(fromTool.floor).toEqual({ max: 4, running: 1, idle: 3 })
+    expect(fromTool.intents.open.map(row => [row.slug, row.state])).toEqual([['ship-notes', 'unread']])
+
+    const worker = await f.connect({ terminal: w.address, token: w.token })
+    expect((await worker.call<{ tools: { name: string }[] }>('tools.list')).tools.map(tool => tool.name)).not.toContain('orchestrator_estate')
+    expect((await worker.call<Called>('tools.call', { name: 'orchestrator_estate', arguments: {} })).isError).toBe(true)
+  })
 })

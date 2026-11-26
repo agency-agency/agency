@@ -12,6 +12,7 @@ import { FakeHc, reportingAgent } from '@factory-floor/hc/fake'
 import { LABEL } from '@factory-floor/hc'
 import type { ConwipHold } from '@factory-floor/floor/executor/port'
 import type { WorkerView } from '@factory-floor/floor/runtime-types'
+import { floorEstate } from '@factory-floor/floor/estate'
 import { directKind } from '../../floor/src/sources/direct.ts'
 import { floorHost, newDirectory } from '../../floor/test/fixture.ts'
 import { toolsHost } from '../../floor/test/tools-host.ts'
@@ -46,7 +47,8 @@ export async function controlFloor() {
   const directory = newDirectory()
   const h = floorHost(directory)
   h.sources.register(directKind())
-  const tools = toolsHost(h)
+  // The brain's `orchestrator_estate` reads this control floor, as the composition's reads the composition (`floorEstate`).
+  const tools = toolsHost(h, { estate: () => floorEstate(floor) })
   const fake = new FakeHc({ templates: [{ name: 'claude', description: 'Claude', command: 'claude' }] })
   fake.program(() => true, reportingAgent())
   const hc: ControlHc = {

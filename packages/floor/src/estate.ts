@@ -11,8 +11,11 @@
 import { liveTicket, threadKey, type DecisionKind, type Ticket } from '@factory-floor/core'
 import type { Store } from '@factory-floor/store'
 import { wipOn, type WipCount } from './conwip.ts'
-import type { Recipe } from './machine.ts'
-import { readIntents, SOURCE as INTENT, type IntentFile } from './sources/intent.ts'
+import type { ExecutorPort } from './executor/port.ts'
+import type { Machine, Recipe } from './machine.ts'
+import type { Workers } from './runtime-types.ts'
+import { intentDir, readIntents, SOURCE as INTENT, type IntentFile } from './sources/intent.ts'
+import type { SourceRegistry } from './sources/registry.ts'
 
 export type { WipCount } from './conwip.ts'
 
@@ -143,4 +146,44 @@ export async function estate(input: EstateInput): Promise<Estate> {
     at: (input.now?.() ?? new Date()).toISOString(), paused: input.paused, floor, recipes,
     intents: { ...input.intents, open: listed, worked: rows.length - listed.length, skipped: round.skipped.length },
   }
+}
+
+/**
+ * What the estate reads of a running floor: the `orchestrator` service (`FloorRuntime`) or the control socket's view of it.
+ * The control method `estate` (`agency status --estate`) and the brain's `orchestrator_estate` both read it through
+ * `floorEstate`, so the two answer the same data.
+ */
+export interface EstateFloor {
+  readonly machine: Machine
+  readonly store: EstateInput['store']
+  readonly sources: Pick<SourceRegistry, 'kind'>
+  readonly executor: Pick<ExecutorPort, 'conwip'>
+  readonly workers: Pick<Workers, 'list'>
+  paused(): boolean
+}
+
+/**
+ * Where the Intents are: the installed intent Source's directory, else that Source's default (the master agency's
+ * `~/.agency/intent`), which is read for this view only while the Source is off.
+ */
+export function estateIntents(floor: Pick<EstateFloor, 'machine' | 'sources'>): EstateInput['intents'] {
+  const directory = floor.sources.kind(INTENT)?.facts?.(floor.machine).directory
+  return typeof directory === 'string' ? { directory, source: 'on' } : { directory: intentDir({ agencyRoot: '' }), source: 'off' }
+}
+
+/** Work in process by recipe: the gate's own count when the executor reports it, else the floor's running workers. */
+function wipOf(floor: Pick<EstateFloor, 'workers'>, reported: WipCount[] | undefined): WipCount[] {
+  if (reported) return reported
+  const counts = new Map<string, number>()
+  for (const view of floor.workers.list()) {
+    if (view.role === 'worker' && view.ticket && view.state !== 'ended') counts.set(view.recipe, (counts.get(view.recipe) ?? 0) + 1)
+  }
+  return [...counts].map(([recipe, count]) => ({ recipe, count }))
+}
+
+/** The estate of a running floor now; a read, as `estate` is. */
+export function floorEstate(floor: EstateFloor): Promise<Estate> {
+  const conwip = floor.executor.conwip?.()
+  return estate({ recipes: floor.machine.recipes, max: conwip?.max ?? null, wip: wipOf(floor, conwip?.wip), paused: floor.paused(),
+    store: floor.store, intents: estateIntents(floor) })
 }
