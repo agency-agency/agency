@@ -232,6 +232,15 @@ a person (`agency workflow start`), the brain (`orchestrator_workflow_start`) or
    harness (Claude today). A call made once the budget is spent throws in the script, which catches it or fails. The
    ended worker's tokens also stay on its hc binding, so `agency workflow status` counts the node as measured.
    `tests/e2e/workflow-budget.sh` proves it on a private floor (`--haiku` with one real haiku worker).
+   The budget is checked between calls, not during one. The interpreter refuses a call at admission once the spent
+   tokens reach the budget, but a node is charged only after it settles. So it does not bound:
+   - a node in flight: its worker spends without limit until it reports (a loop or a hang is never charged);
+   - a worker that never reports: nothing is read, and the run never stops on the budget;
+   - a `parallel()` fan-out: every call admitted before the first is charged runs (up to `concurrency`, 16), so the
+     overspend is that many whole nodes;
+   - Task subagents (their own `subagents/` transcripts) and every harness but Claude: their tokens are not counted;
+   - a failed or blocked node's worker after its report: the transcript is read at the report.
+   A ceiling, not a guard: set it with these in mind.
 
 ```sh
 agency workflow start tests/e2e/fixture-3.workflow.js --recipe fake --args '{"tag":"demo"}'

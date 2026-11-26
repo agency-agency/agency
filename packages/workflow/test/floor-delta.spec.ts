@@ -248,6 +248,18 @@ describe("one agentId per call, kept across schema retries (N1)", () => {
     const rows = (r.record.workflowProgress as Record<string, unknown>[]).filter((row) => row.type === "workflow_agent");
     expect(rows.map((row) => [row.agentId, row.attempt])).toEqual([["id1", 2], ["id2", 3]]);
   });
+
+  it("a newAgentId that throws fails that call and releases its slot (FXK: the mint sits inside the try)", async () => {
+    let minted = 0;
+    const journal = new MemoryJournal();
+    const newAgentId = () => { if (++minted === 1) throw new Error("no id"); return `id${minted}`; };
+    // concurrency 1: a leaked slot would leave the second call waiting for ever
+    const r = await runOf(`let a = 'none'; try { a = await agent('a', { label: 'a' }) } catch (e) { a = 'threw' } return [a, await agent('b', { label: 'b' })]`, { backend: scripted(() => ({ text: "B" })), journal, concurrency: 1, newAgentId });
+    expect(r.result).toEqual(["threw", "B"]);
+    expect(journal.events.filter((e) => e.type !== "launched").map((e) => [e.type, "agentId" in e ? e.agentId : undefined])).toEqual([
+      ["failed", ""], ["started", "id2"], ["result", "id2"],
+    ]);
+  });
 });
 
 describe("the validator cache is bounded", () => {

@@ -398,7 +398,10 @@ In V1 and V3 (and V4 and V5) the failures on g and h are capability:
    on the floor: node Tickets report no output tokens to the interpreter.
    *Since (N4, branch `wp/N4`):* it is reached. The workflow Source charges a node the tokens its workers' transcripts
    report, through the `floor/worker-usage` Cordis event that the chat plugin answers. It reads them once the workers
-   ended: at the report's instant a haiku transcript settles only 236 of the turn's 404 output tokens.
+   ended: at the report's instant an at-once read of a haiku transcript (as `ChatService.usage` reads it) charges 334
+   of the turn's 404 output tokens; the closing response is not written yet. (The live tail reader, which does not
+   settle the open response, reads 236 there.) Corrected by FXK; it said 236 for the charging path.
+   The budget is checked between calls only: see `docs/concepts.md` §7 item 6 for what it does not bound.
    `tests/e2e/workflow-budget.sh` refuses node two on a private floor, with fake workers and with one real haiku worker
    (280 tokens charged, budget 100).
 3. **Park versus abort.** These were read, not measured by a fixture.

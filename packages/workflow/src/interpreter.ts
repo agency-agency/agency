@@ -534,9 +534,9 @@ async function runScript(
     // keeps it, so the `result` or `failed` line pairs with the `started` line
     // (factory-floor N1: minting it per attempt left a retried call's terminal
     // line naming another id than its start, wfc-harness fixture f-schema).
-    const agentId = o.newAgentId?.() ?? defaultAgentId();
-    rec.agentId = agentId;
     try {
+      const agentId = o.newAgentId?.() ?? defaultAgentId();
+      rec.agentId = agentId;
       for (let attempt = 1; attempt <= shared.maxAttempts; attempt++) {
         rec.attempts = attempt;
         // One `started` line per CALL, as in the harness: attempts are not journaled.

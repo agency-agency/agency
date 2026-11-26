@@ -16,18 +16,21 @@ describe('the usage of a Claude floor worker\'s transcript', () => {
     expect(transcriptUsage(new ClaudeJsonlDecoder(STREAM), fixture(FILE))).toEqual(WHOLE)
   })
 
-  it('reads only 236 of them at the report\'s instant, which is why the floor waits for the worker to end', () => {
+  it('reads 334 of them at the report\'s instant (the closing response is missing), which is why the floor waits for the worker to end', () => {
     const all = lines(fixture(FILE))
-    const report = all.findIndex(line => line.includes('mcp__orchestrator__orchestrator_report'))
-    // The report's tool call ends the Ticket before its result is written: the report's own response is still open (no
-    // record after it settles it), and the closing response is not written yet.
+    // the report's own tool call, by its tool_use name (the ToolSearch call before it names the tool in its query)
+    const report = all.findIndex(line => /"name":\s*"mcp__orchestrator__orchestrator_report"/.test(line))
+    expect(all[report]).toContain('"msg-3"')
+    // The report's tool call ends the Ticket before its result is written. An at-once read calls the decoder's finish(),
+    // which settles the report's own open response, so only the closing response (msg-4, not written yet) is missing.
+    // (The live tail reader, with no finish(), reads 236 there: the report's response is still open.)
     const cut = Buffer.from(`${all.slice(0, report + 1).join('\n')}\n`)
     expect(transcriptUsage(new ClaudeJsonlDecoder(STREAM), cut)).toEqual({
-      inputTokens: 4, outputTokens: 145 + 91, cacheReadTokens: 28322 + 45878, cacheWriteTokens: 17556 + 387,
+      inputTokens: 6, outputTokens: 145 + 91 + 98, cacheReadTokens: 28322 + 45878 + 46265, cacheWriteTokens: 17556 + 387 + 492,
     })
-    // Its tool result does not settle it either: a response with a tool call settles once the next response is written.
+    // Its tool result adds nothing: the closing response is what is missing.
     const answered = Buffer.from(`${all.slice(0, report + 2).join('\n')}\n`)
-    expect(transcriptUsage(new ClaudeJsonlDecoder(STREAM), answered)?.outputTokens).toBe(145 + 91)
+    expect(transcriptUsage(new ClaudeJsonlDecoder(STREAM), answered)?.outputTokens).toBe(145 + 91 + 98)
     const next = all.findIndex(line => line.includes('"msg-4"'))
     expect(transcriptUsage(new ClaudeJsonlDecoder(STREAM), Buffer.from(`${all.slice(0, next + 1).join('\n')}\n`))).toEqual(WHOLE)
   })
