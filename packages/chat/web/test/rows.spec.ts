@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ConversationPart, ConversationTurn } from '@factory-floor/chat-model/protocol'
 import { appendChatRowSlots, createChatRowSlots, insertedTurns } from '../src/client/chat-rows.ts'
-import { buildRow, buildRows, toolLine } from '../src/client/rows.ts'
+import { buildRow, buildRows, noticeLine, settledParts, toolLine } from '../src/client/rows.ts'
 import type { RowItem } from '../src/client/rows.ts'
 import { clip, prettyInput } from '../src/client/view.ts'
 import { formatWorkDuration, isLiveWorkTurn, splitTurn, workSummary } from '../src/client/work-blocks.ts'
@@ -117,5 +117,79 @@ describe('buildRows', () => {
     expect(prettyInput('not json')).toBe('not json')
     expect(clip('abcdef', 3)).toBe('abc\n… (3 more characters not shown)')
     expect(clip('abc', 3)).toBe('abc')
+  })
+})
+
+describe('a stopped turn (L1: "▸ 1 step · 1s" and "stopped: Stopped")', () => {
+  // The shape of L1's snapshot (receipts/L1/run1-haiku/snapshot-final.json): haiku (Claude Code 2.1.331) was stopped
+  // from the page mid-answer; the reader left the partial text a commentary and wrote the stop mark as its own turn.
+  const partial = '1. The elephant remembers distant water holes\n2. Octopuses have three hearts\n9. Dolphins sleep with one brain hemisphere at'
+  const stopped: ConversationTurn[] = [
+    { role: 'user', ts: '2026-11-26T03:27:03.972Z', parts: [{ kind: 'text', text: 'the brief' }] },
+    assistant([{ kind: 'text', text: partial, phase: 'commentary' }], '2026-11-26T03:27:08.563Z', '2026-11-26T03:27:09.974Z'),
+    { role: 'user', ts: '2026-11-26T03:27:09.974Z', parts: [{ kind: 'notice', text: 'Stopped', source: 'stopped' }] },
+  ]
+
+  it('shows the partial answer as its text, not folded into a work block', () => {
+    const rows = buildRows(stopped, null, 'idle')
+    expect(rows[1]!.items).toEqual([{ kind: 'markdown', text: partial, failed: false }])
+    expect(rows[1]!.items.some((i) => i.kind === 'work')).toBe(false)
+  })
+
+  it('reads the stop notice once: "Stopped"', () => {
+    const notice = buildRows(stopped, null, 'idle')[2]!.items[0] as Extract<RowItem, { kind: 'notice' }>
+    expect(notice).toEqual({ kind: 'notice', text: 'Stopped', source: 'stopped' })
+    expect(noticeLine(notice)).toBe('Stopped')
+  })
+
+  it('keeps the work before the stop in the fold and shows only the text it ended on', () => {
+    const row = buildRow(assistant([
+      { kind: 'text', text: 'looking', phase: 'commentary' },
+      tool('Bash', { state: 'ok' }),
+      { kind: 'text', text: 'Here is the list: 1. a', phase: 'commentary' },
+    ], '2026-11-26T01:00:00.000Z', '2026-11-26T01:00:04.000Z'), 'k', false, 'idle')
+    const [work, answer] = row.items as [Extract<RowItem, { kind: 'work' }>, RowItem]
+    expect(row.items.map((i) => i.kind)).toEqual(['work', 'markdown'])
+    expect(work.summary).toBe('1 command')
+    expect(work.items.map((i) => i.kind)).toEqual(['commentary', 'tool'])
+    expect(work.open).toBe(false)
+    expect(answer).toEqual({ kind: 'markdown', text: 'Here is the list: 1. a', failed: false })
+  })
+
+  it('looks past a notice inline after the text; a turn that ended on a tool keeps everything in the fold', () => {
+    const inline = buildRow(assistant([{ kind: 'text', text: 'partial', phase: 'commentary' }, { kind: 'notice', text: 'Stopped', source: 'stopped' }]), 'k', true, 'idle')
+    expect(inline.items.map((i) => i.kind)).toEqual(['markdown', 'notice'])
+    const onTool = buildRow(assistant([{ kind: 'text', text: 'running it', phase: 'commentary' }, tool('Bash')]), 'k', false, 'idle')
+    expect(onTool.items.map((i) => i.kind)).toEqual(['work'])
+  })
+
+  it('a live turn keeps the commentary it is writing in the open work block', () => {
+    const row = buildRow(assistant([{ kind: 'text', text: 'Let me look', phase: 'commentary' }]), 'k', true, 'working')
+    expect(row.live).toBe(true)
+    expect(row.items).toHaveLength(1)
+    expect(row.items[0]).toMatchObject({ kind: 'work', summary: '1 step', open: true })
+  })
+
+  it('never changes the turn\'s own parts (the reducer keys redraws by object)', () => {
+    const parts: ConversationPart[] = [{ kind: 'text', text: 'partial', phase: 'commentary' }]
+    const settled = settledParts(parts, false)
+    expect(settled[0]).toEqual({ kind: 'text', text: 'partial', phase: 'final_answer' })
+    expect(parts[0]).toEqual({ kind: 'text', text: 'partial', phase: 'commentary' })
+    expect(settledParts(parts, true)).toEqual(parts)
+    const failed: ConversationPart[] = [{ kind: 'text', text: 'Error: x', failed: true }]
+    expect(settledParts(failed, false)).toEqual(failed)
+  })
+
+  it('names a notice\'s source only when its text does not already say it', () => {
+    const line = (text: string, source?: string): string => noticeLine({ kind: 'notice', text, ...(source !== undefined ? { source } : {}) })
+    expect(line('Stopped', 'stopped')).toBe('Stopped')
+    expect(line('queued while working', 'queued')).toBe('queued while working')
+    expect(line('Approval asked: Bash', 'approval')).toBe('Approval asked: Bash')
+    expect(line('Some kind', 'some-kind')).toBe('Some kind')
+    expect(line('build #12 ok', 'hc')).toBe('hc: build #12 ok')
+    expect(line('hi', 'peer:t2')).toBe('peer:t2: hi')
+    expect(line('Aborted', 'turn-end')).toBe('turn-end: Aborted')
+    expect(line('Stopwatch reset', 'stop')).toBe('stop: Stopwatch reset')
+    expect(line('plain')).toBe('plain')
   })
 })

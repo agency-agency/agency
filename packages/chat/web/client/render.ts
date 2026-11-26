@@ -6,7 +6,7 @@ import type { ApprovalCard, PendingSend, ShownStatus } from '@factory-floor/chat
 import type { ConversationTurn } from '@factory-floor/chat-model/protocol'
 import { ACTION_LABELS } from '../src/client/controls.ts'
 import type { PendingAction } from '../src/client/controls.ts'
-import { buildRow, toolLine } from '../src/client/rows.ts'
+import { buildRow, noticeLine, toolLine } from '../src/client/rows.ts'
 import type { RowItem, WorkItem } from '../src/client/rows.ts'
 import { clip, pendingLabel, prettyInput } from '../src/client/view.ts'
 import { createProse } from './words.ts'
@@ -124,7 +124,7 @@ export class TurnList {
         return box
       }
       case 'notice':
-        return h('p', 'notice', `${item.source ? `${item.source}: ` : ''}${item.text}`)
+        return h('p', 'notice', noticeLine(item))
       case 'shell':
         return pre('shell', [`$ ${item.command}`, item.stdout ?? '', item.stderr ?? ''].filter((s) => s !== '').join('\n'))
       case 'image':

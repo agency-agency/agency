@@ -91,10 +91,30 @@ function userItems(turn: ConversationTurn): RowItem[] {
   return items
 }
 
+/**
+ * A settled turn's parts, with the commentary it ended on made its answer. The text of a stopped turn (or of one cut
+ * at the output limit) carries no end-of-turn stop reason, so chat-model leaves it a commentary, and Ovis's
+ * rules fold a commentary into the work block: a stopped partial answer read "▸ 1 step · 1s" (L1). It is what the
+ * agent said last, so it is shown as text. A live turn keeps it in the open work block, where its next tool call
+ * joins it. Notices and empty texts after it do not count; the turn's own part objects are never changed.
+ */
+export function settledParts(parts: readonly ConversationPart[], live: boolean): ConversationPart[] {
+  if (live) return [...parts]
+  let from = parts.length
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]!
+    if (p.kind === 'notice' || (p.kind === 'text' && p.text.trim() === '')) continue
+    if (p.kind === 'text' && p.phase === 'commentary' && p.failed !== true) from = i
+    else break
+  }
+  return parts.map((p, i) => i >= from && p.kind === 'text' && p.phase === 'commentary' ? { ...p, phase: 'final_answer' } : p)
+}
+
 function assistantItems(turn: ConversationTurn, rowKey: string, live: boolean, status: ShownStatus | undefined, last: boolean): RowItem[] {
   const items: RowItem[] = []
   const waiting = isWaitingWorkTurn(live, status)
-  const segments = turnSegments(turn.parts)
+  const parts = settledParts(turn.parts, live)
+  const segments = turnSegments(parts)
   segments.forEach((segment, segmentIndex) => {
     if (segment.kind === 'answer') {
       for (const a of answerItems(segment.parts, true)) {
@@ -115,7 +135,7 @@ function assistantItems(turn: ConversationTurn, rowKey: string, live: boolean, s
           key: `${rowKey}|work:${runStart}`,
           summary: workSummary(run) || `${shown.length} step${shown.length === 1 ? '' : 's'}`,
           failed: workFailed(run),
-          open: workBlockStartsOpen({ live, waiting, last: isLastRun }, turn.parts, false),
+          open: workBlockStartsOpen({ live, waiting, last: isLastRun }, parts, false),
           waiting,
           duration: null,
           items: shown.map(workItem).filter((w): w is WorkItem => w !== null),
@@ -159,6 +179,18 @@ export function buildRow(turn: ConversationTurn, key: string, last: boolean, sta
     live,
     items: turn.role === 'user' ? userItems(turn) : assistantItems(turn, key, live, status, last),
   }
+}
+
+/**
+ * A notice's one line. Its source is named only when the text does not already say it: the stop mark (source
+ * `stopped`, text `Stopped`) reads `Stopped`, not `stopped: Stopped`; `hc: <note>` keeps its source.
+ */
+export function noticeLine(item: Extract<RowItem, { kind: 'notice' }>): string {
+  if (item.source === undefined || item.source === '') return item.text
+  const words = (s: string): string => s.toLowerCase().replace(/[\s_/-]+/g, ' ').trim()
+  const source = words(item.source)
+  const text = words(item.text)
+  return text === source || text.startsWith(`${source} `) ? item.text : `${item.source}: ${item.text}`
 }
 
 /** The one-line text of a tool inside a work block: `Bash: ls -la` (Ovis's summary, else the name alone). */
