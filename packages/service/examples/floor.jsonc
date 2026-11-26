@@ -1,0 +1,109 @@
+// floor.jsonc: the factory floor's host config. Copy it to ~/.config/agency/factory-floor/floor.jsonc (never into
+// dotfiles: it names this host's paths) and edit the paths marked HOST. The orchestrator reads it once at start; a
+// file that does not parse stops the start with exit 78, which factory-floor.service does not restart.
+//
+// Nothing here is a secret, and nothing may be: every env value is recorded with the worker's hc terminal, and
+// `passEnv` refuses names that match /KEY|PASSWORD|SECRET|TOKEN/i. A harness that needs a credential reads it from
+// its own config dir (CLAUDE_CONFIG_DIR, CODEX_HOME), never from the floor.
+{
+  // The person the floor works for: `agency say` and the intent directory speak as this sender, and their requests
+  // are explicit (they need no settings rule to become candidates).
+  "owner": { "id": "tom", "name": "Tom" },
+
+  // The recipe a Ticket runs under when neither its Trigger nor the accept names one.
+  "defaultRecipe": "shell",
+
+  // Where a worker runs when neither its recipe nor its Ticket names a directory. HOST.
+  "cwd": "/home/tom",
+
+  // Added to every worker's environment. The floor drops PATH entries under /nix/store from what it passes on (a
+  // garbage collection may delete them while a worker runs), so argv[0] of each recipe is an absolute path.
+  "env": { "LANG": "C.UTF-8" },
+  "passEnv": ["HOME", "PATH", "TERM", "LANG", "USER", "XDG_RUNTIME_DIR"],
+
+  // How the hc executor watches, briefs, nudges, keeps and relaunches workers; every key is optional (these are the
+  // defaults). A drill sets resumeDelaySeconds low; six infrastructure failures in a row fail a Ticket.
+  "executor": {
+    "watchSeconds": 30,
+    "briefArgvMaxChars": 64000,
+    "removeEnded": true,
+    "resumeDelaySeconds": 300,
+    "resumeMaxAgeHours": 24,
+    "uncertainWatchLimit": 10,
+    "idleNudgeSeconds": 600,
+    "idleNudgeMax": 2,
+    "infraAttempts": 5
+  },
+
+  // One recipe per way of running a worker. argv placeholders: {brief} (the brief text, or "Read your brief at
+  // <file>" when it is long), {briefFile}, {worker} (the terminal name), {mcpConfig} (a per-worker MCP config whose
+  // one server, `orchestrator`, runs `agency mcp`). {sessionId} needs a floor/worker-launch listener that sets one
+  // (P3's bundle-chat): without it every launch of that recipe fails, so no recipe here uses it. An argv that names
+  // neither {brief} nor {briefFile} gets the brief as its last argument. maxWorkers caps that recipe's workers at
+  // once (CONWIP; the floor-wide cap is the settings' executor.maxWorkers).
+  "recipes": {
+    "fake": {
+      "harness": "fake",
+      // HOST: an absolute node (the floor's own: `readlink -f "$(command -v node)"` where it runs) and this checkout.
+      "argv": ["/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node",
+               "/home/tom/mecattaf/factory-floor/packages/testkit/src/fake-worker.mjs", "{brief}"],
+      "env": {
+        "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency",
+        "AGENCY_NODE": "/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node",
+        "FAKE_WORKER_STEP_MS": "200"
+      },
+      "reportsStatus": true,
+      "maxWorkers": 4,
+      "use_when": "Drills and end-to-end proofs: a program that reports working, done, then `agency report ready`.",
+      "caveat": "Does no work. Markers in the brief steer it: FAKE:fail, FAKE:silent, FAKE:exit0, FAKE:blocked, FAKE:crash."
+    },
+    "shell": {
+      "harness": "shell",
+      // A terminal for a person: it prints the brief and opens an interactive bash in the Ticket's directory. The
+      // person attaches (`agency attach <worker>`), does the work and ends it with `agency report ready "<summary>"`.
+      "argv": ["/run/current-system/sw/bin/bash", "-c",
+               "printf '%s\\n\\nEnd with: agency report ready \"<summary>\"\\n' \"$1\"; exec bash -i", "shell", "{brief}"],
+      "env": { "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency" },
+      "reportsStatus": false,
+      "maxWorkers": 2,
+      "keep": false,
+      "use_when": "Work a person does by hand in a terminal the floor opened and tracks.",
+      "caveat": "Nothing happens until a person attaches; the idle nudge types into the shell, so keep idleNudgeSeconds high."
+    },
+    "claude": {
+      "harness": "claude",
+      "model": "sonnet",
+      // CLAUDE_CONFIG_DIR picks the account and its credentials (never copied by the floor). --strict-mcp-config
+      // keeps the worker to the floor's one MCP server; its report tool is mcp__orchestrator__orchestrator_report.
+      "argv": ["/etc/profiles/per-user/tom/bin/claude", "--model", "sonnet",
+               "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
+               "--allowedTools", "mcp__orchestrator__orchestrator_report",
+               "{brief}"],
+      "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
+      "reportsStatus": true,
+      "maxWorkers": 2,
+      "use_when": "Code and writing tasks in one repository that a person would hand to Claude Code.",
+      "caveat": "Interactive TUI: approvals block it (needs-me shows it blocked). OSC 7501 under hc is not yet measured for it."
+    },
+    "codex": {
+      "harness": "codex",
+      // HOST: CODEX_HOME picks the account. Codex runs without its daemon under hc.
+      "argv": ["/etc/profiles/per-user/tom/bin/codex", "--no-daemon", "{brief}"],
+      "env": { "CODEX_HOME": "/home/tom/.codex" },
+      "reportsStatus": false,
+      "maxWorkers": 1,
+      "use_when": "A second opinion or a task Tom routes to Codex by name.",
+      "caveat": "Reports through the floor only if its brief tells it to run `agency report`; it has no MCP config here."
+    },
+    "dsh": {
+      "harness": "dsh",
+      // The interactive tui profile with the brief as its first prompt (`dsh tui <app-args>`).
+      "argv": ["/etc/profiles/per-user/tom/bin/dsh", "tui", "{brief}"],
+      "env": {},
+      "reportsStatus": false,
+      "maxWorkers": 1,
+      "use_when": "Tasks for the DeepSeek harness, when a Trigger or a person names it.",
+      "caveat": "Plain harness package (no dshd). Unmeasured: that tui takes the brief as its first prompt; it reports only by running `agency report`."
+    }
+  }
+}

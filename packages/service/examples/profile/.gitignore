@@ -1,0 +1,3 @@
+# `agency serve` writes these into a directory profile it runs.
+cordis.yml
+node_modules

@@ -106,10 +106,25 @@ interface Run {
   exit: Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }>
 }
 
+/**
+ * Where a spawned `agency` would otherwise find the live floor: the bundles' rows default to ~/.agency/state, the hc core
+ * at $XDG_RUNTIME_DIR/herdr-core/default.sock (else /run/user/<uid>), the control socket under the runtime dir. Every
+ * one points into the fixture, so no spec here can open a floor database or reach a core outside it.
+ */
+function isolated(fx: Fixture): Record<string, string> {
+  const run = join(fx.root, 'run')
+  mkdirSync(run, { recursive: true, mode: 0o700 })
+  return {
+    HOME: join(fx.root, 'home'), XDG_RUNTIME_DIR: run, XDG_CONFIG_HOME: join(fx.root, 'config'), XDG_STATE_HOME: join(fx.root, 'state'),
+    HC_SOCKET: join(run, 'no-core.sock'), AGENCY_FLOOR_SOCKET: join(run, 'control.sock'),
+    AGENCY_FLOOR_STATE_DIR: join(fx.root, 'floor-state'), AGENCY_FLOOR_CONFIG: join(fx.root, 'no-floor.jsonc'),
+  }
+}
+
 function run(args: string[], fx: Fixture, env: Record<string, string> = {}): Run {
   const child = spawn(agency, args, {
     cwd: fx.root,
-    env: { PATH: process.env['PATH'] ?? '', AGENCY_NODE: process.execPath, AGENCY_FLOOR_HOME: fx.home, ...env },
+    env: { PATH: process.env['PATH'] ?? '', AGENCY_NODE: process.execPath, AGENCY_FLOOR_HOME: fx.home, ...isolated(fx), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let err = ''
@@ -122,7 +137,10 @@ function run(args: string[], fx: Fixture, env: Record<string, string> = {}): Run
   })
   const waitFor = (pattern: RegExp, timeoutMs = 15_000) => new Promise<void>((done, fail) => {
     const check = () => {
-      if (pattern.test(err)) { cleanup(); done() } else if (child.exitCode !== null) { cleanup(); fail(new Error(`exited ${child.exitCode} before ${pattern}:\n${err}`)) }
+      // A process a signal ended has exitCode null and signalCode set: either way it is gone and the pattern cannot come.
+      if (pattern.test(err)) { cleanup(); done() } else if (child.exitCode !== null || child.signalCode !== null) {
+        cleanup(); fail(new Error(`exited ${child.exitCode ?? child.signalCode} before ${pattern}:\n${err}`))
+      }
     }
     const timer = setTimeout(() => { cleanup(); fail(new Error(`timed out waiting for ${pattern}:\n${err}`)) }, timeoutMs)
     const cleanup = () => { clearTimeout(timer); waiters.delete(check) }
@@ -388,7 +406,9 @@ describe('agency serve (spawned)', () => {
     await r.waitFor(READY)
     writeFileSync(join(fx.profile, 'cordis.patch.yml'), '- id: consumer-a\n  config: { label: a-hup }\n')
     r.child.kill('SIGHUP')
-    await r.waitFor(/recomposed profile profile/)
+    // The recompose re-reads every layer and reconciles the tree; under a loaded host (load 13 on 8 cores) it took
+    // longer than the 15 s default once, so it gets the spec's own budget.
+    await r.waitFor(/recomposed profile profile/, 25_000)
     const err = r.stderr()
     expect(err).toContain('PROBE consumer cleanup label=a-profile')
     expect(err).toContain('PROBE consumer label=a-hup')
@@ -419,9 +439,15 @@ describe('agency serve (spawned)', () => {
   }, 30_000)
 
   it('creates a named profile under AGENCY_FLOOR_HOME with the default bundles and serves it', async () => {
-    const fx = fixture({})
-    const r = run(['serve', '--profile', 'fresh'], fx)
+    const fx = fixture({
+      // The default bundles hold the whole floor; booting it is a runtime spec's job (packages/service), so this one
+      // serves only their logger and timer: the domain rows are switched off by an overlay (a disabled required row warns).
+      overlays: { 'spine.patch.yml': ['store', 'hc', 'orchestrator', 'control', 'source-direct', 'source-workflow', 'webserver', 'web']
+        .map(id => `- id: ${id}\n  disabled: true\n`).join('') },
+    })
+    const r = run(['serve', '--profile', 'fresh', '--patch', join(fx.root, 'overlays', 'spine.patch.yml')], fx)
     await r.waitFor(READY)
+    expect(r.stderr()).toMatch(/serving profile fresh \(2 rows active/)
     const dir = join(fx.home, 'profiles', 'fresh')
     expect(readFileSync(join(dir, 'cordis.yml'), 'utf8')).toBe(PROFILE_ROOT_CONFIG)
     expect(existsSync(join(dir, 'cordis.patch.yml'))).toBe(true)

@@ -2,9 +2,10 @@
 // Changed: a function plugin named `orchestrator` over the `store` and `hc` services: reads floor.jsonc into the Machine, builds the composition, provides it; the engine switch stays; no DSH services, setup restart or settings page.
 /**
  * The `orchestrator` Cordis service: the floor itself. It reads the host config (`floor.jsonc`), builds the composition
- * over the `store` service's Store, provides it as `ctx.orchestrator` for the Sources, the control server, the tools and
- * the web API, and stops it with the plugin. A start that fails logs `start_failed` and exits 1, since Cordis would only
- * log it. A row names it `@factory-floor/floor`; with `engine: false` the row stays inert (the bundle self-disables it).
+ * over the `store` service's Store with the hc executor on the `hc` service, provides it as `ctx.orchestrator` for the
+ * Sources, the control server, the tools and the web API, and stops it with the plugin. A start that fails logs
+ * `start_failed` and exits (78 for the host config, else 1), since Cordis would only log it. A row names it
+ * `@factory-floor/floor`; with `engine: false` the row stays inert.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
@@ -18,7 +19,7 @@ import './store-types.ts'
 import { FloorComposition } from './app/composition.ts'
 import { HcExecutor } from './executor/hc-executor.ts'
 import { executorTunables } from './executor/recipes.ts'
-import { DEFAULT_CONFIG_PATH, readFloorConfig } from './floor-config.ts'
+import { DEFAULT_CONFIG_PATH, FloorConfigError, readFloorConfig } from './floor-config.ts'
 import type { FloorRuntime, WorkerLaunch, WorkerView } from './runtime-types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -62,18 +63,26 @@ export function profileName(ctx: Context): string {
   return (ctx.get('profileContext' as never) as { name?: string } | undefined)?.name ?? 'floor'
 }
 
+/**
+ * The exit code of a start that failed on the host config (sysexits EX_CONFIG): `factory-floor.service` sets
+ * `RestartPreventExitStatus=78`, so a floor.jsonc that cannot be read is not restarted in a loop. Any other start failure
+ * exits 1, and the unit restarts it.
+ */
+export const EXIT_CONFIG = 78
+
 export async function apply(ctx: Context, config: Config): Promise<void> {
   if (!config.engine) { ctx.logger.info('the floor engine is off in this process; it opens nothing'); return }
   try { await start(ctx, config) } catch (error) {
     ctx.logger.error('start_failed: %s', error instanceof Error ? error.message : String(error))
-    process.exit(1)
+    process.exit(error instanceof FloorConfigError ? EXIT_CONFIG : 1)
   }
 }
 
 async function start(ctx: Context, config: Config): Promise<void> {
   const { stateDir } = ctx.store
   const { machine, raw } = readFloorConfig(config.configPath, stateDir)
-  const tunables = executorTunables(raw)
+  let tunables: ReturnType<typeof executorTunables>
+  try { tunables = executorTunables(raw) } catch (error) { throw new FloorConfigError(`${config.configPath}: ${(error as Error).message}`) }
   // The control plugin listens on the same path: both read $AGENCY_FLOOR_SOCKET, else the profile's default socket.
   const controlSocket = controlSocketPath({ profile: profileName(ctx) })
   const hc = ctx.hc

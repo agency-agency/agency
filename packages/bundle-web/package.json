@@ -9,7 +9,9 @@
     "manifestVersion": 1,
     "bundle": {
       "patch": "./cordis.patch.yml",
-      "required": []
+      "required": [
+        "webserver"
+      ]
     }
   },
   "files": [

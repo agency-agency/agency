@@ -76,7 +76,7 @@ it('stays inert with engine false: no composition and no orchestrator service', 
   await close()
 })
 
-it('logs start_failed and exits 1 on a broken or missing floor.jsonc', async () => {
+it('logs start_failed and exits 78 on a broken or missing floor.jsonc', async () => {
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
   for (const [path, message] of [
     [configAt('{ "owner": { "id": "tom" }, "recipes": {}, "defaultRecipe": "fake" }'), 'recipes: At least one recipe'],
@@ -90,5 +90,6 @@ it('logs start_failed and exits 1 on a broken or missing floor.jsonc', async () 
     expect(ctx.get('orchestrator')).toBeUndefined()
     await close()
   }
-  expect(exit.mock.calls).toEqual([[1], [1]])
+  // A host config error is EX_CONFIG (78), which the unit does not restart.
+  expect(exit.mock.calls).toEqual([[78], [78]])
 })

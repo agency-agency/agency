@@ -223,8 +223,6 @@ export async function serve(args: ServeArgs, installation: Installation, options
     return undefined
   }
   process.stderr.write(activationWarnings(binName, result))
-  const active = [...ctx.loader.entries()].filter(entry => entry !== rootInclude && entry.fiber?.state === FIBER_ACTIVE).length
-  process.stderr.write(`${binName}: serving profile ${profile.name} (${String(active)} ${active === 1 ? 'row' : 'rows'} active, internals ${ctx.loader.internal ? 'on' : 'off'})\n`)
 
   // One queue for every tree change the launcher makes, so a recompose never interleaves with a heal.
   let queue = Promise.resolve()
@@ -261,6 +259,10 @@ export async function serve(args: ServeArgs, installation: Installation, options
     const after = await auditEntries(ctx, { required, bootstrap: rootInclude })
     for (const failure of after.inactive) process.stderr.write(`${binName}: warning: after hmr: row ${inactiveLine(failure)}\n`)
   }))
+  // The ready line comes last: whoever waits for it (a spec, a unit's health check) may signal at once, and a SIGHUP
+  // that arrived before its handler would end the process (the default action) instead of recomposing.
+  const active = [...ctx.loader.entries()].filter(entry => entry !== rootInclude && entry.fiber?.state === FIBER_ACTIVE).length
+  process.stderr.write(`${binName}: serving profile ${profile.name} (${String(active)} ${active === 1 ? 'row' : 'rows'} active, internals ${ctx.loader.internal ? 'on' : 'off'})\n`)
   return ctx
 }
 

@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "type": "module",
+  "agency": {
+    "profile": {
+      "bundles": ["@factory-floor/bundle-base", "@factory-floor/bundle-web"]
+    }
+  }
+}
