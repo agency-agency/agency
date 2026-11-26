@@ -258,10 +258,10 @@ export class HcExecutor implements ExecutorPort {
     this.host.store.set(REROUTED(ticketId), recipe)
   }
 
-  /** The CONWIP state for `agency status`: the floor cap, the slots in use, and the launches a cap holds now. */
-  conwip(): { max: number; used: number; held: HeldLaunch[] } {
+  /** The CONWIP state for `agency status`: the floor cap, the slots in use, the launches a cap holds now, and the work in process by recipe. */
+  conwip(): { max: number; used: number; held: HeldLaunch[]; wip: WipCount[] } {
     return { max: this.host.settings().executor.maxWorkers, used: this.slots.used(),
-      held: [...this.held].map(([assignment, cap]) => ({ assignment, axis: cap.axis, subject: cap.subject, cap: cap.cap })) }
+      held: [...this.held].map(([assignment, cap]) => ({ assignment, axis: cap.axis, subject: cap.subject, cap: cap.cap })), wip: this.wip() }
   }
 
   // ---- workers and caps ------------------------------------------------------------------------------------------

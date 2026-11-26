@@ -1,12 +1,15 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/port.ts
 // Changed: an explicit interface instead of a `Pick` of the in-process DshExecutor; `needsAccount` and `workerEnvironment` dropped.
 import type { AssessmentOutcome, Assignment, Executor, Ticket } from '@factory-floor/core'
-import type { ConwipAxis } from '../conwip.ts'
+import type { ConwipAxis, WipCount } from '../conwip.ts'
 
 /** One launch CONWIP holds: its Assignment and the cap that binds it (`heldBy` prints it as `held by cap <axis>:<subject> <cap>`). */
 export interface ConwipHold { assignment: string; ticket?: string; axis: ConwipAxis; subject: string; cap: number }
-/** CONWIP as `agency status` shows it: the floor-wide cap, the slots in use, and the launches held back, oldest first. */
-export interface ConwipStatus { max: number; used: number; held: ConwipHold[] }
+/**
+ * CONWIP as `agency status` shows it: the floor-wide cap, the slots in use, and the launches held back, oldest first; `wip`
+ * is the work in process by recipe the gate counts, which `agency status --estate` reads.
+ */
+export interface ConwipStatus { max: number; used: number; held: ConwipHold[]; wip?: WipCount[] }
 
 /** The Executor as the composition uses it: the core port plus preparing new Tickets and the host's lifecycle. F9's `HcExecutor` implements it. */
 export interface ExecutorPort extends Executor {

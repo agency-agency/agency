@@ -13,6 +13,7 @@
     "./sources/workflow": "./src/sources/workflow.ts",
     "./sources/workflow-admission": "./src/sources/workflow-admission.ts",
     "./closure": "./src/closure.ts",
+    "./estate": "./src/estate.ts",
     "./views-sql": "./src/views-sql.ts",
     "./runtime-types": "./src/runtime-types.ts",
     "./executor/port": "./src/executor/port.ts",

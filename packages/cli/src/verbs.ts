@@ -4,6 +4,7 @@
 import { isAbsolute, resolve } from 'node:path'
 import { ControlError, type ConwipHeld, type HelloResult, type StatusResult, type ViewAnswer } from '@factory-floor/control'
 import { CLOSURE_REASONS, ClosureError, validateClosure } from '@factory-floor/floor/closure'
+import type { Estate, EstateIntent } from '@factory-floor/floor/estate'
 import { attach, attachTarget, type PsRow } from './attach.ts'
 import { CALL_TIMEOUT_MS, UsageError, count, required, text, type OptionSpec, type Values, type Verb, type VerbCall } from './cli.ts'
 import { cell, fields, oneLine, plain, table } from './format.ts'
@@ -51,6 +52,27 @@ export function statusText(status: StatusResult): string {
     ...conwip.held.map(hold => ['held', heldLine(hold)] as const),
     ...status.health.map(item => ['health', `${item.name} ${item.state}${item.detail ? `: ${oneLine(item.detail, 100)}` : ''}`] as const),
   ])
+}
+
+/** What `last` and `decision` add to an Intent's state word: the ended Ticket's outcome, or when it was decided. */
+function intentState(row: EstateIntent): string {
+  if (row.state === 'ended' && row.last) return `ended ${row.last.outcome} (${row.last.ticket})`
+  return row.decision && row.state === row.decision.kind ? `${row.state} ${row.decision.at}` : row.state
+}
+
+/** `status --estate`: the floor's slack, each recipe's idle capacity, then the open Intents no live Ticket works on. */
+export function estateText(answer: Estate): string {
+  const { floor, intents } = answer
+  const head = fields([
+    ['paused', answer.paused ? 'yes: idle capacity waits for resume' : 'no'],
+    ['floor', floor.max === null ? `${floor.running} in process, no cap reported` : `${floor.running}/${floor.max} in process, ${floor.idle} idle`],
+    ['intents', `${intents.directory} (source ${intents.source}${intents.source === 'off' ? ', read for this view only' : ''}): ${intents.open.length} with no live Ticket, ${intents.worked} worked on${intents.skipped ? `, ${intents.skipped} skipped` : ''}`],
+  ])
+  const recipes = answer.recipes.length ? table(['RECIPE', 'HARNESS', 'CAP', 'RUNNING', 'IDLE', 'LIMIT', 'USE WHEN'], answer.recipes.map(row => [row.recipe,
+    row.harness, cell(row.cap), String(row.running), row.idle === null ? 'no cap' : String(row.idle), cell(row.limit), oneLine(row.use_when, 50)])) : 'no recipes'
+  const open = intents.open.length ? table(['INTENT', 'STATE', 'MODIFIED', 'TITLE'], intents.open.map(row => [row.slug, intentState(row), row.modified,
+    oneLine(row.title ?? '', 60) || '-'])) : 'no open Intent without a live Ticket'
+  return [head, '', recipes, '', open].join('\n')
 }
 
 interface WorkerRow extends PsRow { role: string; recipe: string; ticket?: string; hc: { state: string; status: string | null } | null }
@@ -202,8 +224,18 @@ const RECIPES = 'recipes'
 const NOT_BUILT = 'No handler answers this method yet, so the floor answers not_found (exit 3).'
 
 export const VERBS: readonly Verb[] = [
-  rpc<StatusResult>({ name: 'status', group: FLOOR, synopsis: '', args: [0, 0], method: 'status', human: statusText,
-    summary: 'Pause state, hc, the brain, the web port, Ticket counts, CONWIP use and holds, health.' }),
+  {
+    name: 'status', group: FLOOR, synopsis: '[--estate]', args: [0, 0], method: 'status',
+    options: { estate: { type: 'boolean', help: 'Show the estate instead: idle capacity per recipe beside the open Intents no live Ticket works on.' } },
+    summary: 'Pause state, hc, the brain, the web port, Ticket counts, CONWIP use and holds, health.',
+    notes: ['`--estate` calls the method `estate` (person and brain). Per recipe: its cap, its work in process and the launches CONWIP would still admit (`IDLE`, the tighter of the floor cap and the recipe cap). Beside it: each Intent file in the intent Source\'s directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.'],
+    run: async call => {
+      const estate = flag(call.values, 'estate')
+      const result = await call.call(estate ? 'estate' : 'status')
+      call.print(result, estate ? estateText : statusText)
+      return 0
+    },
+  },
   rpc<{ paused: boolean }>({ name: 'pause', group: FLOOR, synopsis: '--reason <text>', args: [0, 0], method: 'pause',
     options: { reason: reasonOpt('Why (required).') },
     params: call => ({ reason: required(call.values, 'reason') }), human: r => r.paused ? 'paused' : 'running',

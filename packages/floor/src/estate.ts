@@ -1,0 +1,146 @@
+/**
+ * The estate (Tom's R15, 25 Nov: "what compute is idle vs what intent is unaddressed"): the idle capacity of each recipe
+ * beside the open Intents that no live Ticket works on. It is a read: nothing here writes the store, starts a worker or
+ * touches the intent directory, whose files are opened read-only by `readIntents`.
+ *
+ * A recipe's idle capacity is what the CONWIP gate (`HcExecutor.admit`) would still let in for it now: the floor cap minus
+ * all work in process, and the recipe's own cap (`maxWorkers`) minus its own, whichever is smaller. No cap on either axis
+ * reads as `idle: null`, unbounded. An open Intent is a file in the intent directory (not `README.md`, not `resolved/`): it
+ * stays open until its owner resolves it, so one whose Ticket completed is still listed, with that Ticket as `last`.
+ */
+import { liveTicket, threadKey, type DecisionKind, type Ticket } from '@factory-floor/core'
+import type { Store } from '@factory-floor/store'
+import { wipOn, type WipCount } from './conwip.ts'
+import type { Recipe } from './machine.ts'
+import { readIntents, SOURCE as INTENT, type IntentFile } from './sources/intent.ts'
+
+export type { WipCount } from './conwip.ts'
+
+/** One recipe in the estate: its cap, what runs under it now, and what the gate would still admit. */
+export interface EstateRecipe {
+  recipe: string
+  harness: string
+  /** The recipe's own cap (`maxWorkers`), or null when only the floor cap binds it. */
+  cap: number | null
+  /** Its work in process: running workers, launches under way and stops not yet recorded. */
+  running: number
+  /** How many more launches of it the gate would admit now; null when neither the floor nor the recipe has a cap. */
+  idle: number | null
+  /** Which cap sets `idle`: the recipe's when it is the tighter one (or a tie), else the floor's; null with no cap. */
+  limit: 'recipe' | 'floor' | null
+  use_when: string
+}
+
+/**
+ * Where an open Intent stands on the floor, the first that holds:
+ * - `unread`: the floor has no Trigger of this version of the file (its Source is off, or has not polled it yet);
+ * - `evaluating`: an Eval is open on its Thread, or Triggers wait for the next one;
+ * - `ended`: its newest Ticket ended after the newest Decision, with that Ticket's outcome in `last`;
+ * - `ignore`, `unavailable`, `stop`, `accept`, `reopen`: the kind of the newest Decision on its Thread;
+ * - `taken`: read as a Trigger, with no Decision yet.
+ */
+export type EstateIntentState = 'unread' | 'evaluating' | 'ended' | 'taken' | DecisionKind
+
+/** One open Intent with no live Ticket. */
+export interface EstateIntent {
+  slug: string
+  /** The file's first heading, when it has one. */
+  title?: string
+  path: string
+  /** The file's mtime. */
+  modified: string
+  /** The first 12 hex of the file's sha256, as in its Trigger id `intent:<slug>@<version>`. */
+  version: string
+  thread: string
+  state: EstateIntentState
+  /** The newest Decision on its Thread. */
+  decision?: { kind: DecisionKind; at: string }
+  /** Its newest ended Ticket. */
+  last?: { ticket: string; title: string; outcome: string; at: string }
+}
+
+export interface Estate {
+  at: string
+  /** While paused, idle capacity is not used: launches wait for `resume`. */
+  paused: boolean
+  /** The floor-wide cap and what is in process across every recipe; `max` is null when the executor reports no cap. */
+  floor: { max: number | null; running: number; idle: number | null }
+  recipes: EstateRecipe[]
+  intents: {
+    /** `on`: the intent Source is installed and this is its directory; `off`: it is not, and this is its default directory. */
+    source: 'on' | 'off'
+    directory: string
+    /** Oldest file first. */
+    open: EstateIntent[]
+    /** Open Intents a live Ticket works on: counted, not listed. */
+    worked: number
+    /** Names in the directory that are not read as Intents (not a slug, a link, another user's file). */
+    skipped: number
+  }
+}
+
+/** What the estate reads: the recipes, CONWIP's numbers, the store and where the Intents are. */
+export interface EstateInput {
+  recipes: Readonly<Record<string, Pick<Recipe, 'harness' | 'maxWorkers' | 'use_when'>>>
+  /** The floor cap (settings `executor.maxWorkers`), or null when the executor reports none. */
+  max: number | null
+  /** Work in process by recipe, as the gate counts it. */
+  wip: readonly WipCount[]
+  paused: boolean
+  store: Pick<Store, 'threads' | 'tickets' | 'triggers' | 'decisions'>
+  intents: { directory: string; source: 'on' | 'off' }
+  now?: () => Date
+}
+
+const heading = (text: string): string | undefined => /^#\s+(.+?)\s*#*\s*$/m.exec(text)?.[1]
+const lesser = (a: number | null, b: number | null): number | null => a === null ? b : b === null ? a : Math.min(a, b)
+
+/** Each recipe's cap, work in process and idle capacity, by recipe name. */
+export function estateRecipes(input: Pick<EstateInput, 'recipes' | 'max' | 'wip'>): { floor: Estate['floor']; recipes: EstateRecipe[] } {
+  const running = input.wip.reduce((sum, entry) => sum + entry.count, 0)
+  const floorIdle = input.max === null ? null : Math.max(0, input.max - running)
+  const recipes = Object.entries(input.recipes).sort(([a], [b]) => a.localeCompare(b)).map(([name, recipe]): EstateRecipe => {
+    const own = wipOn(input.wip, 'recipe', name)
+    const cap = recipe.maxWorkers ?? null
+    const recipeIdle = cap === null ? null : Math.max(0, cap - own)
+    const idle = lesser(recipeIdle, floorIdle)
+    const limit = idle === null ? null : recipeIdle !== null && recipeIdle === idle ? 'recipe' as const : 'floor' as const
+    return { recipe: name, harness: recipe.harness, cap, running: own, idle, limit, use_when: recipe.use_when }
+  })
+  return { floor: { max: input.max, running, idle: floorIdle }, recipes }
+}
+
+/** Where one Intent file stands, or undefined when a live Ticket works on it. */
+function standing(file: IntentFile, store: EstateInput['store'], open: readonly Ticket[]): EstateIntent | undefined {
+  const thread = threadKey({ source: INTENT, id: file.slug })
+  const record = store.threads.get(thread)
+  const ofIntent = (ticket: Ticket) => record?.subscriptions.includes(ticket.id) || ticket.origin.triggerIds.some(id => id.startsWith(`${thread}@`))
+  if (open.some(ticket => liveTicket(ticket) && ofIntent(ticket))) return undefined
+  const version = file.sha256.slice(0, 12)
+  const newest = store.decisions.byThread(thread).at(-1)
+  const ended = (record?.subscriptions ?? []).flatMap(id => {
+    const ticket = store.tickets.get(id)
+    return ticket?.ended ? [{ ticket: ticket.id, title: ticket.title, outcome: ticket.ended.outcome, at: ticket.ended.at }] : []
+  }).sort((a, b) => a.at.localeCompare(b.at)).at(-1)
+  const state: EstateIntentState = !store.triggers.get(`${thread}@${version}`) ? 'unread'
+    : record?.evaluating || record?.pending.length ? 'evaluating'
+      : ended && (!newest || ended.at >= newest.at) ? 'ended'
+        : newest ? newest.kind : 'taken'
+  const title = heading(file.text)
+  return { slug: file.slug, ...title ? { title } : {}, path: file.path, modified: file.modified, version, thread, state,
+    ...newest ? { decision: { kind: newest.kind, at: newest.at } } : {}, ...ended ? { last: ended } : {} }
+}
+
+/** The estate now: reads the intent directory once, read-only, and the store; writes nothing. */
+export async function estate(input: EstateInput): Promise<Estate> {
+  const { floor, recipes } = estateRecipes(input)
+  const round = await readIntents(input.intents.directory)
+  const open = input.store.tickets.open()
+  const rows = round.files.map(file => standing(file, input.store, open))
+  const listed = rows.filter((row): row is EstateIntent => row !== undefined)
+    .sort((a, b) => a.modified.localeCompare(b.modified) || a.slug.localeCompare(b.slug))
+  return {
+    at: (input.now?.() ?? new Date()).toISOString(), paused: input.paused, floor, recipes,
+    intents: { ...input.intents, open: listed, worked: rows.length - listed.length, skipped: round.skipped.length },
+  }
+}

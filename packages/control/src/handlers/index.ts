@@ -2,6 +2,7 @@
 // `worker.discover`, `worker.handover`, `up` and `down` are in the table but registered by the parts that own them (the
 // floor's config reload, the standing workers) through `ctx.control.register`.
 import { METHODS, type BuiltinMethod } from '../protocol.ts'
+import { estateHandlers } from './estate.ts'
 import { floorHandlers } from './floor.ts'
 import type { HandlerDeps } from './port.ts'
 import type { ControlHandler, ControlRouter } from './router.ts'
@@ -11,7 +12,7 @@ import { workerHandlers } from './workers.ts'
 import { workHandlers } from './work.ts'
 
 export function builtinHandlers(deps: HandlerDeps): Partial<Record<BuiltinMethod, ControlHandler>> {
-  return { ...floorHandlers(deps), ...ticketHandlers(deps), ...workHandlers(deps), ...viewHandlers(deps), ...workerHandlers(deps) }
+  return { ...floorHandlers(deps), ...estateHandlers(deps), ...ticketHandlers(deps), ...workHandlers(deps), ...viewHandlers(deps), ...workerHandlers(deps) }
 }
 
 /**
@@ -30,4 +31,5 @@ export function installBuiltins(router: ControlRouter, deps: HandlerDeps): () =>
 export { ControlRouter, controlErrorOf, describe, type ControlCaller, type ControlHandler, type HandlerCall, type RegisterOptions } from './router.ts'
 export { resolveHello, HelloSchema, type IdentityHost } from './identity.ts'
 export { status } from './floor.ts'
+export { estateOf } from './estate.ts'
 export type { ControlFloor, ControlHc, HandlerDeps, PersonDecisions } from './port.ts'

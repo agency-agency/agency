@@ -30,12 +30,16 @@ hc itself: only `attach` runs hc, and only to attach.
 ### `agency status`
 
 ```
-agency status
+agency status [--estate]
 ```
 
 Pause state, hc, the brain, the web port, Ticket counts, CONWIP use and holds, health.
 
 Control method: `status`.
+
+`--estate` calls the method `estate` (person and brain). Per recipe: its cap, its work in process and the launches CONWIP would still admit (`IDLE`, the tighter of the floor cap and the recipe cap). Beside it: each Intent file in the intent Source's directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.
+
+- `--estate`: Show the estate instead: idle capacity per recipe beside the open Intents no live Ticket works on.
 
 ### `agency pause`
 

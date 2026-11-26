@@ -21,6 +21,7 @@ export const METHODS = {
   hello: { roles: ALL, summary: 'Say who this connection is: a terminal and its launch token, or nothing for the person.' },
   whoami: { roles: ALL, summary: 'What hello answered on this connection.' },
   status: { roles: ALL, summary: 'Pause state, health, counts, CONWIP use and holds, hc, the brain and the web port.' },
+  estate: { roles: PERSON_BRAIN, summary: 'Idle capacity per recipe beside the open Intents no live Ticket works on; a read.' },
   pause: { roles: PERSON_BRAIN, summary: 'Pause processing: Sources still record Triggers; evaluation, launches and replies wait.' },
   resume: { roles: PERSON_BRAIN, summary: 'Resume processing.' },
   ps: { roles: ALL, summary: 'The floor\'s workers: each binding joined with its hc terminal.' },
