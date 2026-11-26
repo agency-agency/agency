@@ -123,10 +123,14 @@ describe('tickets', () => {
     const ticket = await f.ticket()
     const w = await f.worker(ticket)
     expect(await person.call('ticket.ls', { open: true })).toEqual([expect.objectContaining({ id: ticket.id, title: 'tidy the changelog' })])
-    const shown = await person.call<{ ticket: { id: string }; binding: Record<string, unknown>; events: { type: string }[] }>('ticket.show', { id: ticket.id })
+    const shown = await person.call<{ ticket: { id: string }; binding: Record<string, unknown>; bindings: Record<string, unknown>[]
+      events: { type: string }[] }>('ticket.show', { id: ticket.id })
     expect(shown.ticket.id).toBe(ticket.id)
     expect(shown.binding).toMatchObject({ name: w.name, address: w.address })
     expect(shown.binding).not.toHaveProperty('tokenSha256')
+    // Every Assignment's binding, oldest first, by its Assignment: here the one worker's.
+    expect(shown.bindings).toEqual([expect.objectContaining({ assignment: w.assignment, name: w.name, address: w.address })])
+    expect(shown.bindings[0]).not.toHaveProperty('tokenSha256')
     expect(await person.call('ticket.note', { id: ticket.id, text: 'The README moved.' })).toMatchObject({ ticket: ticket.id })
     // A running worker is not retryable; once it reports failed it is, and the recipe change reaches the executor first.
     expect((await failure(person.call('ticket.retry', { id: ticket.id }))).kind).toBe('conflict')
@@ -144,8 +148,9 @@ describe('tickets', () => {
     expect(after.ended).toBeUndefined()
     expect(after.assignments.at(-1)!.id).toBe(handed.assignment)
     expect(after.assignments.at(-2)!.endedReason).toBe('retried')
-    const events = await person.call<{ events: { type: string; data: { closure?: string } }[] }>('ticket.show', { id: ticket.id })
+    const events = await person.call<{ events: { type: string; data: { closure?: string } }[]; bindings: { assignment: string }[] }>('ticket.show', { id: ticket.id })
     expect(events.events.find(item => item.type === 'ticket.handoff')!.data.closure).toBe('handed_off_to:fake')
+    expect(events.bindings[0]!.assignment).toBe(w.assignment)
   })
 
   it('blocks a Ticket with an open question its worker is told of, and resolves it with an answer', async () => {

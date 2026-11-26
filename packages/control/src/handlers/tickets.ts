@@ -82,7 +82,14 @@ export function ticketHandlers(deps: HandlerDeps): Record<string, ControlHandler
         ORDER BY seq`).all(id, SHOW_EVENTS) as { seq: number; at: string; type: string; value: string }[])
         .map(item => ({ seq: item.seq, at: item.at, type: item.type, data: JSON.parse(item.value) as unknown }))
       const { tokenSha256: _token, ...shown } = binding ?? {}
-      return { ticket, ...binding ? { binding: shown } : {}, events }
+      // Every Assignment's hc binding, oldest first, so a relaunched Ticket shows how each earlier worker ended (its verdict).
+      const bindings = ticket.assignments.flatMap(item => {
+        const found = store.get(KV.hc.binding(item.id))
+        if (!found) return []
+        const { tokenSha256: _sha, ...rest } = found
+        return [{ assignment: item.id, ...rest }]
+      })
+      return { ticket, ...binding ? { binding: shown } : {}, bindings, events }
     },
     'ticket.note': params => {
       const { id, text } = parse(NoteSchema, params)
