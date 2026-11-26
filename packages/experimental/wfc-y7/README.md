@@ -21,6 +21,14 @@ interpreter of its own, so this package plugs the vendored interpreter into it, 
   closes each open start with a `failed` line, which `retryableFailure` retries on a resume.
 - `terminal` and `assignment` are empty: the interpreter does not know them, and the floor's executor binds them.
 
+## The production path (I4)
+
+`test/floor-runner.ts` is a second runner over the same engine, in the floor Workflow Source's shape rather than Y7's:
+the provider registered under its Context, a `RunFiber` per run whose disposal cancels it (`req.signal` disposes it), and
+a cancel that parks (no answer and no journal line after the abort; the engine settles `cancelled` at once).
+`WFC_FLOOR_MODES=1` runs every fixture in the Source's fixed content/replay modes. Score it with
+`wfc-accept packages/experimental/wfc-y7 --runner packages/experimental/wfc-y7/test/floor-runner.ts --all`.
+
 ## Trade-offs
 
 - Identity (chain keys, cid, lanes, both resume modes) is the interpreter's by construction, as in V2.

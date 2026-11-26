@@ -1,13 +1,15 @@
 # `@factory-floor/wfc-harness`: the yardstick for Cordis-native workflow variants
 
 Experimental (plan P4 W0). Every workflow variant (`packages/experimental/wfc-<v>`) is scored by the same five
-fixtures, against golden runs of the vendored interpreter `@factory-floor/workflow`. Nothing here changes that
-interpreter: it is driven as a library.
+core fixtures, against golden runs of the vendored interpreter `@factory-floor/workflow`. Four extended fixtures (I4)
+cover what the core five cannot see; they run when asked for. Nothing here changes that interpreter: it is driven as a
+library.
 
 ```
 packages/experimental/wfc-harness/scripts/wfc-accept packages/workflow          # the reference: 5/5
 packages/experimental/wfc-harness/scripts/wfc-accept packages/experimental/wfc-v1
 packages/experimental/wfc-harness/scripts/wfc-accept <dir> --fixture d-resume --json --timeout 10
+packages/experimental/wfc-harness/scripts/wfc-accept <dir> --extended                    # f to i only; --all: all nine
 packages/experimental/wfc-harness/scripts/wfc-accept --write-golden              # regenerate fixtures/golden/
 scripts/with-node pnpm -s vitest run packages/experimental/wfc-harness           # the harness's own specs
 ```
@@ -29,7 +31,9 @@ export const runner: VariantRunner = {
     // req.resolveWorkflow(ref)                       a nested workflow('ref', args) call's child source
     // req.journal.append(line)                       write journal.jsonl lines here, in order
     // req.resumeFrom                                 set on a resume: the journal text so far; append to the same sink
-    return { status: "completed", result };          // the script's return value
+    // req.modes                                      extended fixtures: { cacheIdentity, resumeFailures, budgetTotal }
+    // req.signal                                     i-cancel run 1: aborted by the harness; stop and settle "cancelled"
+    return { status: "completed", result };          // the script's return value ("completed" | "failed" | "cancelled")
   },
 };
 ```
@@ -56,6 +60,19 @@ writes a `failed` line; it is not retried. A schema'd call returns the object.
 
 No fixture runs more than 4 calls at once: run with a concurrency of at least 4.
 
+## The extended fixtures (I4: what WJ §2 found the core five blind to)
+
+| id | shape | modes | what it pins down |
+|---|---|---|---|
+| `f-schema` | 4 schema'd reviews; `review-lexer`'s first answer breaks the schema, `review-linker`'s every answer does | defaults | validation and retry: 7 dispatches, lexer heals on attempt 2, linker is null after 3 attempts, one `started` line per call |
+| `g-content` | b's out-of-order pipeline, `draft-locks` fails once with a curable refusal, `polish-comets` once with a verdict; run twice | `cacheIdentity: "content"`, `resumeFailures: "replay"` (the floor's) | the resume finds every completed call by cid though four chained keys moved, answers the verdict as the same null, runs the refusal again: run 2 dispatches 2 calls |
+| `h-budget` | a survey and notes until `budget.remaining()` is 0, then one call and a fan-out | `budgetTotal: 40`, 10 output tokens an answer | `budget.total/spent/remaining`; refusal at invocation (`BudgetExhaustedError`, no journal line; null in a `parallel`) |
+| `i-cancel` | d's shape; `step-s3` is slow; run 1 is cancelled 4 turns after `step-s2` answers; run 2 resumes | defaults | through `req.signal`: no dispatch after the abort, every answered call's result kept, status `cancelled`; the resume runs `step-s3` and `join` only |
+
+The reference cancels at the Backend (its interpreter takes no signal): every call in flight or to come answers
+`aborted: <reason>`. A runner may park instead (no answer, no journal line after the abort, as the floor does); run 1's
+result and lines are not compared with the golden's, only the cancel check's properties.
+
 ## The fake backend (`src/fake-backend.ts`)
 
 An answer depends on the call's label and prompt only, never on index, key, timing or attempt: canned by label when
@@ -81,4 +98,12 @@ lines equal the golden run's as a multiset of type, key, label, phase and result
 `error` and line order are ignored), **calls** (the same backend calls, by label and prompt, per run), and for d
 **resume**: on the variant's own run-1 journal, the calls the rule serves are not dispatched or journaled again and
 the failed call gets its result; and resumed from the golden run-1 journal (the reference's bytes), the variant gives
-the golden run-2 result, lines and calls. A fixture passes when all its checks do. Logs are kept, not scored.
+the golden run-2 result, lines and calls. For g **resume** checks instead that run 2 dispatches no call run 1 completed
+(same label and prompt), does not re-run the verdict failure and does re-run the curable one, then the same cross check;
+for i, the same "no completed call again" plus the cross check from the reference's cancelled journal, and a **cancel**
+column (no dispatch after the abort, no answered result lost, status `cancelled`). A fixture passes when all its checks
+do. Logs are kept, not scored.
+
+The reference scores 5/5 on the core five and 8/9 on all nine: f's journal check finds that the interpreter mints an
+agentId per attempt and writes `started` on attempt 1 only, so a retried call's terminal line does not pair with its
+start (pinned as an `it.fails` in `test/extended.spec.ts`; `packages/workflow` is left byte-identical).

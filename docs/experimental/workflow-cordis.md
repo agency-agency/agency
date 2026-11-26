@@ -5,6 +5,9 @@
 run has a fiber whose disposal cancels it. `RunOptions.signal` was not taken. See `docs/conventions.md` (`workflowEngine`).
 The rest of this page is the verdict as WJ wrote it; its `workflow-cordis` paths name the package before the move.
 
+**Since (I4, 26 Nov).** The yardstick has the four fixtures section 2 says it lacked. Section 6 scores every runner on
+them and the production path beside the variants. Sections 1 to 5 are unchanged.
+
 Experimental. Plan P4, WP WJ (the judge), 26 Nov 2026. This page scores every variant of the overnight spike, says
 what each one proves, and recommends a direction for moving the workflow format "to actual Cordis". The direction
 keeps the vendored interpreter's cid and resume identity. Nothing here changes `packages/workflow`.
@@ -263,3 +266,144 @@ today.
   and budget rows were not exercised against V1, V3, V4 or V5.
 - **Step 1 is untested in the floor.** It was proved in isolation by `wfc-y7`. It was not tried inside the floor's
   Workflow Source.
+
+## 6. The four missing fixtures, scored (I4, 26 Nov 2026, 04:10 CET)
+
+**The short answer.** On the four new fixtures, only the runners that run the interpreter with its modes wired get
+through: the reference and the production path, 8/9 each. Their one miss is a defect in the interpreter itself, which
+the new schema fixture found.
+
+The re-implementing variants score 5 or 6 of 9:
+- none has content identity or a budget (V1, V3: no; V4, V5: not even a `budget` global);
+- V4 and V5 still skip validation.
+
+V1 and V3 pass the schema fixture outright, because their own host bridge keeps one agentId per call. No shipped
+variant runner cancels through the harness's signal.
+
+So the matrix rows of section 3 that were "read, not run" are now run, and they hold. This section answers §5 question 5,
+and question 4 on the evidence (below).
+
+### The fixtures
+
+All four live in `packages/experimental/wfc-harness`. They form an extended set that runs with `--extended` or `--all`.
+The default stays the core five, byte for byte, so every variant spec and every score in section 1 is unchanged.
+
+| Fixture | What the fake backend does | Modes asked for | Pins down |
+|---|---|---|---|
+| `f-schema` | breaks the schema once for `review-lexer` (score 9 of at most 5, an extra key) and on every attempt for `review-linker` | defaults | validate and retry: 7 dispatches; lexer heals on attempt 2; linker is null after 3 attempts; one `started` line per call |
+| `g-content` | runs b's out-of-order pipeline; `draft-locks` fails once with a curable refusal, `polish-comets` once with a verdict; two runs | `cacheIdentity: "content"`, `resumeFailures: "replay"` (the floor's) | four cache hits whose chained key moved are found by cid; the verdict is answered as the same null; the refusal runs again. Run 2 dispatches exactly 2 calls |
+| `h-budget` | answers with 10 output tokens each; the script reads `budget` and stops at 0, then tries one call and a fan-out | `budgetTotal: 40` | `budget.total/spent/remaining`; a refusal at invocation (no journal line; null inside `parallel`) |
+| `i-cancel` | answers `step-s3` 40 turns after dispatch; the harness aborts `req.signal` 4 turns after `step-s2` answers; run 2 resumes | defaults | no dispatch after the abort; every answered call's result kept; status `cancelled`; the resume runs `step-s3` and `join` only |
+
+New in the contract (`src/types.ts`):
+- `req.modes` and `req.signal`;
+- the outcome status `cancelled`.
+
+New in the scorer:
+- for g, a content-resume check: nothing completed is dispatched again, the verdict is replayed, the refusal is retried,
+  and the run resumes across from the golden journal;
+- for i, a `cancel` column.
+
+Run 1 of i is checked only on the cancel properties. What a cancelled script still writes is left to each runner:
+the reference aborts at the Backend, and the production path parks.
+
+### The production path
+
+`packages/experimental/wfc-y7/test/floor-runner.ts` runs `@factory-floor/workflow-engine` as the floor runs it:
+- the package itself, unchanged;
+- the provider registered under its Context, using `engineSink`;
+- a `RunFiber` per run whose disposal cancels it. The harness's signal disposes the fiber, as `workflow.abort` does;
+- a cancel that parks, as the Source's does (`packages/floor/src/sources/workflow-runs.ts`): calls in flight never
+  answer, later calls are never sent, the journal takes no line after the abort, and the engine settles `cancelled` at
+  once.
+
+The harness supplies the rest: the fake backend in place of the `TicketBackend`, its journal sink in place of
+`KvJournal`, and the fixture's modes. `WFC_FLOOR_MODES=1` runs every fixture in the Source's fixed modes.
+
+The Source's own class is not driven: it needs the Store, Triggers and Tickets.
+
+### Scores
+
+`wfc-accept <dir> --all --timeout 20` ran once per runner on `wp/I4` (main `c4d2257` plus this WP). The production rows
+used `--runner packages/experimental/wfc-y7/test/floor-runner.ts`. Receipts are in the journal folder:
+`receipts/I4/wfc-accept-*.txt`.
+
+| Runner | a to e | f-schema | g-content | h-budget | i-cancel | Score |
+|---|---|---|---|---|---|---|
+| reference (`packages/workflow`) | 5/5 | journal FAIL ¹ | PASS | PASS | PASS | **8/9** |
+| **production path** (`workflow-engine`, floor Source shape) | 5/5 | journal FAIL ¹ | PASS | PASS | PASS (by fiber disposal) | **8/9** |
+| production path, floor's fixed modes | 4/5 (d ²) | journal FAIL ¹ | PASS | PASS | PASS | **7/9** |
+| V1 nodes as plugins (and copy B's `wp/WFA-V1`, the same) | 5/5 | **PASS** | FAIL | FAIL | FAIL ³ | 6/9 |
+| V2 Cordis backend | 5/5 | journal FAIL ¹ | FAIL ⁴ | FAIL ⁴ | FAIL ³ | 5/9 |
+| V3 event-sourced | 5/5 | **PASS** | FAIL | FAIL | FAIL ³ | 6/9 |
+| V4 typed DSL | 5/5 | FAIL (no validation: 4 calls, not 7) | FAIL | FAIL (`budget is not defined`) | FAIL ³ | 5/9 |
+| V5 patch layer | 5/5 | FAIL (no validation: 4 calls, not 7) | FAIL | FAIL (`budget is not defined`) | FAIL ³ | 5/9 |
+| Y7 + `wfc-y7` | 5/5 | journal FAIL ¹ | FAIL ⁴ | FAIL ⁴ | FAIL ³ | 5/9 |
+
+Not run: V6, which still does not exist (agy quota), and Y27, which is void.
+
+Notes to the table:
+1. **A defect in the vendored interpreter.** The new fixture found it on its first run:
+   - the attempt loop (`packages/workflow/src/interpreter.ts`) mints an agentId per attempt but writes `started` on
+     attempt 1 only;
+   - so a retried call's `result` or `failed` line carries the last attempt's id (`wfc-a5`), not its start's (`wfc-a2`);
+   - Claude Code pairs them on every terminal line (653 of 653 measured).
+
+   Every runner on the interpreter inherits it. Result, calls and resume are unaffected, because keys carry identity.
+   The fix is to mint the agentId once per call. It was not made: `packages/workflow` stays byte-identical tonight. It
+   is pinned as an `it.fails` in `wfc-harness/test/extended.spec.ts`.
+2. In the floor's modes, `resumeFailures: "replay"` answers d's journaled verdict failure (`work-w3`) as the same null
+   on resume, where Claude Code runs it again (`complete: false`). This is the floor's chosen rule (C3-5), not a bug.
+   But a script written for Claude Code's resume behaves differently on the floor.
+3. **The runner ignores `req.signal`.** It did not exist when the variants were written, so run 1 runs to its end
+   (`join` is dispatched after the abort). This scores the runners as shipped, not V1's and V5's own disposal, which
+   their specs cover. The resume half of i passes for every variant.
+4. **The runner passes no modes.** V2 and `wfc-y7` run the interpreter, which has content identity and a budget, but
+   their adapters predate `req.modes`. The production row is the same interpreter with the modes wired. So this is
+   wiring, not capability.
+
+In V1 and V3 (and V4 and V5) the failures on g and h are capability:
+- run 2 of g dispatches 7 calls instead of 2, because the chained keys moved and the prefix rule re-runs everything
+  after them;
+- h ignores the ceiling: V1's and V3's hosts answer `budgetTotal: () => null`, and V4 and V5 have no `budget` at all.
+
+### What the scores settle in §5
+
+- **Question 5 (should the yardstick grow these four fixtures before a re-implementing variant goes further): settled.**
+  They exist, and they separate the runners: 8/9 for the interpreter path against 5-6/9 for every re-implementation.
+  - A re-implementing variant now has a measured bar: the production path's 8/9.
+  - Content identity and the budget are the two capabilities none of them has.
+- **Question 4 (`RunOptions.signal`): settled on the evidence for cancellation.** The production path passes i with
+  cancellation at the Backend plus fiber disposal, and `packages/workflow` unchanged: nothing dispatched after the
+  abort, nothing answered lost, and the resume completes. Nothing measured needs the signal option. Allowing it is
+  still Tom's call.
+- **Question 1 (edges or dissolve): not settled.** It is a question of intent. The new scores remove the argument that
+  "every variant passes": on nine fixtures, the dissolving variants lose exactly the identity and limit rules that the
+  kernel gives for free.
+- Questions 2, 3, 6 and 7 are untouched.
+
+### New for Tom
+
+1. **The interpreter's agentId per attempt** (note 1). This is a one-line `packages/workflow` change, the first on the
+   path besides `RunOptions.signal`. Say yes or no.
+2. **The floor has no token budget.** The engine's start request has no budget field, and the Source passes no
+   `budgetTotal`. Only `max_agents` (`maxAgents`) limits a floor run. The production row passes h only because the
+   adapter passes the budget.
+3. **Park versus abort.** These were read, not measured by a fixture.
+   - The floor's cancel parks: the script stops at its next `agent()`, and its journal leaves the in-flight call as an
+     open start.
+   - The Backend abort in the reference and `wfc-y7` runs the script to its end on nulls, and journals
+     `failed: aborted` lines.
+   - Under `chain` resume, a `failed` line ends the unchanged prefix and an open start does not. So a cancel in the
+     middle of a fan-out re-runs more calls after an abort than after a park.
+   - In i the in-flight call is the last one invoked, so the two agree there. The floor resumes by content, so it is
+     not affected.
+
+### Not verified (I4)
+
+- **One run each.** Every score ran once, and there was no separate verifier (light verification).
+- **The fake backend only.** The production path is the engine in the Source's shape, not the Source class with its
+  Store and Ticket backend. That class is covered by `packages/floor/test/sources/workflow-engine.spec.ts` (WK).
+- **Not exercised:** the agent cap (`maxAgents`, the floor's one limit), and a budget refusal at admission (a call that
+  queued behind the concurrency gate).
+- **Not measured:** the park/abort difference under `chain` (point 3 above).
