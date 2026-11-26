@@ -36,6 +36,13 @@ export interface Recipe {
   keep?: boolean
   /** Whether the harness reports its turn state over OSC 7501, so an idle turn is visible without polling. */
   reportsStatus: boolean
+  /**
+   * The program (argv[0]) is a promoted protocol step, `<protocol>/steps/<name>`, not a harness: its exit ends the
+   * Assignment (exit 0: `ready` with its output tail; else `failed`), and nothing is typed into it (`executor/step.ts`).
+   */
+  step?: boolean
+  /** Lines of a step's output its report carries (default 40). */
+  tailLines?: number
   /** One line for the brain: when this recipe fits. */
   use_when: string
   /** One line for the brain: what to watch out for. */

@@ -86,7 +86,11 @@ export interface HcBinding {
   kept?: boolean
   /** The sha256 (hex) of the worker's launch token; the control socket's `hello` checks a presented token against it. */
   tokenSha256?: string
+  /** The promoted step a step recipe's worker ran, as it was at launch. */
+  step?: StepRecord
 }
+/** A promoted step (`<protocol>/steps/<name>`) as one launch ran it: its path and the sha256 (hex) of its bytes. */
+export interface StepRecord { program: string; sha256: string }
 /** The infrastructure failures (spawn, lost, cut) of one Ticket's workers since its last worker that ran to a verdict of its own. */
 export interface HcInfra { count: number; last: string; at: string }
 /** A standing worker (the brain, a named helper) that `agency up` or `agency worker adopt` bound, by worker name. */

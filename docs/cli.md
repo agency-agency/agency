@@ -490,7 +490,7 @@ Control method: `recipe.show`.
 agency recipe check [<name>]
 ```
 
-Check each recipe against hc (its template) and the host (its directory).
+Check each recipe against hc (its template) and the host (its directory; for a step recipe, its promoted steps/<name>, which must be there and executable).
 
 Control method: `recipe.check`.
 

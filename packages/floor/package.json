@@ -17,6 +17,7 @@
     "./views-sql": "./src/views-sql.ts",
     "./runtime-types": "./src/runtime-types.ts",
     "./executor/port": "./src/executor/port.ts",
+    "./executor/step": "./src/executor/step.ts",
     "./policy": "./src/policy.ts",
     "./views/overview": "./src/app/views/overview.ts",
     "./views/threads": "./src/app/views/threads.ts",
