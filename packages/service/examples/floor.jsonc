@@ -84,16 +84,18 @@
       "harness": "claude",
       "model": "sonnet",
       // CLAUDE_CONFIG_DIR picks the account and its credentials (never copied by the floor). --strict-mcp-config
-      // keeps the worker to the floor's one MCP server; its report tool is mcp__orchestrator__orchestrator_report.
-      "argv": ["/etc/profiles/per-user/tom/bin/claude", "--model", "sonnet",
+      // drops the account's own MCP servers (Claude's built-in claude-in-chrome and plugin servers still start); the
+      // report tool is mcp__orchestrator__orchestrator_report, which Claude loads through ToolSearch.
+      // {brief} comes first: --allowedTools and --mcp-config take several values, so a brief after them is read as one
+      // more value and Claude starts with no task (measured on 2.1.331, F21).
+      "argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "sonnet",
                "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
-               "--allowedTools", "mcp__orchestrator__orchestrator_report",
-               "{brief}"],
+               "--allowedTools", "mcp__orchestrator__orchestrator_report"],
       "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
       "reportsStatus": true,
       "maxWorkers": 2,
       "use_when": "Code and writing tasks in one repository that a person would hand to Claude Code.",
-      "caveat": "Interactive TUI: approvals block it (needs-me shows it blocked). OSC 7501 under hc is not yet measured for it."
+      "caveat": "Interactive TUI. It reports OSC 7501 under hc (app claude-code): a dialog shows as blocked:permission, as the folder-trust dialog of a new cwd does (its cursor starts on No, exit). --allowedTools pre-approves, it does not restrict: the account's permission mode decides the rest."
     },
     "codex": {
       "harness": "codex",
