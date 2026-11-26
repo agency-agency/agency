@@ -74,7 +74,10 @@ on a larger rev marks itself stale and refetches the snapshot. It also refetches
   ones (a re-press with the same clientId); a cancelled text comes back into an empty box. Interrupt asks first
   (Stop it / Keep going, 8 s), then POSTs interrupt; its line reads Stopped only when a stop mark shows that was not
   there at the confirm (the user-role turn whose lone part is the `stopped` notice), or when the worker went idle and
-  the newest turn is one. Selectors: `button.steer`, `button.interrupt-confirm`, `button.interrupt-keep`,
+  the newest turn is one. When the worker instead settles on a newer answer with no stop mark (nothing was running:
+  I2 measured haiku putting its command in the background while OSC 7501 still said working), the line says so
+  (`data-phase="ended"`); a new send clears any interrupt line. The page's buttons are driven in a real browser on a
+  private floor by `tests/e2e/chat-browser.sh` (`test/browser/chat-buttons.mjs`). Selectors: `button.steer`, `button.interrupt-confirm`, `button.interrupt-keep`,
   `.stop-note[data-phase]`, `li.send[data-mode='steer'] .item-actions button.act.{resend|cancel}`.
 - A send's box is cleared only once the server took it. A POST that fails after it may have reached the server leaves
   the send `uncertain` ("may have been sent, not retried"); the page never retries it.
