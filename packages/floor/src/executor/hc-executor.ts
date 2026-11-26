@@ -60,6 +60,8 @@ declare module '@factory-floor/store' {
 export const BINDING = KV.hc.binding
 /** The infrastructure budget each Ticket spent, by Ticket ID. */
 export const INFRA = KV.hc.infra
+/** The recipe a person moved each Ticket to, by Ticket ID (`reroute`). */
+export const REROUTED = KV.hc.recipe
 /** Most `hc-rm` effects one start queues for ended workers whose removal never ran; later starts take the rest. */
 const SWEEP_TERMINALS = 64
 /** hc event types after which a bound worker is looked at again at once, ahead of its poll. */
@@ -247,6 +249,14 @@ export class HcExecutor implements ExecutorPort {
   dispose(): void { this.unfollow?.(); this.unfollow = undefined }
   /** Number of open Tickets whose worker runs. */
   activeCount(): number { return this.runningTickets().length }
+  /**
+   * A person's `ticket.retry --recipe` or `ticket.handoff`: the Ticket's next Assignments run under `recipe`, ahead of the
+   * recipe its accept named. The control server calls it inside the transaction that retries the Ticket.
+   */
+  reroute(ticketId: string, recipe: string): void {
+    if (!Object.hasOwn(this.host.machine.recipes, recipe)) throw new LaunchRefused(`no recipe ${recipe}`)
+    this.host.store.set(REROUTED(ticketId), recipe)
+  }
 
   /** The CONWIP state for `agency status`: the floor cap, the slots in use, and the launches a cap holds now. */
   conwip(): { max: number; used: number; held: HeldLaunch[] } {
@@ -296,15 +306,16 @@ export class HcExecutor implements ExecutorPort {
     return woken ? 'person' : 'launch'
   }
   /**
-   * The recipe a Ticket runs under: the one its accept named (`audit.recipe`, a person's or the brain's choice), else its
-   * origin Trigger's `meta.recipe` (or `pair`, `model`, `effort`), else the default; never a silent fallback.
+   * The recipe a Ticket runs under: the one a person moved it to (`reroute`), else the one its accept named (`audit.recipe`,
+   * a person's or the brain's choice), else its origin Trigger's `meta.recipe` (or `pair`, `model`, `effort`), else the
+   * default; never a silent fallback.
    */
   private recipeOf(ticket: Ticket): { name: string; recipe: Recipe } {
     const { recipes, defaultRecipe } = this.host.machine
     const meta = sourceTrigger(this.host, ticket)?.meta ?? {}
     const row = this.host.store.db.prepare(`SELECT value ->> '$.audit.recipe' AS recipe FROM decision WHERE value ->> '$.ticketId' = ?
       AND value ->> '$.kind' = 'accept' ORDER BY rowid DESC LIMIT 1`).get(ticket.id) as { recipe?: unknown } | undefined
-    const chosen = typeof row?.recipe === 'string' ? row.recipe : undefined
+    const chosen = this.host.store.get(REROUTED(ticket.id)) ?? (typeof row?.recipe === 'string' ? row.recipe : undefined)
     try { return selectRecipe(recipes, defaultRecipe, chosen ? { ...meta, recipe: chosen, pair: undefined } : meta) }
     catch (error) { throw new LaunchRefused(message(error)) }
   }

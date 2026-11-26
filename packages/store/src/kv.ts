@@ -135,7 +135,9 @@ export const KV = {
   /** hc executor: the terminal binding of each Assignment it launched, by Assignment ID. */
   hc: { binding: family<HcBinding, [assignment: string]>('hc-binding:'),
     /** The infrastructure-failure budget each Ticket has spent, by Ticket ID (rule R3: it never spends the agent budget). */
-    infra: family<HcInfra, [ticket: string]>('hc-infra:') },
+    infra: family<HcInfra, [ticket: string]>('hc-infra:'),
+    /** The recipe a person moved a Ticket to (`ticket.retry --recipe`, `ticket.handoff`), by Ticket ID: its next Assignments run under it. */
+    recipe: family<string, [ticket: string]>('hc-recipe:') },
   /** Standing workers: the binding of each worker the floor keeps up, by worker name. */
   workers: { binding: family<WorkerBinding, [worker: string]>('worker-binding:') },
   /**
