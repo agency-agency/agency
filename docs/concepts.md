@@ -101,7 +101,8 @@ There are two retry budgets, and they never mix:
   (`infraAttempts` + 1) records a `failed` report.
 
 `agency status --estate` shows, per recipe, how many launches the gate would still admit, beside the open Intents no
-live Ticket works on.
+live Ticket works on. The brain reads the same answer with its tool `orchestrator_estate`, and the panel shows it in its
+Estate section (JSON: `/api/floor/estate`).
 
 Code: `packages/floor/src/conwip.ts`, `packages/floor/src/executor/slots.ts`,
 `packages/floor/src/executor/hc-executor.ts`, `packages/floor/src/estate.ts`, `tests/e2e/drills/conwip.sh`.
