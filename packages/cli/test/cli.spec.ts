@@ -1,7 +1,7 @@
 // The agency verbs against a stand-in control server on a real socket in a temp dir: each verb's request and both output
 // forms, the exit codes of P2 §2.7, the worker identity of `report`, closure checks, `attach`, and docs/cli.md.
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { ControlError, createControlServer, issueToken, type ControlServer, type HelloResult, type StatusResult } from '@factory-floor/control'
 import { findVerb, runVerbs, type CliIo, type RunResult } from '../src/cli.ts'
-import { cliDocs, usage } from '../src/help.ts'
+import { cliDocs, startHere, usage } from '../src/help.ts'
 import { VERBS } from '../src/verbs.ts'
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url))
@@ -439,5 +439,32 @@ describe('the binaries and docs', () => {
 
   it('docs/cli.md is the verb table as it is now (regenerate with packages/cli/scripts/docs.ts)', () => {
     expect(readFileSync(join(REPO, 'docs/cli.md'), 'utf8')).toBe(cliDocs(VERBS))
+  })
+
+  // The words after `agency` in a line of text name a verb of the table, or one main.ts runs itself.
+  const PROCESS_WORDS = new Set(['serve', 'plugin', 'mcp', '--dump-config', '--version', '--help', 'help'])
+  const verbsNamed = (text: string) => [...text.matchAll(/(?:^|[\s(])agency((?: [a-z-]+)+)/gm)].map(match => match[1]!.trim().split(' '))
+  const unknown = (lines: string[][]) => lines.filter(words => !PROCESS_WORDS.has(words[0]!) && !findVerb(VERBS, words))
+
+  it('bin/agency with no arguments prints the ten-line start here, naming docs/getting-started.md, and exits 0', () => {
+    const ran = spawnSync(join(REPO, 'bin/agency'), [], { env: node, encoding: 'utf8' })
+    expect(ran.status).toBe(0)
+    expect(ran.stderr).toBe('')
+    const lines = ran.stdout.trimEnd().split('\n')
+    expect(lines).toHaveLength(10)
+    expect(lines[0]).toContain('Start here')
+    expect(ran.stdout).toContain(join(REPO, 'docs/getting-started.md'))
+    expect(existsSync(join(REPO, 'docs/getting-started.md'))).toBe(true)
+    expect(ran.stdout).toBe(`${startHere(join(REPO, 'docs/getting-started.md'))}\n`)
+    expect(unknown(verbsNamed(ran.stdout))).toEqual([])
+  })
+
+  it('every agency command in docs/getting-started.md names a verb (scripts/demo runs the page\'s steps)', () => {
+    const page = readFileSync(join(REPO, 'docs/getting-started.md'), 'utf8')
+    const blocks = [...page.matchAll(/^```sh\n([\s\S]*?)^```/gm)].map(match => match[1]!)
+    const named = verbsNamed(blocks.join('\n'))
+    expect(named.length).toBeGreaterThan(30)
+    expect(unknown(named)).toEqual([])
+    expect(existsSync(join(REPO, 'scripts/demo'))).toBe(true)
   })
 })

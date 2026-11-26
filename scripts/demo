@@ -152,12 +152,20 @@ if [ -n "${XDG_RUNTIME_DIR:-}" ]; then person_env+=(XDG_RUNTIME_DIR="$XDG_RUNTIM
 sock=()
 work=$(mktemp -d "${TMPDIR:-/tmp}/ff-demo-work-XXXXXX")
 err="$work/agency.err"
+# quoted ARGS...: the words as a shell would take them back (single quotes where a word needs them), for the log.
+quoted() {
+  local out='' word
+  for word in "$@"; do
+    if [[ "$word" =~ ^[A-Za-z0-9_./:=@%+,-]+$ ]]; then out+=" $word"; else out+=" '${word//\'/\'\\\'\'}'"; fi
+  done
+  printf '%s' "${out# }"
+}
 # agq ARGS...: one quiet verb (polls). ag ARGS...: one verb, written to the log with its answer (cut to 30 lines).
 agq() { env -i "${person_env[@]}" "$repo/bin/agency" "${sock[@]}" "$@" 2>>"$err"; }
 ag() {
   local out code=0
   out=$(env -i "${person_env[@]}" "$repo/bin/agency" "${sock[@]}" "$@" 2>"$work/ag.err") || code=$?
-  note "\$ agency $*"
+  note "\$ agency $(quoted "$@")"
   if [ -n "$out" ]; then note "$(printf '%s\n' "$out" | head -30 | cut -c1-240 | sed 's/^/  /')"; fi
   if [ -s "$work/ag.err" ]; then note "$(head -8 "$work/ag.err" | sed 's/^/  stderr: /')"; fi
   if [ "$code" != 0 ]; then note "  (exit $code)"; fi
@@ -270,7 +278,9 @@ JSON
     note "\$ bin/agency-service &   (FACTORY_FLOOR_{STATE,CONFIG,WORK}_DIR under $floor, FACTORY_FLOOR_PORT=0, the private core's HC_SOCKET): pid $floor_pid"
     floor_ready() { agq status --json >"$work/status.json" && jq -e '.hc.connected == true' "$work/status.json" >/dev/null; }
     until_true "agency status with hc connected" 60 floor_ready
-    note "floor: $(grep -o 'agency: serving profile floor ([0-9]* rows* active[^)]*)' "$floor_log" | tail -1)"
+    local ready
+    ready=$(grep -o 'agency: serving profile floor ([0-9]* rows* active[^)]*)' "$floor_log" | tail -1 || true)
+    if [ -n "$ready" ]; then note "floor: $ready"; fi
   }
   # stop_floor: SIGTERM, as systemctl --user stop sends; the floor must exit 0 and remove its control socket.
   stop_floor() {

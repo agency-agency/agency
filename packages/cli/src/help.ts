@@ -50,6 +50,25 @@ export function usage(verbs: readonly Verb[]): Usage {
   }
 }
 
+/**
+ * `agency` with no arguments: where to begin, in ten lines. `guide` is the checkout's docs/getting-started.md, whose ten
+ * steps scripts/demo runs. The web port is the floor's config, so the panel line names `agency status` for it.
+ */
+export function startHere(guide: string): string {
+  return [
+    'agency: the factory floor on herdr-core. Start here:',
+    '  agency status                  is the floor up: hc, the brain, the web port, CONWIP, health',
+    '  agency say "<what you want>"   ask for work; it waits as a candidate in agency eval ls',
+    '  agency eval decide <eval> --accept --recipe <r> --title <t> --scope <s> --reason <why>',
+    '  agency ps                      the workers; agency attach <worker> --read-only watches one',
+    '  agency ticket ls               the Tickets; agency view recent is the event log',
+    '  http://127.0.0.1:<port>/       the panel (port from agency status); /chat/ follows each Claude worker',
+    `  ${guide}`,
+    '                                 ten steps, each with what it prints; scripts/demo runs them',
+    '  agency --help                  every verb; the floor itself: systemctl --user status factory-floor',
+  ].join('\n')
+}
+
 /** docs/cli.md. */
 export function cliDocs(verbs: readonly Verb[]): string {
   const out = [
