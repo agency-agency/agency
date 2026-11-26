@@ -263,7 +263,8 @@ How it attaches:
 The page has no screen scraping and installs no global hooks.
 
 Code: `packages/chat/plugin/README.md`, `packages/chat/status/README.md`, `packages/chat/send/README.md`,
-`packages/chat/approvals/README.md`, `packages/chat/web/README.md`, `docs/chat/harness-contract.md`.
+`packages/chat/approvals/README.md`, `packages/chat/web/README.md`, `docs/chat/harness-contract.md`. The operator's
+guide to the page is [`docs/chat/debug-page.md`](chat/debug-page.md).
 
 ## 9. Commands
 
