@@ -360,11 +360,11 @@ describe('locateDsh', () => {
     const dir = join(home, 'sessions', '--workspace--', id)
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'session.v4.jsonl'), log())
-    const found = await locateDsh({ worker: 'w', id: 't1', labels: { 'ff.chat.session': id, 'ff.chat.config': home }, cwd: '/workspace' })
+    const found = await locateDsh({ worker: 'w', id: 't1', labels: { 'floor.chat.session': id, 'floor.chat.config': home }, cwd: '/workspace' })
     expect(found.kind).toBe('bound')
     if (found.kind !== 'bound') throw new Error('unbound')
     expect(found.ref).toEqual({ harness: 'dsh', path: join(dir, 'session.v4.jsonl'), sessionId: id, configDir: home, cwd: '/workspace' })
-    expect((await locateDsh({ worker: 'w', id: 't1', labels: { 'ff.chat.session': OTHER, 'ff.chat.config': home } })).kind).toBe('unavailable')
+    expect((await locateDsh({ worker: 'w', id: 't1', labels: { 'floor.chat.session': OTHER, 'floor.chat.config': home } })).kind).toBe('unavailable')
   })
 
   it('reports no binding for a terminal with no dsh in front', async () => {

@@ -8,7 +8,7 @@ import { LineHc } from '@factory-floor/chat-line-hc'
 
 const hc = new LineHc({ socket: process.env.HC_SOCKET! })   // throws kind 'refused' outside the sandbox
 await hc.call('server.status')
-const stop = hc.subscribe({ snapshot(terminals, seq) {}, event(ev) {}, lost(why) {} }, { params: { labels: { 'ff.floor': '1' } } })
+const stop = hc.subscribe({ snapshot(terminals, seq) {}, event(ev) {}, lost(why) {} }, { params: { labels: { 'floor.id': '1' } } })
 ```
 
 Rules:

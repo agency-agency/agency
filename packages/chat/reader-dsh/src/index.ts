@@ -2,6 +2,7 @@
 // with Ovis's fail-closed projectDsh rules; the binding is Ovis's held-lock rule over procfs. Read-only everywhere:
 // nothing here writes in a dsh store (~/.dsh or DSH_HOME).
 import { join } from 'node:path'
+import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
 import type { HarnessReader, TranscriptRef, WorkerProbe } from '@factory-floor/chat-model/reader'
 import { DshLogDecoder } from './decoder.ts'
 import type { DshDecoderState } from './decoder.ts'
@@ -12,9 +13,6 @@ import type { DshProcess, DshTranscript } from './store.ts'
 export * from './decoder.ts'
 export * from './store.ts'
 export { KNOWN_DSH } from './known.ts'
-
-/** The labels a bound dsh worker carries (written by the chat service through hc, never by the reader). */
-export const DSH_LABELS = { session: 'ff.chat.session', config: 'ff.chat.config' } as const
 
 /** What a locate found, with the reason when it found nothing (for the page header and the service log). */
 export type DshLocate =
@@ -40,9 +38,9 @@ export async function dshCandidates(probe: WorkerProbe): Promise<DshProcess[]> {
  * the process's own), then the session lock the dsh process holds open. Never guesses from modification times.
  */
 export async function locateDsh(probe: WorkerProbe): Promise<DshLocate> {
-  const session = probe.labels?.[DSH_LABELS.session]
+  const session = probe.labels?.[CHAT_LABELS.session]
   if (session) {
-    const config = probe.labels?.[DSH_LABELS.config]
+    const config = probe.labels?.[CHAT_LABELS.config]
     let sessions: string | null = config ? join(config, 'sessions') : null
     if (sessions === null && probe.pid) sessions = dshSessionsDirectory((await processEnviron(probe.pid)) ?? [])
     if (sessions === null && process.env.HOME) sessions = dshSessionsDirectory([`HOME=${process.env.HOME}`, ...(process.env.DSH_HOME ? [`DSH_HOME=${process.env.DSH_HOME}`] : [])])

@@ -8,8 +8,8 @@
 //   hub (a status leaving blocked releases held requests; finished or removed forgets them) and the followers' pages
 //   (`worker` and `gone` events).
 // - A worker is bound to a transcript lazily, on its first snapshot or follow: the launch's own ref (prepareLaunch,
-//   bind), else the reader named by the ff.chat.harness label or the first whose detect() takes the terminal, then
-//   that reader's locate() (which reads the ff.chat.session and ff.chat.config labels first). A worker with no
+//   bind), else the reader named by the floor.chat.harness label or the first whose detect() takes the terminal, then
+//   that reader's locate() (which reads the floor.chat.session and floor.chat.config labels first). A worker with no
 //   transcript still has a card (bound false) and can be sent to. The binding is dropped and found again when a new
 //   terminal takes the worker's name, when the terminal restarts, and when the approval hook tells a /clear.
 // - One follower per worker, shared by every page that follows it and stopped `lingerMs` (30 s) after the last one
@@ -21,6 +21,7 @@ import { basename } from 'node:path'
 
 import type { Alert, ChatApi, ChatEvent, ChatSnapshot, SendReceipt, TurnChange, WorkerCard } from '@factory-floor/chat-model/api'
 import { CHAT_CALLER } from '@factory-floor/chat-model/api'
+import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
 import type { HcEventLike, HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
 import type { JournalEvent } from '@factory-floor/chat-model/journal-contract'
 import { HistoryChangedError } from '@factory-floor/chat-model/paging'
@@ -41,7 +42,6 @@ import {
 import { ChatError, UnknownWorkerError } from '@factory-floor/chat-web'
 
 import { TranscriptFollower, type FollowReason, type FollowerInfo } from './follower.ts'
-import { CHAT_LABELS } from './labels.ts'
 
 /** What the service needs of the approval hub: chat-approvals' ChatApprovals, or a test double. */
 export type ApprovalsPort = Pick<ChatApprovals, 'decorateLaunch' | 'cards' | 'answer' | 'release' | 'forget' | 'stop'>
@@ -84,7 +84,7 @@ export interface ChatServiceOptions {
   approvals?: ApprovalsPort | ((hooks: ApprovalHooks) => ApprovalsPort) | null
   /** The service's own folder (the approval hub lives in <stateDir>/approvals). */
   stateDir?: string
-  /** hc's ledger name for chat sends (CHAT_CALLER, 'ff:chat'). */
+  /** hc's ledger name for chat sends (CHAT_CALLER, 'floor:chat'). */
   caller?: string
   now?: () => number
   files?: readonly FileWorker[]
@@ -371,7 +371,7 @@ export class ChatService implements ChatApi {
     }
   }
 
-  /** Records a worker's transcript and writes the ff.chat.* labels through hc. Never throws. */
+  /** Records a worker's transcript and writes the floor.chat.* labels through hc. Never throws. */
   async bind(worker: string, ref: TranscriptRef): Promise<void> {
     try {
       this.#launched.set(worker, ref)

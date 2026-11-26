@@ -10,7 +10,7 @@ through C9's adapter later.
 ```ts
 import { AlertScheduler, feedAlerts, markSeen, StatusModel, toWorkerCard } from '@factory-floor/chat-status'
 
-const model = new StatusModel()                       // or { labels: { 'ff.floor': '1' } } with a filtered subscribe
+const model = new StatusModel()                       // or { labels: { 'floor.id': '1' } } with a filtered subscribe
 const alerts = new AlertScheduler({ onAlert: (alert) => push(alert) })
 hc.subscribe({
   snapshot: (terminals, seq) => feedAlerts(alerts, model, model.seed(terminals, seq), { seed: true }),

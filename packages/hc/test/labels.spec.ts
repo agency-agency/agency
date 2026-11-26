@@ -19,7 +19,7 @@ describe('floor labels', () => {
   it('caller is floor:<master id> and parses back', () => {
     expect(caller('m-42')).toBe('floor:m-42')
     expect(callerMasterId('floor:m-42')).toBe('m-42')
-    expect(callerMasterId('ff:chat')).toBeUndefined()
+    expect(callerMasterId('herdr:app')).toBeUndefined()
     expect(callerMasterId('floor:')).toBeUndefined()
     expect(() => caller('')).toThrow(TypeError)
   })

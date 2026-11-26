@@ -189,7 +189,7 @@ export async function resolveDshTranscript(procs: readonly DshProcess[], selfSta
 }
 
 /**
- * The log of a known session id (the `ff.chat.session` label) under a store: `<sessions>/<project>/<id>/`, the plain
+ * The log of a known session id (the `floor.chat.session` label) under a store: `<sessions>/<project>/<id>/`, the plain
  * or the compressed encoding, authorized as a held lock's log is. One directory level is scanned; null when absent.
  */
 export async function findDshSession(sessions: string, sessionId: string): Promise<DshTranscript | null> {

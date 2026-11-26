@@ -31,7 +31,7 @@ The chat's per-worker send queue over hc `terminal.send` (plan P3, C6). It is pu
 ## The call
 
 ```
-terminal.send { terminal, text, caller: 'ff:chat', wait: false, if?: 'idle' }   timeoutMs 75000
+terminal.send { terminal, text, caller: 'floor:chat', wait: false, if?: 'idle' }   timeoutMs 75000
 ```
 
 - **Mode `auto`** sends `if: 'idle'`, and waits while `statusOf(worker)` is `working`.

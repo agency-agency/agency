@@ -33,7 +33,7 @@ it.each([...AGENTS, 'an-unrecorded-agent'])('sends to %s when its box shows no t
   const { q, hc, harnesses } = harness()
   harnesses.set(W, agent)
   q.enqueue(W, { text: 'hello', clientId: 'a' })
-  expect(hc.send().params).toMatchObject({ terminal: W, text: 'hello', caller: 'ff:chat', wait: false })
+  expect(hc.send().params).toMatchObject({ terminal: W, text: 'hello', caller: 'floor:chat', wait: false })
   hc.send().resolve({ turn: 3, status: 'idle', started: true })
   await flush()
   expect(q.receipt('a')?.state).toBe('accepted')

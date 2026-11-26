@@ -11,12 +11,13 @@ import { fileURLToPath } from 'node:url'
 
 import { ChatApprovals, DENY_MESSAGE, GRACE_MS, RELAY_PATH, readVersion } from '@factory-floor/chat-approvals'
 import { LineHc } from '@factory-floor/chat-line-hc'
-import type { ApprovalCard, SendState } from '@factory-floor/chat-model/api'
+import { CHAT_CALLER, type ApprovalCard, type SendState } from '@factory-floor/chat-model/api'
 import type { HcEventLike, HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
+import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
 import type { ContentBlock, JournalEvent } from '@factory-floor/chat-model/journal-contract'
 import { entriesToTurns } from '@factory-floor/chat-model/project'
 import type { LaunchPlan, TranscriptRef } from '@factory-floor/chat-model/reader'
-import { CLAUDE_APP, LABEL_CONFIG, LABEL_HARNESS, LABEL_SESSION, createClaudeReader } from '@factory-floor/chat-reader-claude'
+import { CLAUDE_APP, createClaudeReader } from '@factory-floor/chat-reader-claude'
 import { SendQueue, prepareText } from '@factory-floor/chat-send'
 import { StatusModel, markSeen, toWorkerCard, type StatusChange } from '@factory-floor/chat-status'
 
@@ -25,7 +26,7 @@ import { Run, sleep, until } from './harness.ts'
 
 export const FAKE_CLAUDE = fileURLToPath(new URL('../fake-claude.mjs', import.meta.url))
 export const WORKER = 'fake-claude-1'
-const CALLER = 'ff:chat'
+const CALLER = CHAT_CALLER
 const RUN_LIMIT_MS = 150_000
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -250,15 +251,15 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       check((statSync(settingsPath).mode & 0o777) === 0o600, 'the settings file is 0600')
     })
 
-    await step('run: terminal.run starts fake-claude; bind writes the ff.chat labels', async () => {
+    await step('run: terminal.run starts fake-claude; bind writes the floor.chat labels', async () => {
       if (!launch || !ref) throw new Error('no launch plan')
       const t = await hc.call<HcTerminalLike>('terminal.run', {
         argv: launch.argv, cwd: launch.cwd, env: launch.env, name: WORKER, caller: CALLER, size: { cols: 120, rows: 40 },
       })
       address = t.address
       check(typeof address === 'string' && t.state === 'live', 'a live terminal', { address, state: t.state })
-      await hc.call('terminal.label', { terminal: address, labels: { [LABEL_HARNESS]: 'claude', [LABEL_SESSION]: ref.sessionId, [LABEL_CONFIG]: ref.configDir ?? configDir } })
-      await until(() => stateOfWorker()?.labels[LABEL_SESSION] === ref!.sessionId, 'the labels event')
+      await hc.call('terminal.label', { terminal: address, labels: { [CHAT_LABELS.harness]: 'claude', [CHAT_LABELS.session]: ref.sessionId, [CHAT_LABELS.config]: ref.configDir ?? configDir } })
+      await until(() => stateOfWorker()?.labels[CHAT_LABELS.session] === ref!.sessionId, 'the labels event')
       const located = await reader.locate({ worker: WORKER, id: address, cwd, labels: stateOfWorker()!.labels })
       check(located?.path === ref.path && located.sessionId === ref.sessionId, 'locate by the labels gives the launch\'s transcript', located && relative(root, located.path))
     })
@@ -400,7 +401,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       const prompts = ['say hello', 'run echo hi', 'run echo bye', 'run echo maybe']
       const per = prompts.map((text) => sendCalls.filter((c) => c.text === text).length)
       check(sendCalls.length === prompts.length && per.every((n) => n === 1), 'one terminal.send per prompt', { calls: sendCalls.length, per })
-      check(sendCalls.every((c) => c.params['force'] === undefined && c.params['caller'] === CALLER && c.params['wait'] === false), 'no force, caller ff:chat, wait false')
+      check(sendCalls.every((c) => c.params['force'] === undefined && c.params['caller'] === CALLER && c.params['wait'] === false), 'no force, caller floor:chat, wait false')
       check(sendCalls.every((c) => c.outcome === 'replied'), 'hc answered every send', sendCalls.map((c) => c.outcome))
       check(sendCalls.map((c) => String(c.params['if'] ?? 'none')).join(',') === 'idle,none,none,idle',
         'if:idle when the word was idle; none when it was done (wordOf)', sendCalls.map((c) => c.params['if'] ?? null))

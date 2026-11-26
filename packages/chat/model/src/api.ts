@@ -96,4 +96,4 @@ export interface ChatApi {
 }
 
 export const CHAT_MESSAGE_MAX = 20_000, TOOL_OUTPUT_CHARS = 4_000, TRANSCRIPT_WINDOW_BYTES = 16 * 1024 * 1024,
-  PAGE_PROMPTS = 50, MAX_TURNS = 100, SEEN_LABEL = 'herdr.seen', CHAT_CALLER = 'ff:chat'
+  PAGE_PROMPTS = 50, MAX_TURNS = 100, SEEN_LABEL = 'herdr.seen', CHAT_CALLER = 'floor:chat'

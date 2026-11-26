@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./api": "./src/api.ts",
+    "./labels": "./src/labels.ts",
     "./protocol": "./src/protocol.ts",
     "./reader": "./src/reader.ts",
     "./hc-port": "./src/hc-port.ts",

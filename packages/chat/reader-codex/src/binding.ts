@@ -6,6 +6,7 @@ import { constants } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, resolve, sep } from 'node:path'
 import { jobProcessesBelow, processArgv, processDescriptors, processEnviron, processStartedAt } from '@factory-floor/chat-reader-dsh/proc'
+import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
 import type { TranscriptRef, WorkerProbe } from '@factory-floor/chat-model/reader'
 
 type RecordValue = Record<string, unknown>
@@ -160,7 +161,7 @@ function dayFolders(fromMs: number, toMs: number, maxDays = 31): string[] {
   return out
 }
 
-/** The rollout of a known thread (the `ff.chat.session` label, or a resume argument): newest day folders first, then all. */
+/** The rollout of a known thread (the `floor.chat.session` label, or a resume argument): newest day folders first, then all. */
 export async function findRolloutByThread(home: string, thread: string, now = Date.now()): Promise<string | null> {
   if (!UUID.test(thread)) return null
   const want = thread.toLowerCase()
@@ -210,8 +211,6 @@ export async function rolloutsSince(home: string, cwd: string, sinceMs: number, 
   return out.sort((a, b) => a.startedMs - b.startedMs)
 }
 
-export const CODEX_LABELS = { session: 'ff.chat.session', config: 'ff.chat.config' } as const
-
 export type CodexLocate =
   | { kind: 'bound'; by: 'label' | 'open-rollout' | 'resume' | 'header'; ref: TranscriptRef }
   | { kind: 'not-started' }
@@ -233,9 +232,9 @@ function refOf(path: string, home: string, cwd?: string): TranscriptRef {
  * one's daemon runs has no writer below it at all (then the header rule alone binds).
  */
 export async function locateCodex(probe: WorkerProbe, probes: CodexProbes = procProbes, now = Date.now()): Promise<CodexLocate> {
-  const labelled = probe.labels?.[CODEX_LABELS.session]
+  const labelled = probe.labels?.[CHAT_LABELS.session]
   const environ = probe.pid ? await probes.environ(probe.pid) : null
-  const labelHome = probe.labels?.[CODEX_LABELS.config]
+  const labelHome = probe.labels?.[CHAT_LABELS.config]
   const fallbackHome = labelHome ?? (environ ? codexHomeOf(environ) : null) ?? codexHomeOf([`HOME=${process.env.HOME ?? ''}`, `CODEX_HOME=${process.env.CODEX_HOME ?? ''}`])
   if (labelled) {
     if (fallbackHome === null) return { kind: 'unavailable', reason: 'no store' }
