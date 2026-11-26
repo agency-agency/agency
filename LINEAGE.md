@@ -469,3 +469,6 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/hc/src/facets/attach.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/attach-session.ts` | port | H10: the open call, input queued before the channel, close with exit code; no xterm, focus-report or cursor code |
 | `packages/hc/src/facets/fleet.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/machine-bridge.ts` | port | H07: `listHcMachines` as `machines.list`; `connect` and the read-only server facet added |
 | `packages/hc/src/fake-caller.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core.fake.ts` | concept | H13: behaviour notes only (doc versions and conflict, a small terminal table); no code taken |
+| `packages/agency/README.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/account/deepseek-account/README.md` | concept | KC3: the package-reference front matter form only |
+| `packages/hc/README.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/account/deepseek-account/README.md` | concept | H18: the package-reference front matter form only |
+| `packages/hc-client/README.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/account/deepseek-account/README.md` | concept | H18: the package-reference front matter form only |

@@ -2,8 +2,6 @@
 description: "The herdr-core wire client: framed JSON-RPC over the core's unix socket, the event stream and its reducers, generated types for hc 0.1.22, and a test harness for a private core. No Cordis dependency."
 kind: "package-reference"
 ---
-// Derived from deepseek-ai/dsh@<pin not recorded> (MIT), .wp/donor/dsh/packages/account/deepseek-account/README.md
-// Changed: DSH front matter form lifted; the body describes @factory-floor/hc-client from packages/hc-client sources
 
 # @factory-floor/hc-client
 
@@ -38,7 +36,7 @@ The herdr-core (`hc`) wire client: framed JSON-RPC 2.0, one message per line on 
 ## Environment
 
 - `launchEnv(env)` — the environment a started core runs in: this process's own variables stripped (`SERVER_ENV`, the askpass pair, what names the launching terminal), PATH and the core's own `HC_*`/`XDG_*` kept.
-- `LAUNCH_BOUND` — names that name the launching terminal or session rather than the user: `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET`, `HC_SCOPE`, `SSH_TTY`, `SSH_CONNECTION`, `SSH_CLIENT`, `TMUX`, `TMUX_PANE`, `STY`, `WINDOWID`.
+- `LAUNCH_BOUND` — names that name the launching terminal or session rather than the user: `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET`, `HC_SCOPE`, `SSH_TTY`, `SSH_CONNECTION`, `SSH_CLIENT`, the two variables of the pane multiplexer the fleet does not use, `STY`, `WINDOWID`.
 
 ## Generated types
 

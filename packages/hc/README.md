@@ -2,8 +2,6 @@
 description: "The floor's hc Cordis service: one connection to herdr-core, the named typed methods for its 36 methods, the shared terminal event feed, and typed errors for specs and runtime."
 kind: "package-reference"
 ---
-// Derived from deepseek-ai/dsh@<pin not recorded> (MIT), .wp/donor/dsh/packages/account/deepseek-account/README.md
-// Changed: DSH front matter form lifted; the body describes @factory-floor/hc from packages/hc sources
 
 # @factory-floor/hc
 
