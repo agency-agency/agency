@@ -4,6 +4,8 @@
 import { TOOL_OUTPUT_CHARS } from '@factory-floor/chat-model/api'
 import type { ApprovalCard, PendingSend, ShownStatus } from '@factory-floor/chat-model/api'
 import type { ConversationTurn } from '@factory-floor/chat-model/protocol'
+import { ACTION_LABELS } from '../src/client/controls.ts'
+import type { PendingAction } from '../src/client/controls.ts'
 import { buildRow, toolLine } from '../src/client/rows.ts'
 import type { RowItem, WorkItem } from '../src/client/rows.ts'
 import { clip, pendingLabel, prettyInput } from '../src/client/view.ts'
@@ -158,10 +160,28 @@ export class TurnList {
 }
 
 /** The pending list: every send with its state in words. */
-export function drawPending(list: HTMLElement, pending: readonly PendingSend[]): void {
+/** The pending list; `actions` names each item's buttons (C14: Send again, Cancel), `onAction` runs a press. */
+export function drawPending(
+  list: HTMLElement,
+  pending: readonly PendingSend[],
+  actions: (p: PendingSend) => readonly PendingAction[] = () => [],
+  onAction?: (p: PendingSend, action: PendingAction, button: HTMLButtonElement) => void,
+): void {
   list.replaceChildren(...pending.map((p) => {
     const li = h('li', `send ${p.state}`)
+    if (p.mode) li.dataset.mode = p.mode
     li.append(h('span', 'state', pendingLabel(p)), h('span', 'text', clip(p.text, 300)))
+    const acts = onAction ? actions(p) : []
+    if (acts.length > 0) {
+      const box = h('span', 'item-actions')
+      for (const action of acts) {
+        const b = h('button', `act ${action}`, ACTION_LABELS[action])
+        b.type = 'button'
+        b.addEventListener('click', () => onAction?.(p, action, b))
+        box.append(b)
+      }
+      li.append(box)
+    }
     return li
   }))
   list.hidden = pending.length === 0

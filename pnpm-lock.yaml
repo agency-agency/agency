@@ -450,6 +450,9 @@ importers:
         specifier: workspace:*
         version: link:../model
     devDependencies:
+      '@factory-floor/chat-reader-claude':
+        specifier: workspace:*
+        version: link:../reader-claude
       '@types/node':
         specifier: 26.1.0
         version: 26.1.0

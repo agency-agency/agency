@@ -7,6 +7,7 @@
 //   GET  /chat/api/<worker>/snapshot    ChatSnapshot (?before=<cursor>&limit=<n>); a stale cursor is 409
 //   GET  /chat/api/<worker>/events      SSE of ChatEvent, id = rev, heartbeat every 15 s
 //   POST /chat/api/<worker>/send|interrupt|seen, /chat/api/<worker>/approvals/<id>
+//   POST /chat/api/<worker>/cancel      {clientId}: take back a send never typed; 409 when too late (C14)
 // Every request is loopback with a loopback Host; API reads and POSTs are same-origin; POSTs pass the POST guard.
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { CHAT_MESSAGE_MAX, MAX_TURNS } from '@factory-floor/chat-model/api'
@@ -80,7 +81,7 @@ function segments(rest: string): string[] | null {
   }
 }
 
-const POST_ACTIONS = new Set(['send', 'interrupt', 'seen', 'approvals'])
+const POST_ACTIONS = new Set(['send', 'interrupt', 'seen', 'approvals', 'cancel'])
 const GET_ACTIONS = new Set(['snapshot', 'events'])
 
 export function createChatHandler(api: ChatApi, opts: ChatHandlerOptions = {}): ChatHandler {
@@ -125,6 +126,14 @@ export function createChatHandler(api: ChatApi, opts: ChatHandlerOptions = {}): 
       if (action === 'seen') {
         await api.markSeen(worker.worker)
         return sendJson(res, 200, { ok: true })
+      }
+      if (action === 'cancel') {
+        const { clientId } = b
+        if (typeof clientId !== 'string' || !CLIENT_ID.test(clientId)) return sendJson(res, 400, { error: 'bad_client_id' })
+        if (!api.cancel) return sendJson(res, 503, { error: 'unavailable' })
+        return (await api.cancel(worker.worker, clientId))
+          ? sendJson(res, 200, { ok: true })
+          : sendJson(res, 409, { error: 'not_cancellable' })
       }
       // approvals/<id>
       const id = tail[0]

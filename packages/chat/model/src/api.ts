@@ -34,8 +34,12 @@ export type TurnChange =
   | { verb: 'prepend'; turns: ConversationTurn[] }
   | { verb: 'patch-last'; turn: ConversationTurn }
 
-/** A send's life: never blind-retried; a timeout or a lost connection after the write is `uncertain`. */
-export type SendState = 'queued' | 'held' | 'sending' | 'accepted' | 'delivered' | 'refused' | 'uncertain'
+/**
+ * A send's life: never blind-retried; a timeout or a lost connection after the write is `uncertain`. `agent-queued`
+ * (C14): the terminal took it while the agent worked and the agent's transcript shows it in the agent's own queue
+ * (Claude's queue-operation enqueue); it becomes `delivered` when the prompt enters the conversation.
+ */
+export type SendState = 'queued' | 'held' | 'sending' | 'accepted' | 'agent-queued' | 'delivered' | 'refused' | 'uncertain'
 
 export interface PendingSend {
   clientId: string
@@ -43,6 +47,8 @@ export interface PendingSend {
   state: SendState
   at: number
   reason?: string
+  /** C14: present only for a steer send (sent at once, with no `if: idle`, into a running turn). */
+  mode?: 'steer'
 }
 
 export interface SendReceipt {
@@ -100,6 +106,11 @@ export interface ChatApi {
   follow(worker: string, onEvent: (e: ChatEvent) => void): () => void
   send(worker: string, req: { text: string; clientId: string; mode?: 'auto' | 'steer' }): Promise<SendReceipt>
   interrupt(worker: string): Promise<void>
+  /**
+   * C14: takes back a send that was never typed (`queued` or `held`). False when it was already sent, settled or is
+   * unknown. Optional: without it the page's Cancel answers 503.
+   */
+  cancel?(worker: string, clientId: string): Promise<boolean>
   answer(worker: string, approvalId: string, decision: 'allow' | 'deny'): Promise<void>
   markSeen(worker: string): Promise<void>
   /** Every worker's card, then each change (C13). Optional: without it the index polls `workers()`. Returns the unsubscribe. */

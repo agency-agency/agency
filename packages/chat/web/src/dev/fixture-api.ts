@@ -3,6 +3,9 @@
 // item walks queued → sending → accepted → delivered, the prompt and an answer are appended, and a prompt that starts
 // with "run " raises an approval card first. Without autoplay (the specs) nothing happens unless a spec drives it with
 // pushChange, setWorker, setPending, setApprovals, alert and remove.
+// C14: a send to a blocked worker is held (Send again or Cancel on the page); a steer send walks through agent-queued
+// first; cancel takes back a queued or held item; interrupt of a working or blocked worker adds the Stopped notice the
+// projector writes for the reader's stop mark.
 import type {
   Alert, ApprovalCard, ChatApi, ChatEvent, ChatSnapshot, PendingSend, SendReceipt, TurnChange, WorkerCard,
 } from '@factory-floor/chat-model/api'
@@ -167,16 +170,35 @@ export class FixtureChatApi implements ChatApi {
     const w = this.get(worker)
     this.calls.push({ method: 'send', worker, args: req })
     if (w.card.status === 'closed') return { clientId: req.clientId, state: 'refused', reason: 'closed' }
-    const entry: PendingSend = { clientId: req.clientId, text: req.text, state: 'accepted', at: this.opts.now() }
+    const before = w.pending.find((p) => p.clientId === req.clientId)
+    // the same clientId again only moves a held item (a new press); anything else answers what it is
+    if (before && before.state !== 'held') return receiptOf(before)
+    const mode = (before?.mode ?? (req.mode === 'steer' ? 'steer' : undefined))
+    const base = { clientId: req.clientId, text: before?.text ?? req.text, at: this.opts.now(), ...(mode ? { mode } : {}) }
+    const entry: PendingSend = w.card.status === 'blocked'
+      ? { ...base, state: 'held', reason: 'blocked' }
+      : { ...base, state: 'accepted' }
     this.setPending(worker, [...w.pending.filter((p) => p.clientId !== req.clientId), entry])
-    if (this.opts.autoplay) this.play(worker, entry)
-    return { clientId: req.clientId, state: 'accepted' }
+    if (this.opts.autoplay && entry.state === 'accepted') this.play(worker, entry)
+    return receiptOf(entry)
   }
 
   async interrupt(worker: string): Promise<void> {
-    this.get(worker)
+    const w = this.get(worker)
     this.calls.push({ method: 'interrupt', worker })
-    this.setWorker(worker, { status: 'idle', msg: 'interrupted' })
+    if (w.card.status === 'working' || w.card.status === 'blocked') {
+      this.pushChange(worker, { verb: 'append', turns: [{ role: 'user', ts: new Date(this.opts.now()).toISOString(), parts: [{ kind: 'notice', text: 'Stopped', source: 'stopped' }] }] })
+    }
+    this.setWorker(worker, { status: 'idle', msg: 'interrupted', blockedKind: undefined })
+  }
+
+  async cancel(worker: string, clientId: string): Promise<boolean> {
+    const w = this.get(worker)
+    this.calls.push({ method: 'cancel', worker, args: { clientId } })
+    const p = w.pending.find((x) => x.clientId === clientId)
+    if (!p || (p.state !== 'queued' && p.state !== 'held')) return false
+    this.setPending(worker, w.pending.filter((x) => x.clientId !== clientId))
+    return true
   }
 
   async answer(worker: string, approvalId: string, decision: 'allow' | 'deny'): Promise<void> {
@@ -296,6 +318,7 @@ export class FixtureChatApi implements ChatApi {
       this.alert(worker, { kind: 'done' })
     }
     this.later(worker, [
+      ...(entry.mode === 'steer' ? [() => step('agent-queued')] : []),
       () => step('delivered'),
       () => {
         this.setPending(worker, w.pending.filter((p) => p.clientId !== entry.clientId))
@@ -327,4 +350,8 @@ export class FixtureChatApi implements ChatApi {
       },
     ])
   }
+}
+
+function receiptOf(p: PendingSend): SendReceipt {
+  return { clientId: p.clientId, state: p.state, ...(p.reason !== undefined ? { reason: p.reason } : {}) }
 }

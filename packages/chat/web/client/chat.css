@@ -37,6 +37,14 @@ details > summary { cursor: pointer; }
 .pending { list-style: none; padding: 0; font-size: 0.85rem; }
 .pending .state { font-weight: 600; margin-right: 0.5rem; }
 .send.uncertain .state, .send.refused .state { color: #b91c1c; }
+.send.agent-queued .state { color: #1d4ed8; }
+.send[data-mode='steer'] .state { font-style: italic; }
+.item-actions { margin-left: 0.5rem; }
+.item-actions button { font-size: 0.75rem; margin-left: 0.25rem; }
+.confirm { display: inline-flex; gap: 0.4rem; align-items: center; }
+.confirm[hidden] { display: none; }
+.stop-note:empty { display: none; }
+.stop-note[data-phase='stopped'] { font-weight: 600; }
 
 .composer { position: sticky; bottom: 0; background: Canvas; padding: 0.5rem 0; }
 .composer textarea { width: 100%; box-sizing: border-box; }
