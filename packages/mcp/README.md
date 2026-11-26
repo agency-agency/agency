@@ -11,6 +11,7 @@ which Ticket they act on.
 | `AGENCY_FLOOR_SOCKET` | the control socket; else `--socket`, else `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock` (`--profile`, default `floor`) |
 | `HC_TERMINAL_ID` | sent as `hello.terminal`; when a harness does not pass it on, `AGENCY_WORKER` (the worker name) is sent instead |
 | `AGENCY_FLOOR_TOKEN_FILE` | the launch token, read with `O_NOFOLLOW` and sent as `hello.token` |
+| `AGENCY_FLOOR_LAUNCH_FILE` | the same file, read when `AGENCY_FLOOR_TOKEN_FILE` is unset (a harness that scrubs credential-shaped names drops that one) |
 | `AGENCY_NODE` | read by `bin/agency`: the node to run, so that the bridge starts without a nix shell |
 | `AGENCY_MCP_LOG` | optional: a file (0600) the bridge also appends its link lines to (`connected to <socket> as <role>: <n> tools`, `floor down: …`). A harness keeps a stdio server's stderr: Claude Code 2.1.331 shows none of it in its MCP log or `--debug-file` |
 

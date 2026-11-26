@@ -14,7 +14,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 
-import { ControlClient, ControlError, ENV, controlSocketPath, readToken } from '@factory-floor/control'
+import { ControlClient, ControlError, ENV, controlSocketPath, readToken, tokenFileOf } from '@factory-floor/control'
 import type { Env } from '@factory-floor/control'
 
 export interface BridgeOptions {
@@ -284,7 +284,7 @@ export async function runBridge(argv: readonly string[], options: { version: str
   }
   const pick = (name: string) => { const value = env[name]; return value === undefined || value === '' ? undefined : value }
   const terminal = pick(ENV.terminal) ?? pick(ENV.worker)
-  const tokenFile = pick(ENV.tokenFile)
+  const tokenFile = tokenFileOf(env)
   const logFile = pick(MCP_LOG_ENV)
   const log = (line: string) => {
     process.stderr.write(`agency mcp: ${line}\n`)

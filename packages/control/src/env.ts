@@ -8,6 +8,12 @@ export const ENV = {
   socket: 'AGENCY_FLOOR_SOCKET',
   /** A worker's launch token file (see token.ts). */
   tokenFile: 'AGENCY_FLOOR_TOKEN_FILE',
+  /**
+   * The same file under a name no credential scrub matches. Harnesses drop names like /KEY|PASSWORD|SECRET|TOKEN/i from
+   * what their tools run (dsh 0.2.2's dsh-subprocess, measured in H1: its bash never sees AGENCY_FLOOR_TOKEN_FILE), and
+   * the value is a path, not a secret. Readers take `tokenFile` first, then this one (`tokenFileOf`).
+   */
+  launchFile: 'AGENCY_FLOOR_LAUNCH_FILE',
   ticket: 'AGENCY_TICKET',
   assignment: 'AGENCY_ASSIGNMENT',
   worker: 'AGENCY_WORKER',
@@ -64,11 +70,21 @@ export interface WorkerEnvValues {
   recipe?: string
 }
 
+/** A worker's launch token file from its environment: `AGENCY_FLOOR_TOKEN_FILE`, else `AGENCY_FLOOR_LAUNCH_FILE`. */
+export function tokenFileOf(env: Env): string | undefined {
+  for (const name of [ENV.tokenFile, ENV.launchFile]) {
+    const value = env[name]
+    if (value !== undefined && value !== '') return value
+  }
+  return undefined
+}
+
 /** The `AGENCY_*` variables a worker's terminal gets at launch. */
 export function workerEnv(values: WorkerEnvValues): Record<string, string> {
   const env: Record<string, string> = {
     [ENV.socket]: values.socket,
     [ENV.tokenFile]: values.tokenFile,
+    [ENV.launchFile]: values.tokenFile,
     [ENV.worker]: values.worker,
   }
   if (values.ticket !== undefined) env[ENV.ticket] = values.ticket

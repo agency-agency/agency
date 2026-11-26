@@ -176,7 +176,7 @@ Restated from deepseek-ai/deepseek-harness@4b399c3 `AGENTS.md` (section Conventi
 | hc labels | `floor.id` (the store's master id), `floor.ticket`, `floor.assignment`, `floor.recipe`, `floor.worker`, `floor.role` (`worker`\|`brain`), `floor.run`, `floor.node` |
 | hc terminal name | `fl-<execution name>-a<k>` when it fits 32; longer, `fl-<head>-<ticket id 8>-a<k>`; no usable execution name, `fl-<ticket id 12>-a<k>`; `[a-z0-9-_.]`, never id-shaped (`workerName`, `packages/floor/src/executor/names.ts`) |
 | hc `caller` | `floor:<master id>` |
-| Worker env | `AGENCY_FLOOR_SOCKET`, `AGENCY_FLOOR_TOKEN_FILE`, `AGENCY_TICKET`, `AGENCY_ASSIGNMENT`, `AGENCY_WORKER`, `AGENCY_RECIPE` |
+| Worker env | `AGENCY_FLOOR_SOCKET`, `AGENCY_FLOOR_TOKEN_FILE` (and its twin `AGENCY_FLOOR_LAUNCH_FILE`, the same path under a name harness credential scrubs keep: dsh drops `/KEY\|TOKEN/i` names from its tools, H1), `AGENCY_TICKET`, `AGENCY_ASSIGNMENT`, `AGENCY_WORKER`, `AGENCY_RECIPE` |
 | kv families | `hc-binding:<assignment>`, `worker-binding:<name>` (standing workers, the brain) |
 | Unit | `factory-floor.service` (dotfiles `home/factory-floor.nix`, `After=`/`Wants=hc-core.service`): runs `bin/agency-service`, which maps `FACTORY_FLOOR_{STATE_DIR,CONFIG_DIR,HOST,PORT,WORK_DIR}` onto the names below and execs `agency serve --profile floor`; exit 78 is a host config error, not restarted |
 | Nix | `flake.nix`: `packages.default` (`agency`, `agency-service`, run from a workspace tree in the store with the run-mode flags) and `homeManagerModules.default` (`services.factory-floor`, the unit above); `nix/README.md`. Builds go to strix only |

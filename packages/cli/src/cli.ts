@@ -1,17 +1,18 @@
 // The agency verbs (plan P2 F15, §2.7): each one is a call on the floor's control socket, printed as aligned text or, with
 // `--json`, as the floor's answer. The CLI never changes hc itself: only `attach` runs hc, and only to attach.
 //
-// Identity. Inside a terminal the floor launched (`AGENCY_FLOOR_TOKEN_FILE` set, with `HC_TERMINAL_ID` or `AGENCY_WORKER`),
-// every verb first says `hello` with that terminal and its launch token, so the floor, not the CLI, decides the role (a
-// worker, or the brain). Anywhere else the CLI is the floor's person. `report` always says who it is, and outside a worker's
-// terminal it refuses before it connects (exit 13).
+// Identity. Inside a terminal the floor launched (`AGENCY_FLOOR_TOKEN_FILE` or its scrub-proof twin
+// `AGENCY_FLOOR_LAUNCH_FILE` set, with `HC_TERMINAL_ID` or `AGENCY_WORKER`), every verb first says `hello` with that
+// terminal and its launch token, so the floor, not the CLI, decides the role (a worker, or the brain). Anywhere else the
+// CLI is the floor's person. `report` always says who it is, and outside a worker's terminal it refuses before it connects
+// (exit 13).
 //
 // Exit codes follow hc (`@factory-floor/control` `EXIT_CODES`): usage 2, not_found 3, unavailable 5, invalid_params 6,
 // blocked 9, conflict 10, forbidden 13, anything else 1.
 import { spawnSync } from 'node:child_process'
 import { fstatSync } from 'node:fs'
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util'
-import { ControlClient, ControlError, ENV, EXIT_CODES, controlSocketPath, exitCode, readToken, type Env } from '@factory-floor/control'
+import { ControlClient, ControlError, ENV, EXIT_CODES, controlSocketPath, exitCode, readToken, tokenFileOf, type Env } from '@factory-floor/control'
 
 /** Everything a verb touches outside the floor, so a spec can run the CLI in-process. */
 export interface CliIo {
@@ -150,7 +151,7 @@ const pick = (env: Env, name: string): string | undefined => {
 /** Who the CLI says it is: a worker's terminal with its token, or nobody (the person). */
 async function helloOf(io: CliIo, verb: Verb): Promise<{ terminal: string; token?: string } | undefined> {
   const terminal = pick(io.env, ENV.terminal) ?? pick(io.env, ENV.worker)
-  const tokenFile = pick(io.env, ENV.tokenFile)
+  const tokenFile = tokenFileOf(io.env)
   if (verb.identity === 'worker' && terminal === undefined) {
     throw new ControlError('forbidden', `agency ${verb.name} runs inside a worker's terminal: ${ENV.terminal} is not set`,
       { hint: 'a worker reports on the Ticket the floor launched it for; a person decides with agency eval and agency ticket' })

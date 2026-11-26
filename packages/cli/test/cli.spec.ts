@@ -374,6 +374,13 @@ describe('identity', () => {
     expect(hellos).toEqual([{ terminal: 'fl-hello-t1-a1', token: token.token }])
   })
 
+  it('report finds its token under AGENCY_FLOOR_LAUNCH_FILE when a harness scrubbed AGENCY_FLOOR_TOKEN_FILE (dsh)', async () => {
+    const ran = await agency(['report', 'ready', 'done'], { HC_TERMINAL_ID: 'term-1', AGENCY_FLOOR_LAUNCH_FILE: token.file })
+    expect(ran.err).toBe('')
+    expect(ran.code).toBe(0)
+    expect(hellos).toEqual([{ terminal: 'term-1', token: token.token }])
+  })
+
   it('a wrong token, a missing token or an unreadable token file is forbidden: exit 13', async () => {
     const wrong = join(root, 'tokens', 'wrong.token')
     await issueToken(join(root, 'tokens'), 'wrong')

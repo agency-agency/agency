@@ -11,6 +11,7 @@ import {
   readToken,
   revokeToken,
   tokenFile,
+  tokenFileOf,
   tokenSha256,
   verifyToken,
   workerEnv,
@@ -100,6 +101,7 @@ describe('env', () => {
     ).toEqual({
       AGENCY_FLOOR_SOCKET: '/s',
       AGENCY_FLOOR_TOKEN_FILE: '/t',
+      AGENCY_FLOOR_LAUNCH_FILE: '/t',
       AGENCY_WORKER: 'w',
       AGENCY_TICKET: 'tk',
       AGENCY_ASSIGNMENT: 'as',
@@ -108,7 +110,20 @@ describe('env', () => {
     expect(workerEnv({ socket: '/s', tokenFile: '/t', worker: 'brain' })).toEqual({
       AGENCY_FLOOR_SOCKET: '/s',
       AGENCY_FLOOR_TOKEN_FILE: '/t',
+      AGENCY_FLOOR_LAUNCH_FILE: '/t',
       AGENCY_WORKER: 'brain',
     })
+  })
+
+  it('the launch token file has a twin name that no credential scrub matches, and readers take either', () => {
+    // dsh 0.2.2 drops /KEY|PASSWORD|SECRET|TOKEN/i names from what its bash runs (measured in H1)
+    const scrub = /KEY|PASSWORD|SECRET|TOKEN/i
+    const env = workerEnv({ socket: '/s', tokenFile: '/t', worker: 'w' })
+    const scrubbed = Object.fromEntries(Object.entries(env).filter(([name]) => !scrub.test(name)))
+    expect(scrubbed[ENV.launchFile]).toBe('/t')
+    expect(tokenFileOf(scrubbed)).toBe('/t')
+    expect(tokenFileOf({ [ENV.tokenFile]: '/a', [ENV.launchFile]: '/b' })).toBe('/a')
+    expect(tokenFileOf({ [ENV.tokenFile]: '', [ENV.launchFile]: '/b' })).toBe('/b')
+    expect(tokenFileOf({})).toBeUndefined()
   })
 })

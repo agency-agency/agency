@@ -74,7 +74,7 @@ export function resolveHello(host: IdentityHost, params: unknown): { identity: C
     throw refused(`terminal ${terminal} is not a worker of this floor (${host.masterId})`,
       'a worker runs in the terminal the floor launched or bound; outside one, leave out the terminal to act as the person')
   }
-  if (token === undefined) throw refused(`worker ${terminal} must present its launch token`, `read it from $AGENCY_FLOOR_TOKEN_FILE`)
+  if (token === undefined) throw refused(`worker ${terminal} must present its launch token`, `read it from $AGENCY_FLOOR_TOKEN_FILE (or $AGENCY_FLOOR_LAUNCH_FILE, its scrub-proof name)`)
   const proved = found.filter(match => match.binding.tokenSha256 !== undefined && verifyToken(token, match.binding.tokenSha256))
   if (!proved.length) throw refused(`the launch token does not match worker ${terminal}`)
   if (proved.length > 1) throw new ControlError('conflict', `the launch token matches ${proved.length} bindings of ${terminal}`)
