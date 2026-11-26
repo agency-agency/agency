@@ -34,8 +34,14 @@ function normalizeSpec(spec: CommandSpec): { descriptor: CommandDescriptor; hand
 
   // Validate params
   const rawParams = spec.params ?? {}
+  if (rawParams === null || typeof rawParams !== 'object' || Array.isArray(rawParams)) {
+    throw new CommandError('invalid_params', `command "${spec.name}" params must be an object`)
+  }
   const frozenParams: Record<string, ParamSpec> = {}
   for (const [key, param] of Object.entries(rawParams)) {
+    if (param === null || typeof param !== 'object') {
+      throw new CommandError('invalid_params', `command "${spec.name}" param "${key}" must be an object`)
+    }
     if (!VALID_PARAM_TYPES.has(param.type)) {
       throw new CommandError('invalid_params', `command "${spec.name}" param "${key}" has invalid type "${param.type}"`)
     }
@@ -83,9 +89,20 @@ function checkParamType(value: unknown, type: string): boolean {
     case 'string': return typeof value === 'string'
     case 'number': return typeof value === 'number' && Number.isFinite(value)
     case 'boolean': return typeof value === 'boolean'
-    case 'json': return value !== undefined
+    case 'json': return isJsonCompatible(value)
     default: return false
   }
+}
+
+/** JSON-compatible: strings, finite numbers, booleans, `null`, arrays and plain objects. */
+function isJsonCompatible(value: unknown): boolean {
+  if (value === undefined) return false
+  if (value === null) return true
+  const t = typeof value
+  if (t === 'string' || t === 'boolean') return true
+  if (t === 'number') return Number.isFinite(value)
+  if (t === 'object') return true
+  return false // functions, symbols and bigints are not JSON-compatible
 }
 
 /** Validate call params against a descriptor's param specs. */
@@ -207,9 +224,17 @@ export default class Commands extends Service {
       throw new CommandError('forbidden', `command "${name}" requires role ${descriptor.roles.join(' or ')}; caller is ${call.caller.role}`)
     }
 
-    // Validate params
-    const resolvedParams: Record<string, unknown> = params ?? {}
-    if (typeof resolvedParams !== 'object' || resolvedParams === null || Array.isArray(resolvedParams)) {
+    // Validate params: only `undefined` becomes `{}`; `null` and anything else must be a plain object
+    let resolvedParams: Record<string, unknown>
+    if (params === undefined) {
+      resolvedParams = {}
+    } else if (typeof params !== 'object' || params === null || Array.isArray(params)) {
+      throw new CommandError('invalid_params', `command "${name}": params must be a plain object`)
+    } else {
+      resolvedParams = params
+    }
+    const proto = Object.getPrototypeOf(resolvedParams)
+    if (proto !== null && proto !== Object.prototype) {
       throw new CommandError('invalid_params', `command "${name}": params must be a plain object`)
     }
     validateParams(name, resolvedParams, descriptor.params)

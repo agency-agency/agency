@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '../src/registry.ts'
-import { CommandError, COMMAND_NAME, type CommandCall, type Caller, type CommandSpec } from '../src/types.ts'
+import { CommandError, COMMAND_NAME, type CommandCall, type Caller, type CommandSpec, type ParamSpec } from '../src/types.ts'
 
 function makeCaller(role = 'person'): Caller {
   return { role }
@@ -303,5 +303,64 @@ describe('Commands', () => {
     commands.mapError(() => new CommandError('internal', 'should not reach'))
     await expect(commands.dispatch('cmd-err', {}, makeCall()))
       .rejects.toBe(original)
+  })
+
+  it('rejects non-JSON-compatible json params (NaN) and accepts null', async () => {
+    commands.register(makeSpec({
+      name: 'json.val',
+      params: { val: { type: 'json', description: 'A JSON value' } },
+      handler: (p) => p.val,
+    }))
+    try {
+      await commands.dispatch('json.val', { val: NaN }, makeCall())
+    } catch (e) {
+      expect((e as CommandError).kind).toBe('invalid_params')
+    }
+    expect(await commands.dispatch('json.val', { val: null }, makeCall())).toBeNull()
+  })
+
+  it('refuses null params', async () => {
+    commands.register(makeSpec({ name: 'nop.null' }))
+    try {
+      await commands.dispatch('nop.null', null as unknown as Record<string, unknown>, makeCall())
+    } catch (e) {
+      expect((e as CommandError).kind).toBe('invalid_params')
+    }
+  })
+
+  it('requires params to be a plain object', async () => {
+    commands.register(makeSpec({ name: 'plain' }))
+    for (const bad of [new Date(), new Map(), ['not', 'a plain object']]) {
+      try {
+        await commands.dispatch('plain', bad as unknown as Record<string, unknown>, makeCall())
+      } catch (e) {
+        expect((e as CommandError).kind).toBe('invalid_params')
+      }
+    }
+  })
+
+  it('rejects a null or non-object param spec entry on register', () => {
+    expect(() => commands.register(makeSpec({
+      name: 'bad.entry.null',
+      params: { a: null } as unknown as Record<string, ParamSpec>,
+    }))).toThrow(CommandError)
+    try {
+      commands.register(makeSpec({
+        name: 'bad.entry.str',
+        params: { b: 'not an object' } as unknown as Record<string, ParamSpec>,
+      }))
+    } catch (e) {
+      expect((e as CommandError).kind).toBe('invalid_params')
+    }
+  })
+
+  it('commands.schema lists an admin command only to admin callers', async () => {
+    commands.register(makeSpec({ name: 'admin.tool', roles: ['admin'], summary: 'An admin tool' }))
+    const person = await commands.dispatch('commands.schema', {}, makeCall('person'))
+    const personSchema = person as { version: number; commands: { name: string }[] }
+    expect(personSchema.commands.map(c => c.name)).not.toContain('admin.tool')
+    const admin = await commands.dispatch('commands.schema', {}, makeCall('admin'))
+    const adminSchema = admin as { version: number; commands: { name: string }[] }
+    expect(adminSchema.commands.map(c => c.name)).toContain('admin.tool')
   })
 })
