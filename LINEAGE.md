@@ -232,11 +232,11 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/test/composition-assessor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/assessment.spec.ts` | port | the donor's source-agnostic cases on the composition with a test Source kind; repository-file reads dropped (F8) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/background.spec.ts` | dropped | DSH background jobs |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/bundle-patch.spec.ts` | dropped | DSH bundle patch |
-| `packages/floor/test/lifted/cache.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cache.spec.ts` | pending | Z8 |
+| `packages/floor/test/lifted/cache.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cache.spec.ts` | near-verbatim | `TextCache` from `@factory-floor/store` (Z8) |
 | `packages/floor/test/lifted/cards.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cards.spec.ts` | pending | Z8 |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/class-docs.spec.ts` | dropped | repository doc lint |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/client.spec.tsx` | pending | F16, Z15: the panel |
-| `packages/floor/test/lifted/commands.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/commands.spec.ts` | pending | Z8 |
+| `packages/floor/test/lifted/commands.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/commands.spec.ts` | port | the cases of `run`, `git`, the environment, signals, error shapes and `validItems`; 14 account-CLI and channel cases dropped (Z8) |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/controls.spec.tsx` | pending | F16, Z15: the panel |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/delivery.spec.ts` | dropped | DSH Session delivery |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/deployment.spec.ts` | dropped | account setup |
@@ -267,7 +267,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/test/fixture.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/fixtures/workflow.ts` | port | renamed: any Source, no seeded settings, the test as the brain, a stand-in executor with N slots, restart on the same Store (F5) |
 | `packages/floor/test/lifted/followups.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/followups.spec.ts` | pending | Z7 |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/github-read.spec.ts` | dropped | no GitHub Source |
-| `packages/floor/test/lifted/health.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/health.spec.ts` | pending | Z8 |
+| `packages/floor/test/lifted/health.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/health.spec.ts` | port | on the composition (`testFloor`) with a stand-in brain for `relay` and `notice` and a probe Source kind for replies (Z8) |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/http.spec.ts` | pending | F16 |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/index.spec.ts` | dropped | the DSH plugin entry; F8 specs its own |
 | `packages/floor/test/tools.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/kind-tools.spec.ts` | concept | a registered kind's tools join the brain set while it is registered: one case of `tools.spec.ts` (F13) |
@@ -277,7 +277,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/migration.spec.ts` | dropped | no migration (schema floor-1) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/model-surface.spec.ts` | dropped | DSH model catalogue |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/navigation.spec.ts` | dropped | DSH Sessions |
-| `packages/floor/test/lifted/outbox.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/outbox.spec.ts` | pending | Z8 |
+| `packages/floor/test/lifted/outbox.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/outbox.spec.ts` | port | on the composition (`testFloor`) with a probe Source kind instead of the chat CLI (Z8) |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-deployment.spec.tsx` | pending | F16, Z15: the panel |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-eval.spec.tsx` | pending | F16, Z15: the panel |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-execution.spec.tsx` | pending | F16, Z15: the panel |
@@ -287,13 +287,13 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-settings.spec.tsx` | pending | F16, Z15: the panel |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-source.spec.tsx` | pending | F16, Z15: the panel |
 | `packages/web/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-trigger.spec.tsx` | pending | F16, Z15: the panel |
-| `packages/floor/test/lifted/passes.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/passes.spec.ts` | pending | Z8 |
+| `packages/floor/test/lifted/passes.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/passes.spec.ts` | near-verbatim | no `configured` gate; a `direct` Trigger (Z8) |
 | `packages/floor/test/lifted/policy.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/policy.spec.ts` | pending | Z7 |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/prompt-config.spec.ts` | dropped | its cases run through the DSH Runtime; Z8 ports `prompts.spec.ts` |
 | `packages/floor/test/lifted/prompts.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/prompts.spec.ts` | pending | Z8 |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/queue.spec.ts` | dropped | the DSH Session queue |
 | `packages/floor/test/lifted/registry.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/registry.spec.ts` | pending | Z7 |
-| `packages/floor/test/lifted/retry-health.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/retry-health.spec.ts` | pending | Z8 |
+| `packages/floor/test/lifted/retry-health.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/retry-health.spec.ts` | near-verbatim | a model message as a plain `RetryHealthEvent` literal, no DSH llm or session packages (Z8) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/role-models.spec.ts` | dropped | no role models |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime-concurrency.spec.ts` | dropped | dsh worker Sessions, their background jobs and subagents; the hc executor's specs (F9) cover launch slots and the floor's own concurrency (F8) |
 | `packages/floor/test/composition.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/runtime.spec.ts` | port | the runtime cases that hold without dsh Sessions, on the F5 fixture and a stand-in executor (F8) |
