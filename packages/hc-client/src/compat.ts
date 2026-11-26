@@ -34,6 +34,21 @@ export const FLOOR_USES = [
   'doc.set',
 ] as const satisfies readonly HcMethod[]
 
+/** What the agency's own clients call on the core, on top of what the floor uses. */
+export const AGENCY_USES = [
+  ...FLOOR_USES,
+  'terminal.keep',
+  'terminal.put',
+  'terminal.attach',
+  'machine.exec',
+  'file.read',
+  'file.write',
+  'file.edit',
+  'machine.list',
+  'machine.connect',
+  'rpc.discover',
+] as const satisfies readonly HcMethod[]
+
 /** Why a running core cannot serve this client. */
 export type Mismatch =
   /** older than the oldest core this client works with: update the core */
