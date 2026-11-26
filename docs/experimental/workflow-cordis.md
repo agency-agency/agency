@@ -1,0 +1,260 @@
+# The workflow format on actual Cordis: the wfc spike verdict
+
+Experimental. Plan P4, WP WJ (the judge), 26 Nov 2026. This page scores every variant of the overnight spike, says
+what each one proves, and recommends a direction for moving the workflow format "to actual Cordis". The direction
+keeps the vendored interpreter's cid and resume identity. Nothing here changes `packages/workflow`.
+
+**The short answer.** Keep `runWorkflow` as the identity kernel. Let Cordis own the edges: a typed event seam (Y7's
+`WorkflowEngine`), a per-run fiber for cancellation, and the floor's existing launch and store seams. The spike does
+not support dissolving the interpreter into Cordis nodes. The variants that tried it all pass the fixtures, but each
+one carries its own copy of the identity rules, and the first probe outside the fixtures shows those copies already
+drifting (section 2).
+
+## 1. Scores
+
+Every runner was scored with `packages/experimental/wfc-harness/scripts/wfc-accept <dir> --json`, run once each:
+- the reference and V1 to V5 on `main` `d3280b4`;
+- copy B's V1 on its branch;
+- Y7 through `wfc-y7` on `wp/WJ`.
+
+The fixtures are the five synthetic scripts of W0. Each run is checked on four counts:
+- **result:** exact;
+- **journal:** a multiset of type, key, label, phase and result;
+- **calls:** a multiset;
+- **resume:** fixture d, both its own resume and one taken across from the golden journal.
+
+| Runner | Package | Written by | src / test lines | Score |
+|---|---|---|---|---|
+| reference | `packages/workflow` (vendored interpreter) | Substrate lineage | 2480 (all of `src`) | **5/5** |
+| V1 nodes as plugins | `wfc-v1` | WFA foreman (Opus); zen and agy out of quota | 409 / 54 | **5/5** |
+| V1, copy B's alternative | `wp/WFA-V1` `ed52ede` (not landed) | WFA's duplicate copy | (same design, other `nodes.ts`) | **5/5** |
+| V2 Cordis backend | `wfc-v2` | WFA (copy B, reviewed) | 202 / 87 | **5/5** |
+| V3 event-sourced | `wfc-v3` | WFA (copy B, reviewed) | 436 / 86 | **5/5** |
+| V4 typed DSL | `wfc-v4` | agy draft (619 lines, cut off by a 429), finished by Opus | 618 / 190 | **5/5** |
+| V5 patch layer | `wfc-v5` | WFB foreman (Opus), by hand | 514 / 165 | **5/5** |
+| Y7 engine seam | `workflow-cordis` (P3, agy) through `wfc-y7` (this WP) | agy; adapter by the judge | 393 + 211 / 409 + 117 | **5/5** |
+| Y27 interpreter-cordis | none | void: CHECKIN-1 ruled wfc-v2 is that spike | – | – |
+| V6 agy's own design | none | not run: agy out of quota (429, resets in about 166 h) | – | – |
+
+Every fixture passed for every runner. The yardstick cannot rank them, so the ranking below comes from reading each
+design and from one probe outside the fixtures.
+
+Y7 defines a seam and has no interpreter of its own, so it has no runner. `wfc-y7` supplies one: it plugs `runWorkflow`,
+unchanged, into Y7's engine as its `WorkflowProvider`. That makes it the cheapest form of the recommended direction,
+and it is described in section 3.
+
+## 2. What the yardstick sees, and what it cannot see
+
+The five fixtures pin down several things:
+- keys computed at invocation;
+- completion-order keys in a pipeline with no barrier (fixture b);
+- the longest-unchanged-prefix resume rule;
+- nested `workflow()` calls sharing the parent's chain;
+- phases.
+
+Fixture b also held under Cordis scheduling. `plugin`, `serial`, `emit`, `dispose` and Loader `create`/`update` add no
+`setImmediate` turns (measured by WFA and WFB). That closes W0's open item.
+
+The fake backend always answers within the schema and never hangs, so the harness is blind to these:
+
+| Blind spot | Why it matters | Measured or read |
+|---|---|---|
+| A schema'd answer that violates its schema | The interpreter validates it and retries, up to 3 attempts | **Measured** (probe below) |
+| `cacheIdentity: "content"` and `resumeFailures: "replay"` | These are the modes the floor's Workflow Source runs with (`packages/floor/src/sources/workflow-runs.ts`) | Read: only V2 and Y7 have them, because they run the interpreter |
+| Budget, `maxAgents`, `maxItems`, model policy | Production limits | Read: only V2 and Y7 have them |
+| `cid`, `lane`, `tokens` on journal lines | Left out of the comparison on purpose (W0 deviation 4) | Read: V3's journal round trip drops them |
+| A `node:vm` realm for the script | The script must not see host globals | Read: V4 and V5 evaluate with `AsyncFunction` in the host realm |
+| Cancellation | Not a fixture; covered only by each variant's own specs | Specs: V1, V5 and `wfc-y7` |
+
+**The schema probe.** In fixture a, the first answer to `review-cli` is bent to `score: 9` (the schema says
+`maximum: 5`) and given an extra key. Every other answer is the fake backend's own. The probe ran once; its script
+and output are in the journal receipts (`WJ/schema-probe.*`):
+
+| Runner | Backend dispatches | `total` in the result | Behaviour |
+|---|---|---|---|
+| reference, V1, V2, V3, Y7 | 5 | 7 (the golden) | rejects the bent answer and retries once |
+| V4, V5 | 4 | 15 | the out-of-schema object reaches the script unvalidated, and is never retried |
+
+All seven runners score 5/5, but only five of them behave like the interpreter here. That is the cost of a second
+copy of the host rules, and it shows up on the first probe outside the fixtures.
+
+## 3. What each variant proves
+
+**V2, the Cordis backend** (`ctx.wfcV2`). `runWorkflow` runs unchanged. Two things are routed through Cordis:
+- the Backend is a `wfc-v2/agent-launch` waterfall into an executor service;
+- the journal is rows in the real store's kv, and a fresh floor resumes a run from the kv alone.
+
+Proves: the interpreter can sit inside a Cordis service with zero identity risk, and every mode and limit comes for
+free. Cost: Cordis is only at the edges, and a call is not a fiber.
+
+The floor already stands on this rung. Its Workflow Source (`source-workflow`, lifted from superagent `27e244b`) is a
+Cordis plugin that calls `runWorkflow` with these pieces:
+- a `TicketBackend`: a call becomes a Trigger, then a Ticket, then an hc worker;
+- a `KvJournal` in the store;
+- `cacheIdentity: "content"` and `resumeFailures: "replay"`;
+- a per-run `AbortController`.
+
+V2 re-proves that shape in isolation. Its one new piece, a workflow-level launch waterfall, would duplicate the
+floor's `floor/worker-launch` seam, and resolution 17 says there is one launch seam.
+
+**Y7 plus `wfc-y7`, the engine seam with the interpreter as its provider.** P3's `WorkflowEngine` is a typed Cordis
+contract:
+- six `workflow/*` events, with exactly one `workflow/end` per run;
+- one provider per context, tied to the provider's ctx;
+- `cancel`, which synthesises an `agent-end` for each open agent;
+- an `AbortSignal`;
+- disposing the engine cancels its open runs.
+
+`wfc-y7` registers `runWorkflow` as that provider in about 140 lines, and it settles four of the points Y7's
+FINDINGS.md had only inferred:
+- **Run id:** the interpreter runs under the engine's `request.id`.
+- **Events:** the interpreter's existing `EventSink` maps onto `workflow/*`, one `agent-start` and one `agent-end` per
+  logical call. A resume hit emits nothing.
+- **Resume input:** it stays inside the provider, and the request is not widened.
+- **Cancellation:** it works without touching the interpreter. `cancel()` aborts at the Backend, every open call
+  answers `aborted: <reason>`, the engine reports `cancelled`, and a resume runs the aborted calls again (spec).
+
+Proves: the event seam that V3 and V4 build by re-implementing the host can be had over the unchanged interpreter.
+Cost: cancellation is cooperative. The script's remaining plain code still runs, on nulls.
+
+**V1, nodes as plugins.** Every `agent()` call is an `AgentNode` fiber, under a `GroupNode` per combinator lane, under
+a per-run `RunNode`. Disposing the run fiber cancels the run, and a resume re-runs the calls that were in flight.
+
+V1 also measured a Cordis fact: disposing a fiber whose async `apply` is still pending waits for that apply. So a
+node's `apply` must start its work and cancel in its effect cleanup.
+
+Proves: Cordis disposal gives real, structural cancellation, and `workflow.abort` can be `fiber.dispose()`. A fiber
+tree also makes a natural trace of a run. Cost: V1 reuses the interpreter's realm, combinators, `chainKey` and
+validators, but re-implements the host bridge (keys, resume, attempts, journal lines). It covers only the chain
+identity mode.
+
+**V3, event-sourced.** `ctx.wfcV3` emits run and node events. The journal is a projection plugin, resume is
+`fold(replayed events)`, and `eventsFromJournal` inverts the projection.
+
+Proves: an event stream is enough to drive both the journal and the resume, and a Claude Code journal can be replayed
+as events. Cost: the source of truth is inverted. Identity lives in the journal (keys, `cid`), and a projection
+round trip drops the extension fields. V3 also re-implements the host bridge.
+
+**V4, a typed DSL by declaration merging.** Steps are Cordis events: `wfc/agent` is a `serial` request, and the
+notifications are `emit`s. A `WfcSteps` catalogue with `FromSchema` gives authoring-time types for workflows written
+in TS.
+
+Proves: step types at zero runtime cost, and a request/notify event split where executor, journal and tracing are
+separate plugins. Cost:
+- Claude Code's scripts are JS and gain nothing from the types.
+- A run has no fiber, so there is no cancellation.
+- There is no vm realm.
+- There is no schema validation or retry (measured above).
+
+**V5, a run as a patch layer.** A run is a Cordis Loader entry tree, with one `cordis:wfc-step` row per call. The tree
+is also written to `workflow.yml` in the include dialect, and `reload()` re-mounts only the edited rows that are
+still pending.
+
+Proves: a run can be inspected as data, and patching a stuck pending step is a first-class operation that keeps the
+journal valid. Disposal cancels. WFB also measured that a builtin row must be named `cordis:<key>`, or it silently gets
+no fiber. Cost:
+- Plain-JS control flow cannot be compiled ahead into a tree, so rows appear only as the script reaches them.
+- An edited step keeps its original key.
+- Each settle costs one Loader update and one rewrite of the file.
+- There is no vm realm and no schema validation.
+
+### Capability matrix (from reading, except the schema row)
+
+| | ref | V1 | V2 | V3 | V4 | V5 | Y7+wfc-y7 |
+|---|---|---|---|---|---|---|---|
+| Interpreter used | itself | realm + helpers, own host | unchanged | realm + helpers, own host | own evaluator | own evaluator | unchanged |
+| vm realm | yes | yes | yes | yes | no | no | yes |
+| Schema validate and retry (measured) | yes | yes | yes | yes | **no** | **no** | yes |
+| Content identity, replay of failures | yes | no | yes | no | no | no | yes |
+| Budget, caps, model policy | yes | no | yes | no | no | no | yes |
+| Cancel through Cordis | – | fiber dispose | no | no | no | context dispose | engine `cancel` (Backend abort) |
+| Typed event seam on ctx | – | no | journal and launch only | yes | yes | no | yes (`workflow/*`) |
+| Durable journal | caller's | caller's | store kv | in memory | caller's | caller's plus `workflow.yml` | provider's |
+| Hot patch of a pending step | – | no | no | no | no | yes | no |
+| Authoring-time types | – | no | no | no | yes | no | no |
+
+## 4. Recommendation: the interpreter is the kernel, and Cordis owns the edges
+
+Cid and resume identity come from `packages/workflow`:
+- `key.ts` (`chainKey`, `contentId`);
+- the interpreter's resume rules (the chain prefix, content lookup, replay of failures).
+
+Every step below keeps `runWorkflow` as the evaluator, so identity is kept by construction. The gate for each step
+is the same: `wfc-accept` 5/5, plus the floor's `test/sources/workflow-source.spec.ts`. The harness's cross-resume
+check already shows that V2 and Y7 accept the reference's own journal bytes.
+
+**Step 0 (on `main`).** The floor's Workflow Source runs `runWorkflow` inside a Cordis plugin, with the store journal
+and the Ticket backend. Nothing to do.
+
+**Step 1: the event seam.** Adopt Y7's `WorkflowEngine` as the floor's workflow contract, and register the Source's
+`runWorkflow` call as its provider in the `wfc-y7` shape: `events: engineSink(...)`, with the resume input kept inside
+the Source. The interpreter's options stay exactly as they are today: content identity, replay, KvJournal, attempts,
+`maxAgents`. Listeners (the web UI, a trace view, `events.watch`) then hang off `workflow/*` and never touch the run.
+
+Needed:
+- Y7 accepts a caller-supplied run id. The floor mints its own `wf_` ids and treats a repeated start as
+  "already-started", whereas Y7 mints a UUID.
+- `workflowEngine` gets the note in `docs/conventions.md` that P2 §2.3 requires for a new Context service name.
+
+**Step 2: cancellation as disposal.** Give each run a fiber, as V1's `RunNode` does. Its effect cleanup aborts the
+run's existing `AbortController`, so `workflow.abort` becomes `fiber.dispose()`, and disposing the floor cancels its
+runs the Cordis way.
+
+The one additive interpreter change on the whole path is optional: `RunOptions.signal`, forwarded to the existing
+`AgentCall.signal` and to the semaphore (Y7 FINDINGS item 5). It touches no key and no cid. Without it, the
+Backend-level abort that `wfc-y7` measured is enough.
+
+**Step 3: one launch seam.** Per-call rewrites (recipe, model, session flags) stay on the floor's `floor/worker-launch`
+waterfall and in the Trigger's meta. Do not add V2's workflow-level `agent-launch` waterfall, because resolution 17
+allows one launch seam.
+
+**Later, each only if wanted:**
+- **V5's patch, as an operator verb.** Something like `workflow.patch {run, node, prompt}`. It writes a supersede
+  `failed` line and re-runs one pending node through the same journal. It needs no Loader tree. V5's own trade-off
+  applies: the edited step keeps its key.
+- **V4's typed catalogue,** if workflows start being written in TS. It sits on top of step 1's events and costs
+  nothing at runtime.
+- **V1's per-call fibers,** if a fiber trace is wanted for the UI. This needs an interpreter hook at admission. Do not
+  take it by re-implementing the host.
+
+**Not recommended as the production path:**
+- re-implementing the host bridge (V1, V3, V4, V5 style);
+- event-sourcing the journal (V3).
+
+Each copy of the host re-derives the resume and identity rules. The schema probe shows the copies drifting on the
+first case outside the fixtures. None of them supports the content identity and failure replay the floor runs with
+today.
+
+## 5. Open for Tom
+
+1. **What "actual Cordis" means.** This page reads it as the edges: events, fibers and seams around an unchanged
+   kernel. If the intent is to dissolve the interpreter into Cordis nodes (the V1/V5 direction), the spike shows it
+   works on the fixtures. It also shows the cost: a second copy of the identity rules, which must then be kept equal
+   to the interpreter's.
+2. **Y7's four questions.** `wfc-y7` answered them by choice. Confirm or overturn each:
+   - one `agent-start` per logical call, not per attempt;
+   - `terminal` and `assignment` empty until the executor binds them (should `agent-start` wait for the Ticket?);
+   - the provider trusts the interpreter's own parse of `meta`;
+   - the resume input stays inside the provider.
+3. **Run ids.** The engine mints UUIDs, while the floor uses `wf_` ids with idempotent starts. Which one wins in step 1?
+4. **`RunOptions.signal`.** It is the only `packages/workflow` change on the path. It is additive and keeps identity.
+   Is it allowed, or should cancellation stay at the Backend?
+5. **The harness's blind spots.** Should the yardstick grow fixtures for a schema mismatch, a content-identity resume
+   with out-of-order completion, a budget, and a cancellation, before any re-implementing variant is taken further?
+   Each of these is cheap to add to `wfc-harness`.
+6. **V6.** It was never run. It needs an outside model's own design, and agy's quota resets in about 166 h. Is it
+   still worth running then?
+7. **Leftovers to remove** (the repo is local only, so nothing is pushed):
+   - the branches `wp/WFA-V1`, `wp/WFA-V2` and `wp/WFA-V3`, copy B's work. Do not land them: they conflict add/add
+     with `main`.
+   - the worktrees `/tmp/ff-overnight/wt/WFA-V{1,2,3}`. `WFA-V2` is stuck mid-rebase.
+
+## Not verified
+
+- **Light verification.** No separate verifier ran (the light-verification rule). Each score and the probe ran once.
+- **Fake backend only.** No variant ran against the floor's real executor, hc, a real model, or Claude Code's own
+  Workflow tool.
+- **The matrix is read, not run.** Every row except the schema row comes from reading the code. The content-identity
+  and budget rows were not exercised against V1, V3, V4 or V5.
+- **Step 1 is untested in the floor.** It was proved in isolation by `wfc-y7`. It was not tried inside the floor's
+  Workflow Source.
