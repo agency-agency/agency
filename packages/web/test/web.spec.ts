@@ -24,15 +24,19 @@ interface Reply { status: number; headers: IncomingMessage['headers']; body: str
 let floor: Floor | undefined
 let contexts: Context[] = []
 let clients: ClientRequest[] = []
+/** Disposes the plugin contexts and removes the floor of the last `setUp`. */
+async function tearDown(): Promise<void> {
+  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
+  await floor?.remove(); floor = undefined
+}
 afterEach(async () => {
   for (const client of clients) client.destroy()
   clients = []
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
-  await floor?.remove(); floor = undefined
+  await tearDown()
 })
 
 /** A floor with one accepted Ticket whose title is markup, its worker bound on the stand-in hc, a brain, and one held launch. */
-async function setUp(options: { stopping?: () => boolean } = {}) {
+async function setUp(options: { stopping?: () => boolean; tunables?: { idleNudgeMax: number }; config?: web.ConfigInput } = {}) {
   floor = await testFloor({ settings: DIRECT_SETTINGS })
   const f = floor.floor
   f.receive(said('1', 'rename the build job'))
@@ -53,14 +57,14 @@ async function setUp(options: { stopping?: () => boolean } = {}) {
   // The real composition, with the executor's CONWIP report (the stand-in executor has none) and a switchable stop.
   const runtime: WebFloor = {
     masterId: f.masterId, store: f.store, sources: f.sources, get health() { return f.health }, workers: f.workers, lifetime: f.lifetime,
-    executor: { ...f.executor, conwip: () => ({ max: 4, used: 1, held: holds }) },
+    executor: { ...f.executor, conwip: () => ({ max: 4, used: 1, held: holds }), ...options.tunables ? { tunables: options.tunables } : {} },
     paused: () => f.paused(), closing: options.stopping ?? (() => f.closing()), needsMe: () => f.needsMe(), links: () => f.links(),
   }
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
   await ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('orchestrator', runtime); child.provide('hc', hc) } }).await()
-  const plugin = ctx.plugin(web, { refreshSeconds: 0, eventPollMs: 50, keepaliveSeconds: 1 })
+  const plugin = ctx.plugin(web, { refreshSeconds: 0, eventPollMs: 50, keepaliveSeconds: 1, ...options.config })
   await plugin.await()
   const port = ctx.webServer.port!
   return { f, ctx, plugin, port, ticket, assignment }
@@ -113,7 +117,22 @@ describe('web plugin', () => {
     expect(web).not.toHaveProperty('default')
     expect(web.name).toBe('web')
     expect(web.inject).toEqual(['webServer', 'orchestrator'])
-    expect(web.Config({})).toEqual({ idleNudgeMax: 2, refreshSeconds: 10, recentEvents: 30, eventPollMs: 500, keepaliveSeconds: 15, maxStreams: 8 })
+    expect(web.Config({})).toEqual({ refreshSeconds: 10, recentEvents: 30, eventPollMs: 500, keepaliveSeconds: 15, maxStreams: 8 })
+  })
+
+  it('counts the needs-me view\'s nudges against the executor\'s idleNudgeMax unless the row sets one', async () => {
+    const needsMe = async (port: number) => (await getJson<{ rows: unknown[][]; columns: string[] }>(port, '/api/floor/views/needs-me')).rows.length
+    const nudged = async (options: Parameters<typeof setUp>[0]) => {
+      const set = await setUp(options)
+      set.f.store.set(KV.hc.binding(set.assignment), { ...set.f.store.get(KV.hc.binding(set.assignment))!, nudges: 2 })
+      return set.port
+    }
+    // Two nudges: under an executor that allows three, nothing needs the person; under the view default of two, the Ticket does.
+    expect(await needsMe(await nudged({ tunables: { idleNudgeMax: 3 } }))).toBe(0)
+    await tearDown()
+    expect(await needsMe(await nudged({}))).toBe(1)
+    await tearDown()
+    expect(await needsMe(await nudged({ tunables: { idleNudgeMax: 3 }, config: { idleNudgeMax: 2 } }))).toBe(1)
   })
 
   it('answers /healthz and /api/health with the status line, and 503 once the floor stops', async () => {
