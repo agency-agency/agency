@@ -3,6 +3,9 @@
 // every terminal, or the worker name) is one of the floor's workers: its hc binding (an Assignment's worker) or its
 // standing binding (the brain), found by address or name on the core hc follows, and proved by the launch token whose
 // sha256 the binding holds. A worker's identity carries its own Ticket and Assignment, so nothing it sends can name another.
+// The worker-only socket (`<profile>.worker.sock`, R22) resolves with `resolveWorkerHello`: there a `hello` must name a
+// terminal and prove it with the token, and only a Ticket's worker gets an identity, so a sandbox that lets a worker reach
+// that socket does not hand it the person's authority, nor the brain's for a brain token it read.
 import { z } from 'zod'
 import { KV, type HcBinding, type Store, type WorkerBinding } from '@factory-floor/store'
 import type { CallerIdentity } from '@factory-floor/floor/runtime-types'
@@ -94,4 +97,24 @@ export function resolveHello(host: IdentityHost, params: unknown): { identity: C
     result = { role: 'brain', worker: match.binding.worker, recipe: match.binding.recipe, floor }
   }
   return { identity: { identity, hello: result }, result }
+}
+
+/**
+ * Resolves a `hello` on the worker-only socket: a terminal and its launch token, proving a worker of a Ticket. No terminal
+ * (the person's hello, and the implicit one before a first call that is not `hello`), no token, a wrong token and the brain
+ * are refused, so nothing on that socket acts as the person or the brain.
+ * @throws ControlError `forbidden` for each refusal, and what `resolveHello` throws.
+ */
+export function resolveWorkerHello(host: IdentityHost, params: unknown): { identity: ControlCaller; result: HelloResult } {
+  const parsed = HelloSchema.safeParse(params ?? {})
+  if (!parsed.success) throw new ControlError('invalid_params', z.prettifyError(parsed.error))
+  const person = 'the person uses the floor\'s own socket; a worker sends its HC_TERMINAL_ID and the token in $AGENCY_FLOOR_LAUNCH_FILE'
+  if (parsed.data.terminal === undefined) throw refused('the worker socket takes no hello without a terminal and its launch token', person)
+  if (parsed.data.token === undefined) throw refused(`worker ${parsed.data.terminal} must present its launch token on the worker socket`, person)
+  const outcome = resolveHello(host, parsed.data)
+  if (outcome.identity.identity.role !== 'worker') {
+    throw refused(`${outcome.result.worker ?? parsed.data.terminal} is the brain: the worker socket serves the workers of Tickets only`,
+      'the brain reaches the floor on the floor\'s own socket')
+  }
+  return outcome
 }

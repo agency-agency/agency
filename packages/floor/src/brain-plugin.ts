@@ -45,7 +45,7 @@ export function apply(ctx: Context): void {
   const delivery = new BrainDelivery({ store: runtime.store, masterId: runtime.masterId, hc, core, log: ctx.logger })
   ctx.effect(() => attachBrain(runtime, delivery), 'brain delivery')
   const standing = new Standing({
-    store: runtime.store, machine: runtime.machine, masterId: runtime.masterId, hc, socket: ctx.control.path, log: ctx.logger,
+    store: runtime.store, machine: runtime.machine, masterId: runtime.masterId, hc, socket: ctx.control.path, workerSocket: ctx.control.workerPath, log: ctx.logger,
     brief: worker => standingBrief(runtime, worker),
     async launch<T>(launch: WorkerLaunch, run: (launch: WorkerLaunch) => Promise<T>): Promise<T> {
       let ran: { value: T } | undefined

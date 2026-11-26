@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { KV } from '@factory-floor/store'
 import { Standing } from '../../floor/src/app/standing.ts'
-import { ControlError, readToken } from '../src/index.ts'
+import { ControlClient, ControlError, readToken } from '../src/index.ts'
 import { installStanding } from '../src/handlers/standing.ts'
 import { controlFloor, MASTER, type ControlFixture } from './floor.ts'
 
@@ -27,7 +27,7 @@ async function setup() {
   const f = fx = await controlFloor()
   const standing = new Standing({
     store: f.h.store, machine: { ...f.floor.machine, standing: [{ name: 'brain', role: 'brain', recipe: 'claude' }] }, masterId: MASTER,
-    hc: f.fake, socket: f.control.path, brief: () => 'brief', launch: (launch, run) => run(launch), log: { info: () => {}, warn: () => {} },
+    hc: f.fake, socket: f.control.path, workerSocket: f.control.workerPath, brief: () => 'brief', launch: (launch, run) => run(launch), log: { info: () => {}, warn: () => {} },
   })
   uninstall = installStanding(f.control, standing)
   const terminal = await f.fake.run({ argv: ['claude'], cwd: '/', env: {}, labels: {}, name: 'by-hand', outlive_parent: true, no_parent: true, no_notify: true })
@@ -48,6 +48,19 @@ describe('standing methods', () => {
     expect((await failure(brain.call('up', { mode: 'plan' }))).kind).toBe('forbidden')
     expect(await person.call('status')).toMatchObject({ brain: { worker: 'brain', address: terminal.address, live: true } })
     expect(await person.call('up', { mode: 'plan' })).toEqual([expect.objectContaining({ worker: 'brain', restore: 'resumed', action: 'planned' })])
+  })
+
+  it('hands an adopted helper the worker-only socket, where its token proves nothing, and the brain the floor\'s own (R22)', async () => {
+    const { f, terminal } = await setup()
+    const person = await f.connect()
+    const adopted = await person.call<{ role: string; tokenFile: string; env: Record<string, string> }>('worker.adopt',
+      { terminal: terminal.address, as: 'helper', role: 'worker' })
+    expect(adopted.role).toBe('worker')
+    expect(adopted.env.AGENCY_FLOOR_SOCKET).toBe(f.control.workerPath)
+    const helper = await ControlClient.connect(f.control.workerPath, { timeoutMs: 5000 })
+    try {
+      expect((await failure(helper.call('hello', { terminal: terminal.address, token: await readToken(adopted.tokenFile) }))).message).toContain('standing helper')
+    } finally { helper.close() }
   })
 
   it('refuses malformed params and a person\'s terminal without force, and answers not_found for the cut methods', async () => {

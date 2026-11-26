@@ -4,7 +4,10 @@ import { chmod, lstat, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export const ENV = {
-  /** The control socket path; overrides the default below. */
+  /**
+   * The control socket path; overrides the default below. In a worker's terminal the floor sets it to the worker-only
+   * socket beside it (`workerSocketPath`), so the worker's `agency` and `agency mcp` reach only that one.
+   */
   socket: 'AGENCY_FLOOR_SOCKET',
   /** A worker's launch token file (see token.ts). */
   tokenFile: 'AGENCY_FLOOR_TOKEN_FILE',
@@ -30,6 +33,12 @@ export const SOCKET_PATH_MAX = 107
 /** The directory under `$XDG_RUNTIME_DIR` that holds the floor's control sockets (mode 0700). */
 export const SOCKET_DIR = 'agency-floor'
 
+/**
+ * What the worker-only socket's name ends with: `<profile>.sock` has `<profile>.worker.sock` beside it. A sandbox may bind
+ * a socket of this name into a worker; it never binds the person's.
+ */
+export const WORKER_SOCKET_SUFFIX = '.worker.sock'
+
 const PROFILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 export type Env = Readonly<Record<string, string | undefined>>
@@ -54,6 +63,8 @@ export function controlSocketPath(options: { profile: string; env?: Env }): stri
   if (!PROFILE.test(options.profile)) {
     throw new Error(`profile name ${JSON.stringify(options.profile)} must be [A-Za-z0-9._-], starting alphanumeric`)
   }
+  // `x.worker`'s own socket would be the name of profile x's worker-only socket.
+  if (options.profile.endsWith('.worker')) throw new Error(`profile name ${JSON.stringify(options.profile)} must not end in .worker`)
   const runtime = env.XDG_RUNTIME_DIR
   if (runtime === undefined || runtime === '') {
     throw new Error(`neither ${ENV.socket} nor XDG_RUNTIME_DIR is set: no place for the control socket`)
@@ -61,7 +72,19 @@ export function controlSocketPath(options: { profile: string; env?: Env }): stri
   return checkSocketPath(join(runtime, SOCKET_DIR, `${options.profile}.sock`))
 }
 
+/**
+ * The worker-only control socket beside the control socket `path`: `<dir>/<name>.sock` is `<dir>/<name>.worker.sock`, and
+ * a path without `.sock` gets the suffix appended. It refuses a `hello` without a terminal and its launch token, and
+ * answers only the worker methods (R22); the floor hands it to its workers as `AGENCY_FLOOR_SOCKET`.
+ * @throws when the result is over the socket path limit.
+ */
+export function workerSocketPath(path: string): string {
+  const base = path.endsWith('.sock') ? path.slice(0, -'.sock'.length) : path
+  return checkSocketPath(`${base}${WORKER_SOCKET_SUFFIX}`)
+}
+
 export interface WorkerEnvValues {
+  /** The socket the worker reaches the floor on: the worker-only one for a Ticket's worker, the floor's own for the brain. */
   socket: string
   tokenFile: string
   ticket?: string

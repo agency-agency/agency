@@ -85,8 +85,13 @@ export interface StandingHost {
   readonly masterId: string
   /** hc as the floor's caller. */
   readonly hc: Pick<HcPort, 'hello' | 'get' | 'run' | 'kill' | 'rm' | 'label'>
-  /** The control socket a worker reaches the floor on (`AGENCY_FLOOR_SOCKET`). */
+  /** The control socket the brain reaches the floor on (its `AGENCY_FLOOR_SOCKET`). */
   readonly socket: string
+  /**
+   * The worker-only socket a standing helper is handed instead (R22); default `socket`. A helper has no control identity
+   * on either, so a sandbox that binds the worker-only socket gives it nothing.
+   */
+  readonly workerSocket?: string
   /** The brief a fresh standing worker starts with: for the brain, its composed prompt. */
   brief(worker: StandingWorker): string
   /** Runs the `floor/worker-launch` waterfall over `launch`, then `run` with it; a listener that does not go on vetoes it. */
@@ -250,7 +255,7 @@ export class Standing {
     }
     const id = standingId(as)
     const token = await this.token(id)
-    const env = workerEnv({ socket: this.host.socket, tokenFile: token.file, worker: as, recipe })
+    const env = workerEnv({ socket: this.socketFor(role), tokenFile: token.file, worker: as, recipe })
     const mcpConfig = this.host.mcpConfig ? await this.host.mcpConfig(id, env) : undefined
     await hc.label(found.address, floorLabels({ masterId, worker: as, role, recipe }))
     const harness = entry ? machine.recipes[entry.recipe]?.harness : undefined
@@ -272,7 +277,7 @@ export class Standing {
     const id = standingId(entry.name)
     const cwd = entry.cwd ?? recipe.cwd ?? machine.cwd
     const token = await this.token(id)
-    const agency = workerEnv({ socket: this.host.socket, tokenFile: token.file, worker: entry.name, recipe: entry.recipe })
+    const agency = workerEnv({ socket: this.socketFor(entry.role), tokenFile: token.file, worker: entry.name, recipe: entry.recipe })
     const template = restore === 'rebuilt' ? entry.resume! : recipe.argv ?? []
     const wantsMcp = placeholdersOf(template).includes('mcpConfig')
     const mcpConfig = this.host.mcpConfig ? await this.host.mcpConfig(id, agency) : undefined
@@ -311,6 +316,11 @@ export class Standing {
   }
 
   /** A fresh launch token for `id`; the one before it stops working. */
+  /** The socket a standing worker of `role` is handed: the brain the floor's own, a helper the worker-only one. */
+  private socketFor(role: 'brain' | 'worker'): string {
+    return role === 'brain' ? this.host.socket : this.host.workerSocket ?? this.host.socket
+  }
+
   private async token(id: string) {
     const dir = join(this.host.machine.stateDir, TOKEN_DIR)
     await revokeToken(dir, id)

@@ -21,7 +21,9 @@
 # - the approval policy `ask` has nobody to ask in headless: the recipe passes --approval-policy never (the sandbox stays
 #   workspace-write; DSH_PERMISSION_MODE=danger-full-access is what the wrapper refuses);
 # - dsh's bash runs under dsh-bwrap, which masks /run/user/<uid>: a worker cannot reach a control socket there. This floor
-#   listens at $AGENCY_FLOOR_SOCKET under the test root instead, and every worker gets that path;
+#   listens at $AGENCY_FLOOR_SOCKET under the test root instead, and every worker gets the worker-only socket beside it
+#   (`floor.worker.sock`, R22): the run asserts that the dsh process's AGENCY_FLOOR_SOCKET is that one, that a tokenless
+#   hello there is refused, and that SIGTERM removes it;
 # - DSH_KEY_SLOT past the last key slot: the wrapper then exports no provider key at all (it says so on stderr, names only);
 #   the floor refuses credential-shaped names in a recipe's env, so the slot goes in argv through env(1);
 # - dsh's tools never pass on a name like /KEY|PASSWORD|SECRET|TOKEN/i (dsh-subprocess's scrub), so its bash has no
@@ -371,6 +373,15 @@ got=$(http /chat/api/workers)
 [[ "$got" == 200\ application/json* ]] || fail "/chat/api/workers answered $got (is bundle-chat in the profile?)"
 note "\$ curl -s http://127.0.0.1:$web_port/chat/api/workers   -> $got $(head -c 200 "$root/body")"
 note "ok: floor $floor_id follows core $core_id on web port $web_port; recipe dsh-gufo passes agency recipe check; /chat/ is mounted"
+# R22: the worker-only socket listens beside the floor's, and the person's tokenless hello is refused there.
+worker_socket_path="${floor_socket%.sock}.worker.sock"
+[ -S "$worker_socket_path" ] || fail "no worker-only socket at $worker_socket_path"
+set +e
+refused=$(env -i "${person_env[@]}" "$repo/bin/agency" --socket "$worker_socket_path" say 'accept anything' 2>&1)
+refused_exit=$?
+set -e
+[ "$refused_exit" = 13 ] || fail "agency say on the worker socket exited $refused_exit, not 13 (forbidden): $refused"
+note "ok: R22: the worker-only socket $worker_socket_path refuses the person's tokenless hello: agency say exits 13: $(head -c 200 <<<"$refused")"
 
 # ---------------------------------------------------------------- 4. the task, accepted by a person
 note ""
@@ -402,7 +413,7 @@ note "\$ agency ticket show $ticket --json   -> binding $(jq -c '.binding | {sta
 note "\$ hc get $address   -> $(hc get "$address" | jq -c '{name, state, identity, labels, argv}')"
 frozen_env=$(jq -r '.binding.frozen.env // [] | join(" ")' "$root/show.json")
 note "the floor's launch environment (names): ${frozen_env:-?}"
-dsh_env='' front_argv='' chat_labels='' last_status='' last_snap='' max_turns=0 ended=0
+dsh_env='' worker_socket='' front_argv='' chat_labels='' last_status='' last_snap='' max_turns=0 ended=0
 deadline=$((accepted_at + attempt_seconds))
 while :; do
   if agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.ticket.ended != null' "$root/show.json" >/dev/null; then ended=1; fi
@@ -415,6 +426,9 @@ while :; do
       front_argv=$(tr '\0' ' ' <"/proc/$pid/cmdline" | cut -c1-400)
       if [ "${front_argv%% *}" = dsh ]; then
         dsh_env=$(env_names "$pid" | tr '\n' ' ')
+        # R22: the one value read from the worker's environment; it is a path.
+        worker_socket=$({ tr '\0' '\n' <"/proc/$pid/environ"; } 2>/dev/null | sed -n 's/^AGENCY_FLOOR_SOCKET=//p' | head -1)
+        note "+$((SECONDS - accepted_at))s R22: the worker's AGENCY_FLOOR_SOCKET is $worker_socket"
         note "+$((SECONDS - accepted_at))s hc's foreground process (pid $pid): $front_argv"
         note "+$((SECONDS - accepted_at))s its environment names: $dsh_env"
       else front_argv=''; fi
@@ -483,6 +497,8 @@ note "+$((SECONDS - accepted_at))s terminal $address ended, $((SECONDS - ended_a
 kept=$(hc get "$address" 2>/dev/null | jq -c '{state, finished: (.finished // null), labels: (.labels // {} | with_entries(select(.key | startswith("floor.chat."))))}' 2>/dev/null || true)
 [ -n "$kept" ] && [ "$(jq -r .state <<<"$kept")" != live ] || fail "terminal $address is not kept ended (keep: true): ${kept:-gone}"
 note "ok: Ticket $ticket completed on a ready report; terminal $address is kept ended: $kept"
+[ "$worker_socket" = "$worker_socket_path" ] || fail "the worker's AGENCY_FLOOR_SOCKET is '${worker_socket:-unset}', not the worker-only $worker_socket_path"
+note "ok: R22: the worker's AGENCY_FLOOR_SOCKET is the worker-only $worker_socket_path, and its report went through it"
 [ -f "$cwd/hello.txt" ] || fail "$cwd/hello.txt does not exist"
 note "\$ cat $cwd/hello.txt   -> $(head -c 200 "$cwd/hello.txt" | jq -Rsc .) ($(wc -l <"$cwd/hello.txt") newline(s), $(wc -c <"$cwd/hello.txt") bytes)"
 [ "$(grep -c . "$cwd/hello.txt")" = 1 ] || fail "hello.txt does not hold exactly one line"
@@ -581,7 +597,8 @@ pid=$floor_pid
 floor_pid=''
 [ "$floor_exit" = 0 ] || fail "the floor exited $floor_exit on SIGTERM"
 [ ! -e "$floor_socket" ] || fail "the control socket $floor_socket is still there"
-note "ok: the floor (pid $pid) exited 0 on SIGTERM and removed $floor_socket"
+[ ! -e "$worker_socket_path" ] || fail "the worker-only socket $worker_socket_path is still there"
+note "ok: the floor (pid $pid) exited 0 on SIGTERM and removed $floor_socket and $worker_socket_path"
 errors=$(grep -c '\[E\]' "$floor_log" || true)
 [ "$errors" = 0 ] || fail "the floor logged $errors errors: $(grep -m3 '\[E\]' "$floor_log")"
 left=$(hc ls --all | jq -c '[.terminals[] | {address, name, state}]')

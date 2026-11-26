@@ -299,6 +299,8 @@ floor_id=$(ag whoami --json | jq -r .floor.id)
 [ -n "$floor_id" ] && [ "$floor_id" != null ] || fail "whoami names no floor id"
 [ "$(agq whoami --json | jq -r .role)" = person ] || fail "the CLI is not the floor's person here"
 [ -S "$floor_socket" ] || fail "no control socket at $floor_socket"
+# R22: the worker-only socket the floor hands its workers listens beside it.
+[ -S "${floor_socket%.sock}.worker.sock" ] || fail "no worker-only socket at ${floor_socket%.sock}.worker.sock"
 rows_on=$(env -i "${person_env[@]}" AGENCY_FLOOR_HOME="$floor/work" "$repo/bin/agency" --dump-config --profile floor \
   | jq -r '[.[] | select(.disabled != true) | .id] | join(" ")')
 note "\$ agency --dump-config --profile floor   -> rows on: $rows_on"
@@ -545,7 +547,8 @@ pid=$floor_pid
 floor_pid=''
 [ "$floor_exit" = 0 ] || fail "the floor exited $floor_exit on SIGTERM"
 [ ! -e "$floor_socket" ] || fail "the control socket $floor_socket is still there"
-note "ok: the floor (pid $pid) exited 0 on SIGTERM and removed $floor_socket"
+[ ! -e "${floor_socket%.sock}.worker.sock" ] || fail "the worker-only socket ${floor_socket%.sock}.worker.sock is still there"
+note "ok: the floor (pid $pid) exited 0 on SIGTERM and removed $floor_socket and ${floor_socket%.sock}.worker.sock"
 errors=$(grep -c '\[E\]' "$floor_log" || true)
 [ "$errors" = 0 ] || fail "the floor logged $errors errors: $(grep -m3 '\[E\]' "$floor_log")"
 note "ok: the floor logged no error and $(grep -c '\[W\]' "$floor_log" || true) warning(s): $(grep '\[W\]' "$floor_log" | cut -c1-160 | sed 's/^/  /' | head -5)"
