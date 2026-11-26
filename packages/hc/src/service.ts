@@ -6,9 +6,8 @@
 // - the Cordis events `hc/event`, `hc/created`, `hc/status`, `hc/turn`, `hc/finished`, `hc/removed`, `hc/missed` and
 //   `hc/connection` (feed.ts says when each is told), and the eight named after the rest of hc's event types
 //   (`hc/lost`, `hc/restarted`, `hc/keep`, `hc/title`, `hc/labels`, `hc/size`, `hc/foreground`, `hc/doc`;
-//   facets/stream.ts HC_NAMED_EVENTS), each told right after the `hc/event` that carries it. The shared stream names
-//   no documents, and hc's schema says documents are heard only when named: follow a document with `docs.watch`;
-//   `hc/doc` is told only for a doc event the shared stream does carry;
+//   facets/stream.ts HC_NAMED_EVENTS), each told right after the `hc/event` that carries it (on a private 0.1.22
+//   core the shared stream, which names no documents, still carries `doc` events: facets.rt.spec.ts);
 // - the facets (facets/*.ts), named typed methods for the rest of hc's schema, each over the same connection, gate
 //   and caller as `port`: `launch`, `input`, `keep`, `put`, `waits`, `exec`, `files`, `docs`, `machines`, `server`,
 //   `attach`, `stream`, and `program` (program.ts, over `port`). A stream, a doc watch and an attachment end with the

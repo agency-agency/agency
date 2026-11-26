@@ -1,5 +1,5 @@
-// The `hc` facets (`ctx.hc.input`, `keep`, `put`, `waits`, `exec`, `files`, `docs`, `machines`, `server`, `attach`)
-// against one private 0.1.22 herdr-core started by `startTestCore`. Every case launches what it needs, checks the
+// The `hc` facets (`ctx.hc.input`, `keep`, `put`, `waits`, `exec`, `files`, `docs`, `machines`, `server`, `attach`,
+// `stream`) and the named `hc/*` events against one private 0.1.22 herdr-core started by `startTestCore`. Every case launches what it needs, checks the
 // facet answer, then kills and removes its terminals; `afterAll` stops the core. Never the user's live core:
 // `assertPrivateRuntime` refuses everything outside ~/.local/bin/runtime-test. Free workers must not run this file
 // (it needs the private runtime and a private core); it is typechecked with `tsc -p packages/hc/tsconfig.json`.
@@ -138,6 +138,30 @@ describe('hc facets on a private 0.1.22 core', () => {
     expect(await hc.machines.list()).toEqual([])
     const status = await hc.server.status()
     expect(status.version).toBe('0.1.22')
+  })
+
+  it('the shared feed tells hc/keep, hc/labels, hc/title and hc/doc by name, and a docs stream hears the doc', async () => {
+    const told: string[] = []
+    for (const name of ['hc/keep', 'hc/labels', 'hc/title', 'hc/doc']) {
+      (ctx.on as (name: string, listener: () => void) => void)(name, () => { told.push(name) })
+    }
+    const streamed: string[] = []
+    const sub = await hc.stream({ docs: ['rt-named-*'] }, (item) => { streamed.push(item.type) })
+    const t = await hc.launch({ argv: ['sh'], cwd: core.root, name: 'rt-named' })
+    const address = t.terminal.address
+    await until('the shell is live', () => hc.terminal(address)?.state === 'live')
+    await hc.keep(address, true)
+    await until('hc/keep', () => told.includes('hc/keep'))
+    await hc.port.label(address, { 'agency.rt': 'named' })
+    await until('hc/labels', () => told.includes('hc/labels'))
+    await hc.port.send(address, "printf '\\033]0;rt-title\\007'")
+    await until('hc/title', () => told.includes('hc/title'))
+    await hc.docs.set('rt-named-doc', { n: 1 }, 0)
+    await until('hc/doc', () => told.includes('hc/doc'))
+    await until('the stream hears the doc', () => streamed.includes('doc'))
+    sub.close()
+    await hc.keep(address, false)
+    await drop(address)
   })
 
   it('attach as an observer sees the paint and closes', async () => {
