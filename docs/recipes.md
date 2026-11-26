@@ -162,6 +162,95 @@ reads each candidate card as one line of JSON typed into its terminal. `agency u
 and `agency adopt <terminal> --as brain` binds a brain a person started by hand. With no brain, a person decides each
 candidate with `agency eval decide`.
 
+## A real brain
+
+The brain is the standing worker with role `brain`: the floor types each candidate card, worker report, follow-up and
+notice into its terminal as one line of JSON, and it decides with its `orchestrator_*` MCP tools. Without one, a person
+decides each candidate (`agency eval decide`). `tests/e2e/claude-brain.sh` runs a real Claude Code brain (haiku) end to
+end on a private core; the measurements below come from its runs on 26 Nov 2026 (Claude Code 2.1.331, hc 0.1.22).
+
+### Switching one on
+
+The floor reads `standing` only at start (`agency recipe reload` names it among the blocks only a restart reads), so
+this takes one restart.
+
+1. Copy the `claude-brain` recipe from `packages/service/examples/floor.jsonc` into
+   `~/.config/agency/factory-floor/floor.jsonc`, with `cwd` set to a directory the account already trusts.
+2. Add `"standing": [{ "name": "brain", "role": "brain", "recipe": "claude-brain" }]` to the same file.
+3. `systemctl --user restart factory-floor`, then `agency up --fresh`. `agency status` shows the brain live.
+
+`agency down --reason <why>` stops it; a person decides again. After a floor restart, `agency up` keeps a brain whose
+terminal still runs (`resumed`); a lost one starts again only with `--fresh` (no launch listener records its Claude
+session without bundle-chat, so there is nothing to resume).
+
+### The recipe
+
+```jsonc
+"claude-brain": {
+  "harness": "claude",
+  "argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "haiku", "--permission-mode", "default",
+           "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
+           "--allowedTools", "Read,mcp__orchestrator__orchestrator_read,mcp__orchestrator__orchestrator_route,…"],
+  "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
+  "cwd": "<a trusted directory>",
+  "reportsStatus": true,
+  "maxWorkers": 1
+}
+```
+
+- **`{brief}` first.** For a standing worker it is `Read your brief at <stateDir>/briefs/standing-brain.md`: the floor's
+  note to its brain and the composed brain prompt (34 KB). `--allowedTools` and `--mcp-config` take several values, so
+  a brief after them is read as one more (F21).
+- **`--permission-mode default`.** The seat's own mode (`auto`) lets any worker run any tool. With `default`, a tool
+  outside `--allowedTools` stops the brain on a dialog (`blocked:permission`, the brain's `status` in `agency status`),
+  and nothing is decided until a person answers it.
+- **`--allowedTools`** is `Read` (for the brief) and the 18 tools the bridge offers a brain: `brainTools` in
+  `packages/floor/src/app/tools/main.ts` and the workflow Source's four. `packages/service/test/examples.spec.ts` keeps
+  the example's list equal to those 18 names. `ToolSearch`, which loads the deferred MCP tools, asks for nothing.
+- **A trusted `cwd`.** In a new directory Claude starts on its folder-trust dialog (cursor on "No, exit"), and the brain
+  stays `blocked:permission` until a person presses down, then Enter.
+
+### What a run looks like
+
+One `agency say` from the owner, measured twice (runs 03:36 and 03:38):
+
+| Brain turn | Typed into it | What it did | 7501 at the end |
+|---|---|---|---|
+| 1 | its brief line (argv) | `Read` the brief, then "standing by" | `done` |
+| 2 | the candidate card (433 characters) | `ToolSearch`, then `orchestrator_route` `accept`: a Ticket 3-4 s after the say | `done` |
+| 3 | the `worker_report` relay | `orchestrator_read` of the Ticket; sent nothing to the owner | `done` |
+| 4 | the `notice` that the Ticket ended | nothing to route (03:38; at 03:36 `agency down` came mid-turn) | `done` |
+
+- **Every turn ends on `done`.** Brain delivery types into a brain at `done` unguarded (hc's `if` cannot say `done`),
+  and at `idle` with `if: idle`. These runs never showed `idle`: the argv prompt starts the first turn at once (F21
+  and C12 saw `idle` only at startup).
+- **The card arrives as one message.** The transcript holds it as one user record, and its text parses as one JSON
+  object.
+- **The bridge proves the brain.** Its link line reads
+  `agency mcp: connected to <socket> as brain: 18 tools` (set `AGENCY_MCP_LOG` to a file to see it: Claude keeps a
+  stdio server's stderr to itself).
+- **Each line costs a turn.** A request costs the brain three turns after its first: the card, the report and the
+  notice.
+- **A result reaches the owner only with a deliverable.** Following its brief, the brain did not send a `ready` report
+  that said only "fake worker finished" to the owner: a result goes out with a link to something reviewable.
+
+### Traps that apply to any Claude recipe
+
+- `--strict-mcp-config` does not stop Claude's built-in `claude-in-chrome` or plugin servers such as `easel`.
+- Claude writes under `$HOME`: MCP logs in `~/.cache/claude-cli-nodejs`, browser native-messaging manifests and a URL
+  handler. Under the live floor HOME is the person's own.
+- The account (`CLAUDE_CONFIG_DIR`) is used in place and shared with every session on the seat: each run adds a
+  transcript, a line of `history.jsonl` and counters in `.claude.json`.
+
+### Proving it
+
+```sh
+tests/e2e/claude-brain.sh --cwd <a trusted directory> --transcript /tmp/claude-brain.txt
+```
+
+It runs inside `~/.local/bin/runtime-test` on a private core, spends one short haiku session (four turns), and ends
+`CLAUDE BRAIN OK`. No spec runs it, so `./check-runtime` never spends the account.
+
 ## By harness
 
 ### fake (testkit)
