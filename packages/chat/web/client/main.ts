@@ -1,6 +1,14 @@
 // The /chat/<worker> page (plan P3 C8): 1 Render the snapshot, 2 Follow over SSE, 3 Send with a Send button and the
 // pending list, 4 Approval cards. Vanilla DOM; the state lives in the pure reducer (src/client/reducer.ts).
-import type { ApprovalCard, ChatEvent, ChatSnapshot, SendReceipt } from '@factory-floor/chat-model/api'
+// C14: Steer beside Send (Send reads Queue while the worker works), Cancel and Send again on the pending list, and an
+// Interrupt that asks first and reads Stopped once the transcript's stop mark shows (src/client/controls.ts).
+import type { ApprovalCard, ChatEvent, ChatSnapshot, PendingSend, SendReceipt } from '@factory-floor/chat-model/api'
+import {
+  CONFIRM_MS, IDLE_INTERRUPT, afterSend, cancelNote, composerButtons, confirmInterrupt, dismissInterrupt,
+  expireInterrupt, interruptAnswered, interruptLine, interruptOutcome, keySend, observeInterrupt, pendingActions,
+  pressInterrupt, sendBody,
+} from '../src/client/controls.ts'
+import type { InterruptState, PendingAction, SendMode } from '../src/client/controls.ts'
 import {
   addLocalSend, applyEarlier, applyEvent, applyReceipt, fromSnapshot, needsSeen, resync, sendUncertain, shownPending,
 } from '../src/client/reducer.ts'
@@ -32,14 +40,24 @@ const form = h('form', 'composer')
 const box = h('textarea')
 box.name = 'text'
 box.rows = 3
-box.placeholder = 'Message (Ctrl+Enter sends)'
+box.placeholder = 'Message (Ctrl+Enter sends, Ctrl+Shift+Enter steers)'
 const sendButton = h('button', 'send', 'Send')
 sendButton.type = 'submit'
+const steerButton = h('button', 'steer', 'Steer')
+steerButton.type = 'button'
 const interruptButton = h('button', 'interrupt', 'Interrupt')
 interruptButton.type = 'button'
+const confirmBox = h('span', 'confirm')
+const confirmButton = h('button', 'interrupt-confirm', 'Stop it')
+confirmButton.type = 'button'
+const keepButton = h('button', 'interrupt-keep', 'Keep going')
+keepButton.type = 'button'
+confirmBox.append(h('span', 'ask', 'Stop the running turn?'), confirmButton, keepButton)
+confirmBox.hidden = true
+const stopNote = h('span', 'stop-note')
 const formNote = h('span', 'note')
 const actions = h('div', 'actions')
-actions.append(sendButton, interruptButton, formNote)
+actions.append(sendButton, steerButton, interruptButton, confirmBox, stopNote, formNote)
 form.append(box, actions)
 root.replaceChildren(header, link, alerts, earlier, list.el, empty, approvals, pending, form)
 
@@ -49,6 +67,8 @@ let buffer: ChatEvent[] | null = []
 let sending = false
 let seenPosted = -1
 let fetching = false
+let interrupt: InterruptState = IDLE_INTERRUPT
+let confirmTimer: ReturnType<typeof setTimeout> | undefined
 
 const atBottom = (): boolean => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 48
 
@@ -83,9 +103,22 @@ function render(): void {
   empty.textContent = none ?? ''
   empty.hidden = none === null
   drawApprovals(approvals, state.approvals, answer)
-  drawPending(pending, shownPending(state))
-  sendButton.disabled = sending || state.gone || state.worker.status === 'closed'
-  interruptButton.disabled = state.gone || state.worker.status === 'closed'
+  // only items the server lists get buttons; this page's own, still unanswered sends do not
+  const listed = new Set(state.pending.map((p) => p.clientId))
+  drawPending(pending, shownPending(state), (p) => (listed.has(p.clientId) ? pendingActions(p) : []), onPendingAction)
+  const buttons = composerButtons(state.worker, { gone: state.gone, posting: sending })
+  sendButton.textContent = buttons.send.label
+  sendButton.disabled = buttons.send.disabled
+  sendButton.title = buttons.send.title
+  steerButton.disabled = buttons.steer.disabled
+  steerButton.title = buttons.steer.title
+  interrupt = observeInterrupt(interrupt, state.turns, state.worker.status)
+  interruptButton.disabled = buttons.interrupt.disabled || interrupt.phase === 'sending'
+  interruptButton.title = buttons.interrupt.title
+  interruptButton.hidden = interrupt.phase === 'confirming'
+  confirmBox.hidden = interrupt.phase !== 'confirming'
+  stopNote.textContent = interrupt.phase === 'confirming' ? '' : interruptLine(interrupt)
+  stopNote.dataset.phase = interrupt.phase
   if (follow) window.scrollTo(0, document.documentElement.scrollHeight)
   maybeMarkSeen()
 }
@@ -172,17 +205,19 @@ earlier.addEventListener('click', async () => {
 })
 
 // Phase 3: send. The box is cleared only once the server took the message; an unknown outcome is never retried.
-async function send(): Promise<void> {
+// C14: mode steer sends at once into a running turn; mode auto (no mode in the body) waits for the turn to end.
+async function send(mode: SendMode = 'auto'): Promise<void> {
   if (!state || sending) return
   const text = box.value
   if (text.trim() === '') return
   const clientId = crypto.randomUUID()
   sending = true
+  interrupt = afterSend(interrupt)
   state = addLocalSend(state, clientId, text, Date.now())
   formNote.textContent = ''
   render()
   try {
-    const { status, json } = await post('send', { text, clientId })
+    const { status, json } = await post('send', sendBody(text, clientId, mode))
     if (json && typeof json.state === 'string') {
       const receipt = json as unknown as SendReceipt
       state = applyReceipt(state, { ...receipt, clientId })
@@ -206,20 +241,75 @@ form.addEventListener('submit', (e) => {
   void send()
 })
 box.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault()
-    void send()
-  }
+  const mode = keySend(e)
+  if (mode === null) return
+  e.preventDefault()
+  void send(mode)
 })
-interruptButton.addEventListener('click', async () => {
-  formNote.textContent = 'interrupting…'
+steerButton.addEventListener('click', () => void send('steer'))
+
+// C14: Interrupt asks first; Stop it POSTs interrupt (hc terminal.interrupt); the line reads Stopped on the stop mark.
+interruptButton.addEventListener('click', () => {
+  if (!state) return
+  interrupt = pressInterrupt(interrupt, Date.now())
+  clearTimeout(confirmTimer)
+  confirmTimer = setTimeout(() => {
+    interrupt = expireInterrupt(interrupt, Date.now())
+    render()
+  }, CONFIRM_MS)
+  render()
+  confirmButton.focus()
+})
+keepButton.addEventListener('click', () => {
+  clearTimeout(confirmTimer)
+  interrupt = dismissInterrupt(interrupt)
+  render()
+  interruptButton.focus()
+})
+confirmButton.addEventListener('click', async () => {
+  if (!state || interrupt.phase !== 'confirming') return
+  clearTimeout(confirmTimer)
+  interrupt = confirmInterrupt(interrupt, state.turns)
+  render()
+  let outcome: ReturnType<typeof interruptOutcome>
   try {
     const { status, json } = await post('interrupt', {})
-    formNote.textContent = status === 200 ? 'Interrupt sent.' : `Interrupt failed (${String(json?.error ?? status)}).`
+    outcome = interruptOutcome({ status, ...(typeof json?.error === 'string' ? { error: json.error } : {}) })
   } catch {
-    formNote.textContent = 'Interrupt: the connection dropped; it may have been sent.'
+    outcome = interruptOutcome('dropped')
   }
+  interrupt = interruptAnswered(interrupt, outcome)
+  render()
 })
+
+// C14: Cancel takes back an item never typed (the text comes back to an empty box); Send again presses a held item
+// once more with its own clientId, so the server can never send it twice.
+async function onPendingAction(p: PendingSend, action: PendingAction, button: HTMLButtonElement): Promise<void> {
+  button.disabled = true
+  if (action === 'cancel') {
+    try {
+      const { status, json } = await post('cancel', { clientId: p.clientId })
+      let note = cancelNote({ status, ...(typeof json?.error === 'string' ? { error: json.error } : {}) })
+      if (status === 200 && box.value.trim() === '') {
+        box.value = p.text
+        note += ' The text is back in the box.'
+      }
+      formNote.textContent = note
+    } catch {
+      formNote.textContent = cancelNote('dropped')
+    }
+  } else {
+    try {
+      const { status, json } = await post('send', sendBody(p.text, p.clientId, p.mode))
+      if (json?.state === 'refused') formNote.textContent = `Refused${typeof json.reason === 'string' ? `: ${json.reason}` : ''}.`
+      else if (status !== 200) formNote.textContent = `Send again failed (${String(json?.error ?? status)}).`
+      else formNote.textContent = ''
+    } catch {
+      formNote.textContent = 'Send again: the connection dropped; the list shows what happened.'
+    }
+  }
+  render()
+}
 
 // Phase 4: approvals. An explicit press only; the card stays until the server's approvals list drops it.
 function answer(card: ApprovalCard, decision: 'allow' | 'deny', note: HTMLElement, buttons: HTMLButtonElement[]): void {

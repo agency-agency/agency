@@ -16,6 +16,7 @@
     "@factory-floor/chat-model": "workspace:*"
   },
   "devDependencies": {
+    "@factory-floor/chat-reader-claude": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

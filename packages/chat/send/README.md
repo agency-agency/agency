@@ -23,7 +23,8 @@ The chat's per-worker send queue over hc `terminal.send` (plan P3, C6). It is pu
 | `queued` | pressed; waiting for the worker's one send slot, or for a working turn to end (mode `auto`) | dispatch, hold, cancel |
 | `held` | never sent; back with the person. `reason`: `blocked`, `disconnected`, `reconnect`, `interrupted`, `after-refused`, `after-uncertain` | a new press (`enqueue` with the same `clientId`), cancel, close |
 | `sending` | its one `terminal.send` is in flight | hc's answer, or the guard (timeout + 5 s) |
-| `accepted` | hc typed it (reply) | evidence → `delivered`; `dismiss` |
+| `accepted` | hc typed it (reply) | an agent-queue enqueue → `agent-queued`; evidence → `delivered`; `dismiss` |
+| `agent-queued` | (C14) typed into a working agent, and the transcript shows it in the agent's own queue (Claude `queue-operation enqueue`) | its prompt → `delivered`; the agent's queue emptied into its input (`popAll`) → `accepted` (`reason: agent-queue-cleared`); `dismiss` |
 | `uncertain` | timeout, a lost connection after the write, or any unclear failure: **may have been sent, not retried** | evidence → `delivered`; a late hc answer; `dismiss` |
 | `delivered` | the transcript shows it | final |
 | `refused` | definitely not typed: an hc kind (`blocked`, `status_mismatch`, `not_found`, `finished`, `unavailable`, `name_taken`, `cancelled`, `machine_unknown`, `invalid_params`, `config`), an hc-client kind that never wrote the request (`no_core`, `live_core_refused`, `incompatible`, `bad_hello`, `closed`, `aborted`, each only with `uncertain: false`), `prompt_refused` (empty, over 20000 characters, control bytes), `finished` (the worker closed), `gone`, `invalid_client_id` | final; a retry is a new press with a new `clientId` |
@@ -38,7 +39,7 @@ terminal.send { terminal, text, caller: 'floor:chat', wait: false, if?: 'idle' }
   - hc refuses `if: 'idle'` on a program whose word is `done`. This was measured in `spikes/hc-sandbox.md`.
   - When the optional `wordOf(worker)` gives the raw root 7501 word, auto drops the `if` for `done`, and
     also for `null` (the program never reported).
-- **Mode `steer`** sends at once with no `if`.
+- **Mode `steer`** sends at once with no `if`. Its items carry `mode: 'steer'` in the list.
 - `force` is never passed. hc refuses a blocked program at typing time. A press while the worker is
   `blocked` is held.
 - `interrupt(worker)` holds the queued items, then calls `terminal.interrupt { terminal }`.
@@ -67,5 +68,30 @@ The rules C7 has to follow:
 - Only a user message whose time is at least the send's own clock reading minus 1 s can settle the send.
   Duplicate texts settle in send order.
 
-Specs: `test/text.spec.ts` (Ovis's composer cases), `test/queue.spec.ts`, and `test/never-retry.spec.ts`.
-The last one is a seeded random failure injection over 200 seeds.
+## Steer and the agent's queue (C14, `src/steer.ts`)
+
+Claude does not take a prompt typed mid-step: it queues it and writes that down. The reader's journal shows, in order,
+`inbox/op enqueue {textKey}`, then `inbox/op remove` (absorbed mid-turn) and the `queued_command` prompt
+(`user/message` placement `queued`), or, when the turn ended first, the next turn's `user` record. `evidenceOf(event)`
+maps these to the queue's evidence:
+
+| Journal event | Evidence | Effect |
+|---|---|---|
+| `user/message` with a `textKey` | `user-message` (plus `correlation` for a harness that echoes the client id) | the oldest `agent-queued` item with that key, else the oldest `sending`/`accepted`/`uncertain` one → `delivered` |
+| `inbox/op enqueue` with a `textKey` | `agent-queued` | the oldest typed, unproven item with that key → `agent-queued` |
+| `inbox/op clear` (Claude `popAll`) | `agent-queue-cleared` | every `agent-queued` item → `accepted` |
+| `remove`, `dequeue`, anything else | none | the prompt that follows is the evidence |
+
+All of it is evidence sent after the item (1 s skew), so one enqueue and one prompt settle one send of a repeated text,
+never two. Nothing here sends: `cancel` still takes back only `queued` and `held`, a held item still needs a new press,
+and an uncertain send that shows up in the agent's queue becomes `agent-queued` without a second `terminal.send`.
+
+Two fixes landed with C14:
+- a status change that lets the head go (the worker left `working`) now tells `onChange` that it is `sending`;
+- when hc never answers a send the transcript already proved (`agent-queued` or `delivered`), the guard frees the slot
+  so the queue behind it goes on; the item keeps its state.
+
+Specs: `test/text.spec.ts` (Ovis's composer cases), `test/queue.spec.ts`, `test/never-retry.spec.ts` (a seeded random
+failure injection over 200 seeds), and `test/steer.spec.ts` (the agent-queue rules, reader-claude's
+`golden/queued-while-working.jsonl` and `synthetic/queued.jsonl` decoded by the real reader, and an 8-seed fuzz with
+agent-queue evidence).

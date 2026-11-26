@@ -10,6 +10,7 @@ import { CHAT_CALLER } from '@factory-floor/chat-model/api'
 import type { PendingSend, SendReceipt, SendState, ShownStatus } from '@factory-floor/chat-model/api'
 import type { HcLike } from '@factory-floor/chat-model/hc-port'
 import type { HarnessId } from '@factory-floor/chat-model/reader'
+import { AGENT_QUEUE_CLEARED, clearedBy, deliveredBy, enqueuedBy, type AgentQueueEvidence } from './steer.ts'
 import { prepareText, PROMPT_REFUSED } from './text.ts'
 
 /** terminal.send without `wait`: hc may hold it up to draft_wait (60 s) behind a person's draft, plus slack. */
@@ -58,8 +59,12 @@ export type SendMode = 'auto' | 'steer'
 /** Why an item is `held`: it was never sent, and only a new press of the same clientId (or a cancel) moves it. */
 export type HeldReason = 'blocked' | 'disconnected' | 'reconnect' | 'interrupted' | 'after-refused' | 'after-uncertain'
 
-/** What the queue is told about a worker. Only a user-message can settle a send. */
+/**
+ * What the queue is told about a worker. Only a user-message can settle a send; an agent-queue enqueue moves a typed
+ * send to `agent-queued` and a cleared agent queue moves it back to `accepted` (steer.ts, C14).
+ */
 export type Evidence =
+  | AgentQueueEvidence
   /** A user message the worker's transcript shows: `textKey` from the reader (chat-model textKey), `ts` in ms. */
   | { kind: 'user-message'; textKey: string; ts: number; correlation?: string }
   /** The worker's shown status changed (chat-status). */
@@ -126,8 +131,9 @@ interface WorkerQueue {
   inFlight?: Item
 }
 
-const OPEN: ReadonlySet<SendState> = new Set(['sending', 'accepted', 'uncertain'])
 const SETTLED: ReadonlySet<SendState> = new Set(['delivered', 'refused'])
+/** Typed items that wait for transcript evidence (dismissable, and bounded by OPEN_KEEP). */
+const WAITING: ReadonlySet<SendState> = new Set(['accepted', 'agent-queued', 'uncertain'])
 
 const defaultTimers: Timers = {
   set: (fn, ms) => setTimeout(fn, ms),
@@ -256,12 +262,12 @@ export class SendQueue {
   }
 
   /**
-   * Drops a finished or waiting item from the list (accepted, uncertain, delivered, refused). Its id is remembered, so
-   * the same request is never sent again. An item in flight cannot be dismissed. Returns whether it did.
+   * Drops a finished or waiting item from the list (accepted, agent-queued, uncertain, delivered, refused). Its id is
+   * remembered, so the same request is never sent again. An item in flight cannot be dismissed. Returns whether it did.
    */
   dismiss(worker: string, clientId: string): boolean {
     const item = this.#byId.get(clientId)
-    if (!item || item.worker !== worker || !(SETTLED.has(item.state) || item.state === 'accepted' || item.state === 'uncertain')) {
+    if (!item || item.worker !== worker || !(SETTLED.has(item.state) || WAITING.has(item.state))) {
       return false
     }
     if (this.#workers.get(worker)?.inFlight === item) return false
@@ -276,7 +282,7 @@ export class SendQueue {
     switch (evidence.kind) {
       case 'user-message': {
         if (!q) return
-        const hit = this.#match(q, evidence)
+        const hit = deliveredBy(q.items, evidence, EVIDENCE_SKEW_MS)
         if (!hit) return
         hit.state = 'delivered'
         delete hit.reason
@@ -285,13 +291,38 @@ export class SendQueue {
         this.#changed(worker)
         return
       }
+      case 'agent-queued': {
+        // typed into a working agent, which holds it in its own queue: not delivered until its prompt shows
+        if (!q) return
+        const hit = enqueuedBy(q.items, evidence, EVIDENCE_SKEW_MS)
+        if (!hit) return
+        hit.state = 'agent-queued'
+        delete hit.reason
+        delete hit.guarded
+        this.#settle(hit)
+        this.#changed(worker)
+        return
+      }
+      case 'agent-queue-cleared': {
+        // the agent put its queue back into its input box: typed, not taken; only its prompt can still deliver it
+        if (!q) return
+        const back = clearedBy(q.items, evidence, EVIDENCE_SKEW_MS)
+        for (const i of back) {
+          i.state = 'accepted'
+          i.reason = AGENT_QUEUE_CLEARED
+        }
+        if (back.length > 0) this.#changed(worker)
+        return
+      }
       case 'status': {
         if (!q) return
         let moved = false
         if (evidence.status === 'blocked') moved = this.#hold(q, 'blocked')
         else if (evidence.status === 'closed') moved = this.#refuseWaiting(q, 'finished')
+        const inFlight = q.inFlight
         this.#pump(worker)
-        if (moved) this.#changed(worker)
+        // a worker that left `working` lets the head go: the listeners see it `sending` (C14 fix)
+        if (moved || q.inFlight !== inFlight) this.#changed(worker)
         return
       }
       case 'reconnect': {
@@ -336,6 +367,7 @@ export class SendQueue {
   #view(i: Item): PendingSend {
     const p: PendingSend = { clientId: i.clientId, text: i.text, state: i.state, at: i.at }
     if (i.reason !== undefined) p.reason = i.reason
+    if (i.mode === 'steer') p.mode = 'steer'
     return p
   }
 
@@ -455,7 +487,16 @@ export class SendQueue {
 
   #guardFired(item: Item): void {
     const q = this.#workers.get(item.worker)
-    if (!q || q.inFlight !== item || item.state !== 'sending') return
+    if (!q || q.inFlight !== item) return
+    if (item.state !== 'sending') {
+      // the transcript already proved it (agent-queued or delivered) while hc never answered: the outcome stands, and
+      // the slot frees so the queue behind it is not stuck on a call that will not settle
+      q.inFlight = undefined
+      this.#log('terminal.send never answered after its message was seen; slot freed', { worker: item.worker, clientId: item.clientId })
+      this.#pump(item.worker)
+      this.#changed(item.worker)
+      return
+    }
     item.guarded = true
     item.state = 'uncertain'
     item.reason = 'timeout'
@@ -490,27 +531,13 @@ export class SendQueue {
       delete item.guarded
       this.#settle(item)
       if (q) this.#prune(q)
-    } else if (err !== null && item.state === 'delivered') {
-      this.#log('terminal.send failed after its message was seen in the transcript; kept delivered', {
+    } else if (err !== null && (item.state === 'delivered' || item.state === 'agent-queued')) {
+      this.#log(`terminal.send failed after its message was seen in the transcript; kept ${item.state}`, {
         worker: item.worker, clientId: item.clientId, kind: classify(err).kind,
       })
     }
     this.#pump(item.worker)
     this.#changed(item.worker)
-  }
-
-  /**
-   * The send a transcript user message proves: with a correlation, the open item of that clientId; else the oldest open
-   * item (by send order) with the same textKey, sent before the message. Duplicate texts settle in send order.
-   */
-  #match(q: WorkerQueue, ev: Extract<Evidence, { kind: 'user-message' }>): Item | undefined {
-    let best: Item | undefined
-    for (const i of q.items) {
-      if (!OPEN.has(i.state) || i.sentAt === undefined || i.sentAt - EVIDENCE_SKEW_MS > ev.ts) continue
-      if (ev.correlation !== undefined ? i.clientId !== ev.correlation : i.key !== ev.textKey) continue
-      if (!best || (i.sendSeq ?? 0) < (best.sendSeq ?? 0)) best = i
-    }
-    return best
   }
 
   #remove(item: Item, remembered: PendingSend): void {
@@ -534,7 +561,7 @@ export class SendQueue {
       for (const i of picked.slice(0, Math.max(0, picked.length - keep))) this.#remove(i, this.#view(i))
     }
     drop(SETTLED_KEEP, (i) => SETTLED.has(i.state))
-    drop(OPEN_KEEP, (i) => (i.state === 'accepted' || i.state === 'uncertain') && q.inFlight !== i)
+    drop(OPEN_KEEP, (i) => WAITING.has(i.state) && q.inFlight !== i)
   }
 
   /** Wakes settled() waiters once an item has left queued and sending. */

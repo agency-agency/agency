@@ -15,7 +15,8 @@
 // - One follower per worker, shared by every page that follows it and stopped `lingerMs` (30 s) after the last one
 //   left. Its card changes become `conversation` events with rev = the previous rev + 1 (the web page's contract); a
 //   (re)opened file or a cleared history is a `replace` carrying the newest page only. Its user/message and
-//   inbox/op enqueue events are the send queue's delivery evidence.
+//   inbox/op events are the send queue's evidence (chat-send evidenceOf): an enqueue puts a typed send in the agent's
+//   queue, its prompt delivers it (C14).
 // - send goes through the SendQueue (never a blind retry); answer through the hub; markSeen writes herdr.seen.
 // - A worker the floor did not launch is adopted (C13, ./adopt.ts): its reader is asked with hc's foreground pid, then
 //   with the pids of the job below it, and the floor.chat.* labels are written once a transcript is found. Adoption is
@@ -33,7 +34,7 @@ import { HistoryChangedError } from '@factory-floor/chat-model/paging'
 import type { ConversationResponse } from '@factory-floor/chat-model/protocol'
 import type { HarnessId, HarnessReader, LaunchPlan, TranscriptRef, WorkerProbe } from '@factory-floor/chat-model/reader'
 import type { ChatApprovals, CommandEvent, TurnEvent } from '@factory-floor/chat-approvals'
-import { receiptOf, SendQueue, type SendQueueOptions } from '@factory-floor/chat-send'
+import { evidenceOf, receiptOf, SendQueue, type SendQueueOptions } from '@factory-floor/chat-send'
 import {
   AlertScheduler,
   feedAlerts,
@@ -160,11 +161,6 @@ interface Entry {
   linger?: ReturnType<typeof setTimeout>
   listeners: Set<(e: ChatEvent) => void>
   rev: number
-  /**
-   * Text keys of Claude queue enqueues whose queued prompt has not come yet: the enqueue and the prompt it becomes are
-   * one send, so the prompt gives no second piece of evidence (two sends of the same text must not both settle).
-   */
-  enqueued: string[]
   /** Ids of the journal events already given as evidence. */
   evidenced: Set<string>
 }
@@ -173,7 +169,6 @@ const LINGER_MS = 30_000
 const RELOCATE_MS = 2_000
 /** A status-driven locate is skipped within this long of the last one (the retry timer covers the rest). */
 const LOCATE_GAP_MS = 250
-const ENQUEUED_KEPT = 64
 const EVIDENCED_KEPT = 4_096
 
 export class ChatService implements ChatApi {
@@ -326,6 +321,13 @@ export class ChatService implements ChatApi {
     const key = this.#keyOrThrow(worker)
     if (!this.#sends || this.#files.has(key)) throw new ChatError('unavailable', 'this worker has no terminal')
     await this.#sends.interrupt(key)
+  }
+
+  /** Takes back a send that was never typed (queued or held); false when it was sent, settled or is unknown (C14). */
+  async cancel(worker: string, clientId: string): Promise<boolean> {
+    const key = this.#keyOrThrow(worker)
+    if (!this.#sends || this.#files.has(key)) return false
+    return this.#sends.cancel(key, clientId)
   }
 
   async answer(worker: string, approvalId: string, decision: 'allow' | 'deny'): Promise<void> {
@@ -742,27 +744,10 @@ export class ChatService implements ChatApi {
       if (entry.evidenced.has(event.id)) continue
       entry.evidenced.add(event.id)
       if (entry.evidenced.size > EVIDENCED_KEPT) entry.evidenced.delete(entry.evidenced.values().next().value as string)
-      if (event.type === 'user/message') {
-        const c = event.data.correlation
-        if (!c.textKey) continue
-        if (event.data.placement === 'queued') {
-          const at = entry.enqueued.indexOf(c.textKey)
-          if (at >= 0) {
-            entry.enqueued.splice(at, 1)
-            continue
-          }
-        }
-        sends.observe(entry.key, {
-          kind: 'user-message',
-          textKey: c.textKey,
-          ts: event.time,
-          ...(reader.echoesClientId && c.rpcId ? { correlation: c.rpcId } : {}),
-        })
-      } else if (event.type === 'inbox/op' && event.data.op === 'enqueue' && event.data.textKey) {
-        entry.enqueued.push(event.data.textKey)
-        if (entry.enqueued.length > ENQUEUED_KEPT) entry.enqueued.shift()
-        sends.observe(entry.key, { kind: 'user-message', textKey: event.data.textKey, ts: event.time })
-      }
+      // an enqueue makes a typed send agent-queued; the prompt it becomes delivers that one first, so one enqueue and
+      // one prompt settle one send, never two of the same text (chat-send steer.ts)
+      const evidence = evidenceOf(event, { echoesClientId: reader.echoesClientId })
+      if (evidence) sends.observe(entry.key, evidence)
     }
   }
 
@@ -808,7 +793,7 @@ export class ChatService implements ChatApi {
     let entry = this.#entries.get(key)
     if (!entry) {
       const file = this.#files.get(key)
-      entry = { key, ...(file ? { file } : {}), listeners: new Set(), rev: 0, enqueued: [], evidenced: new Set() }
+      entry = { key, ...(file ? { file } : {}), listeners: new Set(), rev: 0, evidenced: new Set() }
       this.#entries.set(key, entry)
     }
     return entry

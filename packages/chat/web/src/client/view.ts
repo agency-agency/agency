@@ -19,18 +19,20 @@ const STATE_WORDS: Record<SendState, string> = {
   held: 'held: waits until the worker can take it',
   sending: 'sending',
   accepted: 'accepted by the terminal',
+  'agent-queued': 'queued in the agent: it takes it at its next step',
   delivered: 'delivered',
   refused: 'refused',
   uncertain: 'uncertain: may have been sent, not retried',
 }
 
+/** A steer send (C14) reads `steer · <state>`; every other send reads as its state. */
 export function pendingLabel(p: PendingSend): string {
-  return STATE_WORDS[p.state] + (p.reason ? ` (${p.reason})` : '')
+  return (p.mode === 'steer' ? 'steer · ' : '') + STATE_WORDS[p.state] + (p.reason ? ` (${p.reason})` : '')
 }
 
 /** A send in one of these states can still change; the others are final. */
 export function isOpenSend(state: SendState): boolean {
-  return state === 'queued' || state === 'held' || state === 'sending' || state === 'accepted'
+  return state === 'queued' || state === 'held' || state === 'sending' || state === 'accepted' || state === 'agent-queued'
 }
 
 export function alertLine(a: Alert): string {
