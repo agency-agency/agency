@@ -131,8 +131,17 @@ describe('createHcLaunch', () => {
         exit_code: 0,
         signal: null,
         turn: 2,
+        children: [],
+        from: null,
       },
     })
+  })
+
+  it('keeps the children and the from of a wait, as the waits facet does', async () => {
+    const child = { terminal: 'nas/t8', ended: true, reason: 'exit', exit_code: 1, turn: 1 }
+    const { connection } = scripted(() => ({ ...RAW, wait: { terminal: 'nas/t7', ended: true, reason: 'children', turn: 2, children: [child], from: 'nas/t8' } }))
+    const res = await createHcLaunch(connection)({ argv: ['sh'], wait: true })
+    expect(res.wait).toMatchObject({ ended: true, reason: 'children', from: 'nas/t8', children: [{ terminal: 'nas/t8', exit_code: 1, children: [], from: null }] })
   })
 
   it('refuses invalid params locally without calling connection.call', async () => {

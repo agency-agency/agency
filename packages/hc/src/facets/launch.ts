@@ -1,7 +1,8 @@
 import type { Display, InitialSize, Terminal } from '@factory-floor/hc-client'
-import { type HcCaller, terminalOf, waitOf } from '../adapter.ts'
-import { type HcTerminal, type HcWaitResult, hcError } from '../port.ts'
+import { type HcCaller, terminalOf } from '../adapter.ts'
+import { type HcTerminal, hcError } from '../port.ts'
 import { type FacetOptions, facetCall } from './call.ts'
+import { type HcWaitFull, waitFullOf } from './wait.ts'
 
 export interface HcLaunchRequest {
   argv?: readonly string[]
@@ -26,7 +27,8 @@ export interface HcLaunchRequest {
 export interface HcLaunchResult {
   terminal: HcTerminal
   output?: string
-  wait?: HcWaitResult
+  /** hc's wait with `wait: true`, whole: `children` and `from` kept (facets/wait.ts). */
+  wait?: HcWaitFull
 }
 
 export type HcLaunch = (req: HcLaunchRequest) => Promise<HcLaunchResult>
@@ -72,7 +74,7 @@ export function createHcLaunch(connection: HcCaller, options?: FacetOptions): Hc
     return {
       terminal: terminalOf(result as unknown as Terminal),
       ...(result.output != null ? { output: result.output } : {}),
-      ...(result.wait != null ? { wait: waitOf(result.wait) } : {}),
+      ...(result.wait != null ? { wait: waitFullOf(result.wait) } : {}),
     }
   }
 }

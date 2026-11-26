@@ -1,5 +1,6 @@
-import { HcReplyError } from '@factory-floor/hc-client'
-import { describe, expect, it } from 'vitest'
+import { type ChannelHandlers, EVENT_LINE_BYTES, HcReplyError } from '@factory-floor/hc-client'
+import { describe, expect, it, vi } from 'vitest'
+import type { HcCaller } from '../../src/adapter.ts'
 import { createHcDocs } from '../../src/facets/docs.ts'
 import { HcPortError } from '../../src/port.ts'
 import { scripted } from '../scripted.ts'
@@ -141,6 +142,22 @@ describe('createHcDocs', () => {
       }) + '\n'))
 
       expect(events).toEqual([])
+    })
+
+    it('closes its channel when a line too long arrives before the channel is in hand', async () => {
+      const close = vi.fn(async () => {})
+      const connection = {
+        open: async (_method: string, _params: unknown, handlers: ChannelHandlers) => {
+          handlers.onData(new Uint8Array(EVENT_LINE_BYTES + 16).fill(0x61))
+          return { result: { seq: 0, terminals: [] }, channel: { close } }
+        },
+      } as unknown as HcCaller
+      const events: unknown[] = []
+      const watch = await createHcDocs(connection).watch(['plan'], (event) => { events.push(event) })
+      expect(events).toEqual([{ type: 'closed', why: 'event line too long' }])
+      expect(close).toHaveBeenCalledTimes(1)
+      await watch.close()
+      expect(close).toHaveBeenCalledTimes(1)
     })
 
     it('close is idempotent when already closed', async () => {

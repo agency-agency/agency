@@ -111,6 +111,8 @@ export function createHcDocs(connection: HcCaller, options?: FacetOptions): HcDo
     } catch (error) {
       throw portError(error, 'events.subscribe')
     }
+    // a line too long can arrive with hc's answer, before the channel is in hand: close it now
+    if (closed) void opened.channel.close().catch(() => {})
     return {
       close: async () => {
         if (closed) return
