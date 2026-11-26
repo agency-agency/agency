@@ -13,6 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type {} from '@factory-floor/floor'
 import type {} from '@factory-floor/webserver'
+import { executorNudgeMax } from '@factory-floor/floor/views-sql'
 import { json, registerPluginRoute, trustedRequest } from '@factory-floor/webserver/route'
 import { API_PREFIX, floorApi } from './api.ts'
 import { streamEvents } from './events.ts'
@@ -30,8 +31,8 @@ export const name = 'web'
 export const inject = ['webServer', 'orchestrator']
 
 export interface Config {
-  /** Idle nudges a worker may get before it needs its person: the executor's `idleNudgeMax`, for the `needs-me` view. */
-  idleNudgeMax: number
+  /** Idle nudges a worker may get before it needs its person, for the `needs-me` view; default the executor's `idleNudgeMax`. */
+  idleNudgeMax?: number
   /** The panel reloads itself on this period, in seconds; 0 never. */
   refreshSeconds: number
   /** How many event rows the panel lists. */
@@ -46,7 +47,7 @@ export interface Config {
 /** What a row may give: every field has a default. */
 export type ConfigInput = Partial<Config>
 export const Config: Schema<ConfigInput, Config> = Schema.object({
-  idleNudgeMax: Schema.natural().default(2).description('Idle nudges before a worker needs its person (the executor\'s idleNudgeMax).'),
+  idleNudgeMax: Schema.natural().description('Idle nudges before a worker needs its person; default the executor\'s idleNudgeMax, else 2.'),
   refreshSeconds: Schema.natural().max(3600).default(10).description('The panel reloads itself on this period, in seconds; 0 never.'),
   recentEvents: Schema.natural().min(1).max(500).default(30).description('How many event rows the panel lists.'),
   eventPollMs: Schema.natural().min(50).max(60_000).default(500).description('How often an event stream reads new rows, in milliseconds.'),
@@ -71,7 +72,7 @@ function panelHeaders(nonce: string): Record<string, string> {
 
 export function apply(ctx: Context, config: Config): void {
   const floor: WebFloor = ctx.orchestrator
-  const deps: WebDeps = { floor, hc: () => ctx.get('hc') as WebHc | undefined, version: VERSION, idleNudgeMax: config.idleNudgeMax,
+  const deps: WebDeps = { floor, hc: () => ctx.get('hc') as WebHc | undefined, version: VERSION, idleNudgeMax: config.idleNudgeMax ?? executorNudgeMax(floor.executor),
     recentEvents: config.recentEvents }
   // Open event streams end with the plugin: unregistering a route does not touch the responses it already holds.
   const streams = new AbortController()

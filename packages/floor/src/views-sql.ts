@@ -16,6 +16,15 @@ export const VIEW_DEFAULTS = { nudgeMax: 2, sinceMs: 24 * 3_600_000, limit: 50 }
 /** The most rows a view returns. */
 export const VIEW_MAX_LIMIT = 1000
 
+/**
+ * The `idleNudgeMax` of a floor's executor (the hc executor's `tunables`), else the view default: what `needs-me` counts
+ * nudges against when a row sets no value of its own, so the control socket, the web API and `runtime.needsMe()` agree.
+ */
+export function executorNudgeMax(executor: unknown): number {
+  const tunables = (executor as { tunables?: { idleNudgeMax?: unknown } } | null | undefined)?.tunables
+  return typeof tunables?.idleNudgeMax === 'number' ? tunables.idleNudgeMax : VIEW_DEFAULTS.nudgeMax
+}
+
 export interface ViewOptions {
   /** Idle nudges a running worker may get before it needs its person (the executor's `idleNudgeMax`). */
   nudgeMax?: number

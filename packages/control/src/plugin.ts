@@ -8,6 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type {} from '@factory-floor/hc/service'
 import type { FloorRuntime } from '@factory-floor/floor/runtime-types'
+import { executorNudgeMax } from '@factory-floor/floor/views-sql'
 import { controlSocketPath } from './env.ts'
 import { installBuiltins } from './handlers/index.ts'
 import { resolveHello } from './handlers/identity.ts'
@@ -58,11 +59,6 @@ export const Config: Schema<ConfigInput, Config> = Schema.object({
 function servedProfile(ctx: Context): string {
   return (ctx.get('profileContext' as never) as { name?: string } | undefined)?.name ?? 'floor'
 }
-/** The floor executor's `idleNudgeMax` (the hc executor's tunables), else 2. */
-function nudgeMaxOf(floor: ControlFloor): number {
-  const tunables = (floor.executor as unknown as { tunables?: { idleNudgeMax?: unknown } }).tunables
-  return typeof tunables?.idleNudgeMax === 'number' ? tunables.idleNudgeMax : 2
-}
 
 /** This build's version, which `hello` reports. */
 const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version
@@ -104,7 +100,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       // The orchestrator hands its workers the same path (controlSocketPath of the served profile): set
       // $AGENCY_FLOOR_SOCKET rather than this row's `socket` to move it.
       floor, hc, path: config.socket ?? controlSocketPath({ profile: config.profile ?? servedProfile(ctx) }),
-      idleNudgeMax: config.idleNudgeMax ?? nudgeMaxOf(floor),
+      idleNudgeMax: config.idleNudgeMax ?? executorNudgeMax(floor.executor),
       watchPollMs: config.watchPollMs,
       webPort: () => (ctx.get('webServer') as { port?: number } | undefined)?.port ?? null,
       onError: (error, where) => { ctx.logger.error('control %s failed: %s', where.method ?? 'connection', error instanceof Error ? error.stack ?? error.message : String(error)) },
