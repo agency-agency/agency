@@ -48,6 +48,7 @@ export interface HarnessReader<State = unknown> {
   /**
    * N3 (spike): the answer the harness is drawing on its screen now, from hc's `terminal.read` text (the visible screen,
    * never the history), or null. Only the page's live preview reads it: never typed, never stored, never a turn.
+   * `continuing`: a preview is showing already, so text whose head line scrolled off the screen may be read as its rest.
    */
-  screenAnswer?(screen: string): string | null
+  screenAnswer?(screen: string, opts?: { continuing?: boolean }): string | null
 }

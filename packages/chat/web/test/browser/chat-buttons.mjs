@@ -22,6 +22,11 @@
 // A screenshot is saved at each step into --out (NN-<step>.png), with report.json (every check, the states seen, the
 // console). A step that fails is marked, screenshotted as NN-<step>-FAILED.png, and the run goes on to the next step
 // when the worker's state allows it. Exit 0 only when every check held; 1 when one failed; 2 on a usage error.
+//
+// --only live (N3 spike): the worker's first turn is a long text answer ending in --word (default LIVEEND); the page
+// is only watched, never typed into after --first. It checks that the live preview (#chat > .live-preview) shows text
+// while the worker works and before any assistant turn holds the word, that the text grows, that it is read-only, and
+// that it is gone once the transcript's turn landed; every 150 ms sample is kept in report.live.samples.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -44,8 +49,10 @@ const only = arg('only', '')
 // --first TEXT (with --only interrupt): typed and sent from the page first, for a worker whose argv takes no brief
 // (fake-claude, tests/e2e/chat-browser.sh --fake).
 const first = arg('first', '')
-if (!base || !worker || !out || !file || !Number.isInteger(sleepSeconds) || !['', 'interrupt'].includes(only)) {
-  console.error('usage: chat-buttons.mjs --base URL --worker NAME --out DIR --file NAME [--sleep N] [--only interrupt]')
+// --word WORD (with --only live): the last line of the streamed answer; an assistant turn holding it means the turn landed.
+const endWord = arg('word', 'LIVEEND')
+if (!base || !worker || !out || !file || !Number.isInteger(sleepSeconds) || !['', 'interrupt', 'live'].includes(only)) {
+  console.error('usage: chat-buttons.mjs --base URL --worker NAME --out DIR --file NAME [--sleep N] [--only interrupt|live] [--first TEXT] [--word WORD]')
   process.exit(2)
 }
 if (/:3082(\/|$)/.test(base)) {
@@ -102,12 +109,15 @@ const VIEW = `(() => {
     stop: one('.stop-note')?.textContent ?? '', phase: one('.stop-note')?.dataset.phase ?? '',
     note: one('.composer .note')?.textContent ?? '', box: one('form.composer textarea')?.value ?? '',
     turns: q('#chat .turns > article.turn').map((a) => ({ cls: a.className, text: (a.textContent ?? '').slice(0, 400),
-      prose: q('.prose', a).map((p) => (p.textContent ?? '').trim()).join(' | ').slice(0, 400) })),
+      prose: q('.prose', a).map((p) => (p.textContent ?? '').trim()).join(' | ').slice(0, 400),
+      tail: q('.prose', a).map((p) => (p.textContent ?? '').trim()).join(' | ').slice(-200) })),
     approvals: q('#chat .approvals > article.approval').map((a) => ({ id: a.dataset.id ?? '', body: a.querySelector('pre.body')?.textContent ?? '',
       buttons: q('button', a).map((b) => b.className + (b.disabled ? ':disabled' : '')) })),
     pending: q('#chat .pending li.send').map((li) => ({ cls: li.className, mode: li.dataset.mode ?? null,
       label: li.querySelector('.state')?.textContent ?? '', text: li.querySelector('.text')?.textContent ?? '',
       buttons: q('button', li).map((b) => b.className) })),
+    live: (() => { const l = one('#chat > .live-preview'); return l ? { hidden: l.hidden, text: l.querySelector('pre.live-text')?.textContent ?? '',
+      at: l.dataset.at ?? '', editable: q('input, textarea, select, button, [contenteditable]', l).length + (l.isContentEditable ? 1 : 0) } : null })(),
   }
 })()`
 
@@ -250,9 +260,78 @@ async function interruptRunning() {
   await shot('stopped')
 }
 
+/**
+ * N3: the live preview while the long answer streams, then its clear once the turn landed. Samples every 150 ms: the
+ * status, whether the preview shows, its length and last line, and whether an assistant turn holds the end word.
+ */
+async function liveRunning() {
+  // the end word is the answer's last line: read the end of each turn's prose (prose keeps only its first 400 characters)
+  const landed = (x) => x.turns.some((t) => t.cls.includes('assistant') && new RegExp(`\\b${endWord}\\b`).test(t.tail))
+  const samples = []
+  report.live = { endWord, samples }
+  const sample = (x) => {
+    const text = x.live?.text ?? ''
+    samples.push({ at: ms(), status: x.status, shown: x.live ? !x.live.hidden : null, length: text.length,
+      last: text.split('\n').at(-1)?.slice(0, 80) ?? '', landed: landed(x) })
+  }
+  let v = await until((x) => { sample(x); return x.live && !x.live.hidden && x.live.text.length > 0 }, 'the live preview showing text', 120_000, 150)
+  report.live.firstShownAt = ms()
+  check(working(v), `the preview shows while the worker works (status ${v.status})`, v.status)
+  check(!landed(v), `no assistant turn holds ${endWord} yet: the transcript has not got the answer`, v.turns.at(-1))
+  check(v.live.editable === 0, 'the preview is read-only: no input, button or contenteditable in it', v.live.editable)
+  report.live.firstText = v.live.text.slice(0, 300)
+  await shot('live-streaming')
+  const firstLength = v.live.text.length
+  v = await until((x) => { sample(x); return landed(x) || (x.live && !x.live.hidden && x.live.text.length > firstLength + 20) }, 'the preview growing', 60_000, 150)
+  if (!landed(v)) {
+    check(true, `the preview grew while the answer streamed: ${firstLength} -> ${v.live.text.length} characters`)
+    await shot('live-grown')
+  } else {
+    check(false, 'the preview grew before the turn landed', { firstLength, samples: samples.slice(-5) })
+  }
+  v = await until((x) => { sample(x); return landed(x) }, `an assistant turn holding ${endWord} (the turn landed)`, 180_000, 150)
+  report.live.landedAt = ms()
+  await shot('landed')
+  v = await until((x) => { sample(x); return !x.live || x.live.hidden }, 'the preview gone after the turn landed', 6_000, 100)
+  report.live.clearedAt = ms()
+  check(true, `the preview is gone ${report.live.clearedAt - report.live.landedAt} ms after the page first showed the landed turn`)
+  // a text-only answer: once shown, the preview should not go blank while the worker works and the turn has not landed
+  // (N3 run 2 on haiku: it did for 16 s once the answer outgrew the 40-row screen and its head line scrolled off)
+  const blank = samples.filter((x) => x.at > report.live.firstShownAt && x.status === 'working' && !x.landed && x.shown === false)
+  report.live.blankWhileWorking = blank.length
+  check(blank.length <= 2, `the preview stayed on while the answer streamed: blank in ${blank.length} sample(s) of 150 ms (at most 2)`, blank.slice(0, 5))
+  const both = samples.filter((x) => x.shown && x.landed).length
+  report.live.overlapSamples = both
+  check(both <= 1, `the preview and the landed turn were on the page together in ${both} sample(s) (at most 1: the server clears right after the event)`, both)
+  const shownSamples = samples.filter((x) => x.shown)
+  report.live.shownSamples = shownSamples.length
+  report.live.distinctTexts = new Set(shownSamples.map((x) => `${x.length}:${x.last}`)).size
+  v = await until(settled, 'the worker settled after the answer', 60_000)
+  report.live.settledStatus = v.status
+  await sleep(1_500)
+  v = await view()
+  check(!v.live || v.live.hidden, 'the preview stays gone once the worker settled', v.live)
+  await shot('settled')
+}
+
 let exitCode = 1
 try {
-  if (only === 'interrupt') {
+  if (only === 'live') {
+    await step('open-working', async () => {
+      await page.send('Page.navigate', { url: `${base}/chat/${encodeURIComponent(worker)}` })
+      if (first) {
+        await until((x) => x.header.startsWith(worker) && !/loading/.test(x.header) && settled(x), 'the page rendered with the worker settled', 60_000)
+        await clearBox()
+        await page.type('form.composer textarea', first)
+        await page.click('form.composer button.send')
+      }
+      const v = await until((x) => x.header.startsWith(worker) && !/loading/.test(x.header) && x.turns.length >= 1 && working(x),
+        'the page rendered with the worker working on its first prompt', 120_000, 100)
+      check(true, `the page renders ${worker}: "${v.header}", ${v.turns.length} turns`)
+      await shot('open-working')
+    })
+    await step('live', liveRunning)
+  } else if (only === 'interrupt') {
     await step('open-working', async () => {
       await page.send('Page.navigate', { url: `${base}/chat/${encodeURIComponent(worker)}` })
       if (first) {

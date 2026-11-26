@@ -821,7 +821,7 @@ export class ChatService implements ChatApi {
           const r = await hc.call<{ text?: unknown }>('terminal.read', { terminal, lines: 0, caller: this.#caller }, { timeoutMs })
           return typeof r?.text === 'string' ? r.text : ''
         },
-        answer: (screen) => reader.screenAnswer?.(screen) ?? null,
+        answer: (screen, continuing) => reader.screenAnswer?.(screen, { continuing }) ?? null,
         landed: () => newestAssistantText(entry.follower?.newest() ?? []),
         emit: (live) => this.#emit(key, { type: 'live', live }),
         now: this.#now,

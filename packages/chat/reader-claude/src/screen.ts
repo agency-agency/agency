@@ -30,8 +30,18 @@ const TOOL_OUTPUT = /^\s*⎿/
 const RIGHT_ALIGNED = /^\s{20,}\S/
 
 interface Block {
-  kind: 'prompt' | 'answer' | 'other'
+  /** `headless`: indented lines at the top of the screen whose head line has scrolled off. */
+  kind: 'prompt' | 'answer' | 'other' | 'headless'
   lines: string[]
+}
+
+export interface ScreenAnswerOptions {
+  /**
+   * A preview is showing already: indented lines at the top of the screen, whose `⏺` head has scrolled off (an answer
+   * taller than the screen), are read as the rest of that answer. Without it they are not read: they could as well be
+   * the end of a long prompt.
+   */
+  continuing?: boolean
 }
 
 /** The visible screen cut above the input box: the box's top rule and everything under it go. */
@@ -58,6 +68,7 @@ function blocksOf(lines: string[]): Block[] {
       if (RIGHT_ALIGNED.test(line)) continue
       const open = blocks.at(-1)
       if (open) open.lines.push(line)
+      else if (line.trim() !== '') blocks.push({ kind: 'headless', lines: [line] })
       continue
     }
     const kind = PROMPT.test(line) ? 'prompt' : ANSWER.test(line) ? 'answer' : 'other'
@@ -74,22 +85,26 @@ function isText(block: Block): boolean {
 
 function textOf(block: Block): string {
   const [first, ...rest] = block.lines
-  const body = [first!.slice(2), ...rest.map((line) => (line.startsWith('  ') ? line.slice(2) : line.trimStart()))]
+  const head = block.kind === 'headless' ? (first!.startsWith('  ') ? first!.slice(2) : first!.trimStart()) : first!.slice(2)
+  const body = [head, ...rest.map((line) => (line.startsWith('  ') ? line.slice(2) : line.trimStart()))]
   while (body.length > 0 && body.at(-1)!.trim() === '') body.pop()
   return body.map((line) => line.trimEnd()).join('\n')
 }
 
 /**
  * The newest assistant block after the last prompt on the screen, when it is text; else null (a tool call came after
- * it, so the text block has ended; the screen shows a dialog; the turn has drawn nothing yet).
+ * it, so the text block has ended; the screen shows a dialog; the turn has drawn nothing yet). An answer taller than
+ * the screen has lost its head line: it is read only with `continuing` (N3 run 2: haiku's list scrolled its `⏺` line
+ * off the 40-row screen at line 34, and the preview went blank for 16 s until the turn landed).
  */
-export function claudeScreenAnswer(screen: string): string | null {
+export function claudeScreenAnswer(screen: string, opts: ScreenAnswerOptions = {}): string | null {
   const lines = screen.replace(/\r/g, '').split('\n').map((line) => line.trimEnd())
   const blocks = blocksOf(aboveInputBox(lines))
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i]!
     if (block.kind === 'prompt') return null
-    if (block.kind !== 'answer') continue
+    if (block.kind === 'headless' && !opts.continuing) return null
+    if (block.kind !== 'answer' && block.kind !== 'headless') continue
     if (!isText(block)) return null
     const text = textOf(block)
     if (text.trim() === '') return null

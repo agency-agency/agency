@@ -21,8 +21,8 @@ export interface LiveOptions {
 export interface LiveTailHost {
   /** hc terminal.read of the visible screen: its text. */
   read(timeoutMs: number): Promise<string>
-  /** The reader's answer on that screen, or null. */
-  answer(screen: string): string | null
+  /** The reader's answer on that screen, or null; `continuing` while a preview shows (its head may have scrolled off). */
+  answer(screen: string, continuing: boolean): string | null
   /** The newest assistant text the transcript holds now, or null. */
   landed(): string | null
   emit(live: LivePreview | null): void
@@ -132,7 +132,7 @@ export class LiveTail {
       this.#reads += 1
       const screen = await this.#host.read(this.#readTimeoutMs)
       if (!this.#polling) return
-      const text = this.#host.answer(screen)
+      const text = this.#host.answer(screen, this.#shown !== null)
       if (text === null || screenTextLanded(text, this.#host.landed())) this.#set(null)
       else if (this.#shown?.text !== text) this.#set({ text, at: this.#host.now() })
     } catch (error) {

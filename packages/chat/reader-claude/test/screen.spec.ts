@@ -64,6 +64,15 @@ describe('claudeScreenAnswer (N3)', () => {
     expect(claudeScreenAnswer(screen)).toBe('40. line forty\n41. line forty-one')
   })
 
+  it('an answer taller than the screen (its head line scrolled off) is read only while a preview shows', () => {
+    const screen = claude(['  35. line thirty-five', '  36. line thirty-six', '', '  37. line'])
+    expect(claudeScreenAnswer(screen)).toBeNull()
+    expect(claudeScreenAnswer(screen, { continuing: true })).toBe('35. line thirty-five\n36. line thirty-six\n\n37. line')
+    // a tool call or a prompt after it ends it, as for a block with its head
+    expect(claudeScreenAnswer(claude(['  35. x', '⏺ Bash(ls)', '  ⎿  a']), { continuing: true })).toBeNull()
+    expect(claudeScreenAnswer(claude(['  the end of a long prompt', '❯ next']), { continuing: true })).toBeNull()
+  })
+
   it('reads fake-claude\'s screen (`> ` prompts and `● ` answers, no input box)', () => {
     const screen = '> stream 3 DONE\r\n\r\n● 1. fake line 1 of the streamed answer\r\n  2. fake line 2 of the streamed answer\r\n'
     expect(claudeScreenAnswer(screen)).toBe('1. fake line 1 of the streamed answer\n2. fake line 2 of the streamed answer')
