@@ -15,8 +15,7 @@ hc itself: only `attach` runs hc, and only to attach.
   0700 directory, the same trust as hc's own socket).
 - **Exit codes** (as hc): usage 2, not_found 3, unavailable 5, invalid_params 6, blocked 9, conflict 10, forbidden 13, anything else 1.
   A call that got no answer may have been carried out; the CLI says so and never repeats it.
-- **Not built yet.** `discover` and `handover` call methods that no handler answers yet (not_found, exit 3);
-  `relay --watch` is not built: read events with `agency view recent`.
+- **Not built yet.** `discover` and `handover` call methods that no handler answers yet (not_found, exit 3).
 
 ## Process verbs
 
@@ -142,6 +141,26 @@ The floor's workers: each binding joined with its hc terminal.
 Control method: `ps`.
 
 - `--all`: Include the ended workers.
+
+### `agency relay`
+
+```
+agency relay [--watch]
+```
+
+The workers as NDJSON relay frames for a rail (the protocol Imagine's session catalogue reads): a snapshot, then with --watch every change.
+
+Control method: `events.watch`.
+
+Each line is one JSON frame of `events.watch {frames: 'relay'}`. First `{"version":1,"type":"snapshot","epoch":…,"seq":…,"sessions":{<sessionId>: <row>}}`; then, with `--watch`, `{"version":1,"type":"upsert","epoch":…,"seq":…,"session":<row>}` or `{…,"type":"remove","sessionId":…}`, each with the next `seq` of the same `epoch`. A new stream may start a new epoch: a reader takes its snapshot as the new baseline.
+
+A row: `sessionId` (the worker name, each `.` as `_`), `title` (its Ticket's, else the worker name), `status` (`working`, `needs-approval`, `needs-answer`, `finished`, `failed` or `idle`), `revision` and `attentionRevision` (the `seq` of its last change, and of its last status or count change), `pendingApprovals`, `pendingQuestions`, `updatedAt` (ms); and the floor's own `worker`, `role`, `state`, `recipe`, `harness`, `ticket`, `assignment`, `report`, `word` (hc's OSC 7501 word), `why` (the codes behind the counts) and `question`.
+
+The rows are the workers of `agency ps --all`, less the Assignment workers that ended longer ago than the control row's `relayKeepEndedMinutes` (default 60).
+
+With `--watch` it runs until the floor closes the stream (exit 5; run it again for a fresh snapshot) or its reader goes away: stdin, when it is a pipe, reaches its end, or stdout breaks (exit 0). `--json` changes nothing: every line is JSON.
+
+- `--watch`: Keep printing a frame per change until the floor or the reader goes away.
 
 ### `agency attach`
 

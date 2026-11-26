@@ -43,8 +43,10 @@ export interface Config {
   profile?: string
   /** Idle nudges a worker may get before it needs its person, for `needs-me`; default the floor executor's `idleNudgeMax`. */
   idleNudgeMax?: number
-  /** How often `events.watch` reads new event rows, in milliseconds. */
+  /** How often `events.watch` reads new event rows (and, for relay frames, the workers), in milliseconds. */
   watchPollMs: number
+  /** How long an ended worker keeps its relay row, in minutes. */
+  relayKeepEndedMinutes: number
 }
 /** What a row may give: every field has a default, or is optional. */
 export type ConfigInput = Partial<Config>
@@ -53,6 +55,7 @@ export const Config: Schema<ConfigInput, Config> = Schema.object({
   profile: Schema.string().description('The profile whose default socket this is; default the served profile, else floor.'),
   idleNudgeMax: Schema.natural().description('Idle nudges before a worker needs its person; default the executor\'s idleNudgeMax, else 2.'),
   watchPollMs: Schema.natural().min(50).default(500).description('How often events.watch reads new event rows, in milliseconds.'),
+  relayKeepEndedMinutes: Schema.natural().default(60).description('How long an ended worker keeps its row in the relay frames (agency relay), in minutes.'),
 })
 
 /** The profile `agency serve` runs (the boot launcher's `profileContext`), else `floor`. */
@@ -67,7 +70,6 @@ const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.
 export interface ControlOptions extends Omit<HandlerDeps, 'version'> {
   path: string
   version?: string
-  onError?(error: unknown, context: { method?: string; connection: number }): void
 }
 
 /** The control server with its router and built-in handlers; `close` stops it and removes the socket. */
@@ -102,6 +104,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       floor, hc, path: config.socket ?? controlSocketPath({ profile: config.profile ?? servedProfile(ctx) }),
       idleNudgeMax: config.idleNudgeMax ?? executorNudgeMax(floor.executor),
       watchPollMs: config.watchPollMs,
+      relayKeepEndedMs: config.relayKeepEndedMinutes * 60_000,
       webPort: () => (ctx.get('webServer') as { port?: number } | undefined)?.port ?? null,
       onError: (error, where) => { ctx.logger.error('control %s failed: %s', where.method ?? 'connection', error instanceof Error ? error.stack ?? error.message : String(error)) },
     })

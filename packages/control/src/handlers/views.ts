@@ -1,13 +1,15 @@
-// `view` (a named SQL query, `views-sql.ts`) and `events.watch` (the event log as a stream of notifications).
+// `view` (a named SQL query, `views-sql.ts`) and `events.watch`: the event log as a stream of notifications, or with
+// `{frames: 'relay'}` the workers as relay frames (`./relay.ts`, F31).
 import { z } from 'zod'
 import { isViewName, runView, viewDescription, viewSql, VIEW_MAX_LIMIT, VIEW_NAMES } from '@factory-floor/floor/views-sql'
 import { ControlError } from '../wire.ts'
 import type { EventNotification, ViewAnswer } from '../protocol.ts'
 import type { HandlerDeps } from './port.ts'
+import { relayWatch } from './relay.ts'
 import { parse, type ControlHandler } from './router.ts'
 
 const ViewSchema = z.object({ name: z.string().min(1), sql: z.boolean().optional(), limit: z.number().int().min(1).max(VIEW_MAX_LIMIT).optional() }).strict()
-const WatchSchema = z.object({ since: z.number().int().min(0).optional() }).strict()
+const WatchSchema = z.object({ since: z.number().int().min(0).optional(), frames: z.literal('relay').optional() }).strict()
 /** Event rows one poll of `events.watch` sends at most; the next poll sends the rest. */
 const WATCH_BATCH = 500
 
@@ -15,6 +17,7 @@ interface EventRow { seq: number; at: string; type: string; ticket: string | nul
 
 export function viewHandlers(deps: HandlerDeps): Record<string, ControlHandler> {
   const { store } = deps.floor
+  const relay = relayWatch(deps)
   return {
     view: (params): ViewAnswer => {
       const { name, sql, limit } = parse(ViewSchema, params)
@@ -25,7 +28,11 @@ export function viewHandlers(deps: HandlerDeps): Record<string, ControlHandler> 
       return { ...runView(store.db, name, { nudgeMax: deps.idleNudgeMax, ...limit ? { limit } : {} }, id => store.tickets.get(id)), description }
     },
     'events.watch': (params, call) => {
-      const { since } = parse(WatchSchema, params)
+      const { since, frames } = parse(WatchSchema, params)
+      if (frames === 'relay') {
+        if (since !== undefined) throw new ControlError('invalid_params', 'since is for event rows; relay frames start with a snapshot')
+        return relay(call)
+      }
       let last = since ?? Number((store.db.prepare('SELECT IFNULL(MAX(seq), 0) AS seq FROM event').get() as { seq: number }).seq)
       const start = last
       const read = store.db.prepare('SELECT seq, at, type, ticket, thread, run, value FROM event WHERE seq > ? ORDER BY seq LIMIT ?')

@@ -40,6 +40,10 @@ export interface HandlerDeps {
   webPort(): number | null
   /** Idle nudges a worker may get before it needs its person (the executor's `idleNudgeMax`), for `needs-me`. */
   idleNudgeMax: number
-  /** How often `events.watch` reads new event rows, in milliseconds. */
+  /** How often `events.watch` reads new event rows (and, for relay frames, the workers), in milliseconds. */
   watchPollMs: number
+  /** How long an ended Assignment worker keeps its relay row, in milliseconds; default `RELAY_KEEP_ENDED_MS` (an hour). */
+  relayKeepEndedMs?: number
+  /** Unexpected failures outside a call's answer (a relay read); `connection` is 0 when no one connection's. */
+  onError?(error: unknown, context: { method?: string; connection: number }): void
 }

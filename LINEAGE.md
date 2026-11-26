@@ -19,6 +19,7 @@ a header without a row fails, a file row without its file or header fails, and e
 | `herdrdev/herdr-core` | `v0.1.22` | Apache-2.0 | herdr-core authors | the hc OpenRPC schema and its conformance tests |
 | `herdrdev/herdr-app` | `3e6d564` | Apache-2.0 | herdr-app authors | the hc event reducer only |
 | `mvschwarz/openrig` | `0c9c28241` | Apache-2.0 | 2026 Mike Schwarz | concepts only, no code |
+| `agency-agency/imagine` | `4ad7578` | MIT | 2026 Connor Prussin | the session catalogue's relay frame protocol (`relay --watch`), concept only |
 
 ## Files and concepts
 
@@ -347,6 +348,8 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/closure.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/domain/hot-potato-enforcer.ts` | concept | closure reasons re-expressed as `<reason>[:<target>]`, no code copied (Z2) |
 | `packages/floor/src/views-sql.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/domain/view-projector.ts` | concept | a view is one named SQL query that `--sql` prints; the five queries written from S4 §5 against `core/model.ts`, no code copied (F12) |
 | `packages/control/src/handlers/identity.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/routes/require-sender-identity.ts` | concept | the caller resolved from its terminal through the floor's binding and proved by a launch token; a Ticket id a worker sends is never trusted, no code copied (F12) |
+| `packages/control/src/relay.ts` | `agency-agency/imagine` | `4ad7578` | `src/imagine/SessionCatalogue.ts` | concept | the relay frames a rail reads over SSH from `<relay> --watch`: NDJSON `snapshot`, `upsert`, `remove` with `epoch` and `seq`, the row fields and the reader's rules (ids, revisions, no gap), restated for the floor's workers; no code copied (F31) |
+| `packages/control/test/relay.spec.ts` | `agency-agency/imagine` | `4ad7578` | `src/imagine/SessionCatalogue.ts` | concept | the reader's `receiveCatalogue` rules re-expressed as the spec's oracle for every frame a watcher gets; no code copied (F31) |
 | `packages/cli/src/verbs.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/cli/src/commands` | concept | the `rig`-shaped verb set over a local control socket, each verb with `--json` and hc's exit codes; written against the floor's method table, no code copied (F15) |
 | `packages/chat/status/src/words.ts` | `devswha/ovis` | `741a7f1d` | `shared/attention.ts` | port | X1: only chat's word set (no `waiting`) and agentGroup over hc-client's rules; C4's attention.ts and identity.ts copies removed (resolution 14) |
 | `packages/chat/status/src/worker.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/snapshot.ts` | port | C4: the card mapping over one WorkerState (stateOf, toWorkerCard, markSeen, harnessOf); X1: the status helpers are hc-client's |

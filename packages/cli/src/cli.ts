@@ -9,6 +9,7 @@
 // Exit codes follow hc (`@factory-floor/control` `EXIT_CODES`): usage 2, not_found 3, unavailable 5, invalid_params 6,
 // blocked 9, conflict 10, forbidden 13, anything else 1.
 import { spawnSync } from 'node:child_process'
+import { fstatSync } from 'node:fs'
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util'
 import { ControlClient, ControlError, ENV, EXIT_CODES, controlSocketPath, exitCode, readToken, type Env } from '@factory-floor/control'
 
@@ -20,6 +21,11 @@ export interface CliIo {
   err(text: string): void
   /** Runs `command` in the foreground on this terminal and waits for it (`attach`). */
   run(command: string, args: readonly string[], env: Record<string, string>): RunResult
+  /**
+   * Calls `onGone` once whoever reads `out` has gone away (`relay --watch`): stdin, when it is a pipe or a socket, reached
+   * its end, or stdout broke. Returns the disposer. Without it a stream runs until the floor ends it.
+   */
+  watchReader?(onGone: () => void): () => void
 }
 
 export interface RunResult { status: number | null; signal: NodeJS.Signals | null; error?: NodeJS.ErrnoException }
@@ -34,6 +40,37 @@ export function processIo(): CliIo {
     run: (command, args, env) => {
       const result = spawnSync(command, [...args], { stdio: 'inherit', env })
       return { status: result.status, signal: result.signal, ...result.error ? { error: result.error as NodeJS.ErrnoException } : {} }
+    },
+    watchReader: onGone => {
+      let called = false
+      const gone = () => {
+        if (!called) {
+          called = true
+          onGone()
+        }
+      }
+      process.stdout.on('error', gone)
+      // A reader that spawned the CLI (Imagine, over SSH) closes its stdin pipe to stop it; a terminal or /dev/null never ends.
+      let piped = false
+      try {
+        const stat = fstatSync(0)
+        piped = stat.isFIFO() || stat.isSocket()
+      } catch {
+        piped = false
+      }
+      if (piped) {
+        process.stdin.on('end', gone)
+        process.stdin.on('close', gone)
+        process.stdin.resume()
+      }
+      return () => {
+        process.stdout.off('error', gone)
+        if (piped) {
+          process.stdin.off('end', gone)
+          process.stdin.off('close', gone)
+          process.stdin.destroy()
+        }
+      }
     },
   }
 }
@@ -65,6 +102,11 @@ export interface VerbCall {
   readonly io: CliIo
   /** One call on the floor; the first one connects (and says hello when the CLI runs inside a worker's terminal). */
   call<T = unknown>(method: string, params?: unknown, options?: { timeoutMs?: number }): Promise<T>
+  /**
+   * Opens a stream: calls `method` and hands each of its notifications to `onItem`.
+   * @returns the answer, and `ended`, which settles with the reason once the floor's connection closes.
+   */
+  stream<T = unknown>(method: string, params: unknown, onItem: (item: unknown) => void): Promise<{ result: T; ended: Promise<string> }>
   /** Prints the answer: as JSON with `--json`, else through `human`. */
   print(result: unknown, human: (result: never) => string): void
 }
@@ -130,6 +172,13 @@ class FloorLink {
   async call<T>(method: string, params: unknown, options: { timeoutMs?: number }): Promise<T> {
     this.client ??= this.open()
     return (await this.client).call<T>(method, params, options)
+  }
+
+  async stream<T>(method: string, params: unknown, onItem: (item: unknown) => void): Promise<{ result: T; ended: Promise<string> }> {
+    this.client ??= this.open()
+    const client = await this.client
+    const { result } = await client.subscribe<T>(method, params, onItem)
+    return { result, ended: client.closed }
   }
 
   private async open(): Promise<ControlClient> {
@@ -243,6 +292,7 @@ export async function runVerbs(argv: readonly string[], io: CliIo, verbs: readon
     const call: VerbCall = {
       values, positionals: parsed.positionals, json, io,
       call: (method, params, options = {}) => opened.call(method, params, options),
+      stream: (method, params, onItem) => opened.stream(method, params, onItem),
       print: (result, human) => {
         if (json) io.out(`${JSON.stringify(result, null, 2)}\n`)
         else {

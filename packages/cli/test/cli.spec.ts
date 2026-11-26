@@ -225,7 +225,7 @@ describe('each verb', () => {
 
   it('covers every verb of the table that is one call', () => {
     const tested = new Set(REQUESTS.map(([argv]) => findVerb(VERBS, argv)?.verb.name))
-    const special = new Set(['attach', 'report', 'discover', 'handover'])
+    const special = new Set(['attach', 'report', 'discover', 'handover', 'relay'])
     expect(VERBS.map(verb => verb.name).filter(name => !tested.has(name) && !special.has(name))).toEqual([])
   })
 })

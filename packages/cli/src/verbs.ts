@@ -2,7 +2,7 @@
 // how its flags become the method's params, and how its answer reads as text. OpenRig's `rig` verb set is the concept
 // (`LINEAGE.md`); no code of it is used.
 import { isAbsolute, resolve } from 'node:path'
-import { ControlError, type ConwipHeld, type HelloResult, type StatusResult, type ViewAnswer } from '@factory-floor/control'
+import { ControlError, type ConwipHeld, type HelloResult, type RelayWatchResult, type StatusResult, type ViewAnswer } from '@factory-floor/control'
 import { CLOSURE_REASONS, ClosureError, validateClosure } from '@factory-floor/floor/closure'
 import type { Estate, EstateIntent } from '@factory-floor/floor/estate'
 import { attach, attachTarget, type PsRow } from './attach.ts'
@@ -212,6 +212,33 @@ function closureParams(id: string, values: Values): { id: string; reason: string
   return { id, reason: reason!, ...target === undefined ? {} : { target } }
 }
 
+/**
+ * `relay [--watch]`: the floor's relay frames as NDJSON, one per line, as they come. Without `--watch` it stops after the
+ * snapshot. With it, it runs until the floor closes the stream (unavailable, exit 5) or the reader goes away (exit 0).
+ */
+async function relay(call: VerbCall): Promise<number> {
+  const watch = flag(call.values, 'watch')
+  const { io } = call
+  let snapshot!: () => void
+  const first = new Promise<undefined>(resolve => { snapshot = () => { resolve(undefined) } })
+  let leave!: () => void
+  const gone = new Promise<'gone'>(resolve => { leave = () => { resolve('gone') } })
+  const dispose = watch ? io.watchReader?.(leave) : undefined
+  try {
+    const { ended } = await call.stream<RelayWatchResult>('events.watch', { frames: 'relay' }, frame => {
+      io.out(`${JSON.stringify(frame)}\n`)
+      snapshot()
+    })
+    const closed = ended.then(why => ({ why }))
+    const outcome = await Promise.race(watch ? [closed, gone] : [closed, first])
+    if (outcome === 'gone' || outcome === undefined) return 0
+    throw new ControlError('unavailable', `the floor closed the relay stream: ${outcome.why}`,
+      { hint: 'run agency relay again: a new stream starts with a fresh snapshot' })
+  } finally {
+    dispose?.()
+  }
+}
+
 // --- the table ---------------------------------------------------------------------------------------------------
 
 const FLOOR = 'floor'
@@ -275,6 +302,18 @@ export const VERBS: readonly Verb[] = [
     options: { all: { type: 'boolean', help: 'Include the ended workers.' } },
     params: call => flag(call.values, 'all') ? { all: true } : {}, human: psText,
     summary: 'The floor\'s workers: each binding joined with its hc terminal.' }),
+  {
+    name: 'relay', group: WORKERS, synopsis: '[--watch]', args: [0, 0], method: 'events.watch',
+    options: { watch: { type: 'boolean', help: 'Keep printing a frame per change until the floor or the reader goes away.' } },
+    summary: 'The workers as NDJSON relay frames for a rail (the protocol Imagine\'s session catalogue reads): a snapshot, then with --watch every change.',
+    notes: [
+      'Each line is one JSON frame of `events.watch {frames: \'relay\'}`. First `{"version":1,"type":"snapshot","epoch":…,"seq":…,"sessions":{<sessionId>: <row>}}`; then, with `--watch`, `{"version":1,"type":"upsert","epoch":…,"seq":…,"session":<row>}` or `{…,"type":"remove","sessionId":…}`, each with the next `seq` of the same `epoch`. A new stream may start a new epoch: a reader takes its snapshot as the new baseline.',
+      'A row: `sessionId` (the worker name, each `.` as `_`), `title` (its Ticket\'s, else the worker name), `status` (`working`, `needs-approval`, `needs-answer`, `finished`, `failed` or `idle`), `revision` and `attentionRevision` (the `seq` of its last change, and of its last status or count change), `pendingApprovals`, `pendingQuestions`, `updatedAt` (ms); and the floor\'s own `worker`, `role`, `state`, `recipe`, `harness`, `ticket`, `assignment`, `report`, `word` (hc\'s OSC 7501 word), `why` (the codes behind the counts) and `question`.',
+      'The rows are the workers of `agency ps --all`, less the Assignment workers that ended longer ago than the control row\'s `relayKeepEndedMinutes` (default 60).',
+      'With `--watch` it runs until the floor closes the stream (exit 5; run it again for a fresh snapshot) or its reader goes away: stdin, when it is a pipe, reaches its end, or stdout breaks (exit 0). `--json` changes nothing: every line is JSON.',
+    ],
+    run: relay,
+  },
   {
     name: 'attach', group: WORKERS, synopsis: '<worker> [--read-only]', args: [1, 1], method: 'ps',
     options: { 'read-only': { type: 'boolean', help: 'Watch without typing (hc attach --observe).' } },

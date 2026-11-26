@@ -57,7 +57,7 @@ export const METHODS = {
   down: { roles: ['person'], summary: 'Take the standing workers down.' },
   'tools.list': { roles: ['worker', 'brain'], summary: 'The MCP tools of the caller\'s role.' },
   'tools.call': { roles: ['worker', 'brain'], summary: 'Call one of the caller\'s MCP tools.' },
-  'events.watch': { roles: ALL, stream: true, summary: 'Stream event rows as `events.watch` notifications, from `since` (default: now).' },
+  'events.watch': { roles: ALL, stream: true, summary: 'Stream event rows as `events.watch` notifications, from `since` (default: now); with `frames: \'relay\'`, the workers as relay frames instead: a snapshot, then an upsert or a remove per change.' },
 } as const satisfies Record<string, MethodSpec>
 
 export type BuiltinMethod = keyof typeof METHODS

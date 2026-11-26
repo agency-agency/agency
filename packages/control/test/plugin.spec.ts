@@ -20,7 +20,7 @@ it('exports name, inject, Config and apply, and no default', () => {
   expect(plugin).not.toHaveProperty('default')
   expect(plugin.name).toBe('control')
   expect(plugin.inject).toEqual(['orchestrator', 'hc'])
-  expect(plugin.Config({})).toEqual({ watchPollMs: 500 })
+  expect(plugin.Config({})).toEqual({ watchPollMs: 500, relayKeepEndedMinutes: 60 })
 })
 
 it('listens while plugged in, takes methods from other plugins, and removes its socket on dispose', async () => {
