@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "catalog:",
+    "@factory-floor/control": "workspace:*",
     "@factory-floor/core": "workspace:*",
     "@factory-floor/hc": "workspace:*",
     "@factory-floor/store": "workspace:*",
