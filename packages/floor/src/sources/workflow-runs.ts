@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-runs.ts
-// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK); a node of an ended run whose Ticket ended reads `stopped` (H3).
+// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK); a node of an ended run whose Ticket ended reads `stopped` (H3); a run's token `budget`, kept on its record and passed through the engine's start request to the interpreter's `budgetTotal` (L2).
 /**
  * Starts, drives, resumes and reports workflow runs: each run is the interpreter over its pinned script and a `TicketBackend`.
  * The runs go through the floor's workflow contract, the `workflowEngine` service: the Source is its provider, and a run
@@ -19,7 +19,7 @@ import { addUsage, type TokenUsage } from '../executor/usage.ts'
 import { sourceContext, type SourceContext, type SourceHost } from './host.ts'
 import { retriedOnResume, TicketBackend, ticketOf, TicketWaiter, untaken, type Waited } from './workflow-backend.ts'
 import { KvJournal, type JournalLine, type WorkflowRun, type WorkflowState } from './workflow-store.ts'
-import type { WorkflowStart, WorkflowToolRuns } from './workflow-tools.ts'
+import { MAX_BUDGET, type WorkflowStart, type WorkflowToolRuns } from './workflow-tools.ts'
 import { MAX_ATTEMPTS, nodeThread, nodeTriggerId, SOURCE } from './workflow-trigger.ts'
 
 /** What the workflow Source logs through: the plugin's Cordis logger. */
@@ -31,7 +31,7 @@ export interface RunsLogger { info(format: string, ...args: unknown[]): void; wa
 export interface RunsConfig { pollMs: Volatile<number>; offeredWarnSeconds: Volatile<number>; concurrency: number; maxAttempts: number; recipe: string }
 /** A start request: `recipe` is the default worker recipe of the run's nodes, `pair` its former name, accepted as an alias. */
 export type StartRequest = WorkflowStart
-export interface StartResult { run_id: string; state: 'started' | 'already-started'; script_sha256: string; name: string; max_agents?: number }
+export interface StartResult { run_id: string; state: 'started' | 'already-started'; script_sha256: string; name: string; max_agents?: number; budget?: number }
 /** What the runs do outside the Source: tell the brain of a run that failed, and stop a node Ticket of an aborted run. */
 export interface RunsHooks {
   relayFailure(requestId: string, text: string): void
@@ -56,6 +56,7 @@ export interface NodeStatus {
 }
 export interface RunStatus {
   run_id: string; name: string; state: WorkflowRun['state']; cwd: string; started_at: string; ended_at?: string; error?: string; nodes: NodeStatus[]; max_agents?: number
+  budget?: number
 }
 /** At most this many runs, the newest, answer a status request that names none; fixed, as it only bounds one answer and `run_id` reaches any older run. */
 const STATUS_RUNS = 20
@@ -200,6 +201,9 @@ export class WorkflowRuns implements WorkflowToolRuns {
     if (request.max_agents !== undefined && (!Number.isSafeInteger(request.max_agents) || request.max_agents < 1 || request.max_agents > 1_000_000)) {
       throw new RangeError('workflow max_agents must be a finite integer from 1 through 1000000')
     }
+    if (request.budget !== undefined && (!Number.isSafeInteger(request.budget) || request.budget < 1 || request.budget > MAX_BUDGET)) {
+      throw new RangeError(`workflow budget must be a finite integer from 1 through ${MAX_BUDGET}`)
+    }
     let directory = false
     try { directory = isAbsolute(request.cwd) && statSync(request.cwd).isDirectory() } catch { /* A missing directory is refused below. */ }
     if (!directory) throw new UserError('workflowCwd', { cwd: request.cwd })
@@ -217,15 +221,18 @@ export class WorkflowRuns implements WorkflowToolRuns {
       : `wf-${randomBytes(6).toString('hex')}`
     const existing = source.state.get(KV.workflow.run(id))
     if (existing) return { run_id: id, state: 'already-started', script_sha256: existing.scriptSha256, name: existing.name,
-      ...existing.maxAgents !== undefined && { max_agents: existing.maxAgents } }
+      ...existing.maxAgents !== undefined && { max_agents: existing.maxAgents },
+      ...existing.budgetTotal !== undefined && { budget: existing.budgetTotal } }
     const run: WorkflowRun = { id, name, scriptPath, scriptSha256: digest, cwd: request.cwd, ...args !== undefined && { args },
       ...recipe !== undefined && { recipe }, ...request.trigger_id !== undefined && { requestedBy: request.trigger_id },
       ...request.max_agents !== undefined && { maxAgents: request.max_agents },
+      ...request.budget !== undefined && { budgetTotal: request.budget },
       state: 'running', startedAt: new Date().toISOString(), seq: 0 }
     source.atomic(() => { source.state.set(KV.workflow.script(digest), text); source.state.set(KV.workflow.run(id), run) })
     this.drive(run)
     this.reportHealth()
-    return { run_id: id, state: 'started', script_sha256: digest, name, ...run.maxAgents !== undefined && { max_agents: run.maxAgents } }
+    return { run_id: id, state: 'started', script_sha256: digest, name, ...run.maxAgents !== undefined && { max_agents: run.maxAgents },
+      ...run.budgetTotal !== undefined && { budget: run.budgetTotal } }
   }
   /**
    * The state of one run and of each of its nodes, or of the newest runs when `runId` names none.
@@ -315,7 +322,8 @@ export class WorkflowRuns implements WorkflowToolRuns {
     }
     const handle = driven.handle = this.cordis.workflowEngine.start({ id: run.id, script, meta, parent: {},
       ...run.args !== undefined && { args: run.args }, ...run.recipe !== undefined && { recipe: run.recipe },
-      ...run.maxAgents !== undefined && { maxTotalAgents: run.maxAgents } })
+      ...run.maxAgents !== undefined && { maxTotalAgents: run.maxAgents },
+      ...run.budgetTotal !== undefined && { budgetTotal: run.budgetTotal } })
     void handle.result.then(() => { handle.dispose(); this.dispose(run.id, driven) })
   }
   /**
@@ -349,6 +357,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
       cacheIdentity: 'content', resumeFailures: 'replay', isRetryableFailure: retriedOnResume,
       concurrency: this.config.concurrency, maxAttempts: this.config.maxAttempts, resolveWorkflow: pinnedResolver(source, run),
       ...run.maxAgents !== undefined && { maxAgents: run.maxAgents },
+      ...request.budgetTotal !== undefined && { budgetTotal: request.budgetTotal },
     }).catch((error: unknown) => ({ status: 'failed' as const, result: null, error: String(error) }))
       .then((result): ProviderResult => {
         // A run parked by a stop or an abort is no longer driven here; an abort has already let its entry go.
@@ -446,7 +455,8 @@ export class WorkflowRuns implements WorkflowToolRuns {
     })
     return { run_id: run.id, name: run.name, state: run.state, cwd: run.cwd, started_at: run.startedAt,
       ...run.endedAt !== undefined && { ended_at: run.endedAt }, ...run.error !== undefined && { error: run.error },
-      ...run.maxAgents !== undefined && { max_agents: run.maxAgents }, nodes, usage }
+      ...run.maxAgents !== undefined && { max_agents: run.maxAgents }, ...run.budgetTotal !== undefined && { budget: run.budgetTotal },
+      nodes, usage }
   }
   /**
    * A waiting node came to be held, unavailable or offered past the threshold, or left that state: the log says which once, and

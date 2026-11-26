@@ -224,6 +224,9 @@ a person (`agency workflow start`), the brain (`orchestrator_workflow_start`) or
    journal at the next start, and cached calls are not run again (the journal adds a `resumed` line).
 5. `agency workflow abort <run>` disposes the run's Cordis fiber, which cancels the run and stops its open node
    Tickets.
+6. `--max-agents <n>` caps a run's `agent()` calls (default 1000). `--budget <tokens>` is the interpreter's token ceiling
+   (`budgetTotal`, read by the script as `budget`; none by default). It counts the output tokens nodes report, and node
+   Tickets report none yet, so on the floor it is read but never reached.
 
 ```sh
 agency workflow start tests/e2e/fixture-3.workflow.js --recipe fake --args '{"tag":"demo"}'

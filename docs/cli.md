@@ -408,7 +408,7 @@ It says hello with `$HC_TERMINAL_ID` (else `$AGENCY_WORKER`) and the token in `$
 ### `agency workflow start`
 
 ```
-agency workflow start <script> [--cwd <dir>] [--args <json>] [--recipe <name>] [--max-agents <n>]
+agency workflow start <script> [--cwd <dir>] [--args <json>] [--recipe <name>] [--max-agents <n>] [--budget <tokens>]
 ```
 
 Start a workflow run of a script: each agent() call becomes a node Ticket with no Eval.
@@ -419,6 +419,7 @@ Control method: `workflow.start`.
 - `--args <json>`: The value the script reads as args.
 - `--recipe <name>`: The nodes' default recipe.
 - `--max-agents <n>`: The run's lifetime cap on agent() calls (default 1000).
+- `--budget <tokens>`: The run's token ceiling: output tokens its nodes reported (default none).
 
 ### `agency workflow status`
 

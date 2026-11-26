@@ -455,12 +455,13 @@ export const VERBS: readonly Verb[] = [
     summary: 'A worker reports on its own Ticket: progress, ready, blocked, failed or dropped.',
     notes: ['It says hello with `$HC_TERMINAL_ID` (else `$AGENCY_WORKER`) and the token in `$AGENCY_FLOOR_TOKEN_FILE` first. Outside a worker\'s terminal it exits 13 without connecting.'] }),
 
-  rpc({ name: 'workflow start', group: WORKFLOWS, synopsis: '<script> [--cwd <dir>] [--args <json>] [--recipe <name>] [--max-agents <n>]',
+  rpc({ name: 'workflow start', group: WORKFLOWS, synopsis: '<script> [--cwd <dir>] [--args <json>] [--recipe <name>] [--max-agents <n>] [--budget <tokens>]',
     args: [1, 1], method: 'workflow.start',
     options: { cwd: { type: 'string', value: '<dir>', help: 'The directory every node works in (default: here).' },
       args: { type: 'string', value: '<json>', help: 'The value the script reads as args.' },
       recipe: { type: 'string', value: '<name>', help: 'The nodes\' default recipe.' },
-      'max-agents': { type: 'string', value: '<n>', help: 'The run\'s lifetime cap on agent() calls (default 1000).' } },
+      'max-agents': { type: 'string', value: '<n>', help: 'The run\'s lifetime cap on agent() calls (default 1000).' },
+      budget: { type: 'string', value: '<tokens>', help: 'The run\'s token ceiling: output tokens its nodes reported (default none).' } },
     params: call => {
       const raw = text(call.values, 'args')
       let args: unknown
@@ -474,8 +475,10 @@ export const VERBS: readonly Verb[] = [
       const script = call.positionals[0]!
       const cwd = text(call.values, 'cwd')
       const maxAgents = count(call.values, 'max-agents')
+      const budget = count(call.values, 'budget')
       return { script: isAbsolute(script) ? script : resolve(call.io.cwd, script), cwd: cwd === undefined ? call.io.cwd : resolve(call.io.cwd, cwd),
-        ...raw === undefined ? {} : { args }, ...optional(call.values, 'recipe'), ...maxAgents ? { max_agents: maxAgents } : {} }
+        ...raw === undefined ? {} : { args }, ...optional(call.values, 'recipe'), ...maxAgents ? { max_agents: maxAgents } : {},
+        ...budget ? { budget } : {} }
     },
     timeoutMs: () => 5 * CALL_TIMEOUT_MS,
     summary: 'Start a workflow run of a script: each agent() call becomes a node Ticket with no Eval.' }),

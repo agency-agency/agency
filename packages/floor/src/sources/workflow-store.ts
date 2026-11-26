@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-store.ts
-// Changed: a run records its default `recipe` (was `pair`); imports re-pointed; a run that ended takes no more journal lines (WK).
+// Changed: a run records its default `recipe` (was `pair`); imports re-pointed; a run that ended takes no more journal lines (WK); a run keeps its token budget (L2).
 /** The workflow Source's records in the Store: its runs, their journals line by line, and the scripts they were started with. */
 import { family, KV } from '@factory-floor/store'
 import { parseJournal, type JournalEvent, type JournalSink, type LoadedJournal } from '@factory-floor/workflow'
@@ -11,7 +11,7 @@ export type JournalLine = JournalEvent
 export interface NestedPin { path: string; sha256: string }
 /**
  * A workflow run: the script it runs, by path and by the SHA-256 of the text it was started with; the directory each node runs
- * in; its arguments and default recipe; the trigger it was started for; how it ended; and `seq`, the journal lines written so far.
+ * in; its arguments, default recipe and token budget; the trigger it was started for; how it ended; and `seq`, the journal lines written so far.
  */
 export interface WorkflowRun {
   id: string
@@ -22,6 +22,8 @@ export interface WorkflowRun {
   args?: unknown
   recipe?: string
   maxAgents?: number
+  /** The run's token ceiling (the interpreter's `budgetTotal`), kept so a resumed run refuses what the first start refused. */
+  budgetTotal?: number
   /** A terminal failure and its actionable relay to the brain commit in one transaction. */
   failureRelayQueued?: true
   requestedBy?: string

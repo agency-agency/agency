@@ -389,6 +389,9 @@ In V1 and V3 (and V4 and V5) the failures on g and h are capability:
 2. **The floor has no token budget.** The engine's start request has no budget field, and the Source passes no
    `budgetTotal`. Only `max_agents` (`maxAgents`) limits a floor run. The production row passes h only because the
    adapter passes the budget.
+   *Since (L2):* the start request has `budgetTotal`, the Source takes `budget` (`agency workflow start --budget`) and
+   passes it through, and the production row's adapter now sends it on the request (still 8/9). It is still not reached
+   on the floor: node Tickets report no output tokens to the interpreter.
 3. **Park versus abort.** These were read, not measured by a fixture.
    - The floor's cancel parks: the script stops at its next `agent()`, and its journal leaves the in-flight call as an
      open start.

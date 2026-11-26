@@ -192,6 +192,8 @@ const REQUESTS: [string[], string, unknown][] = [
   [['ticket', 'resolve', 't1'], 'ticket.resolve', { id: 't1' }],
   [['workflow', 'start', 'flows/three.js', '--args', '{"n":3}', '--recipe', 'fake', '--max-agents', '9'], 'workflow.start',
     { script: '/work/here/flows/three.js', cwd: '/work/here', args: { n: 3 }, recipe: 'fake', max_agents: 9 }],
+  [['workflow', 'start', 'flows/three.js', '--budget', '40000'], 'workflow.start',
+    { script: '/work/here/flows/three.js', cwd: '/work/here', budget: 40000 }],
   [['workflow', 'start', '/abs/flow.js', '--cwd', 'sub'], 'workflow.start', { script: '/abs/flow.js', cwd: '/work/here/sub' }],
   [['workflow', 'status', 'r1'], 'workflow.status', { run: 'r1' }],
   [['workflow', 'status'], 'workflow.status', {}],
@@ -314,7 +316,8 @@ describe('exit codes', () => {
     [['eval', 'decide', 'e1', '{bad']], [['eval', 'decide', 'e1', '[1]']], [['eval', 'decide', 'e1', '{"kind":"ignore"}', '--reason', 'x']],
     [['eval', 'decide', 'e1', '--ignore', '--title', 't', '--reason', 'x']], [['eval', 'decide', 'e1', '--accept', '--title', 't', '--reason', 'x']],
     [['ticket', 'ls', '--limit', '0']], [['read', 'w', '--lines', 'many']], [['send', 'w', 'x', '--if', 'sometimes']], [['up', '--plan', '--fresh']],
-    [['workflow', 'start', 'f.js', '--args', '{nope']], [['adopt', 'abc']], [['adopt', 'abc', '--as', 'x', '--role', 'boss']],
+    [['workflow', 'start', 'f.js', '--args', '{nope']], [['workflow', 'start', 'f.js', '--budget', '0']], [['workflow', 'start', 'f.js', '--budget', '1e4']],
+    [['adopt', 'abc']], [['adopt', 'abc', '--as', 'x', '--role', 'boss']],
   ])('%j is a usage error: exit 2, nothing sent', async argv => {
     const ran = await agency(argv)
     expect(ran.code).toBe(2)

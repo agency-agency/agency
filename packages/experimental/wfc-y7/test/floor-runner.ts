@@ -13,8 +13,8 @@
  *   engine settles `cancelled` at once while the parked interpreter writes nothing more.
  * The harness's, in place of the floor's: the fake backend for the `TicketBackend`, the harness journal sink for `KvJournal`,
  * and the fixture's modes. The Source fixes `cacheIdentity: "content"` and `resumeFailures: "replay"`; set
- * `WFC_FLOOR_MODES=1` to run every fixture in those fixed modes. A token budget (`budgetTotal`) reaches the interpreter only
- * through this adapter: the engine's start request has no budget field and the Source passes none.
+ * `WFC_FLOOR_MODES=1` to run every fixture in those fixed modes. A token budget (`budgetTotal`) goes on the engine's start
+ * request, and the provider hands the request's value to the interpreter, as the Source does since L2.
  */
 import { Context } from "@deepseek-ai/cordis";
 import type { VariantRunner, WfcRunModes, WfcRunOutcome, WfcRunRequest } from "@factory-floor/wfc-harness";
@@ -85,7 +85,7 @@ export const runner: VariantRunner = {
             ...(request.maxTotalAgents !== undefined && { maxAgents: request.maxTotalAgents }),
             ...(modes.cacheIdentity !== undefined && { cacheIdentity: modes.cacheIdentity }),
             ...(modes.resumeFailures !== undefined && { resumeFailures: modes.resumeFailures }),
-            ...(modes.budgetTotal !== undefined && { budgetTotal: modes.budgetTotal }),
+            ...(request.budgetTotal !== undefined && { budgetTotal: request.budgetTotal }),
             concurrency: CONCURRENCY,
             scriptPath: req.scriptPath,
             resolveWorkflow: (ref) => req.resolveWorkflow(ref),
@@ -105,7 +105,8 @@ export const runner: VariantRunner = {
       const reason = () => (req.signal?.reason === undefined ? PARKED : String(req.signal.reason));
       let handle: ReturnType<WorkflowEngine["start"]> | undefined;
       const fiber = root.plugin(RunFiber, { run: id, disposed: () => handle?.cancel(reason()) });
-      handle = root.workflowEngine.start({ id, script: req.script, meta: engineMeta(req.script), args: req.args, parent: {} });
+      handle = root.workflowEngine.start({ id, script: req.script, meta: engineMeta(req.script), args: req.args, parent: {},
+        ...(modes.budgetTotal !== undefined && { budgetTotal: modes.budgetTotal }) });
       const run = handle;
       // A fiber disposed before its apply ran has no cleanup to run, so the cancel also follows the disposal, as in the Source.
       const onAbort = () => void Promise.resolve(fiber.dispose()).then(() => run.cancel(reason()));

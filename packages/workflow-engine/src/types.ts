@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/workflow/workflow/src/types.ts
-// Changed: merged runtime-types.ts, replaced DSH branded ids/SessionId/Agent with plain floor strings/terminal/assignment/parent, and added NO_PROVIDER, WorkflowEventMap, WorkflowEmit, and WorkflowProvider; a caller-supplied run id (WK).
+// Changed: merged runtime-types.ts, replaced DSH branded ids/SessionId/Agent with plain floor strings/terminal/assignment/parent, and added NO_PROVIDER, WorkflowEventMap, WorkflowEmit, and WorkflowProvider; a caller-supplied run id (WK); an optional token budget, `budgetTotal` (L2).
 
 export interface WorkflowPhase {
   title: string
@@ -24,6 +24,12 @@ export interface WorkflowStartRequest {
   args?: unknown
   recipe?: string
   maxTotalAgents?: number
+  /**
+   * The run's token ceiling, as the vendored interpreter's `RunOptions.budgetTotal` reads it: output tokens over the whole run,
+   * nested workflows included; a call admitted once it is spent is refused, and the script reads it as `budget`. Absent means
+   * no ceiling. The engine hands it to the provider unchanged.
+   */
+  budgetTotal?: number
   parent: {
     ticket?: string
     assignment?: string
