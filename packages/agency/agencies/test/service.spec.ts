@@ -1,0 +1,219 @@
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import Commands, { CommandError, type CommandCall, type Caller } from '@agency/commands'
+import Agencies from '../src/service.ts'
+import * as agenciesCommands from '../src/commands.ts'
+
+function createTempDir(): string {
+  return realpathSync(mkdtempSync(join(tmpdir(), 'agencies-svc-test-')))
+}
+
+function makeAgency(root: string): string {
+  const dir = join(root, '.agency')
+  mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+function makeCaller(role = 'person'): Caller {
+  return { role }
+}
+
+function makeCall(role = 'person'): CommandCall {
+  return {
+    caller: makeCaller(role),
+    signal: AbortSignal.timeout(5000),
+    notify: () => false,
+  }
+}
+
+describe('Agencies service', () => {
+  let testHome: string
+
+  afterEach(() => {
+    if (testHome) rmSync(testHome, { recursive: true, force: true })
+  })
+
+  it('list returns discovered agencies', async () => {
+    testHome = createTempDir()
+    makeAgency(testHome)
+    makeAgency(join(testHome, 'project-a'))
+
+    const ctx = new Context()
+    const fiber = ctx.plugin(Agencies, { home: testHome })
+    await fiber
+
+    const agencies = await ctx.agencies.list()
+    const ids = agencies.map((a) => a.id)
+    expect(ids).toContain('master')
+    expect(ids).toContain('project-a')
+    await fiber.dispose()
+  })
+
+  it('get returns a matching agency by id', async () => {
+    testHome = createTempDir()
+    makeAgency(testHome)
+    makeAgency(join(testHome, 'work'))
+
+    const ctx = new Context()
+    const fiber = ctx.plugin(Agencies, { home: testHome })
+    await fiber
+
+    const agency = await ctx.agencies.get('work')
+    expect(agency).toBeDefined()
+    expect(agency!.id).toBe('work')
+    expect(agency!.root).toBe(join(testHome, 'work'))
+
+    const missing = await ctx.agencies.get('nonexistent')
+    expect(missing).toBeUndefined()
+    await fiber.dispose()
+  })
+
+  it('of returns the agency containing a target path', async () => {
+    testHome = createTempDir()
+    makeAgency(testHome)
+    const projectRoot = join(testHome, 'projects', 'widget')
+    makeAgency(projectRoot)
+
+    const ctx = new Context()
+    const fiber = ctx.plugin(Agencies, { home: testHome })
+    await fiber
+
+    const agency = await ctx.agencies.of(join(projectRoot, 'src', 'index.ts'))
+    expect(agency).toBeDefined()
+    expect(agency!.id).toBe('projects/widget')
+
+    const outside = await ctx.agencies.of('/tmp/elsewhere')
+    expect(outside).toBeUndefined()
+    await fiber.dispose()
+  })
+
+  it('discover returns the full result with problems and unreadable', async () => {
+    testHome = createTempDir()
+    makeAgency(testHome)
+
+    const ctx = new Context()
+    const fiber = ctx.plugin(Agencies, { home: testHome })
+    await fiber
+
+    const result = await ctx.agencies.discover()
+    expect(result).toHaveProperty('agencies')
+    expect(result).toHaveProperty('problems')
+    expect(result).toHaveProperty('unreadable')
+    expect(result.agencies.length).toBeGreaterThanOrEqual(1)
+    await fiber.dispose()
+  })
+
+  it('walks fresh each call (no cache)', async () => {
+    testHome = createTempDir()
+    makeAgency(testHome)
+
+    const ctx = new Context()
+    const fiber = ctx.plugin(Agencies, { home: testHome })
+    await fiber
+
+    const before = await ctx.agencies.list()
+    expect(before.map((a) => a.id)).toEqual(['master'])
+
+    makeAgency(join(testHome, 'new-project'))
+    const after = await ctx.agencies.list()
+    expect(after.map((a) => a.id)).toContain('new-project')
+    await fiber.dispose()
+  })
+})
+
+describe('agencies-commands plugin', () => {
+  let testHome: string
+
+  afterEach(() => {
+    if (testHome) rmSync(testHome, { recursive: true, force: true })
+  })
+
+  it('agencies.ls returns a table of agencies', async () => {
+    testHome = createTempDir()
+    makeAgency(testHome)
+    makeAgency(join(testHome, 'alpha'))
+
+    const ctx = new Context()
+    await ctx.plugin(Commands)
+    await ctx.plugin(Agencies, { home: testHome })
+    const fiber = ctx.plugin(agenciesCommands)
+    await fiber
+
+    const result = (await ctx.commands.dispatch('agencies.ls', {}, makeCall())) as {
+      columns: string[]
+      rows: unknown[][]
+    }
+    expect(result.columns).toEqual(['id', 'root'])
+    const ids = result.rows.map((r) => r[0])
+    expect(ids).toContain('master')
+    expect(ids).toContain('alpha')
+    await fiber.dispose()
+  })
+
+  it('agencies.show returns agency details with folders', async () => {
+    testHome = createTempDir()
+    const agencyDir = makeAgency(testHome)
+    mkdirSync(join(agencyDir, 'journals'))
+    mkdirSync(join(agencyDir, 'config'))
+    writeFileSync(join(agencyDir, 'state.json'), '{}')
+
+    const ctx = new Context()
+    await ctx.plugin(Commands)
+    await ctx.plugin(Agencies, { home: testHome })
+    const fiber = ctx.plugin(agenciesCommands)
+    await fiber
+
+    const result = (await ctx.commands.dispatch('agencies.show', { id: 'master' }, makeCall())) as {
+      id: string
+      root: string
+      dir: string
+      folders: string[]
+    }
+    expect(result.id).toBe('master')
+    expect(result.root).toBe(testHome)
+    expect(result.dir).toBe(agencyDir)
+    expect(result.folders).toEqual(['config', 'journals'])
+  })
+
+  it('agencies.show throws CommandError not_found for unknown id', async () => {
+    testHome = createTempDir()
+    makeAgency(testHome)
+
+    const ctx = new Context()
+    await ctx.plugin(Commands)
+    await ctx.plugin(Agencies, { home: testHome })
+    const fiber = ctx.plugin(agenciesCommands)
+    await fiber
+
+    try {
+      await ctx.commands.dispatch('agencies.show', { id: 'no-such' }, makeCall())
+      expect.unreachable('should have thrown')
+    } catch (error) {
+      expect(error).toBeInstanceOf(CommandError)
+      expect((error as CommandError).kind).toBe('not_found')
+    }
+    await fiber.dispose()
+  })
+
+  it('commands are disposed when agencies-commands fiber disposes', async () => {
+    testHome = createTempDir()
+    makeAgency(testHome)
+
+    const ctx = new Context()
+    await ctx.plugin(Commands)
+    await ctx.plugin(Agencies, { home: testHome })
+    const fiber = ctx.plugin(agenciesCommands)
+    await fiber
+
+    expect(ctx.commands.has('agencies.ls')).toBe(true)
+    expect(ctx.commands.has('agencies.show')).toBe(true)
+
+    await fiber.dispose()
+
+    expect(ctx.commands.has('agencies.ls')).toBe(false)
+    expect(ctx.commands.has('agencies.show')).toBe(false)
+  })
+})
