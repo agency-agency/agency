@@ -139,8 +139,11 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `docs/upstream/007-architecture.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/007-architecture.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
 | `docs/upstream/008-cookbook.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/008-cookbook.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
 | `docs/upstream/009-workflows.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/009-workflows.md` | verbatim | kept for reference, provenance in `docs/upstream/README.md` (Z5) |
+| `docs/concepts.md` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `docs/001-domain.md` | concept | the domain's flow and terms (Source, Trigger, Thread, Eval, Ticket, Assignment, report) restated for the floor in nine sections from this repository's code; no sentence copied (Z16) |
+| `packages/floor/src/brain-plugin.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/cli/src/commands/discover.ts` | pending | `worker.discover` (`agency discover`): list hc terminals the floor has not bound, for `agency adopt`; cut on 26 Nov (CHECKIN-1, F18 shrunk), the verb answers not_found |
+| `packages/floor/src/brain-plugin.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/cli/src/commands/seat.ts` (seat handover) | pending | `worker.handover` (`agency handover <worker> --to <name>`): hand a standing worker to a successor; cut on 26 Nov (CHECKIN-1, F18 shrunk), the verb answers not_found |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `examples/mixed-cloud.workflow.js` | dropped | DSH cloud pairs |
-| `examples/profile/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `examples/profile.cordis.patch.yml` | pending | Z14: the example profile |
+| `packages/service/examples/profile/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `examples/profile.cordis.patch.yml` | concept | a commented profile layer that turns optional Sources on, written for the floor's rows (`source-scheduled`, `source-intent`, `webserver`); no line copied (F17, which took Z14) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/client.js` | dropped | build output |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/dshd-DuBJEce8.js` | dropped | build output |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `lib/feishu-BUmK12m8.js` | dropped | build output |
@@ -259,7 +262,6 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-cleanup.spec.ts` | dropped | dshd units |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-cli.spec.ts` | dropped | dshd units |
 | `packages/floor/test/hc-executor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-executor.spec.ts` | port | the spec pattern (real Store and Engine, a fake worker runtime, the test as the brain) over FakeHc (F9) |
-| `packages/floor/test/names.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-names.spec.ts` | pending | Z6 |
 | `packages/floor/test/verdict.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-outcome.spec.ts` | port | the hc verdict table row by row, and each verdict's settlement (F9) |
 | `packages/floor/test/recipe-route.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-route.spec.ts` | port | `selectRecipe` routes, plus `recipes.ts` tunables, placeholders and refusals (F9) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/engine.spec.ts` | dropped | the Runtime-level engine cases; core's are F1's `core-engine.spec.ts` |
