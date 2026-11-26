@@ -185,7 +185,8 @@ describe('scaffoldPlugin', () => {
     expect(vitestCfg).toContain("include: ['test/**/*.spec.ts']")
     expect(vitestCfg).toContain("exclude: ['**/node_modules/**', '**/*.rt.spec.ts']")
     expect(vitestCfg).toContain("pool: 'forks'")
-    expect(vitestCfg).toContain('maxWorkers: 2')
+    // no pool size: the generator stamps no number that limits how many workers run at once
+    expect(vitestCfg).not.toMatch(/maxWorkers|maxThreads|maxForks|maxConcurrency/)
 
     const bundleRes = await scaffoldPlugin({
       dir: workDir,

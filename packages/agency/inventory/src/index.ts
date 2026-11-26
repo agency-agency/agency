@@ -1,4 +1,4 @@
-// Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/host/plugin-inventory/src/index.ts
+// Concept from deepseek-ai/deepseek-harness@4b399c3 packages/host/plugin-inventory/src/index.ts (the plugin around readPluginInventory); no code taken, LINEAGE.md row mode concept
 // Changed: Lifted the function-plugin shape into Cordis agency (name, inject, Config, apply, no default export); registers the read-only `tree` command; entry reading and state mapping live in ./read.ts; Config is an empty Cordis ~standard schema.
 import type { Context } from '@deepseek-ai/cordis'
 import type { TableResult } from '@agency/commands'

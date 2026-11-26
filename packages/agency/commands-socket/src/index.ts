@@ -1,4 +1,4 @@
-// Derived from agency-agency/factory-floor@3d798ec (MIT), packages/control/src/plugin.ts
+// From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/control/src/plugin.ts
 // Changed: Lifted into commands-socket: serve ctx.commands over a local Unix control socket via @agency/rpc's createControlServer, with hello identity resolvers, an optional roles filter, CommandError converted into ControlError, and the socket closed (and its file removed) on dispose.
 
 import { createControlServer, ControlError, coreSocketPath } from '@agency/rpc'

@@ -1,5 +1,5 @@
 // @agency/bundle-core: the core patch layer composes nine rows that resolve from the CLI anchor and name no floor package.
-// Derived from agency-agency/factory-floor@48a82bd (MIT), packages/boot/test/boot.spec.ts (lines 1-60: fixture, loadProfile, composeEntries)
+// From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/boot/test/boot.spec.ts (lines 1-60: fixture, loadProfile, composeEntries)
 // Changed: loads test/fixtures/profile through boot's loadProfile/composeEntries and asserts the bundle-core rows.
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'

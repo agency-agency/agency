@@ -1,4 +1,4 @@
-// Derived from ov/core.fake.ts@215ce049 (MIT), core.fake.ts
+// Concept from devswha/ovis@741a7f1d server/herdr-core/core.fake.ts (behaviour notes only); no code taken, LINEAGE.md row mode concept
 // Changed: an in-memory HcCaller stand-in for specs that answers doc, file, exec, machine, terminal, server and rpc.discover calls, opens events.subscribe so doc watches work, and refuses every other method; no framing, socket, transport or program model
 
 import { readFileSync } from 'node:fs'

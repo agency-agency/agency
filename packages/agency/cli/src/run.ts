@@ -1,4 +1,4 @@
-// Derived from agency-agency/factory-floor@b842e39 (MIT), packages/cli/src/cli.ts
+// From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/cli/src/cli.ts
 // Changed: Schema-driven runCli over @agency/rpc: globals (--json/--socket/--profile/--help/--version), commands.schema discovery, findCommand + argvToParams, client.call or client.subscribe, render output, exit codes 2/3/5/6/13; no verb table, no hello, no spawn.
 import { coreSocketPath, ControlClient, ControlError, type Env, exitCode } from '@agency/rpc'
 import type { CommandDescriptor } from '@agency/commands'

@@ -1,4 +1,4 @@
-// Derived from agency-agency/factory-floor@b842e39 (MIT), packages/cli/src/format.ts
+// From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/cli/src/format.ts
 // Changed: Port of cell, oneLine, table, fields and plain; added render: a TableResult becomes an aligned table, anything else is two-space JSON, and json always prints JSON.
 import type { TableResult } from '@agency/commands'
 

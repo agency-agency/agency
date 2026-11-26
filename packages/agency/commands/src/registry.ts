@@ -1,4 +1,4 @@
-// Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/interaction/commands/src/index.ts
+// Concept from deepseek-ai/deepseek-harness@4b399c3 packages/interaction/commands/src/index.ts (definition, normalizeDefinition, register returning its disposer); no code taken, LINEAGE.md row mode concept
 // Changed: Stripped to a plain Service with flat Map registry, no scoped layers, no sessions, no attachments; added role gate, param validation, error mappers, and built-in commands.
 import { Service, type Context } from '@deepseek-ai/cordis'
 import {

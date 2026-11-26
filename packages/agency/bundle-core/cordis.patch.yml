@@ -1,4 +1,4 @@
-# Derived from agency-agency/factory-floor@48a82bd (MIT), packages/bundle-base/cordis.patch.yml
+# From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/bundle-base/cordis.patch.yml
 # Changed: the agency core row set - logger, timer, commands, commands-socket, storage, storage-json, agencies, agencies-commands, inventory; no hc row and no floor-domain names
 - insert:
     - id: logger

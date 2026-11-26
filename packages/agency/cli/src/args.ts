@@ -1,4 +1,4 @@
-// Derived from agency-agency/factory-floor@b842e39 (MIT), packages/cli/src/cli.ts
+// From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/cli/src/cli.ts
 // Changed: Schema-driven argument layer for @agency/cli: UsageError, findCommand over dotted command names (longest match wins), and argvToParams building a parseArgs config from CommandDescriptor params (flags, positionals, number, json, many, required); no hc, no FloorLink, no static verb table.
 import { parseArgs, type ParseArgsOptionDescriptor, type ParseArgsConfig, type ParseArgsOptionsConfig } from 'node:util'
 import type { CommandDescriptor, ParamSpec } from '@agency/commands'

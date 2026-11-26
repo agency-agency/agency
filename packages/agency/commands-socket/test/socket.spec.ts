@@ -1,4 +1,4 @@
-// Derived from agency-agency/factory-floor@3d798ec (MIT), packages/control/test/plugin.spec.ts
+// From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/control/test/plugin.spec.ts
 // Changed: Lifted into commands-socket: ControlClient cases over a real Unix socket inside a mkdtemp directory, covering commands.schema, a registered command, not_found, role refusal, identify and its disposer, the config.roles filter on hello, the rpc.discover alias, and socket removal on dispose.
 
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'

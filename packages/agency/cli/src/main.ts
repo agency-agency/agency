@@ -1,4 +1,4 @@
-// Derived from agency-agency/factory-floor@b842e39 (MIT), packages/cli/src/main.ts
+// From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/cli/src/main.ts
 // Changed: agency-core entry point: AGENCY_FLOOR_HOME defaults to <state>/agency-core, binName 'agency-core', plugin 'new' scaffolds via @agency/scaffold; no mcp bridge, no verb table, no help text.
 import { homedir } from 'node:os'
 import { readFileSync } from 'node:fs'

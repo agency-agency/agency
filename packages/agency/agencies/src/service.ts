@@ -1,4 +1,4 @@
-// Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/hc/src/service.ts
+// From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/hc/src/service.ts
 // Changed: Stripped to a stateless Agencies service over discoverAgencies; no connection, no feed, no ports.
 import { type Context, Service } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'

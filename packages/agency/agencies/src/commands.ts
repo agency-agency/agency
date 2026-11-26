@@ -1,4 +1,4 @@
-// Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/control/test/plugin.spec.ts
+// From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/control/test/plugin.spec.ts
 // Changed: New agencies-commands function plugin registering agencies.ls and agencies.show via ctx.effect.
 import { readdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
