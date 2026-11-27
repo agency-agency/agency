@@ -20,11 +20,11 @@ afterEach(async () => {
   expect(errors).toEqual([])
 })
 
-/** An agency root with one Intent file. */
+/** An agency root with one scoped Intent file. */
 function agency(slug: string): string {
   const root = newDirectory(); directories.push(root)
   mkdirSync(intentDir({ agencyRoot: root }), { recursive: true })
-  writeFileSync(join(intentDir({ agencyRoot: root }), `${slug}.md`), `# ${slug}\n`)
+  writeFileSync(join(intentDir({ agencyRoot: root }), `${slug}.md`), `# ${slug}\n\n## Done means\n\nIt is done.\n`)
   return root
 }
 

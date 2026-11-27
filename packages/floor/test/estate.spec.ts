@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } f
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { estate, estateRecipes } from '../src/estate.ts'
-import { agencyIdOf, IntentReader, intentDir, intentDirs, intentKind } from '../src/sources/intent.ts'
+import { IntentReader, intentDirs, intentKind, NOT_SCOPED } from '../src/sources/intent.ts'
 import { floorHost, newDirectory, type FloorHost } from './fixture.ts'
 
 let hosts: FloorHost[] = [], directories: string[] = []
@@ -53,7 +53,7 @@ describe('estate: intents', () => {
   it('lists the open Intents no live Ticket works on, oldest first, with where each stands, and changes nothing', async () => {
     const directory = newDirectory(); directories.push(directory)
     const root = newDirectory(); directories.push(root)
-    const dir = intentDir({ agencyRoot: root }), agency = agencyIdOf(root)
+    const { dir, agency } = intentDirs({ agencies: [root] })[0]!
     mkdirSync(join(dir, 'resolved'), { recursive: true })
     const done = '\n## Done means\n\nChecked by its owner.\n'
     const intent = (slug: string, text: string) => writeFileSync(join(dir, `${slug}.md`), text + done)
@@ -74,9 +74,10 @@ describe('estate: intents', () => {
     const delta = h.accept(trigger('delta'), { name: 'delta', title: 'Do delta' })
     h.report(delta.id, 'done')
     h.ignore(trigger('eps'), 'not now')
-    // A file the floor has not read yet, and distinct times so the order is the files' age.
+    // A file the floor has not read yet, one without "Done means" it never offers, and distinct times so the order is the files' age.
     intent('alpha', '# Alpha\n\nNot read yet.\n')
-    for (const [slug, day] of [['alpha', 1], ['beta', 2], ['delta', 3], ['eps', 4], ['gamma', 5]] as const) {
+    writeFileSync(join(dir, 'zeta.md'), '# Zeta\n\nSome day.\n')
+    for (const [slug, day] of [['alpha', 1], ['beta', 2], ['delta', 3], ['eps', 4], ['gamma', 5], ['zeta', 6]] as const) {
       utimesSync(join(dir, `${slug}.md`), new Date(`2026-11-0${day}T10:00:00Z`), new Date(`2026-11-0${day}T10:00:00Z`))
     }
     expect(h.store.tickets.get(gamma.id)!.ended).toBeUndefined()
@@ -88,14 +89,17 @@ describe('estate: intents', () => {
 
     expect(answer.at).toBe('2026-11-26T03:00:00.000Z')
     expect(answer.intents).toMatchObject({ source: 'on', directory: dir, worked: 1, skipped: 1 })
-    expect(answer.intents.open.map(row => [row.slug, row.state])).toEqual([['alpha', 'unread'], ['beta', 'evaluating'], ['delta', 'ended'], ['eps', 'ignore']])
-    const [alpha, beta, ended, eps] = answer.intents.open
+    expect(answer.intents.open.map(row => [row.slug, row.state])).toEqual([['alpha', 'unread'], ['beta', 'evaluating'], ['delta', 'ended'], ['eps', 'ignore'],
+      ['zeta', 'unscoped']])
+    const [alpha, beta, ended, eps, zeta] = answer.intents.open
     expect(alpha).toMatchObject({ title: 'Alpha', path: join(dir, 'alpha.md'), modified: '2026-11-01T10:00:00.000Z', thread: `intent:${agency}:alpha` })
     expect(alpha!.version).toMatch(/^[0-9a-f]{12}$/)
     expect(beta!.decision).toBeUndefined()
     expect(ended).toMatchObject({ decision: { kind: 'accept' }, last: { ticket: delta.id, title: 'Do delta', outcome: 'completed' } })
     expect(eps).toMatchObject({ decision: { kind: 'ignore' } })
     expect(eps!.title).toBeUndefined()
+    expect(zeta).toMatchObject({ title: 'Zeta', unscoped: NOT_SCOPED })
+    expect(alpha!.unscoped).toBeUndefined()
   })
 
   it('is no Intent at all when the directory does not exist', async () => {

@@ -1,25 +1,32 @@
-// The intent Source reads only the Intent folders of the agencies it is configured with, offers only scoped Intents (this
-// user's file with a "Done means" section) and gives each a Trigger carrying its agency; an unscoped file is listed with why.
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+// The intent Source reads only the Intent directories of the agencies its row names, offers only scoped Intents (this user's
+// file with a "Done means" section), and gives each a Trigger carrying its agency; an unscoped file is listed with its reason.
+// HOME is a temporary directory in every case, so the master agency's folder is never the person's own.
+import { chmodSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Context, type Fiber } from '@deepseek-ai/cordis'
+import * as intent from '../../src/sources/intent.ts'
+import { Config, doneMeans, IntentReader, intentDirs, intentKind, intentThread, NOT_SCOPED, readIntents } from '../../src/sources/intent.ts'
 import { floorHost, newDirectory, type FloorHost } from '../fixture.ts'
-import { agencyIdOf, doneMeans, IntentReader, intentDirs, intentKind, intentThread, Config } from '../../src/sources/intent.ts'
+import { until } from './workflow-host.ts'
 
-let hosts: FloorHost[] = [], directories: string[] = []
+let fibers: Fiber[] = [], hosts: FloorHost[] = [], directories: string[] = []
 afterEach(async () => {
+  for (const fiber of fibers.splice(0)) await fiber.dispose()
   for (const host of hosts.splice(0)) await host.stop()
+  vi.unstubAllEnvs()
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
 })
 
 const SCOPED = '# Tidy the docs\n\nThe README is out of date.\n\n## Done means\n\nREADME names every command, and the link check passes.\n'
-const UNSCOPED = '# A bag of things\n\nSome day: fix the printer, the nas, the docs.\n'
+const UNSCOPED = '# A bag of things\n\nSome day: fix the printer, the backups, the docs.\n'
 
-/** A floor host, and agencies with Intent folders under one temporary directory. */
+/** A floor host and, under a temporary HOME, agencies with Intent directories: `master` is HOME itself. */
 function setup(names: string[] = ['alpha']) {
-  const directory = newDirectory(); directories.push(directory)
-  const h = floorHost(directory); hosts.push(h)
-  const roots = Object.fromEntries(names.map(name => [name, join(directory, name)]))
+  const home = newDirectory(); directories.push(home)
+  vi.stubEnv('HOME', home)
+  const h = floorHost(join(home, 'state')); hosts.push(h)
+  const roots = Object.fromEntries(names.map(name => [name, name === 'master' ? home : join(home, name)]))
   for (const root of Object.values(roots)) mkdirSync(join(root, '.agency', 'intent'), { recursive: true })
   const write = (name: string, slug: string, text: string) => writeFileSync(join(roots[name]!, '.agency', 'intent', `${slug}.md`), text)
   const logger = { info: vi.fn<(format: string, ...args: unknown[]) => void>(), warn: vi.fn<(format: string, ...args: unknown[]) => void>() }
@@ -30,30 +37,27 @@ function setup(names: string[] = ['alpha']) {
   return { h, roots, write, reader, logger }
 }
 
-describe('intent Source: scoped files of configured agencies', () => {
-  it('turns a scoped Intent into one candidate that carries its agency, and a new version of the file into one new Trigger, never a second for one version', async () => {
+describe('intent Source: scoped files of the agencies its row names', () => {
+  it('turns a scoped Intent into one candidate carrying its agency and cwd, an edit into one new version, and the same bytes into none', async () => {
     const { h, roots, write, reader } = setup()
     write('alpha', 'tidy-docs', SCOPED)
     const intents = reader([roots.alpha!])
     expect(await intents.poll()).toBe(1)
     expect(await intents.poll()).toBe(0)
-    const [candidate] = h.offered()
     expect(h.offered()).toHaveLength(1)
-    const trigger = candidate!.triggers[0]!
-    const agency = agencyIdOf(roots.alpha!)
-    expect(trigger.id).toMatch(new RegExp(`^intent:${agency}:tidy-docs@[0-9a-f]{12}$`))
-    expect(trigger.threads).toEqual([intentThread(agency, 'tidy-docs')])
-    expect(trigger.meta).toMatchObject({ slug: 'tidy-docs', agency, agencyRoot: roots.alpha, cwd: roots.alpha, scoped: true })
+    const trigger = h.offered()[0]!.triggers[0]!
+    expect(trigger.id).toMatch(/^intent:alpha:tidy-docs@[0-9a-f]{12}$/)
+    expect(trigger.threads).toEqual([intentThread('alpha', 'tidy-docs')])
+    expect(trigger.meta).toMatchObject({ slug: 'tidy-docs', agency: 'alpha', cwd: roots.alpha, scoped: true })
 
     // An edit is a new version on the same Thread; the same bytes written again are the same version.
     write('alpha', 'tidy-docs', `${SCOPED}\nAlso the changelog.\n`)
     expect(await intents.poll()).toBe(1)
-    const versions = h.store.read.threadTriggers(`intent:${agency}:tidy-docs`, 10)
-    expect(versions).toHaveLength(2)
+    const versions = h.store.read.threadTriggers('intent:alpha:tidy-docs', 10)
     expect(new Set(versions.map(version => version.id)).size).toBe(2)
     write('alpha', 'tidy-docs', `${SCOPED}\nAlso the changelog.\n`)
     expect(await intents.poll()).toBe(0)
-    expect(h.store.read.threadTriggers(`intent:${agency}:tidy-docs`, 10)).toHaveLength(2)
+    expect(h.store.read.threadTriggers('intent:alpha:tidy-docs', 10)).toHaveLength(2)
   })
 
   it('offers no candidate for an unscoped file, lists it with its reason, and offers it once the owner adds Done means', async () => {
@@ -61,56 +65,87 @@ describe('intent Source: scoped files of configured agencies', () => {
     write('alpha', 'bag', UNSCOPED)
     write('alpha', 'empty-done', '# Empty\n\n## Done means\n\n## Notes\n\nx\n')
     write('alpha', 'fenced', '# Fenced\n\n```\n## Done means\nnot a heading\n```\n')
+    write('alpha', 'Not A Slug', SCOPED)
     const intents = reader([roots.alpha!])
     expect(await intents.poll()).toBe(0)
     expect(h.offered()).toEqual([])
-    const agency = agencyIdOf(roots.alpha!)
-    expect(intents.unscoped().map(item => [item.agency, item.name, item.why])).toEqual([
-      [agency, 'bag.md', 'no "Done means" section'], [agency, 'empty-done.md', 'no "Done means" section'], [agency, 'fenced.md', 'no "Done means" section']])
-    expect(logger.warn).toHaveBeenCalledTimes(3)
+    // Listed with why: in the read (which the estate shows as `unscoped`), in the Source's health, and once in the log.
+    const { dir } = intentDirs({ agencies: [roots.alpha!] })[0]!
+    expect((await readIntents(dir, 'alpha', roots.alpha)).files.map(file => [file.slug, file.unscoped]))
+      .toEqual([['bag', NOT_SCOPED], ['empty-done', NOT_SCOPED], ['fenced', NOT_SCOPED]])
+    expect(h.board.all.intent).toMatchObject({ state: 'ready', detail: expect.stringContaining(
+      `3 not offered, ${NOT_SCOPED} (alpha/bag.md, alpha/empty-done.md, alpha/fenced.md); 1 skipped (alpha/Not A Slug.md: not a slug)`) })
+    expect(logger.info).toHaveBeenCalledTimes(3)
     expect(await intents.poll()).toBe(0)
-    expect(logger.warn).toHaveBeenCalledTimes(3)
+    expect(logger.info).toHaveBeenCalledTimes(3)
 
     write('alpha', 'bag', `${UNSCOPED}\n### Done means:\n\nThe three are each filed and closed.\n`)
     expect(await intents.poll()).toBe(1)
-    expect(intents.unscoped().map(item => item.name)).toEqual(['empty-done.md', 'fenced.md'])
+    expect(h.offered().map(candidate => candidate.thread.key)).toEqual(['intent:alpha:bag'])
+    expect(h.board.all.intent!.detail).toContain('2 not offered')
   })
 
-  it('reads only the folders it is configured with: none by default, never an unnamed agency, never the master folder unless named', async () => {
+  it('with its default row reads no folder at all, not even the master agency\'s Intents in the home directory', async () => {
+    const { h, write } = setup(['master'])
+    write('master', 'tidy-docs', SCOPED)
+    const ctx = new Context()
+    ctx.plugin({ name: 'orchestrator-stand-in', apply: (child: Context) => { child.provide('orchestrator', { ...h, ready: Promise.resolve() }) } })
+    const fiber = ctx.plugin(intent, { pollSeconds: 2 }); fibers.push(fiber)
+    await fiber
+    await until(() => h.board.all.intent?.state === 'ready')
+    expect(h.offered()).toEqual([])
+    expect(h.board.all.intent!.detail).toBe('No agency is named on the row, so no Intent directory is read')
     expect(intentDirs(Config({}))).toEqual([])
-    const { h, roots, write, reader } = setup(['alpha', 'beta'])
+  })
+
+  it('reads the agencies its row names and no other', async () => {
+    const { h, roots, write, reader } = setup(['master', 'alpha', 'beta'])
+    write('master', 'home-work', SCOPED)
     write('alpha', 'tidy-docs', SCOPED)
     write('beta', 'beta-work', SCOPED)
-    const none = reader([])
-    expect(await none.poll()).toBe(0)
-    expect(h.offered()).toEqual([])
-
-    const intents = new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), intentDirs({ agencies: [roots.alpha!] }), { info: vi.fn(), warn: vi.fn() })
-    expect(await intents.poll()).toBe(1)
-    expect(h.offered().map(candidate => candidate.triggers[0]!.meta.slug)).toEqual(['tidy-docs'])
-    expect(h.store.read.threadTriggers(`intent:${agencyIdOf(roots.beta!)}:beta-work`, 10)).toEqual([])
+    expect(await reader([roots.alpha!]).poll()).toBe(1)
+    expect(h.offered().map(candidate => candidate.thread.key)).toEqual(['intent:alpha:tidy-docs'])
   })
 
-  it('keeps two agencies\' files of one name apart', async () => {
-    const { h, roots, write, reader } = setup(['alpha', 'beta'])
+  it('keeps one slug in two agencies, the master agency included, as two Intents, each with its agency\'s root as cwd', async () => {
+    const { h, roots, write, reader } = setup(['master', 'alpha'])
+    write('master', 'tidy-docs', SCOPED)
     write('alpha', 'tidy-docs', SCOPED)
-    write('beta', 'tidy-docs', SCOPED)
-    const intents = reader([roots.alpha!, roots.beta!])
+    const intents = reader([roots.master!, roots.alpha!])
     expect(await intents.poll()).toBe(2)
-    expect(h.offered().map(candidate => candidate.triggers[0]!.meta.agency).sort()).toEqual([agencyIdOf(roots.alpha!), agencyIdOf(roots.beta!)].sort())
+    expect(h.offered().map(candidate => [candidate.thread.key, candidate.triggers[0]!.meta.cwd]).sort())
+      .toEqual([['intent:alpha:tidy-docs', roots.alpha], ['intent:master:tidy-docs', roots.master]])
     utimesSync(join(roots.alpha!, '.agency', 'intent', 'tidy-docs.md'), new Date(), new Date())
     expect(await intents.poll()).toBe(0)
   })
 
-  it('names home as master and any agency below it by its path', () => {
-    expect(agencyIdOf('/home/me', '/home/me')).toBe('master')
-    expect(agencyIdOf('/home/me/agency/communications', '/home/me')).toBe('agency/communications')
-    expect(agencyIdOf('/srv/work', '/home/me')).toBe('srv/work')
+  it('goes on with the other agencies when one directory cannot be read, and does not take its Intents as gone', async () => {
+    const { h, roots, write, reader, logger } = setup(['alpha', 'beta'])
+    write('alpha', 'tidy-docs', SCOPED)
+    write('beta', 'beta-work', SCOPED)
+    const intents = reader([roots.alpha!, roots.beta!])
+    expect(await intents.poll()).toBe(2)
+    const locked = join(roots.alpha!, '.agency', 'intent')
+    chmodSync(locked, 0o000)
+    try {
+      write('beta', 'beta-work', `${SCOPED}\nAnd the index.\n`)
+      expect(await intents.poll()).toBe(1)
+      expect(h.board.all.intent).toMatchObject({ state: 'error', detail: expect.stringContaining('unreadable: alpha: ') })
+      expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining('is gone'), 'alpha:tidy-docs')
+    } finally { chmodSync(locked, 0o700) }
   })
 
-  it('finds a Done means section only under a heading of that name', () => {
+  it('names each agency as the heartbeat does, once whatever the spelling of its root', () => {
+    expect(intentDirs({ agencies: ['/home/me', '/home/me/', '/home/me/agency/communications/'] }, '/home/me')).toEqual([
+      { agency: 'master', agencyRoot: '/home/me', dir: '/home/me/.agency/intent' },
+      { agency: 'agency/communications', agencyRoot: '/home/me/agency/communications', dir: '/home/me/agency/communications/.agency/intent' }])
+  })
+
+  it('finds a Done means section only under a heading of that name, with text under it', () => {
     expect(doneMeans('# T\n\n## Done means\n\nthe thing\n\n## Later\nx')).toBe('the thing')
+    expect(doneMeans('# T\n\n  ## DONE MEANS:\n- it builds\n')).toBe('- it builds')
     expect(doneMeans('Done means: it works\n')).toBeUndefined()
     expect(doneMeans('# T\n## done means:\n   \n')).toBeUndefined()
+    expect(doneMeans('# T\n~~~\n## Done means\nx\n~~~\n')).toBeUndefined()
   })
 })

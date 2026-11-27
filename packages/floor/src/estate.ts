@@ -14,7 +14,7 @@ import { wipOn, type WipCount } from './conwip.ts'
 import type { ExecutorPort } from './executor/port.ts'
 import type { Machine, Recipe } from './machine.ts'
 import type { Workers } from './runtime-types.ts'
-import { intentDir, intentThread, readIntents, SOURCE as INTENT, type IntentFile } from './sources/intent.ts'
+import { intentDir, intentThread, intentTitle, readIntents, SOURCE as INTENT, type IntentFile } from './sources/intent.ts'
 import type { SourceRegistry } from './sources/registry.ts'
 
 export type { WipCount } from './conwip.ts'
@@ -36,13 +36,14 @@ export interface EstateRecipe {
 
 /**
  * Where an open Intent stands on the floor, the first that holds:
+ * - `unscoped`: this version of the file has no "Done means" section, so the intent Source does not offer it;
  * - `unread`: the floor has no Trigger of this version of the file (its Source is off, or has not polled it yet);
  * - `evaluating`: an Eval is open on its Thread, or Triggers wait for the next one;
  * - `ended`: its newest Ticket ended after the newest Decision, with that Ticket's outcome in `last`;
  * - `ignore`, `unavailable`, `stop`, `accept`, `reopen`: the kind of the newest Decision on its Thread;
  * - `taken`: read as a Trigger, with no Decision yet.
  */
-export type EstateIntentState = 'unread' | 'evaluating' | 'ended' | 'taken' | DecisionKind
+export type EstateIntentState = 'unscoped' | 'unread' | 'evaluating' | 'ended' | 'taken' | DecisionKind
 
 /** One open Intent with no live Ticket. */
 export interface EstateIntent {
@@ -56,6 +57,8 @@ export interface EstateIntent {
   version: string
   thread: string
   state: EstateIntentState
+  /** Why it is `unscoped`; absent in every other state. */
+  unscoped?: string
   /** The newest Decision on its Thread. */
   decision?: { kind: DecisionKind; at: string }
   /** Its newest ended Ticket. */
@@ -70,10 +73,13 @@ export interface Estate {
   floor: { max: number | null; running: number; idle: number | null }
   recipes: EstateRecipe[]
   intents: {
-    /** `on`: the intent Source is installed and this is its directory; `off`: it is not, and this is its default directory. */
+    /**
+     * `on`: the intent Source is installed and this is the directory of the first agency it reads; `off`: it is not installed,
+     * or names no agency, and this is the master agency's directory, read for this view only.
+     */
     source: 'on' | 'off'
     directory: string
-    /** The agency whose Intent directory this is (the first one the Source is configured with; `master` when it is off). */
+    /** The agency whose Intent directory this is: its id. */
     agency: string
     /** Oldest file first. */
     open: EstateIntent[]
@@ -97,7 +103,6 @@ export interface EstateInput {
   now?: () => Date
 }
 
-const heading = (text: string): string | undefined => /^#\s+(.+?)\s*#*\s*$/m.exec(text)?.[1]
 const lesser = (a: number | null, b: number | null): number | null => a === null ? b : b === null ? a : Math.min(a, b)
 
 /** Each recipe's cap, work in process and idle capacity, by recipe name. */
@@ -127,13 +132,13 @@ function standing(file: IntentFile, store: EstateInput['store'], open: readonly 
     const ticket = store.tickets.get(id)
     return ticket?.ended ? [{ ticket: ticket.id, title: ticket.title, outcome: ticket.ended.outcome, at: ticket.ended.at }] : []
   }).sort((a, b) => a.at.localeCompare(b.at)).at(-1)
-  const state: EstateIntentState = !store.triggers.get(`${thread}@${version}`) ? 'unread'
+  const state: EstateIntentState = !store.triggers.get(`${thread}@${version}`) ? file.unscoped ? 'unscoped' : 'unread'
     : record?.evaluating || record?.pending.length ? 'evaluating'
       : ended && (!newest || ended.at >= newest.at) ? 'ended'
         : newest ? newest.kind : 'taken'
-  const title = heading(file.text)
+  const title = intentTitle(file.text)
   return { slug: file.slug, ...title ? { title } : {}, path: file.path, modified: file.modified, version, thread, state,
-    ...newest ? { decision: { kind: newest.kind, at: newest.at } } : {}, ...ended ? { last: ended } : {} }
+    ...state === 'unscoped' ? { unscoped: file.unscoped } : {}, ...newest ? { decision: { kind: newest.kind, at: newest.at } } : {}, ...ended ? { last: ended } : {} }
 }
 
 /** The estate now: reads the intent directory once, read-only, and the store; writes nothing. */
@@ -165,8 +170,8 @@ export interface EstateFloor {
 }
 
 /**
- * Where the Intents are: the installed intent Source's directory, else that Source's default (the master agency's
- * `~/.agency/intent`), which is read for this view only while the Source is off.
+ * Where the Intents are: the directory of the first agency the installed intent Source reads, else the master agency's
+ * `~/.agency/intent`, read for this view only while the Source is off or names no agency.
  */
 export function estateIntents(floor: Pick<EstateFloor, 'machine' | 'sources'>): EstateInput['intents'] {
   const facts = floor.sources.kind(INTENT)?.facts?.(floor.machine)

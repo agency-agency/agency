@@ -307,7 +307,7 @@ describe('web plugin', () => {
     expect(estate.floor).toEqual({ max: 4, running: 1, idle: 3 })
     expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', cap: null, running: 1, idle: 3, limit: 'floor', use_when: 'tests' }])
     expect(estate.intents).toMatchObject({ source: 'on', directory: dir, worked: 0, skipped: 1 })
-    expect(estate.intents.open.map(row => [row.slug, row.state])).toEqual([['oldest', 'unread'], ['middle', 'unread'], ['newest', 'unread']])
+    expect(estate.intents.open.map(row => [row.slug, row.state])).toEqual([['oldest', 'unscoped'], ['middle', 'unscoped'], ['newest', 'unscoped']])
     expect((await send(port, '/api/floor/estate/more')).status).toBe(404)
     expect((await send(port, '/api/floor/estate', { method: 'POST' })).status).toBe(405)
 

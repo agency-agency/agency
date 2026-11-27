@@ -192,7 +192,7 @@ describe('workers and needs-me', () => {
     const f = floor.floor
     const root = join(floor.directory, 'agency')
     mkdirSync(intentDir({ agencyRoot: root }), { recursive: true })
-    writeFileSync(join(intentDir({ agencyRoot: root }), 'tidy-docs.md'), '# Tidy the docs\n')
+    writeFileSync(join(intentDir({ agencyRoot: root }), 'tidy-docs.md'), '# Tidy the docs\n\n## Done means\n\nThe docs are tidy.\n')
     f.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
     const { ticketId, assignmentId } = await running(floor, '9')
     bind(floor.store, assignmentId)

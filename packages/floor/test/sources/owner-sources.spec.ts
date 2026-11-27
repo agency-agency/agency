@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { threadKey, UserError } from '@factory-floor/core'
 import { floorHost, newDirectory, type FloorHost } from '../fixture.ts'
 import { directKind, say } from '../../src/sources/direct.ts'
-import { agencyIdOf, IntentReader, intentDir, intentDirs, intentKind, readIntents } from '../../src/sources/intent.ts'
+import { IntentReader, intentDir, intentDirs, intentKind, readIntents } from '../../src/sources/intent.ts'
 
 let hosts: FloorHost[] = [], directories: string[] = []
 afterEach(async () => {
@@ -108,7 +108,7 @@ describe('intent Source', () => {
     const [candidate] = h.offered()
     const trigger = candidate!.triggers[0]!
     expect(candidate!.strength).toBe('explicit')
-    expect(trigger.id).toMatch(new RegExp(`^intent:${agencyIdOf(root)}:hello@[0-9a-f]{12}$`))
+    expect(trigger.id).toMatch(new RegExp(`^intent:${intentDirs({ agencies: [root] })[0]!.agency}:hello@[0-9a-f]{12}$`))
     expect(trigger.text).toContain(join(dir, 'hello.md'))
     expect(trigger.text).toContain('Write hello.txt with one line.')
     expect(h.store.threads.get(threadKey(trigger.threads[0]!))!.meta.label).toBe('Intent · Say hello')
@@ -134,7 +134,7 @@ describe('intent Source', () => {
 
     unlinkSync(join(dir, 'hello.md'))
     expect(await intents.poll()).toBe(0)
-    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('is gone'), `${agencyIdOf(root)}:hello`)
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('is gone'), `${intentDirs({ agencies: [root] })[0]!.agency}:hello`)
     expect(h.store.tickets.get(ticket.id)!.ended).toBeUndefined()
   })
 

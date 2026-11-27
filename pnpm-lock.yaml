@@ -1125,6 +1125,9 @@ importers:
 
   packages/floor:
     dependencies:
+      '@agency/agencies':
+        specifier: workspace:*
+        version: link:../agency/agencies
       '@deepseek-ai/schemastery':
         specifier: 'catalog:'
         version: 3.19.0
