@@ -44,6 +44,9 @@ describe('agency mcp on the one command table', () => {
     const listed = (await client.listTools()).tools.map(item => item.name)
     expect(listed).toContain('orchestrator_report')
     expect(listed).not.toContain(WHOAMI)
+    // What hello answered is what the bridge knows of its caller (whoami answers it even when not listed).
+    expect(JSON.parse(textOf(await client.callTool({ name: WHOAMI, arguments: {} }))))
+      .toMatchObject({ role: 'worker', worker: w.name, ticket: mine.id, assignment: w.assignment, recipe: 'fake' })
     const named = await client.callTool({ name: 'orchestrator_report', arguments: { state: 'ready', summary: 'x', ticket_id: theirs.id } })
     expect(named.isError).toBe(true)
     const done = await client.callTool({ name: 'orchestrator_report', arguments: { state: 'ready', summary: 'Did it.' } })

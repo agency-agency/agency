@@ -64,9 +64,9 @@ export interface Config {
 
 /** Every field has a default, or is optional. */
 export const Config: Schema<Config> = Schema.object({
-  path: Schema.string(),
-  profile: Schema.string(),
-  roles: Schema.array(Schema.string()),
+  path: Schema.string().description('The socket path; default $AGENCY_FLOOR_SOCKET, else $XDG_RUNTIME_DIR/agency-floor/<profile>.sock.'),
+  profile: Schema.string().description('The profile whose default socket this is; default the profile agency serve runs, else floor.'),
+  roles: Schema.array(Schema.string()).description('When set, a hello passes only if the caller role is listed (or * is).'),
 })
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
