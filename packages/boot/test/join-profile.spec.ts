@@ -1,0 +1,49 @@
+// The one profile (lane D-join): a new profile composes the core's bundle and the floor's, with the logger and the timer
+// once, the command table and its socket before the floor's `control` row that injects them, and no web or chat row.
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it } from 'vitest'
+import { DEFAULT_BUNDLES, composeEntries, ensureProfile, loadProfile } from '../src/index.ts'
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
+const cliAnchor = join(repo, 'packages', 'cli', 'package.json')
+
+const roots: string[] = []
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+
+function composed() {
+  const root = mkdtempSync(join(tmpdir(), 'join-profile-'))
+  roots.push(root)
+  const dir = join(root, 'profiles', 'floor')
+  mkdirSync(dir, { recursive: true })
+  ensureProfile(dir, { nodeModules: join(repo, 'packages', 'cli', 'node_modules') })
+  const warnings: string[] = []
+  const profile = loadProfile({ name: 'floor', dir }, { installAnchor: cliAnchor })
+  return { dir, profile, rows: composeEntries(profile.layers, line => warnings.push(line)), warnings }
+}
+
+describe('the default profile', () => {
+  it('lists the core bundle, then the floor bundle, and nothing for the web', () => {
+    expect([...DEFAULT_BUNDLES]).toEqual(['@agency/bundle-core', '@factory-floor/bundle-base'])
+    const { dir } = composed()
+    expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).agency.profile.bundles).toEqual([...DEFAULT_BUNDLES])
+  })
+
+  it('boots one program: the core rows and the floor rows, each id once', () => {
+    const { rows, warnings, profile } = composed()
+    const ids = rows.map(row => row.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids.filter(id => id === 'logger')).toHaveLength(1)
+    expect(ids.filter(id => id === 'timer')).toHaveLength(1)
+    for (const id of ['commands', 'commands-socket', 'agencies', 'inventory', 'store', 'hc', 'orchestrator', 'control']) expect(ids).toContain(id)
+    // The floor's control row injects the command table and its socket, so they come earlier in the list.
+    expect(ids.indexOf('commands-socket')).toBeLessThan(ids.indexOf('control'))
+    expect(ids).not.toContain('webserver')
+    expect(ids).not.toContain('web')
+    expect(rows.some(row => row.name.includes('chat'))).toBe(false)
+    expect(warnings).toEqual([])
+    expect(profile.required).toEqual(expect.arrayContaining(['store', 'hc', 'orchestrator', 'control']))
+  })
+})

@@ -239,7 +239,7 @@ describe('profile composition', () => {
     const nodeModules = join(repo, 'packages', 'cli', 'node_modules')
     expect(ensureProfile(dir, { nodeModules })).toBe(true)
     expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).agency.profile.bundles)
-      .toEqual(['@factory-floor/bundle-base', '@factory-floor/bundle-web'])
+      .toEqual(['@agency/bundle-core', '@factory-floor/bundle-base'])
     expect(readlinkSync(join(dir, 'node_modules'))).toBe(nodeModules)
     writeFileSync(join(dir, 'cordis.yml'), '- id: baked\n  name: x\n')
     expect(ensureProfile(dir, { nodeModules, bundles: [] })).toBe(false)
@@ -446,13 +446,13 @@ describe('agency serve (spawned)', () => {
   it('creates a named profile under AGENCY_FLOOR_HOME with the default bundles and serves it', async () => {
     const fx = fixture({
       // The default bundles hold the whole floor; booting it is a runtime spec's job (packages/service), so this one
-      // serves only their logger and timer: the domain rows are switched off by an overlay (a disabled required row warns).
+      // serves the core's rows only: the floor's domain rows are switched off by an overlay (a disabled required row warns).
       overlays: { 'spine.patch.yml': ['store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct', 'workflow-engine', 'source-workflow', 'webserver', 'web']
         .map(id => `- id: ${id}\n  disabled: true\n`).join('') },
     })
     const r = run(['serve', '--profile', 'fresh', '--patch', join(fx.root, 'overlays', 'spine.patch.yml')], fx)
     await r.waitFor(READY)
-    expect(r.stderr()).toMatch(/serving profile fresh \(2 rows active/)
+    expect(r.stderr()).toMatch(/serving profile fresh \(9 rows active/)
     const dir = join(fx.home, 'profiles', 'fresh')
     expect(readFileSync(join(dir, 'cordis.yml'), 'utf8')).toBe(PROFILE_ROOT_CONFIG)
     expect(existsSync(join(dir, 'cordis.patch.yml'))).toBe(true)

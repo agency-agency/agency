@@ -35,8 +35,12 @@ export const PROFILE_PATCH_TEMPLATE = `# The profile's own patch layer, applied 
 []
 `
 
-/** The bundles a profile created by `ensureProfile` lists, in application order. */
-export const DEFAULT_BUNDLES: readonly string[] = ['@factory-floor/bundle-base', '@factory-floor/bundle-web']
+/**
+ * The bundles a profile created by `ensureProfile` lists, in application order: the core's rows (logger, timer, the command
+ * table and its socket, storage, agencies, inventory), then the floor's. No web or UI bundle: a profile that wants the panel
+ * lists `@factory-floor/bundle-web` itself.
+ */
+export const DEFAULT_BUNDLES: readonly string[] = ['@agency/bundle-core', '@factory-floor/bundle-base']
 
 /** A profile or layer that cannot be read. The launcher prints the message and exits 1. */
 export class ProfileError extends Error {

@@ -498,12 +498,9 @@ importers:
 
   packages/bundle-base:
     dependencies:
-      '@deepseek-ai/cordis-plugin-logger-console':
-        specifier: 'catalog:'
-        version: 1.1.0(@deepseek-ai/cordis@4.1.0)
-      '@deepseek-ai/cordis-plugin-timer':
-        specifier: 'catalog:'
-        version: 1.2.0(@deepseek-ai/cordis@4.1.0)
+      '@agency/bundle-core':
+        specifier: workspace:*
+        version: link:../agency/bundle-core
       '@factory-floor/control':
         specifier: workspace:*
         version: link:../control
@@ -934,6 +931,36 @@ importers:
 
   packages/cli:
     dependencies:
+      '@agency/agencies':
+        specifier: workspace:*
+        version: link:../agency/agencies
+      '@agency/bundle-core':
+        specifier: workspace:*
+        version: link:../agency/bundle-core
+      '@agency/cli':
+        specifier: workspace:*
+        version: link:../agency/cli
+      '@agency/commands':
+        specifier: workspace:*
+        version: link:../agency/commands
+      '@agency/commands-socket':
+        specifier: workspace:*
+        version: link:../agency/commands-socket
+      '@agency/inventory':
+        specifier: workspace:*
+        version: link:../agency/inventory
+      '@agency/rpc':
+        specifier: workspace:*
+        version: link:../agency/rpc
+      '@agency/scaffold':
+        specifier: workspace:*
+        version: link:../agency/scaffold
+      '@agency/storage':
+        specifier: workspace:*
+        version: link:../agency/storage
+      '@agency/storage-json':
+        specifier: workspace:*
+        version: link:../agency/storage-json
       '@deepseek-ai/cordis':
         specifier: 'catalog:'
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
