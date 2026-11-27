@@ -8,7 +8,11 @@
   "agency": {
     "manifestVersion": 1,
     "bundle": {
-      "patch": "./cordis.patch.yml"
+      "patch": "./cordis.patch.yml",
+      "required": [
+        "commands",
+        "commands-socket"
+      ]
     }
   },
   "files": [

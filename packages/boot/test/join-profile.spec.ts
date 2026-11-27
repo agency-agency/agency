@@ -1,4 +1,4 @@
-// The one profile (lane D-join): a new profile composes the core's bundle and the floor's, with the logger and the timer
+// The one profile: a new profile composes the core's bundle and the floor's, with the logger and the timer
 // once, the command table and its socket before the floor's `control` row that injects them, and no web or chat row.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -44,6 +44,6 @@ describe('the default profile', () => {
     expect(ids).not.toContain('web')
     expect(rows.some(row => row.name.includes('chat'))).toBe(false)
     expect(warnings).toEqual([])
-    expect(profile.required).toEqual(expect.arrayContaining(['store', 'hc', 'orchestrator', 'control']))
+    expect(profile.required).toEqual(['commands', 'commands-socket', 'store', 'hc', 'orchestrator', 'control'])
   })
 })
