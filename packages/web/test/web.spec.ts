@@ -330,7 +330,7 @@ describe('web plugin', () => {
     const broken = join(floor!.directory, 'broken')
     mkdirSync(join(broken, '.agency'), { recursive: true })
     writeFileSync(intentDir({ agencyRoot: broken }), 'a file, not a directory\n')
-    f.sources.register(intentKind({ agencyRoot: broken, pollSeconds: 30 }))
+    f.sources.register(intentKind({ agencies: [broken], pollSeconds: 30 }))
     const page = await send(port, '/')
     expect(page.status).toBe(200)
     expect(page.body).toMatch(/The estate could not be read: ENOTDIR/)
