@@ -41,7 +41,7 @@ export function workflowHost(directory: string, options: { slots?: number; confi
   const cordis = new Context()
   const workflowEngine = new WorkflowEngine(cordis)
   const runs = new WorkflowRuns({ sources: h.sources, context: h.context },
-    { pollMs: { get: () => 5 }, offeredWarnSeconds: { get: () => Infinity }, usageWaitSeconds: { get: () => 0 }, concurrency: 16, maxAttempts: 1, recipe: '', ...config },
+    { pollMs: { get: () => 5 }, offeredWarnSeconds: { get: () => Infinity }, usageWaitSeconds: { get: () => 0 }, maxAttempts: 1, recipe: '', ...config },
     logger, { relayFailure, stopTicket, ...workerUsage && { workerUsage } }, cordis)
   const unprovide = workflowEngine.registerProvider(runs.provider)
   const unregister = h.sources.register(workflowKind(runs))

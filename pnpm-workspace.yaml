@@ -7,7 +7,7 @@ packages:
 
 # Exact pins only; packages name them as "catalog:". The Cordis family is the set the cordis-node24 spike
 # measured on Node 24.18 (25 Nov 2026, 53/53). The rest follow plan P2 F0 and the donor
-# dsh-superagent-prototype 27e244b (typescript, vitest, effect, ajv, zod, proper-lockfile) and DSH 4b399c3's
+# dsh-superagent-prototype 27e244b (typescript, vitest, ajv, zod, proper-lockfile) and DSH 4b399c3's
 # lockfile (compression, ipaddr.js, negotiator). js-yaml stays on 4.x: include 1.1.0's entryListSchema is a
 # js-yaml 4 schema that js-yaml 5.5.0 refuses (measured); 4.3.2 is the copy include itself resolves, so the tree
 # holds one js-yaml. docs/conventions.md records the reconciliation. chokidar 4.0.3 (the boot launcher's profile watch,
@@ -31,7 +31,6 @@ catalog:
   ajv: 8.20.0
   chokidar: 4.0.3
   compression: 1.8.2
-  effect: 4.0.0-rc.112
   ipaddr.js: 2.5.0
   js-yaml: 4.3.2
   jsonc-parser: 3.3.1
@@ -47,11 +46,6 @@ overrides:
 
 # Reject dependency versions published within the last 24 h (the communications precedent).
 minimumReleaseAge: 1440
-
-# effect depends on msgpackr, whose optional native speed-up msgpackr-extract has a build script; msgpackr
-# works without it (the donor's setting).
-ignoredOptionalDependencies:
-  - msgpackr-extract
 
 # esbuild (chat-web's client bundler) ships its binary as the optional @esbuild/<platform> package; its install
 # script only re-checks that binary, so it does not run (C8, 26 Nov).

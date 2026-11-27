@@ -281,9 +281,9 @@ describe('the plugin entry', () => {
     await fiber.dispose()
     begin.mockRestore()
   })
-  it('defaults to a poll every 2000 ms, a warning after an hour offered, 16 calls in flight, one attempt per call and no recipe', () => {
+  it('defaults to a poll every 2000 ms, a warning after an hour offered, no bound on calls in flight, one attempt per call and no recipe', () => {
     const config = workflowPlugin.Config({})
-    expect([config.pollMs.get(), config.offeredWarnSeconds.get(), config.concurrency, config.maxAttempts, config.recipe]).toEqual([2000, 3600, 16, 1, ''])
+    expect([config.pollMs.get(), config.offeredWarnSeconds.get(), config.concurrency, config.maxAttempts, config.recipe]).toEqual([2000, 3600, undefined, 1, ''])
   })
   it('reads pollMs at each poll, so a value committed in place applies without a remount', () => {
     vi.useFakeTimers()

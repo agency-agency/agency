@@ -3,12 +3,11 @@
 /**
  * The interpreter: runs one workflow script against one Backend.
  *
- * Plain async/await, as in the rest of substrate (DESIGN.md section 2): Effect
- * is used for Schema at the boundaries (meta, journal lines, CLI args), not as
- * a concurrency runtime. The semaphore below is twenty lines of FIFO.
+ * Plain async/await, as in the rest of substrate (DESIGN.md section 2); the
+ * boundaries (meta, journal lines) are checked by hand and no library carries
+ * them. The semaphore below is twenty lines of FIFO.
  */
 import { randomBytes } from "node:crypto";
-import { cpus } from "node:os";
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { AgentCall, AgentOpts, AgentOutcome, Backend } from "./backend.ts";
@@ -22,11 +21,6 @@ import { compileInRealm, type HostBridge } from "./sandbox.ts";
 export const LIFETIME_AGENT_CAP = 1000;
 export const ITEMS_PER_CALL_CAP = 4096;
 export const MAX_NESTING = 1;
-
-/** The harness's default: min(16, cpus - 2), and at least 1. */
-export function defaultConcurrency(n = cpus().length): number {
-  return Math.max(1, Math.min(16, n - 2));
-}
 
 export class BudgetExhaustedError extends Error {
   override readonly name = "BudgetExhaustedError";
@@ -101,6 +95,11 @@ export interface WorkflowSource {
 export interface RunOptions {
   readonly backend: Backend;
   readonly args?: unknown;
+  /**
+   * Calls in flight at once, for a run that asks for a bound (the CLI's `--concurrency`). Absent: no bound. Each call is
+   * a Ticket and a worker on the floor, and this engine puts no count of its own on how many run; the harness's own
+   * default, min(16, cpus - 2), is not carried over.
+   */
   readonly concurrency?: number;
   readonly maxAgents?: number;
   readonly maxItems?: number;
@@ -313,7 +312,7 @@ export function errorText(e: unknown): string {
 export async function runWorkflow(source: string, options: RunOptions): Promise<RunResult> {
   const shared: Shared = {
     opts: options,
-    sem: new Semaphore(options.concurrency ?? defaultConcurrency()),
+    sem: new Semaphore(options.concurrency ?? Infinity),
     maxAgents: options.maxAgents ?? LIFETIME_AGENT_CAP,
     maxItems: options.maxItems ?? ITEMS_PER_CALL_CAP,
     maxAttempts: Math.max(1, options.maxAttempts ?? 3),

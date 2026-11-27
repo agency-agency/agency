@@ -147,10 +147,12 @@ differences, and change the commits above and in `LINEAGE.md`. Do not pull Subst
 
 ## Costs of carrying it
 
-- **Dependencies.** `effect` is a release candidate (`4.0.0-rc.112`) used only for `Schema` in `journal.ts` and
-  `meta.ts`; never upgrade it in passing. `ajv` is `8.20.0`. Both are exact pins in the workspace catalog.
-- **A plain install.** The workspace leaves out `msgpackr-extract`, the optional native speed-up of `effect`'s
-  `msgpackr` (`ignoredOptionalDependencies`). Install with a plain `pnpm install`.
+- **Dependencies.** `ajv` is `8.20.0`, an exact pin in the workspace catalog. The Effect library is gone: the
+  `meta` literal and the journal lines are checked by hand in `meta.ts` and `journal.ts` (Tom, 27 Nov 2026: "no more
+  effects, prefer cordis itself"). Unknown journal lines are still skipped and counted.
+- **Fan-out.** The harness's default `min(16, cpus - 2)` is not carried over: a run that names no `concurrency` has no
+  bound, because each call is a Ticket and a worker and no number limits how many run. `concurrency` stays an explicit
+  per-run option (the CLI's `--concurrency`).
 - **Run mode.** The code keeps Substrate's constructor parameter properties, so it runs only under
   `--experimental-transform-types` (or after a build), never under Node's default type stripping.
 - **The Cordis-native workflow format** is later work (Tom, resolution 12). This package stays the ultracode dialect,

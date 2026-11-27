@@ -30,9 +30,9 @@ const USAGE_POLL_MS = 100
 export interface RunsLogger { info(format: string, ...args: unknown[]): void; warn(format: string, ...args: unknown[]): void }
 /**
  * The workflow Source's machine settings, as the plugin's Config declares them; `pollMs` and `offeredWarnSeconds` are read at
- * each use. `concurrency` is a run's own fan-out (agent() calls in flight at once); the worker slots are the Executor's.
+ * each use. `concurrency`, when set, is a run's own bound on agent() calls in flight at once; unset, the run has none.
  */
-export interface RunsConfig { pollMs: Volatile<number>; offeredWarnSeconds: Volatile<number>; usageWaitSeconds: Volatile<number>; concurrency: number; maxAttempts: number; recipe: string }
+export interface RunsConfig { pollMs: Volatile<number>; offeredWarnSeconds: Volatile<number>; usageWaitSeconds: Volatile<number>; concurrency?: number; maxAttempts: number; recipe: string }
 /** A start request: `recipe` is the default worker recipe of the run's nodes, `pair` its former name, accepted as an alias. */
 export type StartRequest = WorkflowStart
 export interface StartResult { run_id: string; state: 'started' | 'already-started'; script_sha256: string; name: string; max_agents?: number; budget?: number }
@@ -363,7 +363,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
       journal: new KvJournal(source, run.id, signal), ...resumeFrom && { resumeFrom },
       events: engineSink({ id: run.id, meta: request.meta }, emit),
       cacheIdentity: 'content', resumeFailures: 'replay', isRetryableFailure: retriedOnResume,
-      concurrency: this.config.concurrency, maxAttempts: this.config.maxAttempts, resolveWorkflow: pinnedResolver(source, run),
+      ...this.config.concurrency !== undefined && { concurrency: this.config.concurrency }, maxAttempts: this.config.maxAttempts, resolveWorkflow: pinnedResolver(source, run),
       ...run.maxAgents !== undefined && { maxAgents: run.maxAgents },
       ...request.budgetTotal !== undefined && { budgetTotal: request.budgetTotal },
     }).catch((error: unknown) => ({ status: 'failed' as const, result: null, error: String(error) }))

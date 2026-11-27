@@ -24,8 +24,8 @@ export const Config = s.object({
     .description('How often a node that waits reads its ticket for a failed or blocked report, in milliseconds; a node settles as soon as its ticket ends.').volatile(),
   offeredWarnSeconds: s.number().min(60).max(604800).step(1).default(3600)
     .description('How long a node may stay offered before its admission runs until the log warns once and the health detail counts it, in seconds; nothing here expires it.').volatile(),
-  concurrency: s.number().min(1).max(64).step(1).default(16)
-    .description('agent() calls of one run in flight at once (the run\'s fan-out); the Executor\'s worker slots still cap the tickets that run.'),
+  concurrency: s.number().min(1).step(1)
+    .description('agent() calls of one run in flight at once, when a recipe wants a bound; unset, the run has none, because each call is a Ticket and a worker and no number limits how many run.'),
   maxAttempts: s.number().min(1).max(MAX_ATTEMPTS).step(1).default(1)
     .description('Attempts at each agent() call, each one a new Trigger; with 1, a node whose ticket fails or whose reply does not match its schema returns null.'),
   usageWaitSeconds: s.number().min(0).max(600).step(1).default(30)
