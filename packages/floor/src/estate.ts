@@ -1,9 +1,10 @@
 /**
  * The estate (Tom's R15, 25 Nov: "what compute is idle vs what intent is unaddressed"): what runs under each recipe
  * beside the open Intents that no live Ticket works on. It is a read: nothing here writes the store, starts a worker or
- * touches the intent directory, whose files are opened read-only by `readIntents`. No number limits how many workers run,
- * so a recipe has no idle capacity to report, only its work in process. An open Intent is a file in the intent directory (not `README.md`, not `resolved/`): it
- * stays open until its owner resolves it, so one whose Ticket completed is still listed, with that Ticket as `last`.
+ * touches the intent directory, whose files are opened read-only by `readIntents`. No number limits how many workers
+ * run, so a recipe has no idle capacity to report, only its work in process. An open Intent is a file in the intent
+ * directory (not `README.md`, not `resolved/`): it stays open until its owner resolves it, so one whose Ticket completed is
+ * still listed, with that Ticket as `last`.
  */
 import { liveTicket, threadKey, type DecisionKind, type Ticket } from '@factory-floor/core'
 import type { Store } from '@factory-floor/store'
@@ -12,8 +13,6 @@ import type { Machine, Recipe } from './machine.ts'
 import type { Workers } from './runtime-types.ts'
 import { intentDir, readIntents, SOURCE as INTENT, type IntentFile } from './sources/intent.ts'
 import type { SourceRegistry } from './sources/registry.ts'
-
-export type { WipCount } from './executor/port.ts'
 
 /** One recipe in the estate: what runs under it now. */
 export interface EstateRecipe {
@@ -54,7 +53,7 @@ export interface EstateIntent {
 
 export interface Estate {
   at: string
-  /** While paused, idle capacity is not used: launches wait for `resume`. */
+  /** While paused, launches wait for `resume`. */
   paused: boolean
   /** What is in process across every recipe. */
   floor: { running: number }

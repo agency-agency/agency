@@ -1,6 +1,7 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/dshd-executor.spec.ts
 // Changed: the spec pattern (a real Store and Engine, a fake worker runtime, the test as the brain) over FakeHc and the hc
-// executor: report-based ending, guarded delivery, no count of workers (R3 and R5 kept, the CONWIP rules R1, R2 and R4 gone), name_taken adoption, a core id change and the boot sweep.
+// executor: report-based ending, guarded delivery and its ownership check, no count of workers (rules R3 and R5),
+// name_taken adoption, a core id change and the boot sweep.
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { latestAssignment } from '@factory-floor/core'

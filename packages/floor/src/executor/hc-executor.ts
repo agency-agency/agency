@@ -137,8 +137,11 @@ export interface HcExecutorOptions {
   now?: () => number
 }
 
-
-/** Bounds on short hc calls in flight at once, per effect kind; none of them is a bound on how many workers exist. */
+/**
+ * How many effects of one kind run at once: bounds on hc calls in flight, never on how many workers exist. A launch is in
+ * flight while it readies the worker's directory and brief and hc answers its `terminal.run`; then its worker runs, held by
+ * nothing here. A watch is one `terminal.get`, after which it waits for its next turn.
+ */
 const LAUNCH_CALLS = 4
 const WATCH_CALLS = 8
 const SHORT_CALLS = 4

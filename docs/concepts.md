@@ -53,7 +53,7 @@ Code: `packages/boot/src/serve.ts`, `packages/store/src/lock.ts`, `packages/stor
 2. Each Trigger belongs to a **Thread**: `direct:<hash>` for one message, `intent:<slug>` for one Intent, and so on.
    Triggers that reach a Ticket subscribed to their Thread go to that Ticket as context. The others enter an **Eval**.
 3. The Eval ends in a **Decision**: `accept` (a new Ticket, with a Mandate that records the scope and why), `ignore`,
-   `unavailable`, or `stop` (an existing Ticket). A person or the brain decides it (section 6).
+   `unavailable`, or `stop` (an existing Ticket). A rule decides it (section 3), with no agent and no person in front.
 4. A **Ticket** is one unit of authorized work. Each attempt at it is an **Assignment** (`pending`, then `running`,
    then `ended`), and each Assignment runs as one worker.
 5. The worker sends **reports** on its own Ticket: `progress`, `waiting`, `ready`, `blocked`, `failed` or `dropped`.
@@ -65,9 +65,8 @@ Code: `packages/boot/src/serve.ts`, `packages/store/src/lock.ts`, `packages/stor
 Worked example:
 
 ```sh
-agency say "tidy the README"      # direct Trigger on a new Thread, explicit because the owner said it
-agency eval ls                    # the candidate
-agency eval decide <eval> --accept --recipe claude --title readme --scope 'README.md only' --reason 'asked'
+agency say "tidy the README"      # direct Trigger on a new Thread, explicit because the owner said it: admitted by rule
+agency ticket ls                  # its Ticket, titled by the first line, under the default recipe
 agency ticket show <ticket>       # the Assignment, its worker and the events
 ```
 
@@ -88,8 +87,9 @@ workers.
 
 1. Only Tickets are workers. A workflow run that waits on its nodes is none; each of its nodes is a Ticket, admitted
    by the run that started it.
-2. The brain and `agency eval decide` stay for the person's override of a candidate that the rules ignored; the default
-   composition does not put a candidate in front of either.
+2. No candidate waits, so `agency eval ls` lists none and `agency eval decide` has nothing to decide. The orchestrator
+   row's `admission: queue` puts the brain and `agency eval decide` back in front of every candidate (section 6); the
+   shell proofs that still drive `eval decide` run that way.
 
 There are two retry budgets, and they never mix:
 - The **agent budget** covers the task itself. A worker that exits (with any code) or is killed by someone else
@@ -99,8 +99,9 @@ There are two retry budgets, and they never mix:
   started is relaunched on its own after `resumeDelaySeconds`. Five such failures in a row are absorbed. The sixth
   (`infraAttempts` + 1) records a `failed` report.
 
-`agency status --estate` shows, per recipe, the work in process, beside the open Intents no live Ticket works on. The brain reads the same answer with its tool `orchestrator_estate`, and the panel shows it in its
-Estate section (JSON: `/api/floor/estate`).
+`agency status --estate` shows, per recipe, the work in process, beside the open Intents no live Ticket works on. The
+brain reads the same answer with its tool `orchestrator_estate`, and the panel shows it in its Estate section (JSON:
+`/api/floor/estate`).
 
 Code: `packages/floor/src/sources/rule-admission.ts`, `packages/floor/src/executor/hc-executor.ts`,
 `packages/floor/src/estate.ts`.
@@ -185,9 +186,11 @@ An **Eval** judges one batch of Triggers on a Thread, in two layers. At most one
    messages from listed and unlisted senders, addressed to the floor or not) and its bots. It gives each candidate a
    strength, `explicit` or `inferred`, or drops it. The owner's own words (`direct` and `intent`) are always explicit,
    with no rule needed.
-2. The **assessment** is a judgement. The brain receives the candidate as a card and answers with
-   `orchestrator_eval_decide`. With no brain, a person answers with `agency eval decide`. A brain's accept must assess
-   every enabled rule, match at least one, settle the direction and cite intent evidence.
+2. The **assessment** is the rule of section 3: an explicit request the owner typed, or a due scheduled occurrence, is
+   accepted, and anything else is ignored with the reason. Under `admission: queue` it is a judgement instead: the brain
+   receives the candidate as a card and answers with `orchestrator_eval_decide`, or with no brain a person answers with
+   `agency eval decide`. A brain's accept must assess every enabled rule, match at least one, settle the direction and
+   cite intent evidence.
 
 | `eval.mode` | Effect |
 |---|---|
@@ -195,9 +198,9 @@ An **Eval** judges one batch of Triggers on a Thread, in two layers. At most one
 | `observe` (default) | Explicit candidates can be accepted. An inferred one that would have been accepted is recorded as `would_accept` and shown in needs-me. |
 | `auto` | Inferred candidates can be accepted too |
 
-The candidate waits in a durable `assessment` effect until the brain can take it: a live terminal whose 7501 word is
-`idle` or `done`. A brain that is working, blocked or gone makes the card wait. Waiting counts no failure and starts
-no deadline. The floor never types the same card twice.
+Under `queue`, the candidate waits in a durable `assessment` effect until the brain can take it: a live terminal whose
+7501 word is `idle` or `done`. A brain that is working, blocked or gone makes the card wait. Waiting counts no failure
+and starts no deadline. The floor never types the same card twice.
 
 Workflow nodes skip the Eval (section 7). An Eval holds no state. A Policy change is delivered to the Tickets it
 concerns as a notice, and it never cancels them.
