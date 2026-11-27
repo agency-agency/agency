@@ -36,7 +36,7 @@ export type SayRequest = z.infer<typeof SayRequestSchema>
 export interface SayResult { trigger: string; thread: string; received: ReceiveResult; ticket?: string }
 
 /** Whether `actor` is the owner speaking through one of the owner's own Sources. */
-const ownedBy = (owner: Owner, source: string | undefined, actor: ActorRef): boolean =>
+export const ownedBy = (owner: Owner, source: string | undefined, actor: ActorRef): boolean =>
   source !== undefined && OWNER_SOURCES.includes(source) && actor.source === source && actor.id === owner.id
 
 /**

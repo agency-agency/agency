@@ -67,6 +67,14 @@ it('provides the floor as ctx.orchestrator with the Machine from floor.jsonc, an
   await close()
 })
 
+it('admits by rule unless its row names the queue: by default no agent and no person stands in front of a request', () => {
+  // The row's config as a profile gives it: any keys, the rest from the defaults.
+  const parse = orchestrator.Config as (value: unknown) => orchestrator.Config
+  expect(parse({}).admission).toBe('rules')
+  expect(parse({ admission: 'queue' }).admission).toBe('queue')
+  expect(() => parse({ admission: 'brain' })).toThrow()
+})
+
 it('reloads the recipes and defaultRecipe from floor.jsonc into the Machine the executor reads; a broken file keeps them', async () => {
   const { ctx, close } = await base()
   const path = configAt(CONFIG)

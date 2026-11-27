@@ -3,6 +3,7 @@
  * Three kinds of request are admitted, and anything else is ignored with the reason why:
  * - a typed request from the owner (`agency say`, the direct Source) and an Intent the owner wrote (the intent Source);
  * - a scheduled occurrence, which the owner's own schedule produced.
+ * Each is admitted only as an explicit request, as the Policy's gate judged it: the Engine refuses an accept of an inferred one.
  * The recipe is the Trigger's own (`meta.recipe`), else the floor's `defaultRecipe`: the executor reads it when the Assignment
  * launches (`HcExecutor.recipeOf`). Order is first come, first served: the Engine hands candidates over as Triggers arrive.
  * Whether a launch waits is the executor's: only an unreachable hc holds one, and the hold says so.
@@ -19,7 +20,7 @@ import { said, threadKey, type Assessor, type AssessmentOutcome, type Candidate,
 import type { Effects } from '@factory-floor/store'
 import { personTicketName } from '../app/assessor.ts'
 import type { Owner } from '../machine.ts'
-import { OWNER_SOURCES } from './direct.ts'
+import { ownedBy } from './direct.ts'
 import { SOURCE as SCHEDULED } from './scheduled.ts'
 
 declare module '@factory-floor/store' {
@@ -34,9 +35,9 @@ export const OCCURRENCE_ROW = 'occurrence'
 /** The longest Ticket title and scope an admitted request is given. */
 const TITLE_CHARS = 160, SCOPE_CHARS = 1500
 
-/** Whether `actor` is the owner typing through one of the owner's own Sources. */
+/** Whether a person's Trigger is the owner's own words, on one of the owner's own Sources. */
 const typedByOwner = (owner: Owner, trigger: Pick<Trigger, 'source' | 'actor' | 'human'>): boolean =>
-  trigger.human && OWNER_SOURCES.includes(trigger.source) && trigger.actor.source === trigger.source && trigger.actor.id === owner.id
+  trigger.human && ownedBy(owner, trigger.source, trigger.actor)
 /** Whether a Trigger is a due scheduled occurrence: no sender, from the scheduled Source. */
 const isOccurrence = (trigger: Pick<Trigger, 'source' | 'human'>): boolean => trigger.source === SCHEDULED && !trigger.human
 
@@ -52,16 +53,16 @@ function titleOf(trigger: Trigger): string {
 }
 
 /**
- * The rule: a candidate holding a typed request from the owner, or a scheduled occurrence, is accepted on the latest such
- * Trigger; any other candidate is ignored, and the reason says what was not recognized. No count, no allowance and no agent
- * enter the decision.
+ * The rule: an explicit candidate holding a typed request from the owner, or a scheduled occurrence, is accepted on the
+ * latest such Trigger; any other candidate is ignored, and the reason says what was not recognized. No count, no allowance
+ * and no agent enter the decision.
  */
-export function admitByRule(candidate: Pick<Candidate, 'triggers'>, owner: Owner): AssessmentOutcome {
+export function admitByRule(candidate: Pick<Candidate, 'triggers' | 'strength'>, owner: Owner): AssessmentOutcome {
+  const sources = [...new Set(candidate.triggers.map(item => item.source))].join(', ') || 'no Trigger'
+  const ignore = (why: string): AssessmentOutcome => ({ kind: 'ignore', reason: said(`Not admitted by rule: ${why}; this came from ${sources}.`) })
   const trigger = candidate.triggers.findLast(item => typedByOwner(owner, item) || isOccurrence(item))
-  if (!trigger) {
-    const sources = [...new Set(candidate.triggers.map(item => item.source))].join(', ') || 'no Trigger'
-    return { kind: 'ignore', reason: said(`Not admitted by rule: a request is admitted when the owner typed it or a scheduled occurrence is due; this came from ${sources}.`) }
-  }
+  if (!trigger) return ignore('a request is admitted when the owner typed it or a scheduled occurrence is due')
+  if (candidate.strength !== 'explicit') return ignore('the Policy judged this request inferred, and a rule admits only an explicit one')
   const title = titleOf(trigger)
   const why = isOccurrence(trigger)
     ? `A scheduled occurrence is due (${threadKey(trigger.threads[0]!)}); the owner's schedule admits it.`
