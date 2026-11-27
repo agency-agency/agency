@@ -31,8 +31,6 @@ export interface Recipe {
   model?: string
   /** The reasoning effort the harness is started with, for routing by `selectRecipe`. */
   effort?: string
-  /** At most this many workers of this recipe at once (the CONWIP `recipe` axis); absent: only the floor-wide limit. */
-  maxWorkers?: number
   /** Keep the terminal after its Ticket ended, whatever `removeEnded` says. */
   keep?: boolean
   /** Whether the harness reports its turn state over OSC 7501, so an idle turn is visible without polling. */

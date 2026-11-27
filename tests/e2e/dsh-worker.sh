@@ -342,7 +342,6 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "env": { "DSH_HOME": "$dshhome", "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node" },
       "reportsStatus": false,
       "keep": true,
-      "maxWorkers": 1,
       "use_when": "the dsh-on-Gufo end-to-end run",
       "caveat": "one headless dsh task on Gufo; it reports by running agency report with its bash tool"
     }

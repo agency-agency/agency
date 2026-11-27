@@ -34,7 +34,7 @@ export function workerOf(ticket: Ticket, worker = `fl-${ticket.id.slice(0, 12)}-
 
 /**
  * The fixture's tool host. `estate` answers `orchestrator_estate`; by default it is `floorEstate` over the fixture's Store,
- * Sources and recipes with no CONWIP report and no workers (register an intent kind to point it at a directory).
+ * Sources and recipes with no workers report and no workers (register an intent kind to point it at a directory).
  */
 export function toolsHost(h: FloorHost, options: { estate?: () => Promise<Estate> } = {}) {
   const lifetime = new AbortController()

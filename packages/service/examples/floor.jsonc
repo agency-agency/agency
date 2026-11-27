@@ -54,8 +54,8 @@
   // <file>" when it is long), {briefFile}, {worker} (the terminal name), {mcpConfig} (a per-worker MCP config whose
   // one server, `orchestrator`, runs `agency mcp`). {sessionId} needs a floor/worker-launch listener that sets one
   // (P3's bundle-chat): without it every launch of that recipe fails, so no recipe here uses it. An argv that names
-  // neither {brief} nor {briefFile} gets the brief as its last argument. maxWorkers caps that recipe's workers at
-  // once (CONWIP; the floor-wide cap is the settings' executor.maxWorkers).
+  // neither {brief} nor {briefFile} gets the brief as its last argument. No number limits how many workers of a recipe
+  // run: every admitted Ticket launches, first come, first served.
   "recipes": {
     "fake": {
       "harness": "fake",
@@ -68,7 +68,6 @@
         "FAKE_WORKER_STEP_MS": "200"
       },
       "reportsStatus": true,
-      "maxWorkers": 4,
       "use_when": "Drills and end-to-end proofs: a program that reports working, done, then `agency report ready`.",
       "caveat": "Does no work. Markers in the brief steer it: FAKE:fail, FAKE:silent, FAKE:exit0, FAKE:blocked, FAKE:crash."
     },
@@ -80,7 +79,6 @@
                "printf '%s\\n\\nEnd with: agency report ready \"<summary>\"\\n' \"$1\"; exec bash -i", "shell", "{brief}"],
       "env": { "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency" },
       "reportsStatus": false,
-      "maxWorkers": 2,
       "keep": false,
       "use_when": "Work a person does by hand in a terminal the floor opened and tracks.",
       "caveat": "Nothing happens until a person attaches; the idle nudge types into the shell, so keep idleNudgeSeconds high."
@@ -97,7 +95,6 @@
       "argv": ["/home/tom/.agency/protocols/chats/steps/link", "--check"],
       "tailLines": 20,
       "reportsStatus": false,
-      "maxWorkers": 1,
       "use_when": "A workflow node or Ticket that only checks the chats protocol's links (`steps/link --check` ends `unlinked: 0`).",
       "caveat": "A step reads no input and changes only what the step itself changes; a relaunch after a cut runs it again."
     },
@@ -114,7 +111,6 @@
                "--allowedTools", "mcp__orchestrator__orchestrator_report"],
       "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
       "reportsStatus": true,
-      "maxWorkers": 2,
       "use_when": "Code and writing tasks in one repository that a person would hand to Claude Code.",
       "caveat": "Interactive TUI. It reports OSC 7501 under hc (app claude-code): a dialog shows as blocked:permission, as the folder-trust dialog of a new cwd does (its cursor starts on No, exit). --allowedTools pre-approves, it does not restrict: the account's permission mode decides the rest."
     },
@@ -137,7 +133,6 @@
       // in an untrusted one the brain stops on that dialog and decides nothing.
       "cwd": "/home/tom/.local/state/agency-floor/brain",
       "reportsStatus": true,
-      "maxWorkers": 1,
       "use_when": "Only as the floor's standing brain (standing above); never route a Ticket to it.",
       "caveat": "Each card, report and notice costs the brain a turn of the account CLAUDE_CONFIG_DIR names; it sends a ready result to a person only with a link to the deliverable."
     },
@@ -147,7 +142,6 @@
       "argv": ["/etc/profiles/per-user/tom/bin/codex", "--no-daemon", "{brief}"],
       "env": { "CODEX_HOME": "/home/tom/.codex" },
       "reportsStatus": false,
-      "maxWorkers": 1,
       "use_when": "A second opinion or a task Tom routes to Codex by name.",
       "caveat": "Reports through the floor only if its brief tells it to run `agency report`; it has no MCP config here."
     },
@@ -175,7 +169,6 @@
         "AGENCY_NODE": "/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node"
       },
       "reportsStatus": false,
-      "maxWorkers": 1,
       "use_when": "Small, free tasks for the DeepSeek harness on Gufo's qwen3.8-flash-next, when a Trigger or a person names it.",
       "caveat": "dsh runs its bash under dsh-bwrap, which hides /run/user/<uid> and /tmp: its `agency report` reaches only a floor whose control socket is elsewhere (AGENCY_FLOOR_SOCKET in the unit), or a runner that binds the worker-only socket (`<profile>.worker.sock`, the AGENCY_FLOOR_SOCKET every worker gets) back in; else the worker exits without a report and its Ticket stays open, and only an AGENCY_BIN outside /tmp. Sessions go to DSH_HOME (default ~/.dsh)."
     },
@@ -214,7 +207,6 @@
       "reportsStatus": false,
       // One at a time: reader-opencode binds a worker to the first session its process opened in its folder, and two
       // workers starting in one folder within seconds would share that guess.
-      "maxWorkers": 1,
       "use_when": "Small, free tasks for opencode on Gufo's qwen3.8-flash-next, when a Trigger or a person names it.",
       "caveat": "Every tool is allowed (`run` answers no permission prompt) in its cwd and beyond; it ends after one answer. Its sessions stay in the store under XDG_DATA_HOME; the chat page reads them through an export under /tmp (AGENCY_CHAT_EXPORT_DIR)."
     }

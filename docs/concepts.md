@@ -9,7 +9,7 @@ the worker with role `brain`. The binary is `agency`.
 
 1. [The floor](#1-the-floor)
 2. [Work: from Trigger to report](#2-work-from-trigger-to-report)
-3. [Policy and CONWIP](#3-policy-and-conwip)
+3. [Admission by rule, and no count](#3-admission-by-rule-and-no-count)
 4. [Workers and recipes](#4-workers-and-recipes)
 5. [Attention](#5-attention)
 6. [Evals and gates](#6-evals-and-gates)
@@ -53,7 +53,7 @@ Code: `packages/boot/src/serve.ts`, `packages/store/src/lock.ts`, `packages/stor
 2. Each Trigger belongs to a **Thread**: `direct:<hash>` for one message, `intent:<slug>` for one Intent, and so on.
    Triggers that reach a Ticket subscribed to their Thread go to that Ticket as context. The others enter an **Eval**.
 3. The Eval ends in a **Decision**: `accept` (a new Ticket, with a Mandate that records the scope and why), `ignore`,
-   `unavailable`, or `stop` (an existing Ticket). A person or the brain decides it (section 6).
+   `unavailable`, or `stop` (an existing Ticket). A rule decides it (section 3), with no agent and no person in front.
 4. A **Ticket** is one unit of authorized work. Each attempt at it is an **Assignment** (`pending`, then `running`,
    then `ended`), and each Assignment runs as one worker.
 5. The worker sends **reports** on its own Ticket: `progress`, `waiting`, `ready`, `blocked`, `failed` or `dropped`.
@@ -65,32 +65,31 @@ Code: `packages/boot/src/serve.ts`, `packages/store/src/lock.ts`, `packages/stor
 Worked example:
 
 ```sh
-agency say "tidy the README"      # direct Trigger on a new Thread, explicit because the owner said it
-agency eval ls                    # the candidate
-agency eval decide <eval> --accept --recipe claude --title readme --scope 'README.md only' --reason 'asked'
+agency say "tidy the README"      # direct Trigger on a new Thread, explicit because the owner said it: admitted by rule
+agency ticket ls                  # its Ticket, titled by the first line, under the default recipe
 agency ticket show <ticket>       # the Assignment, its worker and the events
 ```
 
 Code: `packages/core/src/engine.ts`, `packages/core/src/model.ts`, `packages/floor/src/sources/direct.ts`,
 `packages/floor/src/sources/intent.ts`, `packages/floor/src/sources/scheduled.ts`.
 
-## 3. Policy and CONWIP
+## 3. Admission by rule, and no count
 
-CONWIP ("constant work in process") is how the floor decides when to launch. A launch is admitted only while every
-cap it is charged to has room. A launch that does not fit is **held**. It waits, never expires, and launches in order
-when room appears. `agency status` names the cap that holds it.
+No agent and no person stands in front of a request, and no number limits how many workers run. A request becomes work
+by rule (`packages/floor/src/sources/rule-admission.ts`): a typed request from the owner (`agency say`), an Intent the
+owner wrote and a due scheduled occurrence are admitted; anything else is ignored, and its Decision says why. The recipe
+is the Trigger's own (`meta.recipe`), else `defaultRecipe` of `floor.jsonc`. Order is first come, first served.
 
-| Axis | Cap | Default |
-|---|---|---|
-| floor | settings `executor.maxWorkers` | 3 |
-| recipe | the recipe's `maxWorkers` in `floor.jsonc` | none (only the floor cap) |
-| namespace | in the CONWIP gate, but no config declares one yet | none |
+A launch waits only while herdr-core is unreachable. It is never failed and never expires, `agency status` lists it with
+the reason, and it launches once hc answers. A paused floor and a relaunch after a restart (`resumeDelaySeconds`) wait
+too, and say so. The counts that remain bound short calls in flight (the effect queue's limits in `hc-executor.ts`), not
+workers.
 
-1. Only Tickets hold slots. A workflow run that waits on its nodes holds none.
-2. A slot is reserved before the first `await` of a launch, so two launches cannot take the last slot.
-3. A person's launch or wake may use one slot beyond the floor cap, so a person never waits behind automatic work.
-4. Candidates do not expire either. An Eval's deadline (`eval.timeoutSeconds`) starts only when its card reaches the
-   brain, so candidates queue safely while no brain is attached.
+1. Only Tickets are workers. A workflow run that waits on its nodes is none; each of its nodes is a Ticket, admitted
+   by the run that started it.
+2. No candidate waits, so `agency eval ls` lists none and `agency eval decide` has nothing to decide. The orchestrator
+   row's `admission: queue` puts the brain and `agency eval decide` back in front of every candidate (section 6); the
+   shell proofs that still drive `eval decide` run that way.
 
 There are two retry budgets, and they never mix:
 - The **agent budget** covers the task itself. A worker that exits (with any code) or is killed by someone else
@@ -100,12 +99,12 @@ There are two retry budgets, and they never mix:
   started is relaunched on its own after `resumeDelaySeconds`. Five such failures in a row are absorbed. The sixth
   (`infraAttempts` + 1) records a `failed` report.
 
-`agency status --estate` shows, per recipe, how many launches the gate would still admit, beside the open Intents no
-live Ticket works on. The brain reads the same answer with its tool `orchestrator_estate`, and the panel shows it in its
-Estate section (JSON: `/api/floor/estate`).
+`agency status --estate` shows, per recipe, the work in process, beside the open Intents no live Ticket works on. The
+brain reads the same answer with its tool `orchestrator_estate`, and the panel shows it in its Estate section (JSON:
+`/api/floor/estate`).
 
-Code: `packages/floor/src/conwip.ts`, `packages/floor/src/executor/slots.ts`,
-`packages/floor/src/executor/hc-executor.ts`, `packages/floor/src/estate.ts`, `tests/e2e/drills/conwip.sh`.
+Code: `packages/floor/src/sources/rule-admission.ts`, `packages/floor/src/executor/hc-executor.ts`,
+`packages/floor/src/estate.ts`.
 
 ## 4. Workers and recipes
 
@@ -122,7 +121,7 @@ message. A recipe is one way to run a worker: an argv, an environment, a harness
 | verdict | How the end of a terminal is read when no report came first: `completed`, `task-failed`, `cut`, `lost`, `never-ran`, `killed`, `stopped`, `superseded` |
 
 How a launch goes:
-1. CONWIP admits it (section 3).
+1. A rule admits it (section 3).
 2. The brief is composed and the recipe's argv filled.
 3. The `floor/worker-launch` waterfall lets plugins decorate it (the chat plugin adds `--session-id` and a private
    `--settings`).
@@ -187,9 +186,11 @@ An **Eval** judges one batch of Triggers on a Thread, in two layers. At most one
    messages from listed and unlisted senders, addressed to the floor or not) and its bots. It gives each candidate a
    strength, `explicit` or `inferred`, or drops it. The owner's own words (`direct` and `intent`) are always explicit,
    with no rule needed.
-2. The **assessment** is a judgement. The brain receives the candidate as a card and answers with
-   `orchestrator_eval_decide`. With no brain, a person answers with `agency eval decide`. A brain's accept must assess
-   every enabled rule, match at least one, settle the direction and cite intent evidence.
+2. The **assessment** is the rule of section 3: an explicit request the owner typed, or a due scheduled occurrence, is
+   accepted, and anything else is ignored with the reason. Under `admission: queue` it is a judgement instead: the brain
+   receives the candidate as a card and answers with `orchestrator_eval_decide`, or with no brain a person answers with
+   `agency eval decide`. A brain's accept must assess every enabled rule, match at least one, settle the direction and
+   cite intent evidence.
 
 | `eval.mode` | Effect |
 |---|---|
@@ -197,9 +198,9 @@ An **Eval** judges one batch of Triggers on a Thread, in two layers. At most one
 | `observe` (default) | Explicit candidates can be accepted. An inferred one that would have been accepted is recorded as `would_accept` and shown in needs-me. |
 | `auto` | Inferred candidates can be accepted too |
 
-The candidate waits in a durable `assessment` effect until the brain can take it: a live terminal whose 7501 word is
-`idle` or `done`. A brain that is working, blocked or gone makes the card wait. Waiting counts no failure and starts
-no deadline. The floor never types the same card twice.
+Under `queue`, the candidate waits in a durable `assessment` effect until the brain can take it: a live terminal whose
+7501 word is `idle` or `done`. A brain that is working, blocked or gone makes the card wait. Waiting counts no failure
+and starts no deadline. The floor never types the same card twice.
 
 Workflow nodes skip the Eval (section 7). An Eval holds no state. A Policy change is delivered to the Tickets it
 concerns as a notice, and it never cancels them.

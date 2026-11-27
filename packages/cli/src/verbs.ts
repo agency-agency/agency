@@ -2,7 +2,7 @@
 // how its flags become the method's params, and how its answer reads as text. OpenRig's `rig` verb set is the concept
 // (`LINEAGE.md`); no code of it is used.
 import { isAbsolute, resolve } from 'node:path'
-import { ControlError, type ConwipHeld, type HelloResult, type RelayWatchResult, type StatusResult, type ViewAnswer } from '@factory-floor/control'
+import { ControlError, type HeldLaunch, type HelloResult, type RelayWatchResult, type StatusResult, type ViewAnswer } from '@factory-floor/control'
 import { CLOSURE_REASONS, ClosureError, validateClosure } from '@factory-floor/floor/closure'
 import type { Estate, EstateIntent } from '@factory-floor/floor/estate'
 import { attach, attachTarget, type PsRow } from './attach.ts'
@@ -35,21 +35,21 @@ const reasonOpt = (help: string): OptionSpec => ({ type: 'string', value: '<text
 
 // --- human forms -------------------------------------------------------------------------------------------------
 
-/** One CONWIP hold as `status` prints it: a hold means its cap is full, so it reads `<cap>/<cap>`. */
-export function heldLine(hold: ConwipHeld): string {
-  return `${hold.assignment}${hold.ticket ? ` (ticket ${hold.ticket})` : ''} held by cap ${hold.axis}:${hold.subject} ${hold.cap}/${hold.cap}`
+/** One held launch as `status` prints it, with why it waits. */
+export function heldLine(hold: HeldLaunch): string {
+  return `${hold.assignment} (ticket ${hold.ticket}) held: ${hold.reason}`
 }
 
 export function statusText(status: StatusResult): string {
-  const { counts, conwip, hc, brain } = status
+  const { counts, workers, hc, brain } = status
   return fields([
     ['paused', status.paused ? 'yes' : 'no'],
     ['hc', hc.connected ? `connected, core ${hc.core ?? '?'}${hc.version ? ` (hc ${hc.version})` : ''}` : `not connected${hc.why ? `: ${hc.why}` : ''}`],
     ['brain', brain ? `${brain.worker} ${brain.status ?? 'no status'}, ${brain.live ? 'live' : 'not live'}` : 'none'],
     ['web', status.web.port === null ? 'off' : `port ${status.web.port}`],
     ['tickets', `${counts.open} open, ${counts.running} running, ${counts.evaluating} evaluating, ${counts.needsMe} need me`],
-    ['conwip', conwip.max === null ? `${conwip.used} in use, no cap reported` : `${conwip.used}/${conwip.max} in use`],
-    ...conwip.held.map(hold => ['held', heldLine(hold)] as const),
+    ['workers', `${workers.running} running`],
+    ...workers.held.map(hold => ['held', heldLine(hold)] as const),
     ...status.health.map(item => ['health', `${item.name} ${item.state}${item.detail ? `: ${oneLine(item.detail, 100)}` : ''}`] as const),
   ])
 }
@@ -60,16 +60,16 @@ function intentState(row: EstateIntent): string {
   return row.decision && row.state === row.decision.kind ? `${row.state} ${row.decision.at}` : row.state
 }
 
-/** `status --estate`: the floor's slack, each recipe's idle capacity, then the open Intents no live Ticket works on. */
+/** `status --estate`: the work in process of each recipe, then the open Intents no live Ticket works on. */
 export function estateText(answer: Estate): string {
   const { floor, intents } = answer
   const head = fields([
-    ['paused', answer.paused ? 'yes: idle capacity waits for resume' : 'no'],
-    ['floor', floor.max === null ? `${floor.running} in process, no cap reported` : `${floor.running}/${floor.max} in process, ${floor.idle} idle`],
+    ['paused', answer.paused ? 'yes: launches wait for resume' : 'no'],
+    ['floor', `${floor.running} in process`],
     ['intents', `${intents.directory} (source ${intents.source}${intents.source === 'off' ? ', read for this view only' : ''}): ${intents.open.length} with no live Ticket, ${intents.worked} worked on${intents.skipped ? `, ${intents.skipped} skipped` : ''}`],
   ])
-  const recipes = answer.recipes.length ? table(['RECIPE', 'HARNESS', 'CAP', 'RUNNING', 'IDLE', 'LIMIT', 'USE WHEN'], answer.recipes.map(row => [row.recipe,
-    row.harness, cell(row.cap), String(row.running), row.idle === null ? 'no cap' : String(row.idle), cell(row.limit), oneLine(row.use_when, 50)])) : 'no recipes'
+  const recipes = answer.recipes.length ? table(['RECIPE', 'HARNESS', 'RUNNING', 'USE WHEN'], answer.recipes.map(row => [row.recipe,
+    row.harness, String(row.running), oneLine(row.use_when, 50)])) : 'no recipes'
   const open = intents.open.length ? table(['INTENT', 'STATE', 'MODIFIED', 'TITLE'], intents.open.map(row => [row.slug, intentState(row), row.modified,
     oneLine(row.title ?? '', 60) || '-'])) : 'no open Intent without a live Ticket'
   return [head, '', recipes, '', open].join('\n')
@@ -140,12 +140,12 @@ function viewText(answer: ViewAnswer, call: VerbCall): string {
   return table(answer.columns, answer.rows.map(row => row.map(value => cell(value))))
 }
 
-interface RecipeRow { name: string; harness: string; model?: string; maxWorkers?: number; use_when?: string; default: boolean }
+interface RecipeRow { name: string; harness: string; model?: string; use_when?: string; default: boolean }
 
 function recipeLsText(rows: RecipeRow[]): string {
   if (!rows.length) return 'no recipes'
-  return table(['RECIPE', 'HARNESS', 'MODEL', 'MAX', 'DEFAULT', 'USE WHEN'], rows.map(row => [row.name, row.harness, cell(row.model),
-    cell(row.maxWorkers), row.default ? 'yes' : '', oneLine(row.use_when ?? '', 60)]))
+  return table(['RECIPE', 'HARNESS', 'MODEL', 'DEFAULT', 'USE WHEN'], rows.map(row => [row.name, row.harness, cell(row.model),
+    row.default ? 'yes' : '', oneLine(row.use_when ?? '', 60)]))
 }
 
 /** What `recipe.reload` answers (`@factory-floor/floor` `RecipeReload`, plus the workers of removed recipes). */
@@ -270,9 +270,9 @@ const NOT_BUILT = 'No handler answers this method yet, so the floor answers not_
 export const VERBS: readonly Verb[] = [
   {
     name: 'status', group: FLOOR, synopsis: '[--estate]', args: [0, 0], method: 'status',
-    options: { estate: { type: 'boolean', help: 'Show the estate instead: idle capacity per recipe beside the open Intents no live Ticket works on.' } },
-    summary: 'Pause state, hc, the brain, the web port, Ticket counts, CONWIP use and holds, health.',
-    notes: ['`--estate` calls the method `estate` (person and brain). Per recipe: its cap, its work in process and the launches CONWIP would still admit (`IDLE`, the tighter of the floor cap and the recipe cap). Beside it: each Intent file in the intent Source\'s directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.'],
+    options: { estate: { type: 'boolean', help: 'Show the estate instead: the work in process of each recipe beside the open Intents no live Ticket works on.' } },
+    summary: 'Pause state, hc, the brain, the web port, Ticket counts, workers running and launches held, health.',
+    notes: ['`--estate` calls the method `estate` (person and brain). Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file in the intent Source\'s directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.'],
     run: async call => {
       const estate = flag(call.values, 'estate')
       const result = await call.call(estate ? 'estate' : 'status')

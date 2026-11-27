@@ -245,7 +245,6 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "harness": "fake",
       "argv": ["$node", "$fake_worker", "{brief}"],
       "reportsStatus": true,
-      "maxWorkers": 2,
       "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "1500" },
       "use_when": "the end-to-end proof",
       "caveat": "does no work: it reports ready with its summary marker"
@@ -263,12 +262,17 @@ cat >"$floor/config/floor.jsonc" <<JSON
 }
 JSON
 cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
-# The proof's layer over bundle-base and bundle-web: the intent Source reads the test's own agency root.
+# The proof's layer over bundle-base and bundle-web: the intent Source reads the test's own agency root, and the
+# orchestrator's queue admission gives the steps below candidates for \`agency eval decide\` (the default admits by rule).
 - id: source-intent
   disabled: false
   config:
     agencies: [$floor/agency]
     pollSeconds: 2
+- id: orchestrator
+  config:
+    configPath: $floor/config/floor.jsonc
+    admission: queue
 YAML
 cat >"$floor/agency/.agency/intent/hello.md" <<'MD'
 # Say hello
@@ -281,7 +285,7 @@ FAKE:hold until the proof has seen this worker working
 One hello line is written.
 MD
 note "host: $floor/config/floor.jsonc (recipe fake = node $fake_worker {brief}; recipe fake-brain = node $fake_brain, the standing brain; AGENCY_BIN=$repo/bin/agency)"
-note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, agencies [$floor/agency], every 2 s)"
+note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, agencies [$floor/agency], every 2 s; orchestrator admission queue)"
 note "intent: $floor/agency/.agency/intent/hello.md"
 env -i PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$MARK=$root" \
   FACTORY_FLOOR_STATE_DIR="$floor/state" FACTORY_FLOOR_CONFIG_DIR="$floor/config" FACTORY_FLOOR_WORK_DIR="$floor/work" \
@@ -529,7 +533,7 @@ note ""
 note "== step 7: the panel and the JSON API on port $web_port"
 http() { curl -sS -o "$root/body" -w '%{http_code} %{content_type}' "http://127.0.0.1:$web_port$1"; }
 got=$(http /healthz)
-note "\$ curl http://127.0.0.1:$web_port/healthz   -> $got $(jq -c '{status, hc, conwip}' "$root/body")"
+note "\$ curl http://127.0.0.1:$web_port/healthz   -> $got $(jq -c '{status, hc, workers}' "$root/body")"
 [[ "$got" == 200\ application/json* ]] && [ "$(jq -r .status "$root/body")" = ok ] || fail "/healthz answered $got $(head -c 300 "$root/body")"
 got=$(http /api/floor/overview)
 note "\$ curl http://127.0.0.1:$web_port/api/floor/overview   -> $got keys $(jq -c 'keys' "$root/body"), overview keys $(jq -c '.overview | keys' "$root/body")"

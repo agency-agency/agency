@@ -1,36 +1,25 @@
 /**
- * The estate (Tom's R15, 25 Nov: "what compute is idle vs what intent is unaddressed"): the idle capacity of each recipe
+ * The estate (Tom's R15, 25 Nov: "what compute is idle vs what intent is unaddressed"): what runs under each recipe
  * beside the open Intents that no live Ticket works on. It is a read: nothing here writes the store, starts a worker or
- * touches the intent directory, whose files are opened read-only by `readIntents`.
- *
- * A recipe's idle capacity is what the CONWIP gate (`HcExecutor.admit`) would still let in for it now: the floor cap minus
- * all work in process, and the recipe's own cap (`maxWorkers`) minus its own, whichever is smaller. No cap on either axis
- * reads as `idle: null`, unbounded. An open Intent is a file in the intent directory (not `README.md`, not `resolved/`): it
- * stays open until its owner resolves it, so one whose Ticket completed is still listed, with that Ticket as `last`.
+ * touches the intent directory, whose files are opened read-only by `readIntents`. No number limits how many workers
+ * run, so a recipe has no idle capacity to report, only its work in process. An open Intent is a file in the intent
+ * directory (not `README.md`, not `resolved/`): it stays open until its owner resolves it, so one whose Ticket completed is
+ * still listed, with that Ticket as `last`.
  */
 import { liveTicket, threadKey, type DecisionKind, type Ticket } from '@factory-floor/core'
 import type { Store } from '@factory-floor/store'
-import { wipOn, type WipCount } from './conwip.ts'
-import type { ExecutorPort } from './executor/port.ts'
+import type { ExecutorPort, WipCount } from './executor/port.ts'
 import type { Machine, Recipe } from './machine.ts'
 import type { Workers } from './runtime-types.ts'
 import { intentDir, intentThread, intentTitle, readIntents, SOURCE as INTENT, type IntentFile } from './sources/intent.ts'
 import type { SourceRegistry } from './sources/registry.ts'
 
-export type { WipCount } from './conwip.ts'
-
-/** One recipe in the estate: its cap, what runs under it now, and what the gate would still admit. */
+/** One recipe in the estate: what runs under it now. */
 export interface EstateRecipe {
   recipe: string
   harness: string
-  /** The recipe's own cap (`maxWorkers`), or null when only the floor cap binds it. */
-  cap: number | null
   /** Its work in process: running workers, launches under way and stops not yet recorded. */
   running: number
-  /** How many more launches of it the gate would admit now; null when neither the floor nor the recipe has a cap. */
-  idle: number | null
-  /** Which cap sets `idle`: the recipe's when it is the tighter one (or a tie), else the floor's; null with no cap. */
-  limit: 'recipe' | 'floor' | null
   use_when: string
 }
 
@@ -67,10 +56,10 @@ export interface EstateIntent {
 
 export interface Estate {
   at: string
-  /** While paused, idle capacity is not used: launches wait for `resume`. */
+  /** While paused, launches wait for `resume`. */
   paused: boolean
-  /** The floor-wide cap and what is in process across every recipe; `max` is null when the executor reports no cap. */
-  floor: { max: number | null; running: number; idle: number | null }
+  /** What is in process across every recipe. */
+  floor: { running: number }
   recipes: EstateRecipe[]
   intents: {
     /**
@@ -90,12 +79,10 @@ export interface Estate {
   }
 }
 
-/** What the estate reads: the recipes, CONWIP's numbers, the store and where the Intents are. */
+/** What the estate reads: the recipes, the work in process, the store and where the Intents are. */
 export interface EstateInput {
-  recipes: Readonly<Record<string, Pick<Recipe, 'harness' | 'maxWorkers' | 'use_when'>>>
-  /** The floor cap (settings `executor.maxWorkers`), or null when the executor reports none. */
-  max: number | null
-  /** Work in process by recipe, as the gate counts it. */
+  recipes: Readonly<Record<string, Pick<Recipe, 'harness' | 'use_when'>>>
+  /** Work in process by recipe, as the executor counts it. */
   wip: readonly WipCount[]
   paused: boolean
   store: Pick<Store, 'threads' | 'tickets' | 'triggers' | 'decisions'>
@@ -103,21 +90,13 @@ export interface EstateInput {
   now?: () => Date
 }
 
-const lesser = (a: number | null, b: number | null): number | null => a === null ? b : b === null ? a : Math.min(a, b)
-
-/** Each recipe's cap, work in process and idle capacity, by recipe name. */
-export function estateRecipes(input: Pick<EstateInput, 'recipes' | 'max' | 'wip'>): { floor: Estate['floor']; recipes: EstateRecipe[] } {
+/** Each recipe's work in process, by recipe name. */
+export function estateRecipes(input: Pick<EstateInput, 'recipes' | 'wip'>): { floor: Estate['floor']; recipes: EstateRecipe[] } {
   const running = input.wip.reduce((sum, entry) => sum + entry.count, 0)
-  const floorIdle = input.max === null ? null : Math.max(0, input.max - running)
-  const recipes = Object.entries(input.recipes).sort(([a], [b]) => a.localeCompare(b)).map(([name, recipe]): EstateRecipe => {
-    const own = wipOn(input.wip, 'recipe', name)
-    const cap = recipe.maxWorkers ?? null
-    const recipeIdle = cap === null ? null : Math.max(0, cap - own)
-    const idle = lesser(recipeIdle, floorIdle)
-    const limit = idle === null ? null : recipeIdle !== null && recipeIdle === idle ? 'recipe' as const : 'floor' as const
-    return { recipe: name, harness: recipe.harness, cap, running: own, idle, limit, use_when: recipe.use_when }
-  })
-  return { floor: { max: input.max, running, idle: floorIdle }, recipes }
+  const recipes = Object.entries(input.recipes).sort(([a], [b]) => a.localeCompare(b)).map(([name, recipe]): EstateRecipe => ({
+    recipe: name, harness: recipe.harness, running: input.wip.filter(entry => entry.recipe === name).reduce((sum, entry) => sum + entry.count, 0),
+    use_when: recipe.use_when }))
+  return { floor: { running }, recipes }
 }
 
 /** Where one Intent file stands, or undefined when a live Ticket works on it. */
@@ -164,7 +143,7 @@ export interface EstateFloor {
   readonly machine: Machine
   readonly store: EstateInput['store']
   readonly sources: Pick<SourceRegistry, 'kind'>
-  readonly executor: Pick<ExecutorPort, 'conwip'>
+  readonly executor: Pick<ExecutorPort, 'workers'>
   readonly workers: Pick<Workers, 'list'>
   paused(): boolean
 }
@@ -179,7 +158,7 @@ export function estateIntents(floor: Pick<EstateFloor, 'machine' | 'sources'>): 
     ? { directory: facts.directory, agency: String(facts.agency), source: 'on' } : { directory: intentDir({ agencyRoot: '' }), agency: 'master', source: 'off' }
 }
 
-/** Work in process by recipe: the gate's own count when the executor reports it, else the floor's running workers. */
+/** Work in process by recipe: the executor's own count when it reports it, else the floor's running workers. */
 function wipOf(floor: Pick<EstateFloor, 'workers'>, reported: WipCount[] | undefined): WipCount[] {
   if (reported) return reported
   const counts = new Map<string, number>()
@@ -191,7 +170,7 @@ function wipOf(floor: Pick<EstateFloor, 'workers'>, reported: WipCount[] | undef
 
 /** The estate of a running floor now; a read, as `estate` is. */
 export async function floorEstate(floor: EstateFloor): Promise<Estate> {
-  const conwip = floor.executor.conwip?.()
-  return estate({ recipes: floor.machine.recipes, max: conwip?.max ?? null, wip: wipOf(floor, conwip?.wip), paused: floor.paused(),
+  const reported = floor.executor.workers?.()
+  return estate({ recipes: floor.machine.recipes, wip: wipOf(floor, reported?.wip), paused: floor.paused(),
     store: floor.store, intents: estateIntents(floor) })
 }

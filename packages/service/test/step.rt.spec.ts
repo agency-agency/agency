@@ -67,7 +67,7 @@ describe('step recipes on a private core', () => {
     programs.hello = step(protocols, 'demo', 'hello', 'echo "hello from $0"\necho "first argument: $1"\necho "line three"\necho "line four"\nexit 0')
     programs.fail = step(protocols, 'demo', 'fail', 'echo "checking"\necho "unlinked: 2" >&2\nexit 3')
     programs.answer = step(protocols, 'demo', 'answer', `printf '{"ok":true,"pad":"%s"}\\n' '${'x'.repeat(PAD)}'`)
-    const recipe = (program: string, extra: object = {}) => ({ harness: 'shell', step: true, argv: [program], reportsStatus: false, maxWorkers: 2,
+    const recipe = (program: string, extra: object = {}) => ({ harness: 'shell', step: true, argv: [program], reportsStatus: false,
       use_when: 'specs', caveat: 'a spec step', ...extra })
     writeFileSync(join(dir, 'config', 'floor.jsonc'), JSON.stringify({
       owner: { id: 'tom', name: 'Tom' },
@@ -122,17 +122,14 @@ describe('step recipes on a private core', () => {
     if (core) expect(await core.stop()).toMatchObject({ killed: [], alive: [] })
   })
 
-  /** A person's request accepted under `recipe`; returns its Ticket id. */
+  /** The owner's request under `recipe`, admitted by rule; returns its Ticket id. */
   async function accepted(text: string, recipe: string): Promise<string> {
-    const said = await control.call<{ trigger: string }>('say', { text })
-    const candidate = await until(`the candidate for "${text}"`, async () => {
-      const list = await control.call<{ evalId: string; triggers: { id: string }[] }[]>('eval.ls')
-      return list.find(item => item.triggers.some(trigger => trigger.id === said.trigger))
+    await control.call('say', { text, recipe })
+    const ticket = await until(`the Ticket of "${text}"`, async () => {
+      const list = await control.call<{ id: string; title: string }[]>('ticket.ls')
+      return list.find(item => item.title === text)
     })
-    const decision = await control.call<{ ticketId?: string }>('eval.decide', { evalId: candidate.evalId,
-      outcome: { kind: 'accept', title: text, scope: 'run one step', reason: 'the owner asked', recipe } })
-    expect(decision.ticketId).toBeTruthy()
-    return decision.ticketId!
+    return ticket.id
   }
   const show = (id: string) => control.call<Shown>('ticket.show', { id })
   const lastReport = (shown: Shown) => shown.ticket.assignments.at(-1)?.report
@@ -166,20 +163,16 @@ describe('step recipes on a private core', () => {
     expect(failed.binding!.ended).toMatchObject({ verdict: 'task-failed', exitCode: 3 })
   })
 
-  it('answers a workflow node routed to a step with its tail, as JSON under the call\'s schema, with no candidate', async () => {
+  it('answers a workflow node routed to a step with its tail, as JSON under the call\'s schema', async () => {
     const started = await control.call<{ run_id: string }>('workflow.start', { script: join(dir, 'f33-steps.workflow.js'), cwd: join(dir, 'cwd') })
     expect(started.run_id).toBeTruthy()
     type Run = { state: string; error?: string; nodes: { label?: string; state: string; ticket_id?: string }[] }
-    let candidates = 0
     const run = await until('the end of the step run', async () => {
-      const evals = await control.call<{ triggers: { source: string }[] }[]>('eval.ls')
-      candidates += evals.filter(item => item.triggers.some(trigger => trigger.source === 'workflow')).length
       const { runs } = await control.call<{ runs: Run | Run[] }>('workflow.status', { run: started.run_id })
       const found = Array.isArray(runs) ? runs[0] : runs
       return found && found.state !== 'running' ? found : undefined
     })
     expect(run.state, `${JSON.stringify(run)}\n${output}`).toBe('completed')
-    expect(candidates).toBe(0)
     expect(run.nodes.map(node => [node.label, node.state])).toEqual([['hello', 'done'], ['answer', 'done']])
     for (const node of run.nodes) {
       const shown = await show(node.ticket_id!)

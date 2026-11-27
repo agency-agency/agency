@@ -1,6 +1,6 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/dshd-config.ts
 // Changed: the dshd block became the hc executor's tunables (floor.jsonc `executor`); pairs became recipes, whose argv
-// placeholders, credential refusal, CONWIP caps and launch snapshot live here; no dshd command, prefix or profile; a step
+// placeholders, credential refusal and launch snapshot live here; no dshd command, prefix or profile; a step
 // recipe (`step.ts`) gets no brief appended.
 /**
  * What the hc executor reads of the host config: its tunables (the `executor` block of `floor.jsonc`), and how a recipe
@@ -147,11 +147,6 @@ export function snapshotOf(recipe: Pick<Recipe, 'model' | 'effort'>, argv: reado
   return { argv: [...argv], env: Object.keys(env).sort(), ...recipe.model ? { model: recipe.model } : {}, ...recipe.effort ? { effort: recipe.effort } : {} }
 }
 
-/** The recipe caps of the CONWIP `recipe` axis: each recipe's `maxWorkers`, where it declares one. */
-export function recipeCaps(recipes: Record<string, Pick<Recipe, 'maxWorkers'>>): [string, number][] {
-  return Object.entries(recipes).flatMap(([name, recipe]) => recipe.maxWorkers === undefined ? [] : [[name, recipe.maxWorkers] as [string, number]])
-}
-
 /**
  * What is wrong with one recipe, for `agency recipe check` and the launch: each problem as one line, none when it can
  * launch. `templates` are the names hc lists (`templates.list`), when known.
@@ -170,7 +165,6 @@ export function recipeProblems(name: string, recipe: Recipe, machine: Pick<Machi
   if (recipe.cwd !== undefined && !isAbsolute(recipe.cwd)) problems.push(`${name}: cwd ${recipe.cwd} is not an absolute path`)
   try { passEnvOf(machine, recipe) } catch (error) { problems.push(`${name}: ${(error as Error).message}`) }
   for (const key of Object.keys(recipe.env)) if (CREDENTIAL_ENV.test(key)) problems.push(`${name}: env ${key} looks like a credential, which hc would record`)
-  if (recipe.maxWorkers !== undefined && (!Number.isInteger(recipe.maxWorkers) || recipe.maxWorkers < 1)) problems.push(`${name}: maxWorkers must be a positive integer`)
   for (const problem of stepShapeProblems(recipe)) problems.push(`${name}: ${problem}`)
   return problems
 }

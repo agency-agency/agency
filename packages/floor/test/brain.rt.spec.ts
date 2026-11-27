@@ -67,7 +67,7 @@ describe('the brain on a private core', () => {
     await plug(store, { stateDir: join(directory, 'state'), lockWaitMs: 0 })
     await plug(HcService, { socket: core.socket, backoffMinMs: 50, backoffMaxMs: 250 })
     await until('hc connected', () => ctx.hc.state.connected)
-    await plug(orchestrator, { configPath, engine: true, passSeconds: 1 })
+    await plug(orchestrator, { configPath, engine: true, passSeconds: 1, admission: 'queue' })
     await plug(controlPlugin, { socket: join(directory, 'control.sock'), profile: 'rt' })
     await plug(brainPlugin, {})
     // The owner may ask on the direct Source (the composition also admits the machine owner once withOwner is wired).

@@ -15,12 +15,12 @@ describe('floor.jsonc', () => {
     const { machine, raw } = floorConfig(`{
       // who the floor works for
       "owner": { "id": "tom" },
-      "recipes": { "claude": { "harness": "claude", "argv": ["claude"], "passEnv": ["LANG"], "maxWorkers": 2, }, },
+      "recipes": { "claude": { "harness": "claude", "argv": ["claude"], "passEnv": ["LANG"], }, },
       "defaultRecipe": "claude",
       "brain": { "recipe": "claude" },
     }`, '/state')
     expect(machine).toEqual({ stateDir: '/state', lockWaitMs: 0, promptMaxChars: 100_000, admissionContextMaxPages: 10, admissionContextTimeoutMs: 15_000,
-      owner: { id: 'tom' }, recipes: { claude: { harness: 'claude', argv: ['claude'], env: {}, passEnv: ['LANG'], maxWorkers: 2, reportsStatus: false,
+      owner: { id: 'tom' }, recipes: { claude: { harness: 'claude', argv: ['claude'], env: {}, passEnv: ['LANG'], reportsStatus: false,
         use_when: '', caveat: '' } }, defaultRecipe: 'claude', cwd: expect.stringMatching(/^\//), env: {}, passEnv: [], standing: [] })
     expect(raw.brain).toEqual({ recipe: 'claude' })
   })

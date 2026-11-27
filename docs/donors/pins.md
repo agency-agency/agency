@@ -21,8 +21,8 @@ text is `licenses/Apache-2.0.txt`.
 - Same owner as this repository, no separate licence.
 - The ultracode workflow interpreter, as dsh-superagent-prototype vendored it (`packages/workflow/VENDORED.md`
   records the fork delta and tonight's changes).
-- CONWIP: `conwipVerdict` from `packages/planning/src/heuristics/conwip.ts`, ported to `packages/floor/src/conwip.ts`,
-  and the rules R1 to R6 of `apps/floor/src/link/engine.ts` as executor behaviour.
+- CONWIP: `conwipVerdict` from `packages/planning/src/heuristics/conwip.ts` was ported to the floor and removed again: no
+  number limits how many workers run. The rules R3 and R5 of `apps/floor/src/link/engine.ts` remain as executor behaviour.
 
 ## devswha/ovis @ 741a7f1d
 

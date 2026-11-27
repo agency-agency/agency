@@ -1,7 +1,9 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/assessment.ts
 // Changed: the main Session is the brain, reached through an injected `deliver` that waits (`Later`) while no brain is attached; a person decides through `decideFromPerson`; neither may name the reserved node rule; no repository or image reads.
 /**
- * The floor's Assessor: every candidate the Engine asks about waits in the durable `assessment` effect until the brain
+ * The floor's queue Assessor, which decides only under the orchestrator's `admission: 'queue'`: by default the rule assessor
+ * (`sources/rule-admission.ts`) decides every candidate and none reaches this one, so `agency eval decide` finds nothing to
+ * decide. Under `queue`, every candidate the Engine asks about waits in the durable `assessment` effect until the brain
  * (a worker with role `brain`) is there to receive its card. Without a brain the effect waits (`Later`): no failure is
  * counted and no deadline runs, since an Eval's deadline starts only when its candidate is delivered. A person decides a
  * candidate with `decideFromPerson` (`agency eval decide`); the brain assesses with `context`, `read` and `decide` (the

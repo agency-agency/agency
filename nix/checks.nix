@@ -140,7 +140,7 @@ assert
           "cwd": "$t",
           "recipes": {
             "fake": { "harness": "fake", "argv": ["${package.node}/bin/node", "${package.libDir}/packages/testkit/src/fake-worker.mjs", "{brief}"],
-                      "reportsStatus": true, "maxWorkers": 1, "use_when": "the boot check", "caveat": "never launched" }
+                      "reportsStatus": true, "use_when": "the boot check", "caveat": "never launched" }
           }
         }
         EOF

@@ -232,7 +232,7 @@ export function brainTools(host: BrainToolsHost): Tool[] {
     // Tom's R15: the brain reads what compute is idle beside what intent is unaddressed, as the person's `agency status --estate` does.
     tool({
       name: 'orchestrator_estate',
-      description: 'Read the estate, the same answer as agency status --estate: each recipe\'s idle capacity (how many more launches the CONWIP gate would admit now, and whether the recipe\'s cap or the floor\'s sets it; null idle is unbounded) beside the open Intents that no live ticket works on, oldest first, each with where it stands (unread, evaluating, ended with its last ticket, or its newest decision). While paused, idle capacity waits for resume. It changes nothing.',
+      description: 'Read the estate, the same answer as agency status --estate: what runs under each recipe now (no number limits how many workers run) beside the open Intents that no live ticket works on, oldest first, each with where it stands (unread, evaluating, ended with its last ticket, or its newest decision). While paused, launches wait for resume. It changes nothing.',
       schema: z.object({}).strict(),
       execute: async () => host.estate(),
     }),

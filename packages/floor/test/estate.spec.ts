@@ -1,4 +1,4 @@
-// The estate (`agency status --estate`): each recipe's idle capacity as the CONWIP gate counts it, and the open Intent files
+// The estate (`agency status --estate`): the work in process of each recipe, and the open Intent files
 // no live Ticket works on, with where each stands. It reads the intent directory read-only and writes nothing.
 import { mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,27 +15,26 @@ afterEach(async () => {
 
 const RECIPES = {
   claude: { harness: 'claude', use_when: 'real work' },
-  fake: { harness: 'fake', maxWorkers: 1, use_when: 'tests' },
-  wide: { harness: 'wide', maxWorkers: 5, use_when: '' },
+  fake: { harness: 'fake', use_when: 'tests' },
+  wide: { harness: 'wide', use_when: '' },
 }
 
 describe('estate: recipes', () => {
-  it('gives each recipe the launches the gate would still admit: the tighter of the floor cap and its own', () => {
-    const { floor, recipes } = estateRecipes({ recipes: RECIPES, max: 3, wip: [{ recipe: 'fake', count: 1 }, { recipe: 'claude', count: 1 }] })
-    expect(floor).toEqual({ max: 3, running: 2, idle: 1 })
+  it('gives each recipe the work in process under it, and no idle capacity: no number limits how many workers run', () => {
+    const { floor, recipes } = estateRecipes({ recipes: RECIPES, wip: [{ recipe: 'fake', count: 1 }, { recipe: 'claude', count: 1 }] })
+    expect(floor).toEqual({ running: 2 })
     expect(recipes).toEqual([
-      { recipe: 'claude', harness: 'claude', cap: null, running: 1, idle: 1, limit: 'floor', use_when: 'real work' },
-      { recipe: 'fake', harness: 'fake', cap: 1, running: 1, idle: 0, limit: 'recipe', use_when: 'tests' },
-      { recipe: 'wide', harness: 'wide', cap: 5, running: 0, idle: 1, limit: 'floor', use_when: '' },
+      { recipe: 'claude', harness: 'claude', running: 1, use_when: 'real work' },
+      { recipe: 'fake', harness: 'fake', running: 1, use_when: 'tests' },
+      { recipe: 'wide', harness: 'wide', running: 0, use_when: '' },
     ])
   })
 
-  it('reads no cap as unbounded, and never goes below zero when work in process passed a cap', () => {
-    const { floor, recipes } = estateRecipes({ recipes: RECIPES, max: null, wip: [{ recipe: 'fake', count: 2 }, { recipe: 'gone', count: 1 }] })
-    expect(floor).toEqual({ max: null, running: 3, idle: null })
-    expect(recipes.map(({ recipe, idle, limit }) => ({ recipe, idle, limit }))).toEqual([
-      { recipe: 'claude', idle: null, limit: null }, { recipe: 'fake', idle: 0, limit: 'recipe' }, { recipe: 'wide', idle: 5, limit: 'recipe' }])
-    expect(estateRecipes({ recipes: RECIPES, max: 2, wip: [{ recipe: 'claude', count: 3 }] }).floor.idle).toBe(0)
+  it('counts every launch of a recipe however many, and the work of a recipe no longer configured only in the floor total', () => {
+    const { floor, recipes } = estateRecipes({ recipes: RECIPES, wip: [{ recipe: 'fake', count: 40 }, { recipe: 'gone', count: 1 }] })
+    expect(floor).toEqual({ running: 41 })
+    expect(recipes.map(({ recipe, running }) => ({ recipe, running }))).toEqual([
+      { recipe: 'claude', running: 0 }, { recipe: 'fake', running: 40 }, { recipe: 'wide', running: 0 }])
   })
 })
 
@@ -83,7 +82,7 @@ describe('estate: intents', () => {
     expect(h.store.tickets.get(gamma.id)!.ended).toBeUndefined()
 
     const before = mtimes(dir)
-    const answer = await estate({ recipes: h.machine.recipes, max: 2, wip: [], paused: false, store: h.store,
+    const answer = await estate({ recipes: h.machine.recipes, wip: [], paused: false, store: h.store,
       intents: { directory: dir, agency, source: 'on' }, now: () => new Date('2026-11-26T03:00:00Z') })
     expect(mtimes(dir)).toEqual(before)
 
@@ -105,7 +104,7 @@ describe('estate: intents', () => {
   it('is no Intent at all when the directory does not exist', async () => {
     const directory = newDirectory(); directories.push(directory)
     const h = floorHost(directory); hosts.push(h)
-    const answer = await estate({ recipes: h.machine.recipes, max: 1, wip: [], paused: true, store: h.store,
+    const answer = await estate({ recipes: h.machine.recipes, wip: [], paused: true, store: h.store,
       intents: { directory: join(directory, 'none', '.agency', 'intent'), agency: 'master', source: 'off' } })
     expect(answer).toMatchObject({ paused: true, intents: { source: 'off', open: [], worked: 0, skipped: 0 } })
   })

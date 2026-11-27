@@ -57,8 +57,8 @@ export function usage(verbs: readonly Verb[]): Usage {
 export function startHere(guide: string): string {
   return [
     'agency: the factory floor on herdr-core. Start here:',
-    '  agency status                  is the floor up: hc, the brain, the web port, CONWIP, health',
-    '  agency say "<what you want>"   ask for work; it waits as a candidate in agency eval ls',
+    '  agency status                  is the floor up: hc, the brain, the web port, workers, health',
+    '  agency say "<what you want>"   ask for work; a typed request is admitted by rule',
     '  agency eval decide <eval> --accept --recipe <r> --title <t> --scope <s> --reason <why>',
     '  agency ps                      the workers; agency attach <worker> --read-only watches one',
     '  agency ticket ls               the Tickets; agency view recent is the event log',

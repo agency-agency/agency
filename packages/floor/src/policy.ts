@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/policy.ts
-// Changed: role models and blocked worker commands dropped (no DSH Sessions, no command shims); imports re-pointed.
+// Changed: role models and blocked worker commands dropped (no DSH Sessions, no command shims); imports re-pointed; the executor's `maxWorkers` dropped (a stored revision that has it still parses).
 /**
  * Runtime settings schemas, assessment validation, and policy gate evaluation.
  * Who may originate work is configured per Source in that Source's own identities; the Policy never maps a person across Sources.
@@ -84,19 +84,27 @@ export const EvalConfigSchema = z.object({
   mode: z.enum(['off', 'observe', 'auto']).default('observe'),
   timeoutSeconds: z.number().int().min(LIMITS.evalTimeoutSeconds.min).max(LIMITS.evalTimeoutSeconds.max).default(120),
 }).strict()
-/** Executor settings: concurrency (the CONWIP `floor` cap), ticket directory root (empty defaults to `<stateDir>/work`) and `prepare` command. */
+/** Executor settings: ticket directory root (empty defaults to `<stateDir>/work`) and `prepare` command. No number limits how many workers run. */
 export const ExecutorConfigSchema = z.object({
-  maxWorkers: z.number().int().min(LIMITS.maxWorkers.min).max(LIMITS.maxWorkers.max).default(3),
   directory: z.string().trim().refine(path => path === '' || path.startsWith('/'), 'An absolute path, or empty for <stateDir>/work').default(''),
   prepare: z.string().max(LIMITS.prepareCommand).default(''),
 }).strict()
+/**
+ * The executor block of stored settings: a revision saved by a floor that still had a worker cap carries `maxWorkers`,
+ * which nothing reads; it is dropped so that revision parses. A save that names it is refused, as any unknown key is.
+ */
+const StoredExecutorSchema = z.preprocess(value => {
+  if (typeof value !== 'object' || value === null || !('maxWorkers' in value)) return value
+  const { maxWorkers: _retired, ...rest } = value as Record<string, unknown>
+  return rest
+}, ExecutorConfigSchema)
 export const SourceInstanceSchema = z.object({ enabled: z.boolean().default(true), config: z.record(z.string(), z.unknown()).default({}) }).strict()
 export const SettingsSchema = z.object({
   paused: z.boolean().default(false),
   sources: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), SourceInstanceSchema).default({}),
   policy: PolicyConfigSchema.default(() => PolicyConfigSchema.parse({})),
   eval: EvalConfigSchema.default(() => EvalConfigSchema.parse({})),
-  executor: ExecutorConfigSchema.default(() => ExecutorConfigSchema.parse({})),
+  executor: StoredExecutorSchema.default(() => ExecutorConfigSchema.parse({})),
 }).strict()
 export type Settings = z.infer<typeof SettingsSchema>
 export type SettingsBlock = 'policy' | 'eval' | 'executor' | `source:${string}`
@@ -106,7 +114,7 @@ export type SettingsOrigin = 'panel' | 'tool' | 'sync'
 export const POLICY_REVISION = 'mandate-v3'
 /**
  * Compute a version hash for settings that affect work authorization.
- * Changes to concurrency, pause state, or polling intervals do not invalidate existing decisions.
+ * Changes to pause state or polling intervals do not invalidate existing decisions.
  */
 export function policyVersion(settings: Settings): string {
   return key(POLICY_REVISION, JSON.stringify({ rules: settings.policy.rules, mode: settings.eval.mode, sources: settings.policy.sources }))

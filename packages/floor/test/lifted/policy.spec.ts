@@ -1,7 +1,7 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/policy.spec.ts
-// Changed: the Policy's generic cases over two network-free test kinds (chat, tracker) shaped as the donor's two Sources; the settings migration and kind-specific cases dropped (listed at the end).
+// Changed: the Policy's generic cases over two network-free test kinds (chat, tracker) shaped as the donor's two Sources; the settings migration and kind-specific cases dropped (listed at the end); the executor block's retired worker cap.
 import { describe, expect, it } from 'vitest'
-import { SettingsSchema, assessmentOutcome, policyEffects, settingsPolicy, policyVersion, allowedSender, anyoneAllowed, type Settings } from '../../src/policy.ts'
+import { ExecutorConfigSchema, SettingsSchema, assessmentOutcome, policyEffects, settingsPolicy, policyVersion, allowedSender, anyoneAllowed, type Settings } from '../../src/policy.ts'
 import { SourceRegistry } from '../../src/sources/registry.ts'
 import type { MandateBasis, Thread, Ticket, Trigger } from '@factory-floor/core'
 import { CHAT_SOURCE, chatKind } from './chat-kind.ts'
@@ -221,9 +221,9 @@ describe('revalidate and version', () => {
     expect(setup({ ...base, policy: { ...base.policy, rules: base.policy.rules.map(rule => ({ ...rule, enabled: rule.id !== 'copy' })) } }).policy.revalidate(inferred)).toBe(false)
     expect(setup(nobody).policy.revalidate({ ...mandate, basis: { via: 'followup' } })).toBe(true)
   })
-  it('changes the Policy version for rules, accept mode and the Sources\' parts, not for pause, concurrency, the Eval timeout or Source configuration', () => {
+  it('changes the Policy version for rules, accept mode and the Sources\' parts, not for pause, the executor directory, the Eval timeout or Source configuration', () => {
     const version = setup().version
-    expect(setup({ ...base, paused: true, executor: { ...base.executor, maxWorkers: 9 }, eval: { ...base.eval, timeoutSeconds: 300 }, sources: { ...base.sources, tracker: { enabled: true, config: { pollSeconds: 600 } } } }).version).toBe(version)
+    expect(setup({ ...base, paused: true, executor: { ...base.executor, directory: '/elsewhere' }, eval: { ...base.eval, timeoutSeconds: 300 }, sources: { ...base.sources, tracker: { enabled: true, config: { pollSeconds: 600 } } } }).version).toBe(version)
     expect(setup({ ...base, sources: { chat: chatSource({ chats: [], directMessages: false }) } }).version).toBe(version)
     expect(setup({ ...base, eval: { ...base.eval, mode: 'off' } }).version).not.toBe(version)
     expect(setup({ ...base, policy: { ...base.policy, sources: { ...base.policy.sources, tracker: { allowed: [], admission: {} } } } }).version).not.toBe(version)
@@ -420,6 +420,14 @@ describe('bots and events without a sender', () => {
 
 // Dropped: 'moves each member\'s identity into each Source\'s part of the Policy and drops the fields prompts and the execution environment replaced': no settings migration (the floor's store starts fresh, P2 §1.3).
 // Dropped: 'moves pre-domain chat lists into the Feishu Source, the pause into a setting of its own, and members into the Sources\' parts': no settings migration.
+describe('executor settings', () => {
+  it('parses a stored revision that still carries the retired worker cap, dropping it, and refuses a save that names it', () => {
+    expect(SettingsSchema.parse({ executor: { maxWorkers: 3, directory: '/work' } }).executor).toEqual({ directory: '/work', prepare: '' })
+    expect(() => ExecutorConfigSchema.parse({ maxWorkers: 3 })).toThrow(/maxWorkers/)
+    expect(() => SettingsSchema.parse({ executor: { directroy: '/work' } })).toThrow(/directroy/)
+  })
+})
+
 // Dropped: 'leaves chats that were observed only while admission was off outside the Feishu Source': no settings migration.
 // Dropped: 'renames the variables a stored prepare command reads from earlier project names to the current one': no settings migration.
 // Dropped: 'reads a stored GitHub Source configuration that names a merge account without it': no settings migration and no such Source.

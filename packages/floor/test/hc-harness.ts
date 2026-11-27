@@ -24,7 +24,6 @@ export const AGENT: Recipe = { harness: 'fake', argv: ['fake-agent', '--print'],
   use_when: 'specs', caveat: '' }
 
 export interface HcFloorOptions {
-  maxWorkers?: number
   recipes?: Record<string, Recipe>
   defaultRecipe?: string
   tunables?: Partial<ExecutorTunables>
@@ -55,8 +54,7 @@ export function hcFloor(options: HcFloorOptions = {}) {
   const now = () => clock.now
   const store = new Store(join(directory, 'floor.sqlite')).useSettings(SettingsSchema)
   if (!options.directory) {
-    store.saveSettings({ eval: { mode: 'auto' }, policy: { sources: { [SOURCE]: { allowed: [ALICE] } } },
-      executor: { maxWorkers: options.maxWorkers ?? 3 } })
+    store.saveSettings({ eval: { mode: 'auto' }, policy: { sources: { [SOURCE]: { allowed: [ALICE] } } } })
   }
   const board = new HealthBoard()
   const effects = new Effects(store, board, now)

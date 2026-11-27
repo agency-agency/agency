@@ -4,7 +4,7 @@
 // in the sandbox's own $XDG_RUNTIME_DIR.
 //
 // It proves the composition F17 wires: every required row active; hc followed; `say` on a fresh state dir becomes a
-// candidate with no settings seeded (withOwner); a person's accept launches the testkit fake worker as an hc terminal
+// Ticket by rule with no settings seeded; the owner's request launches the testkit fake worker as an hc terminal
 // through HcExecutor, the worker reports over the control socket with its launch token (as `agency report` does), the
 // Ticket completes and the terminal goes; SIGTERM exits 0 and removes the socket; with no core the floor still serves
 // and says so; a broken floor.jsonc exits 78.
@@ -76,7 +76,7 @@ describe('the floor composed by its bundles on a private core', () => {
       passEnv: ['HOME', 'PATH'],
       executor: { watchSeconds: 2, resumeDelaySeconds: 0 },
       recipes: {
-        fake: { harness: 'fake', argv: [process.execPath, fakeWorkerPath, '{brief}'], reportsStatus: true, maxWorkers: 2,
+        fake: { harness: 'fake', argv: [process.execPath, fakeWorkerPath, '{brief}'], reportsStatus: true,
           env: { AGENCY_BIN: reporter, AGENCY_NODE: process.execPath, FAKE_WORKER_STEP_MS: '100' }, use_when: 'specs', caveat: 'does no work' },
       },
     }, null, 2))
@@ -161,28 +161,18 @@ describe('the floor composed by its bundles on a private core', () => {
       expect(status.web.port).not.toBe(3082)
     })
 
-    it('makes `say hi` a candidate on a fresh state dir with no settings seeded', async () => {
-      const said = await control.call<{ trigger: string; thread: string }>('say', { text: 'hi' })
+    it('admits `say hi` by rule on a fresh state dir with no settings seeded: no candidate waits, and a Ticket exists', async () => {
+      const said = await control.call<{ trigger: string; thread: string }>('say', { text: 'hi', recipe: 'fake' })
       expect(said.trigger).toBeTruthy()
-      const candidates = await until('the candidate', async () => {
-        const list = await control.call<{ evalId: string; strength: string; triggers: { id: string; text: string }[] }[]>('eval.ls')
-        return list.some(item => item.triggers.some(trigger => trigger.id === said.trigger)) ? list : undefined
-      })
-      const candidate = candidates.find(item => item.triggers.some(trigger => trigger.id === said.trigger))!
-      expect(candidate.strength).toBe('explicit')
-      expect(candidate.triggers[0]!.text).toBe('hi')
+      const ticket = await until('the Ticket of hi', async () => (await control.call<{ id: string; title: string }[]>('ticket.ls')).find(item => item.title === 'hi'))
+      expect(ticket.id).toBeTruthy()
+      expect(await control.call<unknown[]>('eval.ls')).toEqual([])
     })
 
-    it('runs an accepted Ticket as an hc terminal on the private core until its worker reports, then removes it', async () => {
-      const said = await control.call<{ trigger: string }>('say', { text: 'write the hello file' })
-      const candidate = await until('the second candidate', async () => {
-        const list = await control.call<{ evalId: string; triggers: { id: string }[] }[]>('eval.ls')
-        return list.find(item => item.triggers.some(trigger => trigger.id === said.trigger))
-      })
-      const decision = await control.call<{ ticketId?: string }>('eval.decide', { evalId: candidate.evalId,
-        outcome: { kind: 'accept', title: 'Write the hello file', scope: 'one file', reason: 'the owner asked', recipe: 'fake' } })
-      const ticketId = decision.ticketId!
-      expect(ticketId).toBeTruthy()
+    it('runs an admitted Ticket as an hc terminal on the private core until its worker reports, then removes it', async () => {
+      await control.call('say', { text: 'write the hello file', recipe: 'fake' })
+      const ticketId = (await until('the Ticket of the hello file', async () =>
+        (await control.call<{ id: string; title: string }[]>('ticket.ls')).find(item => item.title === 'write the hello file'))).id
 
       type Shown = { ticket: { ended?: { outcome: string } }; binding?: { state: string; name: string; address?: string; recipe: string; core: string } }
       const running = await until('a running worker', async () => {

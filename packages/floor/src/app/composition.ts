@@ -21,6 +21,7 @@ import type { FloorRuntime, FloorTools, WorkerLaunch, WorkerState, WorkerView, W
 import type { Health, SourceContext } from '../sources/host.ts'
 import { withOwner } from '../sources/direct.ts'
 import { SourceRegistry } from '../sources/registry.ts'
+import { RuleAssessor, withScheduled } from '../sources/rule-admission.ts'
 import { RUN_NODE_RULE, RunNodeAssessor, storedRuns, withRunNodes } from '../sources/workflow-admission.ts'
 import { QueueAssessor } from './assessor.ts'
 import { BootSummary } from './boot-summary.ts'
@@ -114,6 +115,13 @@ export interface FloorOptions {
   /** The executor's `idleNudgeMax`, which `needsMe` reads. */
   idleNudgeMax?: number
   eventRetention?: EventRetention
+  /**
+   * Who decides a candidate: `rules` (the default) admits a typed request from the owner, an Intent and a scheduled
+   * occurrence and ignores the rest, with no agent and no person in front of it (`sources/rule-admission.ts`); `queue`
+   * is the donor's queue, where every candidate waits for the brain or for `agency eval decide`, the path the eval
+   * commands, the brain and the shell proofs that drive them still exercise.
+   */
+  admission?: 'rules' | 'queue'
   /** The `floor.jsonc` the machine came from, which `reloadRecipes` reads again; absent: there is nothing to reload. */
   config?: LoadedConfig
 }
@@ -189,9 +197,12 @@ export class FloorComposition implements FloorRuntime {
     const assessor = this.assessor = new QueueAssessor({ get engine() { return runtime.engine }, store, sources, effects, commands, machine,
       paused: () => this.paused() })
     const runs = storedRuns(store)
-    const nodes = new RunNodeAssessor(assessor, effects, () => this.engine, runs)
-    // The owner's own words (agency say, the intent directory) are explicit requests whatever the settings list.
-    const policy = () => withRunNodes(withOwner(settingsPolicy(store.settings(), sources), machine.owner, sources), runs, nodes)
+    // Rules decide every candidate, with no agent and no person in front of it; `admission: 'queue'` hands them to the
+    // QueueAssessor above instead, where they wait for the brain or `agency eval decide`.
+    const decides = options.admission === 'queue' ? assessor : new RuleAssessor(effects, () => this.engine, machine.owner)
+    const nodes = new RunNodeAssessor(decides, effects, () => this.engine, runs)
+    // The owner's own words (agency say, the intent directory) and due scheduled occurrences are explicit requests whatever the settings list.
+    const policy = () => withRunNodes(withScheduled(withOwner(settingsPolicy(store.settings(), sources), machine.owner, sources), sources), runs, nodes)
     this.policy = policy
     const waterfall = options.waterfall ?? ((_launch, next) => next())
     const executor = this.executor = options.executor({

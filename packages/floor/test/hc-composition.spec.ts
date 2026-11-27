@@ -29,7 +29,7 @@ describe('hc executor in the composition', () => {
     // No stop grace: the report's stop runs at once, so the spec needs no clock.
     const factory: ExecutorFactory = host => new HcExecutor(host, { hc, controlSocket: join(directory, 'control.sock'), tunables: { ...DEFAULT_TUNABLES, stopGraceSeconds: 0 },
       follow: handlers => followFake(hc, handlers, host.masterId), environment: () => ({ PATH: '/usr/bin' }) })
-    const floor = new FloorComposition({ store, machine, executor: factory, passMs: 3_600_000 })
+    const floor = new FloorComposition({ store, machine, executor: factory, passMs: 3_600_000, admission: 'queue' })
     cleanup.push(async () => { await floor.stop(); store.close(); rmSync(directory, { recursive: true, force: true }) })
     await floor.ready
 

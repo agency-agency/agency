@@ -27,6 +27,8 @@ export const SayRequestSchema = z.object({
   to: z.string().min(1).optional(),
   /** Who typed it for the owner: `person` (the default) or the worker name of the brain. */
   by: z.string().min(1).max(64).optional(),
+  /** The recipe the work runs under, when it is not the floor's default: the Trigger's own, which the executor reads from `meta.recipe`. */
+  recipe: z.string().regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/).optional(),
   /** A caller's own id for this message; saying it again with the same id is answered `duplicate`. */
   id: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional(),
 }).strict()
@@ -34,7 +36,7 @@ export type SayRequest = z.infer<typeof SayRequestSchema>
 export interface SayResult { trigger: string; thread: string; received: ReceiveResult; ticket?: string }
 
 /** Whether `actor` is the owner speaking through one of the owner's own Sources. */
-const ownedBy = (owner: Owner, source: string | undefined, actor: ActorRef): boolean =>
+export const ownedBy = (owner: Owner, source: string | undefined, actor: ActorRef): boolean =>
   source !== undefined && OWNER_SOURCES.includes(source) && actor.source === source && actor.id === owner.id
 
 /**
@@ -84,7 +86,7 @@ export function sayTrigger(owner: Owner, request: SayRequest, at = new Date().to
     addressed: 'direct',
     at,
     text: request.text.trim(),
-    meta: { by: request.by ?? 'person', ...request.to !== undefined && { to: request.to } },
+    meta: { by: request.by ?? 'person', ...request.to !== undefined && { to: request.to }, ...request.recipe !== undefined && { recipe: request.recipe } },
   }
 }
 
