@@ -12,6 +12,8 @@ export interface ParamSpec {
 
 export interface Caller {
   role: string
+  /** The caller in a few words, for a refusal to name (default the role). */
+  label?: string
   [key: string]: unknown
 }
 

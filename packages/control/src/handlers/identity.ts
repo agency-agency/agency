@@ -9,8 +9,8 @@
 import { z } from 'zod'
 import { KV, type HcBinding, type Store, type WorkerBinding } from '@factory-floor/store'
 import type { CallerIdentity } from '@factory-floor/floor/runtime-types'
-import { verifyToken } from '../token.ts'
-import { ControlError } from '../wire.ts'
+import { verifyToken } from '@agency/rpc'
+import { ControlError } from '@agency/rpc'
 import type { HelloResult } from '../protocol.ts'
 import type { ControlCaller } from './router.ts'
 

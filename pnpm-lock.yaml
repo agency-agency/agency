@@ -1024,6 +1024,15 @@ importers:
 
   packages/control:
     dependencies:
+      '@agency/commands':
+        specifier: workspace:*
+        version: link:../agency/commands
+      '@agency/commands-socket':
+        specifier: workspace:*
+        version: link:../agency/commands-socket
+      '@agency/rpc':
+        specifier: workspace:*
+        version: link:../agency/rpc
       '@deepseek-ai/schemastery':
         specifier: 'catalog:'
         version: 3.19.0

@@ -6,7 +6,7 @@ import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { isStep, stepFile, stepShapeProblems } from '@factory-floor/floor/executor/step'
 import { LABEL, type HcTerminal } from '@factory-floor/hc'
-import { ControlError } from '../wire.ts'
+import { ControlError } from '@agency/rpc'
 import type { ControlFloor, HandlerDeps } from './port.ts'
 import { parse, type ControlHandler } from './router.ts'
 

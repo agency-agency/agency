@@ -2,7 +2,7 @@
 // `{frames: 'relay'}` the workers as relay frames (`./relay.ts`, F31).
 import { z } from 'zod'
 import { isViewName, runView, viewDescription, viewSql, VIEW_MAX_LIMIT, VIEW_NAMES } from '@factory-floor/floor/views-sql'
-import { ControlError } from '../wire.ts'
+import { ControlError } from '@agency/rpc'
 import type { EventNotification, ViewAnswer } from '../protocol.ts'
 import type { HandlerDeps } from './port.ts'
 import { relayWatch } from './relay.ts'

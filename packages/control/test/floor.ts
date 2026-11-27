@@ -6,6 +6,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import Commands from '@agency/commands'
+import * as commandsSocket from '@agency/commands-socket'
 import type { Outcome, Ticket } from '@factory-floor/core'
 import { KV, type HcBinding, type WorkerBinding } from '@factory-floor/store'
 import { FakeHc, reportingAgent } from '@factory-floor/hc/fake'
@@ -19,9 +22,23 @@ import { floorHost, newDirectory } from '../../floor/test/fixture.ts'
 import { toolsHost } from '../../floor/test/tools-host.ts'
 import { ControlClient, issueToken } from '../src/index.ts'
 import type { ControlFloor, ControlHc } from '../src/handlers/index.ts'
-import { startControl } from '../src/plugin.ts'
+import { installControl, type ControlOptions } from '../src/plugin.ts'
 
 export const MASTER = 'm-control-test'
+
+/**
+ * The core's command table and its socket on `path`, with the floor's rows, identities and worker-only socket installed on
+ * them: what the `commands`, `commands-socket` and `control` rows make in a profile, without the rest of a Cordis profile.
+ */
+async function startControl(options: ControlOptions & { path: string }) {
+  const ctx = new Context()
+  new Commands(ctx)
+  const fiber = ctx.plugin(commandsSocket, { path: options.path })
+  await fiber
+  const { path: _path, ...rest } = options
+  const control = await installControl(ctx, rest)
+  return { ...control, close: async () => { await control.close(); await fiber.dispose() } }
+}
 
 /** The workers as the bindings say, joined with nothing: the composition's `workers` does the hc join (F8). */
 function bindingWorkers(store: ControlFloor['store']): ControlFloor['workers'] {
