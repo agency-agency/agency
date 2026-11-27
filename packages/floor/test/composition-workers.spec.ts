@@ -14,7 +14,7 @@ import { decisionNeedsMe, needsMe, ticketNeedsMe, WOULD_ACCEPT_MS } from '../src
 import { floorEstate, type Estate } from '../src/estate.ts'
 import { intentDir, intentKind } from '../src/sources/intent.ts'
 import { runView } from '../src/views-sql.ts'
-import { DIRECT_SETTINGS, said, testFloor } from './composition-fixture.ts'
+import { DIRECT_SETTINGS, said, testClock, testFloor } from './composition-fixture.ts'
 import { BRAIN_TOOLS, WORKER_TOOLS } from './tools-host.ts'
 
 type Floor = Awaited<ReturnType<typeof testFloor>>
@@ -121,10 +121,13 @@ describe('workers and needs-me', () => {
   })
 
   it('agrees with the needs-me view: the same Tickets and Decisions, for the same reasons, at any idleNudgeMax', async () => {
-    floor = await testFloor({ settings: DIRECT_SETTINGS })
+    // The Engine stamps a report and a Ticket's input with its own clock, not the Trigger's `at`: the test moves that clock, so
+    // the person's answer lands strictly after the failed report instead of in the same millisecond on a fast host.
+    const clock = testClock(Date.now())
+    floor = await testFloor({ settings: DIRECT_SETTINGS, clock })
     const f = floor.floor
     const store = floor.store
-    const now = Date.now()
+    const now = clock.ms
     const blocked = await running(floor, 'b1')
     const answered = await running(floor, 'b2')
     const terminalBlocked = await running(floor, 'b3')
@@ -137,7 +140,8 @@ describe('workers and needs-me', () => {
     f.engine.report(blocked.ticketId, { state: 'blocked', summary: 'Needs a login' })
     f.engine.report(answered.ticketId, { state: 'failed', summary: 'The build broke' })
     // The person answers on the Ticket's own Thread after the failed report: it no longer waits for them.
-    f.receive({ ...said('b2-answer', 'try again on main'), threads: [{ source: 'direct', id: 'say-b2' }], at: new Date(now + 1000).toISOString() })
+    clock.advance(1000)
+    f.receive({ ...said('b2-answer', 'try again on main', clock.now()), threads: [{ source: 'direct', id: 'say-b2' }] })
     await f.idle()
     const answeredTicket = store.tickets.get(answered.ticketId)!
     expect([answeredTicket.ended, latestAssignment(answeredTicket)!.report?.state]).toEqual([undefined, 'failed'])
