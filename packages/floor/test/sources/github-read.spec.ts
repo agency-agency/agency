@@ -7,6 +7,8 @@ import { pullChecks, readGithub } from '../../src/sources/github-read.ts'
 
 const commands = new Commands({}, new AbortController().signal)
 const github = new Github(commands, 'acme/widgets')
+/** What a stubbed command answers when a spec expects none to run: a regression fails here instead of starting gh. */
+const NO_GH = new Error('a spec ran gh')
 afterEach(() => vi.restoreAllMocks())
 
 it('reads a bounded comment page and exposes the next page reference', async () => {
@@ -16,7 +18,7 @@ it('reads a bounded comment page and exposes the next page reference', async () 
 })
 
 it('rejects unsupported or escaping paths without making a request', async () => {
-  const gh = vi.spyOn(github, 'gh')
+  const gh = vi.spyOn(github, 'gh').mockRejectedValue(NO_GH)
   for (const resource of ['github/../outside', 'github/issues/1/reviews', 'github/pulls/1/checks/2', 'github/issues/1?repo=other']) {
     await expect(readGithub(github, resource)).rejects.toThrow()
   }
@@ -24,7 +26,7 @@ it('rejects unsupported or escaping paths without making a request', async () =>
 })
 
 it('confines every API path to the configured repository, before any command runs', async () => {
-  const run = vi.spyOn(commands, 'run')
+  const run = vi.spyOn(commands, 'run').mockRejectedValue(NO_GH)
   for (const path of ['/user', 'https://api.github.com/user', '../other/repo', 'issues/../../x', './x', 'issues/./1']) {
     await expect(github.api(path)).rejects.toThrow('restricted to the configured repository')
   }

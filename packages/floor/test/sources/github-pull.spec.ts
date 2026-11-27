@@ -1,17 +1,18 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/sources.spec.ts
-// Changed: the GitHub pull request cases (lines 403-478, 943-969) on the floor fixture; the Feishu request, the IM end notice and its tests dropped; the claim takes the gh account; one case added for the event the core's followsDone acts on.
+// Changed: the GitHub pull request cases (lines 403-478, 943-969) on the floor fixture; the Feishu request, the IM end notice and its tests dropped; the claim takes the gh account; cases added for the event the core's followsDone acts on and for a followed PR across a restart.
 // A pull request a Ticket follows: claimed by its Ticket, observed by the Source, and its merge or close handed to the core.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { threadKey, type Thread } from '@factory-floor/core'
+import type { Thread } from '@factory-floor/core'
 import { claimPull, observePull, pullOf, readPull, ticketBranch } from '../../src/sources/github-pull.ts'
 import { commentTrigger, githubChannel } from '../../src/sources/github-trigger.ts'
-import { pollRound } from '../../src/sources/github.ts'
-import { agentsPull, AGENT, endedPull, execution, githubHost, openPull, openTicket, pulled, stubGh, type GithubHost } from './github-host.ts'
+import { Config, githubKind, pollRound } from '../../src/sources/github.ts'
+import { restartableHost } from '../fixture.ts'
+import { agentsPull, AGENT, endedPull, execution, githubHost, openPull, openTicket, pulled, REPOSITORY, stubGh, type GithubHost } from './github-host.ts'
 
 const hosts: GithubHost[] = []
 afterEach(async () => { vi.restoreAllMocks(); for (const h of hosts.splice(0)) await h.stop() })
 function host() { const h = githubHost(); hosts.push(h); return h }
-const account = { login: AGENT, repository: 'acme/widgets' }
+const account = { login: AGENT, repository: REPOSITORY }
 
 describe('a followed pull request', () => {
   it('matches a branch to a ticket by its short name as the last path segment', () => {
@@ -141,13 +142,39 @@ describe('the merge the core acts on', () => {
     await pollRound(h.ctx, h.config)
     expect(closed).toHaveBeenCalledOnce()
     expect(closed).toHaveBeenCalledWith({ source: 'github', id: '9' }, 'merged', '2026-09-09T00:00:00Z')
-    expect(threadKey({ source: 'github', id: '9' })).toBe('github:9')
     const ended = h.store.tickets.get('t9')!
     expect(ended.follows).toEqual([{ thread: 'github:9', own: true, closed: { at: '2026-09-09T00:00:00.000Z', outcome: 'merged' } }])
     expect(ended.ended).toMatchObject({ by: 'executor', outcome: 'merged', at: '2026-09-09T00:00:00.000Z' })
-    // The same observation, repeated, is no second event.
+    // The same observation, repeated, is no second event: no open Ticket follows the PR any more.
     await pollRound(h.ctx, h.config)
+    expect(closed).toHaveBeenCalledOnce()
     expect(h.store.tickets.get('t9')!.ended!.at).toBe('2026-09-09T00:00:00.000Z')
+  })
+  it('keeps following a claimed PR across a restart of the floor, whose next poll ends the Ticket merged', async () => {
+    const floor = restartableHost()
+    const config = Config({ repository: REPOSITORY })
+    /** The Source on the floor's current process: its kind registered and its context, as the plugin does at start. */
+    const source = () => { const kind = githubKind(config); floor.host.sources.register(kind); return floor.host.context(kind) }
+    const ctx = source()
+    floor.host.store.tickets.save({ ...openTicket('t9'), assignments: [{ id: 'a1', state: 'running', createdAt: '2026-09-01T00:00:00Z' }],
+      execution: execution('nine') })
+    const pr = agentsPull(9, 'agent/nine')
+    expect(claimPull(ctx, account, 't9', pr)).toBeUndefined()
+    floor.host.engine.report('t9', { state: 'ready', summary: 'PR 9 ready' })
+    expect(floor.host.store.tickets.get('t9')!.ended).toBeUndefined()
+    // The follow is on the Ticket in the Store, so the next process reads the PR with nothing held in memory.
+    await floor.restart()
+    const next = source()
+    // A claim names no title, so the Thread's first poll reads it from the PR's Issue address.
+    const issue = { id: 9, number: 9, title: pr.title, state: 'closed', created_at: '2026-09-01T00:00:00Z', html_url: pr.html_url,
+      user: { login: AGENT, type: 'User' }, pull_request: { url: 'x' } }
+    const reads = stubGh({ ctx: next }, { notifications: [], 'issues/9': issue,
+      'pulls/9': { ...pr, state: 'closed', merged: true, merged_at: '2026-09-09T00:00:00Z' } })
+    await pollRound(next, config)
+    expect(reads.filter(path => path === 'pulls/9')).toHaveLength(1)
+    expect(floor.host.store.tickets.get('t9')).toMatchObject({ follows: [{ thread: 'github:9', own: true, closed: { outcome: 'merged' } }],
+      ended: { outcome: 'merged', at: '2026-09-09T00:00:00.000Z' } })
+    await floor.remove()
   })
   it('reads a PR once and returns it with its number, the call a report with a pull request number makes', async () => {
     const h = host()
