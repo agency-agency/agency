@@ -2,14 +2,15 @@
 // Changed: the record names a `recipe` (`pair` kept as its alias); `Deployment` is `Machine`; no setup gate; `AGENCY_SCHEDULED_*` variables; plugin name and imports re-pointed.
 /**
  * Scheduled source kind and Cordis plugin entry: one Trigger per occurrence record a scheduler drops into an inbox directory.
- * The inbox is `<stateDir>/inbox/scheduled` unless the plugin's row names another: the heartbeat's live inbox
- * (`~/.agency/state/master/inbox/scheduled`) is read only when a host's profile names it there.
+ * The inbox is where the heartbeat writes: `inbox/scheduled` beside the floor's own state directory, in the master agency's
+ * state (`~/.agency/state/master/inbox/scheduled` for the default `~/.agency/state/master/factory-floor`). The plugin's row may
+ * name another. A private floor, whose state directory is its own, so reads a private inbox and never the live one.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { lstatSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { access, mkdir, open, readdir, rename, stat, writeFile } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { lockSync } from 'proper-lockfile'
 import { z } from 'zod'
 import { key, threadKey, type ThreadRef, type Trigger } from '@factory-floor/core'
@@ -61,16 +62,19 @@ const recipeOf = (record: OccurrenceRecord): string | undefined => record.recipe
 export const Config = s.object({
   // Empty passes the pattern too: Schemastery checks the default against it.
   inbox: s.string().pattern(/^(\/|$)/).default('')
-    .description('Directory scheduled occurrence records (*.json) are dropped into. Absolute path; empty for <stateDir>/inbox/scheduled. Read records move to .done/ beside them, invalid ones to .bad/.'),
+    .description('Directory scheduled occurrence records (*.json) are dropped into. Absolute path; empty for inbox/scheduled beside the floor state directory, which is where the heartbeat writes (~/.agency/state/master/inbox/scheduled). Read records move to .done/ beside them, invalid ones to .bad/.'),
   doneMaxAgeDays: s.number().min(0).step(1).default(0)
     .description('Days a read record stays in .done/, counted from its modification time; 0 keeps it however old. Only *.json files directly in .done/ are removed.'),
   doneMaxCount: s.number().min(0).step(1).default(0)
     .description('Most read records kept in .done/, the newest by modification time; 0 keeps every one.'),
 })
 export type ScheduledConfig = ReturnType<typeof Config>
-/** The inbox of this plugin: its configured path, else `<stateDir>/inbox/scheduled` of the floor. */
+/**
+ * The inbox of this plugin: its configured path, else `inbox/scheduled` beside the floor's state directory, the master agency's
+ * state where the heartbeat writes. It follows `stateDir`, never the home directory, so a private floor does not read the live inbox.
+ */
 export const inboxOf = (config: ScheduledConfig, machine: Pick<Machine, 'stateDir'>): string =>
-  config.inbox || join(machine.stateDir, 'inbox', 'scheduled')
+  config.inbox || join(dirname(machine.stateDir), 'inbox', 'scheduled')
 
 export const ScheduledSettingsSchema = z.object({ pollSeconds: z.number().int().min(2).max(600).default(10) }).strict()
 export type ScheduledSettings = z.infer<typeof ScheduledSettingsSchema>
@@ -79,6 +83,8 @@ export type ScheduledSettings = z.infer<typeof ScheduledSettingsSchema>
 export interface ScheduledMeta {
   /** The record's file name without `.json`. */
   occurrence: string
+  /** The agency the occurrence came from: the producer's namespace, an agency id (`master`, `agency/communications`). */
+  agency: string
   namespace: string
   item: string
   cwd: string
@@ -115,7 +121,7 @@ const unscopedId = (record: OccurrenceRecord): string => key(SOURCE, record.cwd,
 /** Builds the Trigger of one record; equal records give equal Trigger ids, and two namespaces never share one. */
 export function scheduledTrigger(record: OccurrenceRecord, occurrence: string, extra: { missed: number; superseded?: true }): Trigger {
   const due = new Date(record.due).toISOString()
-  const meta: ScheduledMeta = { occurrence, namespace: record.namespace, item: record.item, cwd: record.cwd, kind: record.kind, due,
+  const meta: ScheduledMeta = { occurrence, agency: record.namespace, namespace: record.namespace, item: record.item, cwd: record.cwd, kind: record.kind, due,
     missed: extra.missed, revision: record.revision, ...recipeOf(record) ? { recipe: recipeOf(record)! } : {}, ...extra.superseded ? { superseded: true as const } : {} }
   return {
     // The namespace is the producer's agency: two agencies may give one working directory items of one name.

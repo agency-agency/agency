@@ -1,8 +1,8 @@
 // The scheduled Source on the floor fixture: the v1 occurrence records are consumed into `.done/`, an invalid one goes to
 // `.bad/` with its reason, each occurrence has its own Thread, the record's recipe (or its alias pair) reaches the Trigger,
-// and the inbox defaults to the floor's own state directory.
+// and the inbox defaults to the master state beside the floor's state directory, where the heartbeat writes.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { floorHost, newDirectory, type FloorHost } from '../fixture.ts'
 import { Config, inboxOf, OccurrenceRecordSchema, readInbox, scheduledKind } from '../../src/sources/scheduled.ts'
@@ -23,11 +23,10 @@ describe('scheduled Source', () => {
   it('consumes the occurrence fixture into .done/ and quarantines an invalid record in .bad/', async () => {
     const directory = newDirectory(); directories.push(directory)
     const h = floorHost(directory); hosts.push(h)
-    const config = Config({})
+    const config = Config({ inbox: join(directory, 'inbox', 'scheduled') })
     const kind = scheduledKind(config)
     h.sources.register(kind)
     const inbox = inboxOf(config, h.machine)
-    expect(inbox).toBe(join(directory, 'inbox', 'scheduled'))
     const work = join(directory, 'widgets')
     mkdirSync(work); mkdirSync(inbox, { recursive: true, mode: 0o700 })
     const [schedule, manual] = RECORDS.map(record => ({ ...record, cwd: work }))
@@ -61,9 +60,9 @@ describe('scheduled Source', () => {
     expect(existsSync(join(inbox, '.done', 'again.json'))).toBe(true)
   })
 
-  it('reads the heartbeat inbox only when the row names it', () => {
-    const machine = { stateDir: '/var/lib/floor' }
-    expect(inboxOf(Config({}), machine)).toBe('/var/lib/floor/inbox/scheduled')
+  it('reads the heartbeat inbox by default, beside the floor state directory, and another when the row names one', () => {
+    const machine = { stateDir: '/home/me/.agency/state/master/factory-floor' }
+    expect(inboxOf(Config({}), machine)).toBe('/home/me/.agency/state/master/inbox/scheduled')
     expect(inboxOf(Config({ inbox: '/home/me/.agency/state/master/inbox/scheduled' }), machine)).toBe('/home/me/.agency/state/master/inbox/scheduled')
   })
 })

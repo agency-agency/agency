@@ -48,7 +48,7 @@ describe('estate', () => {
   it('reads the installed intent Source\'s directory, takes no params, and is the person\'s and the brain\'s only', async () => {
     const f = (fx = await controlFloor())
     const root = agency('say-hello')
-    f.h.sources.register(intentKind({ agencyRoot: root, pollSeconds: 30 }))
+    f.h.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
     const person = await f.connect()
     const answer = await person.call<Estate>('estate')
     expect(answer.intents).toMatchObject({ source: 'on', directory: intentDir({ agencyRoot: root }) })
@@ -71,7 +71,7 @@ describe('estate', () => {
   it('gives the brain the same answer as orchestrator_estate over tools.call; a worker has no such tool', async () => {
     const f = (fx = await controlFloor())
     const root = agency('ship-notes')
-    f.h.sources.register(intentKind({ agencyRoot: root, pollSeconds: 30 }))
+    f.h.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
     const ticket = await f.ticket()
     const w = await f.worker(ticket)
     const b = await f.brain()

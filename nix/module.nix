@@ -223,7 +223,7 @@ in
       default = [ ];
       example = lib.literalExpression ''
         [
-          { id = "source-intent"; disabled = false; config = { agencyRoot = "/home/me"; pollSeconds = 30; }; }
+          { id = "source-intent"; disabled = false; config = { agencies = [ "/home/me" ]; pollSeconds = 30; }; }
         ]
       '';
       description = ''

@@ -4,7 +4,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { lockSync } from 'proper-lockfile'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Engine, key, type Ticket, type Trigger } from '@factory-floor/core'
@@ -266,7 +266,7 @@ describe('scheduled Source', () => {
 
   it('keeps meta to the occurrence fields and never the text', () => {
     const meta = scheduledTrigger(record('/srv/work/widgets'), 'occ', { missed: 3 }).meta
-    expect(meta).toEqual({ occurrence: 'occ', namespace: 'team/widgets', item: 'nightly-digest', cwd: '/srv/work/widgets', kind: 'schedule',
+    expect(meta).toEqual({ occurrence: 'occ', agency: 'team/widgets', namespace: 'team/widgets', item: 'nightly-digest', cwd: '/srv/work/widgets', kind: 'schedule',
       due: '2026-11-12T02:00:00.000Z', missed: 3, revision: '3f9d2b7c1a0e' })
     expect(scheduledTrigger(record('/srv/work/widgets', { recipe: 'small-model' }), 'occ', { missed: 0, superseded: true }).meta)
       .toMatchObject({ recipe: 'small-model', superseded: true })
@@ -594,18 +594,18 @@ describe('scheduled Source kind', () => {
     expect(() => kind.policy!.schema.parse({ allowed: [{ id: 'alice' }] })).toThrow()
   })
 
-  it('reads <stateDir>/inbox/scheduled when inbox is empty, and the configured inbox otherwise, and shows it as the inbox fact', async () => {
+  it('reads inbox/scheduled beside the state directory, where the heartbeat writes, when inbox is empty, and the configured inbox otherwise, and shows it as the inbox fact', async () => {
     expect(Config({})).toEqual({ inbox: '', doneMaxAgeDays: 0, doneMaxCount: 0 })
     expect(() => Config({ inbox: 'relative/inbox' })).toThrow()
-    expect(inboxOf(Config({}), { stateDir: '/srv/state' })).toBe('/srv/state/inbox/scheduled')
+    expect(inboxOf(Config({}), { stateDir: '/srv/state' })).toBe('/srv/inbox/scheduled')
     expect(inboxOf(Config({ inbox: '/srv/drop' }), { stateDir: '/srv/state' })).toBe('/srv/drop')
     const machine = testMachine('/srv/state')
-    expect(scheduledKind(Config({})).facts!(machine)).toEqual({ inbox: '/srv/state/inbox/scheduled' })
+    expect(scheduledKind(Config({})).facts!(machine)).toEqual({ inbox: '/srv/inbox/scheduled' })
     expect(scheduledKind(Config({ inbox: '/srv/drop' })).facts!(machine)).toEqual({ inbox: '/srv/drop' })
     expect(scheduledKind(Config({ inbox: '/srv/drop' })).facts!(undefined as never)).toEqual({ inbox: '/srv/drop' })
     // The plugin reads the default inbox beside the database, and a configured one instead when set.
     const standard = host({ registered: false })
-    expect(standard.inbox).toBe(join(standard.stateDir, 'inbox', 'scheduled'))
+    expect(standard.inbox).toBe(join(dirname(standard.stateDir), 'inbox', 'scheduled'))
     drop(standard.inbox, 'a.json', record(standard.work))
     const stopStandard = mount(standard)
     await vi.waitFor(() => { expect(standard.done()).toEqual(['a.json']) })
@@ -617,7 +617,7 @@ describe('scheduled Source kind', () => {
     const stopConfigured = mount(configured, Config({ inbox: elsewhere }))
     await vi.waitFor(() => { expect(readdirSync(join(elsewhere, '.done'))).toEqual(['b.json']) })
     await stopConfigured()
-    expect(existsSync(join(configured.stateDir, 'inbox'))).toBe(false)
+    expect(existsSync(join(dirname(configured.stateDir), 'inbox'))).toBe(false)
   })
 })
 

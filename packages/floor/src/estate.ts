@@ -14,7 +14,7 @@ import { wipOn, type WipCount } from './conwip.ts'
 import type { ExecutorPort } from './executor/port.ts'
 import type { Machine, Recipe } from './machine.ts'
 import type { Workers } from './runtime-types.ts'
-import { intentDir, readIntents, SOURCE as INTENT, type IntentFile } from './sources/intent.ts'
+import { intentDir, intentThread, readIntents, SOURCE as INTENT, type IntentFile } from './sources/intent.ts'
 import type { SourceRegistry } from './sources/registry.ts'
 
 export type { WipCount } from './conwip.ts'
@@ -52,7 +52,7 @@ export interface EstateIntent {
   path: string
   /** The file's mtime. */
   modified: string
-  /** The first 12 hex of the file's sha256, as in its Trigger id `intent:<slug>@<version>`. */
+  /** The first 12 hex of the file's sha256, as in its Trigger id `intent:<agency>:<slug>@<version>`. */
   version: string
   thread: string
   state: EstateIntentState
@@ -73,6 +73,8 @@ export interface Estate {
     /** `on`: the intent Source is installed and this is its directory; `off`: it is not, and this is its default directory. */
     source: 'on' | 'off'
     directory: string
+    /** The agency whose Intent directory this is (the first one the Source is configured with; `master` when it is off). */
+    agency: string
     /** Oldest file first. */
     open: EstateIntent[]
     /** Open Intents a live Ticket works on: counted, not listed. */
@@ -91,7 +93,7 @@ export interface EstateInput {
   wip: readonly WipCount[]
   paused: boolean
   store: Pick<Store, 'threads' | 'tickets' | 'triggers' | 'decisions'>
-  intents: { directory: string; source: 'on' | 'off' }
+  intents: { directory: string; agency: string; source: 'on' | 'off' }
   now?: () => Date
 }
 
@@ -115,7 +117,7 @@ export function estateRecipes(input: Pick<EstateInput, 'recipes' | 'max' | 'wip'
 
 /** Where one Intent file stands, or undefined when a live Ticket works on it. */
 function standing(file: IntentFile, store: EstateInput['store'], open: readonly Ticket[]): EstateIntent | undefined {
-  const thread = threadKey({ source: INTENT, id: file.slug })
+  const thread = threadKey(intentThread(file.agency, file.slug))
   const record = store.threads.get(thread)
   const ofIntent = (ticket: Ticket) => record?.subscriptions.includes(ticket.id) || ticket.origin.triggerIds.some(id => id.startsWith(`${thread}@`))
   if (open.some(ticket => liveTicket(ticket) && ofIntent(ticket))) return undefined
@@ -137,7 +139,7 @@ function standing(file: IntentFile, store: EstateInput['store'], open: readonly 
 /** The estate now: reads the intent directory once, read-only, and the store; writes nothing. */
 export async function estate(input: EstateInput): Promise<Estate> {
   const { floor, recipes } = estateRecipes(input)
-  const round = await readIntents(input.intents.directory)
+  const round = await readIntents(input.intents.directory, input.intents.agency)
   const open = input.store.tickets.open()
   const rows = round.files.map(file => standing(file, input.store, open))
   const listed = rows.filter((row): row is EstateIntent => row !== undefined)
@@ -167,8 +169,9 @@ export interface EstateFloor {
  * `~/.agency/intent`), which is read for this view only while the Source is off.
  */
 export function estateIntents(floor: Pick<EstateFloor, 'machine' | 'sources'>): EstateInput['intents'] {
-  const directory = floor.sources.kind(INTENT)?.facts?.(floor.machine).directory
-  return typeof directory === 'string' ? { directory, source: 'on' } : { directory: intentDir({ agencyRoot: '' }), source: 'off' }
+  const facts = floor.sources.kind(INTENT)?.facts?.(floor.machine)
+  return typeof facts?.directory === 'string' && facts.directory
+    ? { directory: facts.directory, agency: String(facts.agency), source: 'on' } : { directory: intentDir({ agencyRoot: '' }), agency: 'master', source: 'off' }
 }
 
 /** Work in process by recipe: the gate's own count when the executor reports it, else the floor's running workers. */

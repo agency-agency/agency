@@ -298,7 +298,7 @@ describe('web plugin', () => {
     write('middle', 'no heading\n', 1_700_000_100)
     write('newest', '# Newest\n', 1_700_000_200)
     writeFileSync(join(dir, 'Not A Slug.md'), '# skipped\n')
-    const unregister = f.sources.register(intentKind({ agencyRoot: root, pollSeconds: 30 }))
+    const unregister = f.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
 
     const estate = await getJson<Estate>(port, '/api/floor/estate')
     const { at: _at, ...same } = await floorEstate({ machine: f.machine, store: f.store, sources: f.sources, workers: f.workers,

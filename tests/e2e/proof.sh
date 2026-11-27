@@ -267,7 +267,7 @@ cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
 - id: source-intent
   disabled: false
   config:
-    agencyRoot: $floor/agency
+    agencies: [$floor/agency]
     pollSeconds: 2
 YAML
 cat >"$floor/agency/.agency/intent/hello.md" <<'MD'
@@ -275,9 +275,13 @@ cat >"$floor/agency/.agency/intent/hello.md" <<'MD'
 
 Write one hello line, and nothing else.
 FAKE:hold until the proof has seen this worker working
+
+## Done means
+
+One hello line is written.
 MD
 note "host: $floor/config/floor.jsonc (recipe fake = node $fake_worker {brief}; recipe fake-brain = node $fake_brain, the standing brain; AGENCY_BIN=$repo/bin/agency)"
-note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, agencyRoot $floor/agency, every 2 s)"
+note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, agencies [$floor/agency], every 2 s)"
 note "intent: $floor/agency/.agency/intent/hello.md"
 env -i PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$MARK=$root" \
   FACTORY_FLOOR_STATE_DIR="$floor/state" FACTORY_FLOOR_CONFIG_DIR="$floor/config" FACTORY_FLOOR_WORK_DIR="$floor/work" \
@@ -389,9 +393,9 @@ summary=$(jq -r '.ticket.assignments[-1].report | select(.state == "ready") | .s
 ag view recent --limit 40 >/dev/null
 view=$(agq view recent --limit 200 --json)
 rows=$(jq -c '[.rows[] | if type == "array" then {seq: .[0], at: .[1], type: .[2], ticket: .[3], thread: .[4]} else . end]' <<<"$view")
-jq -e '.[] | select(.type == "trigger.received" and .thread == "intent:hello")' <<<"$rows" >/dev/null || fail "view recent has no trigger.received on intent:hello"
+jq -e '.[] | select(.type == "trigger.received" and (.thread | test("^intent:.+:hello$")))' <<<"$rows" >/dev/null || fail "view recent has no trigger.received on intent:hello"
 jq -e --arg t "$ticket" '.[] | select(.type == "ticket.ended" and .ticket == $t)' <<<"$rows" >/dev/null || fail "view recent has no ticket.ended for $ticket"
-note "ok: view recent, oldest first, for this Ticket's thread: $(jq -r --arg t "$ticket" '[.[] | select(.thread == "intent:hello" or .ticket == $t)] | sort_by(.seq) | map(.type) | join(" -> ")' <<<"$rows")"
+note "ok: view recent, oldest first, for this Ticket's thread: $(jq -r --arg t "$ticket" '[.[] | select((.thread | test("^intent:.+:hello$")) or .ticket == $t)] | sort_by(.seq) | map(.type) | join(" -> ")' <<<"$rows")"
 
 note ""
 note "== step 5b: agency say, accepted in the JSON form the fake brain types; the same life"

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { threadKey, UserError } from '@factory-floor/core'
 import { floorHost, newDirectory, type FloorHost } from '../fixture.ts'
 import { directKind, say } from '../../src/sources/direct.ts'
-import { IntentReader, intentDir, intentKind, readIntents } from '../../src/sources/intent.ts'
+import { agencyIdOf, IntentReader, intentDir, intentDirs, intentKind, readIntents } from '../../src/sources/intent.ts'
 
 let hosts: FloorHost[] = [], directories: string[] = []
 afterEach(async () => {
@@ -76,7 +76,7 @@ describe('intent Source', () => {
     const root = newDirectory(); directories.push(root)
     const dir = intentDir({ agencyRoot: root })
     mkdirSync(join(dir, 'resolved'), { recursive: true })
-    writeFileSync(join(dir, 'hello.md'), '# Say hello\n\nWrite hello.txt with one line.\n')
+    writeFileSync(join(dir, 'hello.md'), '# Say hello\n\nWrite hello.txt with one line.\n\n## Done means\n\nhello.txt exists.\n')
     writeFileSync(join(dir, 'README.md'), 'Not an intent.\n')
     writeFileSync(join(dir, 'resolved', 'old-thing.md'), '# Done\n')
     writeFileSync(join(dir, 'Not A Slug.md'), 'skipped\n')
@@ -85,20 +85,20 @@ describe('intent Source', () => {
     for (const name of ['hello.md', 'README.md', 'Not A Slug.md']) utimesSync(join(dir, name), new Date('2026-01-01'), new Date('2026-01-01'))
     return { root, dir }
   }
-  const reader = (h: FloorHost, dir: string) => {
-    h.sources.register(intentKind({ agencyRoot: '', pollSeconds: 30 }))
+  const reader = (h: FloorHost, root: string) => {
+    h.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
     const logger = { info: vi.fn<(format: string, ...args: unknown[]) => void>(), warn: vi.fn<(format: string, ...args: unknown[]) => void>() }
-    return { logger, reader: new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), dir, logger) }
+    return { logger, reader: new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), intentDirs({ agencies: [root] }), logger) }
   }
 
   it('reads only the slug-named regular files, read-only, and changes no modification time under the directory', async () => {
-    const { dir } = agency()
+    const { root, dir } = agency()
     const round = await readIntents(dir)
     expect(round.files.map(file => file.slug)).toEqual(['hello'])
     expect(round.skipped.map(item => item.name).sort()).toEqual(['Not A Slug.md', 'linked.md'])
 
     const h = host()
-    const { reader: intents, logger } = reader(h, dir)
+    const { reader: intents, logger } = reader(h, root)
     const before = mtimes(dir)
     expect(await intents.poll()).toBe(1)
     expect(await intents.poll()).toBe(0)
@@ -108,21 +108,21 @@ describe('intent Source', () => {
     const [candidate] = h.offered()
     const trigger = candidate!.triggers[0]!
     expect(candidate!.strength).toBe('explicit')
-    expect(trigger.id).toMatch(/^intent:hello@[0-9a-f]{12}$/)
+    expect(trigger.id).toMatch(new RegExp(`^intent:${agencyIdOf(root)}:hello@[0-9a-f]{12}$`))
     expect(trigger.text).toContain(join(dir, 'hello.md'))
     expect(trigger.text).toContain('Write hello.txt with one line.')
     expect(h.store.threads.get(threadKey(trigger.threads[0]!))!.meta.label).toBe('Intent · Say hello')
   })
 
   it('takes a changed file as a new version on the same Thread, and only logs a vanished one', async () => {
-    const { dir } = agency()
+    const { root, dir } = agency()
     const h = host()
-    const { reader: intents, logger } = reader(h, dir)
+    const { reader: intents, logger } = reader(h, root)
     await intents.poll()
     const first = h.offered()[0]!.triggers[0]!
     const ticket = h.accept(first.id, { name: 'say-hello' })
 
-    writeFileSync(join(dir, 'hello.md'), '# Say hello\n\nWrite hello.txt with two lines.\n')
+    writeFileSync(join(dir, 'hello.md'), '# Say hello\n\nWrite hello.txt with two lines.\n\n## Done means\n\nhello.txt exists.\n')
     expect(await intents.poll()).toBe(1)
     const versions = h.store.read.threadTriggers(threadKey(first.threads[0]!), 10)
     expect(versions.map(trigger => trigger.id)).toHaveLength(2)
@@ -134,7 +134,7 @@ describe('intent Source', () => {
 
     unlinkSync(join(dir, 'hello.md'))
     expect(await intents.poll()).toBe(0)
-    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('is gone'), 'hello', dir)
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('is gone'), `${agencyIdOf(root)}:hello`)
     expect(h.store.tickets.get(ticket.id)!.ended).toBeUndefined()
   })
 

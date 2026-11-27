@@ -35,11 +35,11 @@ it('registers each kind on the orchestrator while plugged in, and lets it go on 
   const h = floorHost(directory); hosts.push(h)
   const root = join(directory, 'agency')
   mkdirSync(join(root, '.agency', 'intent'), { recursive: true })
-  writeFileSync(join(root, '.agency', 'intent', 'hello.md'), '# Hello\n')
+  writeFileSync(join(root, '.agency', 'intent', 'hello.md'), '# Hello\n\n## Done means\n\nIt says hello.\n')
   const ctx = new Context()
   ctx.plugin({ name: 'orchestrator-stand-in', apply: (child: Context) => { child.provide('orchestrator', { ...h, ready: Promise.resolve() }) } })
   ctx.plugin(WorkflowEngine)
-  const fibers = [ctx.plugin(direct), ctx.plugin(intent, { agencyRoot: root, pollSeconds: 2 }), ctx.plugin(scheduled, {}),
+  const fibers = [ctx.plugin(direct), ctx.plugin(intent, { agencies: [root], pollSeconds: 2 }), ctx.plugin(scheduled, { inbox: join(directory, 'inbox', 'scheduled') }),
     ctx.plugin(workflow, { pollMs: 500 })]
   for (const fiber of fibers) await fiber
   expect(['direct', 'intent', 'scheduled', 'workflow'].map(kind => !!h.sources.kind(kind))).toEqual([true, true, true, true])
