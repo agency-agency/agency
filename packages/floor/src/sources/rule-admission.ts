@@ -41,13 +41,11 @@ const typedByOwner = (owner: Owner, trigger: Pick<Trigger, 'source' | 'actor' | 
 const isOccurrence = (trigger: Pick<Trigger, 'source' | 'human'>): boolean => trigger.source === SCHEDULED && !trigger.human
 
 const clip = (text: string, chars: number): string => text.length > chars ? `${text.slice(0, chars - 1)}…` : text
-/** The Ticket title of a request: a scheduled item's name, else the first line of what was said, without Markdown heading marks. */
+/** The Ticket title of a request: a scheduled item's `namespace:item`, else the first line of what was said, without Markdown heading marks. */
 function titleOf(trigger: Trigger): string {
   const meta = trigger.meta
   if (isOccurrence(trigger)) {
-    const item = typeof meta.namespace === 'string' && typeof meta.item === 'string' ? `${meta.namespace}:${meta.item}` : undefined
-    const named = typeof meta.name === 'string' && meta.name ? meta.name : item
-    if (named) return clip(named, TITLE_CHARS)
+    if (typeof meta.namespace === 'string' && typeof meta.item === 'string') return clip(`${meta.namespace}:${meta.item}`, TITLE_CHARS)
   }
   const line = trigger.text.split('\n').map(text => text.replace(/^#+\s*/, '').trim()).find(Boolean)
   return clip(line ?? 'Request', TITLE_CHARS)

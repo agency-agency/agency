@@ -255,7 +255,6 @@ TOML
       "harness": "fake",
       "argv": ["$node", "$repo/packages/testkit/src/fake-worker.mjs", "{brief}"],
       "reportsStatus": true,
-      "maxWorkers": 4,
       "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "200" },
       "use_when": "Drills, proofs and scripts/demo: a program that reports working, then agency report ready.",
       "caveat": "Does no work. Markers in the brief steer it: FAKE:hold, FAKE:fail, FAKE:silent, FAKE:blocked, FAKE:crash."
@@ -427,7 +426,6 @@ if [ "$owned" = 1 ]; then
       \"harness\": \"fake\",
       \"argv\": [\"$node\", \"$repo/packages/testkit/src/fake-worker.mjs\", \"{brief}\"],
       \"reportsStatus\": true,
-      \"maxWorkers\": 1,
       \"env\": { \"AGENCY_BIN\": \"$repo/bin/agency\", \"AGENCY_NODE\": \"$node\" },
       \"use_when\": \"scripts/demo step 9: a recipe added while the floor runs.\",
       \"caveat\": \"Does no work.\"

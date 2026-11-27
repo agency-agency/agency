@@ -45,7 +45,7 @@ function psRow(deps: HandlerDeps, view: WorkerView) {
 
 const PauseSchema = z.object({ reason: z.string().trim().min(1).max(500) }).strict()
 const PsSchema = z.object({ all: z.boolean().optional() }).strict()
-const SaySchema = z.object({ text: z.string(), to: z.string().min(1).optional(), id: z.string().optional() }).strict()
+const SaySchema = z.object({ text: z.string(), to: z.string().min(1).optional(), id: z.string().optional(), recipe: z.string().optional() }).strict()
 const EvalSchema = z.object({ evalId: z.string().min(1) }).strict()
 const DecideSchema = z.object({ evalId: z.string().min(1), outcome: z.unknown() }).strict()
 

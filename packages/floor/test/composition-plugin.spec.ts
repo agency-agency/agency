@@ -49,7 +49,7 @@ const configAt = (text: string) => { const path = join(directory, 'floor.jsonc')
 
 it('provides the floor as ctx.orchestrator with the Machine from floor.jsonc, and stops it with its fiber', async () => {
   const { ctx, close } = await base()
-  const fiber = ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine: true, passSeconds: 2 })
+  const fiber = ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine: true, passSeconds: 2, admission: 'rules' })
   await fiber
   const floor = ctx.get('orchestrator')
   expect(floor).toBeInstanceOf(FloorComposition)
@@ -70,7 +70,7 @@ it('provides the floor as ctx.orchestrator with the Machine from floor.jsonc, an
 it('reloads the recipes and defaultRecipe from floor.jsonc into the Machine the executor reads; a broken file keeps them', async () => {
   const { ctx, close } = await base()
   const path = configAt(CONFIG)
-  const fiber = ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2 })
+  const fiber = ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2, admission: 'rules' })
   await fiber
   const floor = ctx.get('orchestrator')!
   writeFileSync(path, CONFIG.replace('"defaultRecipe": "fake"', `"defaultRecipe": "fake-two"`)
@@ -92,7 +92,7 @@ it('reloads the recipes and defaultRecipe from floor.jsonc into the Machine the 
 
 it('stays inert with engine false: no composition and no orchestrator service', async () => {
   const { ctx, close } = await base()
-  const fiber = ctx.plugin(orchestrator, { configPath: join(directory, 'missing.jsonc'), engine: false, passSeconds: 2 })
+  const fiber = ctx.plugin(orchestrator, { configPath: join(directory, 'missing.jsonc'), engine: false, passSeconds: 2, admission: 'rules' })
   await fiber
   expect(ctx.get('orchestrator')).toBeUndefined()
   await fiber.dispose()
@@ -108,7 +108,7 @@ it('logs start_failed and exits 78 on a broken or missing floor.jsonc', async ()
     const { ctx, close } = await base()
     const logged: unknown[][] = []
     ctx.logger.exporter({ export: entry => { if (entry.type === 'error') logged.push(entry.args) } })
-    await ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2 })
+    await ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2, admission: 'rules' })
     expect(logged).toEqual([['start_failed: %s', expect.stringContaining(message)]])
     expect(ctx.get('orchestrator')).toBeUndefined()
     await close()

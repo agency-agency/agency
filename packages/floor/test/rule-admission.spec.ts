@@ -1,0 +1,163 @@
+// Admission by rule (`sources/rule-admission.ts`) on the composition as the service wires it: the hc executor over FakeHc and the
+// default admission. A typed request from the owner, an Intent and a scheduled occurrence become Assignments with no
+// decision call; any other candidate is ignored with its reason; more Tickets than the old ceiling all launch.
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { latestAssignment, reasonText, type AssessmentOutcome, type Reason, type Trigger } from '@factory-floor/core'
+import { LABEL } from '@factory-floor/hc'
+import { FakeHc, reportingAgent } from '@factory-floor/hc/fake'
+import { KV, Store } from '@factory-floor/store'
+import { FloorComposition, type ExecutorFactory } from '../src/app/composition.ts'
+import { HcExecutor } from '../src/executor/hc-executor.ts'
+import { DEFAULT_TUNABLES } from '../src/executor/recipes.ts'
+import { SettingsSchema } from '../src/policy.ts'
+import { directKind, sayTrigger } from '../src/sources/direct.ts'
+import { intentKind, intentTrigger } from '../src/sources/intent.ts'
+import { admitByRule } from '../src/sources/rule-admission.ts'
+import { scheduledKind, scheduledTrigger, type OccurrenceRecord } from '../src/sources/scheduled.ts'
+import { ALICE, SOURCE, message, newDirectory, testMachine } from './fixture.ts'
+import { AGENT, followFake } from './hc-harness.ts'
+
+const OWNER = { id: 'test-owner' }
+const RECORD: OccurrenceRecord = { v: 1, kind: 'schedule', namespace: 'master', item: 'nightly-notes', name: 'Nightly notes', cwd: '/tmp', due: '2026-11-27T02:00:00.000Z',
+  missed: 0, revision: 'abcdef012345', text: 'Summarise the day.', by: 'heartbeat', at: '2026-11-27T02:00:01.000Z' }
+const reasonOf = (outcome: AssessmentOutcome) => outcome.reason as Reason
+const occurrence = (extra: Partial<OccurrenceRecord> = {}, name = 'master~nightly-notes@2026-11-27T02:00:00Z') =>
+  scheduledTrigger({ ...RECORD, ...extra }, name, { missed: 0 })
+
+describe('the rule', () => {
+  it('accepts the owner\'s typed request, titled by its first line, and says why', () => {
+    const outcome = admitByRule({ triggers: [sayTrigger(OWNER, { text: '# Tidy the changelog\n\nOne line per release.' }, '2026-11-27T00:00:00Z')] }, OWNER)
+    expect(outcome).toMatchObject({ kind: 'accept', title: 'Tidy the changelog', name: 'tidy-the-changelog' })
+    expect(reasonText(reasonOf(outcome))).toMatch(/Typed by the owner test-owner on direct/)
+  })
+
+  it('accepts an Intent the owner wrote and a scheduled occurrence, titled by namespace and item', () => {
+    const file = { slug: 'say-hello', path: '/agency/.agency/intent/say-hello.md', text: '# Say hello\n\nWrite one line.', sha256: 'a'.repeat(64), modified: '2026-11-27T00:00:00Z' }
+    expect(admitByRule({ triggers: [intentTrigger(OWNER, file)] }, OWNER)).toMatchObject({ kind: 'accept' })
+    const outcome = admitByRule({ triggers: [occurrence()] }, OWNER)
+    expect(outcome).toMatchObject({ kind: 'accept', title: 'master:nightly-notes' })
+    expect(reasonText(reasonOf(outcome))).toMatch(/scheduled occurrence is due/)
+  })
+
+  it('ignores anything else and names where it came from: another sender, a bot, a message of a listed person', () => {
+    const stranger = { ...sayTrigger(OWNER, { text: 'do it' }), actor: { source: 'direct', id: 'someone-else' } }
+    const bot: Trigger = { ...message('b', 'build failed'), human: false, actor: { source: SOURCE, id: 'ci-bot' } }
+    for (const trigger of [stranger, bot, message('a', '@floor please')]) {
+      const outcome = admitByRule({ triggers: [trigger] }, OWNER)
+      expect(outcome).toMatchObject({ kind: 'ignore' })
+      expect(reasonText(reasonOf(outcome))).toMatch(/^Not admitted by rule: .*this came from (direct|test)\./)
+    }
+  })
+
+  it('takes the latest admitted Trigger of a batch', () => {
+    const first = sayTrigger(OWNER, { text: 'first thing', id: 'one' }, '2026-11-27T00:00:00Z')
+    const second = sayTrigger(OWNER, { text: 'second thing', id: 'two' }, '2026-11-27T00:01:00Z')
+    expect(admitByRule({ triggers: [first, message('x', 'noise'), second] }, OWNER)).toMatchObject({ kind: 'accept', title: 'second thing' })
+  })
+})
+
+describe('the composition admits by rule', () => {
+  const cleanup: (() => Promise<void>)[] = []
+  afterEach(async () => { for (const step of cleanup.splice(0)) await step() })
+
+  /** The floor of `hc-composition.spec.ts`, with the default admission and no sender listed in the settings. */
+  async function setup(settings: unknown = {}) {
+    const directory = newDirectory()
+    const store = new Store(join(directory, 'orchestrator.sqlite')).useSettings(SettingsSchema)
+    store.saveSettings(settings)
+    const hc = new FakeHc()
+    hc.program('fake-agent', reportingAgent())
+    const machine = testMachine(directory, { recipes: { agent: AGENT }, defaultRecipe: 'agent' })
+    const factory: ExecutorFactory = host => new HcExecutor(host, { hc, controlSocket: join(directory, 'control.sock'), tunables: { ...DEFAULT_TUNABLES, stopGraceSeconds: 0 },
+      follow: handlers => followFake(hc, handlers, host.masterId), environment: () => ({ PATH: '/usr/bin' }) })
+    const floor = new FloorComposition({ store, machine, executor: factory, passMs: 3_600_000 })
+    cleanup.push(async () => { await floor.stop(); store.close(); rmSync(directory, { recursive: true, force: true }) })
+    await floor.ready
+    floor.sources.register(directKind())
+    floor.sources.register(intentKind({ agencyRoot: directory, pollSeconds: 30 }))
+    floor.sources.register(scheduledKind({ inbox: '', doneMaxAgeDays: 0, doneMaxCount: 0 }))
+    const settle = async () => { for (let i = 0; i < 6; i++) { await hc.flush(); await floor.idle() } }
+    const ticketOf = (trigger: Trigger) => {
+      const decision = store.decisions.byThread(`${trigger.threads[0]!.source}:${trigger.threads[0]!.id}`).at(-1)
+      return { decision, ticket: decision?.ticketId ? store.tickets.get(decision.ticketId) : undefined }
+    }
+    return { floor, store, hc, settle, ticketOf, directory }
+  }
+
+  it('turns the owner\'s typed request into a running Assignment with no decision call and no candidate waiting', async () => {
+    const { floor, store, hc, settle, ticketOf } = await setup()
+    const person = vi.spyOn(floor.assessor, 'decideFromPerson')
+    const trigger = sayTrigger(floor.machine.owner, { text: 'Rename the build job' })
+    floor.receive(trigger)
+    await settle()
+    const { decision, ticket } = ticketOf(trigger)
+    expect(decision).toMatchObject({ kind: 'accept', strength: 'explicit' })
+    expect(reasonText(decision!.reason)).toMatch(/Typed by the owner/)
+    expect(ticket).toMatchObject({ title: 'Rename the build job' })
+    expect(floor.assessor.pending()).toEqual([])
+    expect(person).not.toHaveBeenCalled()
+    const binding = store.get(KV.hc.binding(latestAssignment(ticket!)!.id))!
+    expect(binding).toMatchObject({ state: 'running', recipe: 'agent', ticket: ticket!.id })
+    expect(hc.peek(binding.address!).labels[LABEL.id]).toBe(floor.masterId)
+  })
+
+  it('admits an Intent the owner wrote the same way', async () => {
+    const { floor, settle, ticketOf } = await setup()
+    const trigger = intentTrigger(floor.machine.owner, { slug: 'say-hello', path: '/agency/.agency/intent/say-hello.md', text: '# Say hello\n\nWrite one line.',
+      sha256: 'b'.repeat(64), modified: new Date().toISOString() })
+    floor.receive(trigger)
+    await settle()
+    expect(ticketOf(trigger).decision).toMatchObject({ kind: 'accept', strength: 'explicit' })
+    expect(latestAssignment(ticketOf(trigger).ticket!)!.state).toBe('running')
+  })
+
+  it('admits a scheduled occurrence although the Policy lists nobody and the mode is observe, and keeps its Mandate while its Source listens', async () => {
+    const { floor, store, settle, ticketOf } = await setup()
+    expect(store.settings().eval.mode).toBe('observe')
+    const trigger = occurrence({ recipe: 'agent' })
+    expect(floor.receive(trigger)).not.toBe('filtered')
+    await settle()
+    const { decision, ticket } = ticketOf(trigger)
+    expect(decision).toMatchObject({ kind: 'accept', strength: 'explicit' })
+    expect(ticket).toMatchObject({ title: 'master:nightly-notes' })
+    expect(latestAssignment(ticket!)!.state).toBe('running')
+    expect(floor.policy().revalidate(ticket!.mandate)).toBe(true)
+  })
+
+  it('ignores a message of a person the Policy lists, who is not the owner, and says why', async () => {
+    const { floor, settle, ticketOf } = await setup({ policy: { sources: { [SOURCE]: { allowed: [ALICE] } } } })
+    floor.sources.register({ kind: SOURCE, title: { en: 'Test', zh: 'Test' }, description: { en: 'test', zh: 'test' }, schema: z.object({}),
+      fields: [], health: [], scope: () => ({ listened: true, observed: false, row: 'test' }) })
+    const trigger = message('1', '@floor please do it')
+    floor.receive(trigger)
+    await settle()
+    const { decision, ticket } = ticketOf(trigger)
+    expect(decision).toMatchObject({ kind: 'ignore', strength: 'explicit' })
+    expect(reasonText(decision!.reason)).toMatch(/^Not admitted by rule: .*this came from test\./)
+    expect(ticket).toBeUndefined()
+  })
+
+  it('launches every admitted Ticket, however many: more than the old ceiling of 16 all run on the one recipe', async () => {
+    const { floor, store, hc, settle } = await setup()
+    const triggers = Array.from({ length: 24 }, (_, n) => sayTrigger(floor.machine.owner, { text: `Job number ${n}`, id: `job${n}` }))
+    for (const trigger of triggers) floor.receive(trigger)
+    await settle()
+    const bindings = store.tickets.list().map(ticket => store.get(KV.hc.binding(latestAssignment(ticket)!.id)))
+    expect(bindings).toHaveLength(24)
+    expect(bindings.every(binding => binding?.state === 'running')).toBe(true)
+    expect(hc.calls.filter(call => call.method === 'run')).toHaveLength(24)
+    expect(floor.executor.workers?.()).toMatchObject({ running: 24, held: [] })
+    expect(floor.workers.list()).toHaveLength(24)
+  })
+
+  it('keeps first come, first served: workers start in the order the requests arrived', async () => {
+    const { floor, hc, settle } = await setup()
+    const triggers = ['alpha', 'bravo', 'charlie', 'delta'].map(word => sayTrigger(floor.machine.owner, { text: `Task ${word}`, id: word }))
+    for (const trigger of triggers) { floor.receive(trigger); await settle() }
+    const briefs = hc.calls.filter(call => call.method === 'run').map(call => String((call.args[0] as { argv: string[] }).argv.at(-1)))
+    expect(briefs.map(text => /Task (\w+)/.exec(text)?.[1])).toEqual(['alpha', 'bravo', 'charlie', 'delta'])
+  })
+})

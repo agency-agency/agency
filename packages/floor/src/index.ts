@@ -59,11 +59,15 @@ export interface Config {
   engine: boolean
   /** How often the due-Eval pass runs, in seconds. */
   passSeconds: number
+  /** Who decides a candidate: `rules` (no agent, no person in front of a request) or the donor's `queue` (`FloorOptions.admission`). */
+  admission: 'rules' | 'queue'
 }
 export const Config: Schema<Config> = Schema.object({
   configPath: Schema.string().default(DEFAULT_CONFIG_PATH).description('The floor.jsonc host config (owner, recipes, worker defaults); never in dotfiles.'),
   engine: Schema.boolean().default(true).description('False keeps the floor inert in this process.'),
   passSeconds: Schema.natural().min(1).default(2).description('How often the due-Eval pass runs, in seconds.'),
+  admission: Schema.union([Schema.const('rules' as const), Schema.const('queue' as const)]).default('rules')
+    .description('rules: a typed request from the owner, an Intent and a scheduled occurrence are admitted by rule, the rest ignored with the reason. queue: every candidate waits for the brain or `agency eval decide`.'),
 })
 
 /** The profile this process serves (`agency serve --profile <name>`), else `floor`: it names the default control socket. */
@@ -105,7 +109,7 @@ async function start(ctx: Context, config: Config): Promise<void> {
         writeMcpConfig(stateDir, assignment, { env: workerEnv({ socket: controlSocket, tokenFile, ticket, assignment, worker }) }),
       forgetMcpConfig: assignment => removeMcpConfig(stateDir, assignment),
     }),
-    interval: (callback, ms) => ctx.interval(callback, ms), passMs: config.passSeconds * 1000,
+    interval: (callback, ms) => ctx.interval(callback, ms), passMs: config.passSeconds * 1000, admission: config.admission,
     waterfall: (launch, next) => ctx.waterfall('floor/worker-launch', launch, next),
     events: { started: worker => { ctx.emit('floor/worker-started', worker) }, ended: worker => { ctx.emit('floor/worker-ended', worker) } },
     terminal: (address, core) => hc.state.core?.id === core ? hc.terminal(address) : undefined,
