@@ -49,7 +49,7 @@ export function ticketRow(view: Snapshot, ticket: Ticket) {
   const reply = line.stage === 'person' && channel ? channelLink(view, channel) : undefined
   return { ...line, ...reply ? { reply } : {} }
 }
-/** Executor slot utilization: `running` workers (which occupy slots), and tickets `queued` for a slot. */
+/** Executor load: `running` workers, and tickets `queued` for a launch. */
 export interface ExecutorLoad { running: number; queued: number }
 export function executorLoad(store: Store, running: number): ExecutorLoad {
   const queued = (ticket: Ticket) => { const stage = ticketStage(ticket); return stage.stage === 'working' && stage.action === 'queued' }

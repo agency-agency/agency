@@ -827,7 +827,7 @@ export class HcExecutor implements ExecutorPort {
     if (interrupted) this.host.log.info('ticket %s: %s; its Assignment runs again on the infrastructure budget', ticketId, interrupted)
     if (ended) this.ended(assignmentId, ended)
   }
-  /** What follows a worker's recorded end, once committed: it holds no slot or address, its token goes, listeners hear of it. */
+  /** What follows a worker's recorded end, once committed: its token goes, listeners hear of it. */
   private ended(assignmentId: string, binding: HcBinding): void {
     if (binding.address) this.addresses().delete(binding.address)
     this.stopping.delete(assignmentId)
@@ -846,7 +846,7 @@ export class HcExecutor implements ExecutorPort {
 
   // ---- stop, remove, sweep ---------------------------------------------------------------------------------------
 
-  /** Queues the stop of a worker; one that may still run holds its slot until the stop records its end. */
+  /** Queues the stop of a worker; one that may still run counts as running until the stop records its end. */
   private stopLater(ticketId: string, assignmentId: string, reason: string, grace?: ReportGrace): void {
     const binding = this.host.store.get(BINDING(assignmentId))
     if (binding && binding.state !== 'ended') this.host.store.afterCommit(() => { this.stopping.set(assignmentId, { ticketId, recipe: binding.recipe }) })
@@ -912,8 +912,8 @@ export class HcExecutor implements ExecutorPort {
    * turn count has not passed the one at the report. `idle`, `done`, any other word (a dialog included), a cleared status
    * on a later turn, or the grace's end lets the stop go on. A program that never reported a status (no OSC 7501: `dsh
    * headless`, a script) has no turn to watch, so its stop waits for hc's `finished` instead: one that exits inside the
-   * grace is never killed, and its harness writes the report's result and its own end first (H1, defect A). The slot stays
-   * held meanwhile, and the worker's next hc event looks again at once.
+   * grace is never killed, and its harness writes the report's result and its own end first (H1, defect A). It counts as
+   * running meanwhile, and the worker's next hc event looks again at once.
    * @throws Later while the stop waits.
    */
   private holdForTurn(name: string, terminal: HcTerminal, payload: EffectPayloads['hc-stop']): void {
