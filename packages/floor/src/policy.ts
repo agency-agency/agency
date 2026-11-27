@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/policy.ts
-// Changed: role models and blocked worker commands dropped (no DSH Sessions, no command shims); imports re-pointed.
+// Changed: role models and blocked worker commands dropped (no DSH Sessions, no command shims); imports re-pointed; the executor's `maxWorkers` dropped, and the executor block is no longer strict, so settings saved with it still parse.
 /**
  * Runtime settings schemas, assessment validation, and policy gate evaluation.
  * Who may originate work is configured per Source in that Source's own identities; the Policy never maps a person across Sources.

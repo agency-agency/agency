@@ -524,7 +524,7 @@ note ""
 note "== step 7: the panel and the JSON API on port $web_port"
 http() { curl -sS -o "$root/body" -w '%{http_code} %{content_type}' "http://127.0.0.1:$web_port$1"; }
 got=$(http /healthz)
-note "\$ curl http://127.0.0.1:$web_port/healthz   -> $got $(jq -c '{status, hc, conwip}' "$root/body")"
+note "\$ curl http://127.0.0.1:$web_port/healthz   -> $got $(jq -c '{status, hc, workers}' "$root/body")"
 [[ "$got" == 200\ application/json* ]] && [ "$(jq -r .status "$root/body")" = ok ] || fail "/healthz answered $got $(head -c 300 "$root/body")"
 got=$(http /api/floor/overview)
 note "\$ curl http://127.0.0.1:$web_port/api/floor/overview   -> $got keys $(jq -c 'keys' "$root/body"), overview keys $(jq -c '.overview | keys' "$root/body")"

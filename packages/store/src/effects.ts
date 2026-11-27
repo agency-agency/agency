@@ -1,7 +1,7 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/effects.ts
 // Changed: imports re-pointed to this package's files.
 /**
- * Signals that an effect cannot run right now, such as when processing is paused or all worker slots are full.
+ * Signals that an effect cannot run right now, such as when processing is paused or hc is unreachable.
  * Effects reschedules the row after the initial retry delay without incrementing its failure count, and DshExecutor throws it from launch and delivery handlers.
  */
 export class Later extends Error {}

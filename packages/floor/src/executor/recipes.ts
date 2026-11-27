@@ -1,6 +1,6 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/dshd-config.ts
 // Changed: the dshd block became the hc executor's tunables (floor.jsonc `executor`); pairs became recipes, whose argv
-// placeholders, credential refusal, CONWIP caps and launch snapshot live here; no dshd command, prefix or profile; a step
+// placeholders, credential refusal and launch snapshot live here; no dshd command, prefix or profile; a step
 // recipe (`step.ts`) gets no brief appended.
 /**
  * What the hc executor reads of the host config: its tunables (the `executor` block of `floor.jsonc`), and how a recipe

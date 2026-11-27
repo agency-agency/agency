@@ -1,4 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/limits.ts
+// Changed: the `maxWorkers` bound dropped: no number limits how many workers run.
 /** Validation bounds shared between host schemas and management panel forms. */
 export const LIMITS = {
   ruleName: 100,

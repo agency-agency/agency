@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/port.ts
-// Changed: an explicit interface instead of a `Pick` of the in-process DshExecutor; `needsAccount` and `workerEnvironment` dropped.
+// Changed: an explicit interface instead of a `Pick` of the in-process DshExecutor; `needsAccount` and `workerEnvironment` dropped; the status of the workers (running, held with why) instead of CONWIP's.
 import type { AssessmentOutcome, Assignment, Executor, Ticket } from '@factory-floor/core'
 
 /** One launch waiting, as `agency status` shows it: its Assignment, its Ticket and why it waits (hc is unreachable). */
