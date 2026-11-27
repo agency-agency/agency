@@ -1,5 +1,6 @@
 // From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/cli/src/cli.ts
-// Changed: Schema-driven runCli over @agency/rpc: globals (--json/--socket/--profile/--help/--version), commands.schema discovery, findCommand + argvToParams, client.call or client.subscribe, render output, exit codes 2/3/5/6/13; no verb table, no hello, no spawn. A streaming command keeps its subscription open and prints each notification as a JSON line until the server closes it or the reader interrupts (the stream handler of packages/cli/src/cli.ts relay: the answer, then each item, then the race of the connection closing against the reader leaving).
+// Changed: Schema-driven runCli over @agency/rpc: globals (--json/--socket/--profile/--help/--version), commands.schema discovery, findCommand + argvToParams, client.call or client.subscribe, render output, exit codes 2/3/5/6/13; no verb table, no hello, no spawn. A streaming command keeps its subscription open and prints each notification as a JSON line until the server closes it or the reader goes away (the stream handler and the reader watch of packages/cli/src/cli.ts relay: the answer, then each item, then the race of the connection closing against the reader leaving).
+import { fstatSync } from 'node:fs'
 import { controlSocketPath, ControlClient, ControlError, type Env, exitCode } from '@agency/rpc'
 import type { CommandDescriptor } from '@agency/commands'
 import { findCommand, argvToParams, UsageError } from './args.ts'
@@ -11,20 +12,58 @@ export interface CliIo {
   readonly cwd: string
   out(text: string): void
   err(text: string): void
-  /** Aborted when the reader goes away (Ctrl-C, a signal): a streaming command ends with exit 0. Without it a stream runs until the server closes it. */
-  readonly interrupt?: AbortSignal
+  /**
+   * Calls `onGone` once whoever reads `out` has gone away, and returns the disposer: a streaming command then ends with
+   * exit 0. Without it a stream runs until the server ends it.
+   */
+  watchReader?(onGone: () => void): () => void
+}
+
+/**
+ * The reader of this process's stdout has gone away: stdin, when it is a pipe or a socket, reached its end (a program that
+ * spawned the CLI closes it to stop a stream; a terminal or /dev/null never ends), or stdout broke. Ctrl-C keeps its
+ * default and ends the process.
+ * @returns the disposer.
+ */
+export function watchProcessReader(onGone: () => void): () => void {
+  let called = false
+  const gone = () => {
+    if (!called) {
+      called = true
+      onGone()
+    }
+  }
+  process.stdout.on('error', gone)
+  let piped = false
+  try {
+    const stat = fstatSync(0)
+    piped = stat.isFIFO() || stat.isSocket()
+  } catch {
+    piped = false
+  }
+  if (piped) {
+    process.stdin.on('end', gone)
+    process.stdin.on('close', gone)
+    process.stdin.resume()
+  }
+  return () => {
+    process.stdout.off('error', gone)
+    if (piped) {
+      process.stdin.off('end', gone)
+      process.stdin.off('close', gone)
+      process.stdin.destroy()
+    }
+  }
 }
 
 /** The process's own streams and environment. */
 export function processIo(): CliIo {
-  const interrupted = new AbortController()
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { interrupted.abort() })
   return {
     env: process.env,
     cwd: process.cwd(),
     out: text => { process.stdout.write(text) },
     err: text => { process.stderr.write(text) },
-    interrupt: interrupted.signal,
+    watchReader: watchProcessReader,
   }
 }
 
@@ -93,18 +132,17 @@ async function watch(client: ControlClient, name: string, params: Record<string,
   const early: unknown[] = []
   const line = (item: unknown) => { io.out(`${JSON.stringify(item)}\n`) }
   const stream = await client.subscribe(name, params, item => { if (started) line(item); else early.push(item) })
+  let stopWatching: (() => void) | undefined
   try {
     io.out(`${render(stream.result, { json })}\n`)
     started = true
     for (const item of early.splice(0)) line(item)
-    const left = new Promise<undefined>(resolve => {
-      if (io.interrupt?.aborted) resolve(undefined)
-      else io.interrupt?.addEventListener('abort', () => { resolve(undefined) }, { once: true })
-    })
+    const left = new Promise<undefined>(resolve => { stopWatching = io.watchReader?.(() => { resolve(undefined) }) })
     const closed = await Promise.race([client.closed, left])
     if (closed === undefined) return 0
-    throw new ControlError('unavailable', `the ${name} stream closed: ${closed}`, { hint: `run it again: a new stream starts from now` })
+    throw new ControlError('unavailable', `the ${name} stream closed: ${closed}`, { hint: 'run it again: a new stream starts from now' })
   } finally {
+    stopWatching?.()
     stream.close()
   }
 }
@@ -116,7 +154,14 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
     io.out(`${options.binName} ${options.version}\n`)
     return 0
   }
-  const socketPath = socket === undefined || socket === '' ? controlSocketPath({ profile, env: io.env }) : socket
+  let socketPath: string
+  try {
+    socketPath = socket === undefined || socket === '' ? controlSocketPath({ profile, env: io.env }) : socket
+  } catch (error) {
+    // No place for the socket (neither $AGENCY_FLOOR_SOCKET nor $XDG_RUNTIME_DIR), or a profile name it refuses.
+    io.err(`${options.binName}: ${error instanceof Error ? error.message : String(error)}\n`)
+    return exitCode('usage')
+  }
   let client: ControlClient | undefined
   let commands: CommandDescriptor[] = []
   try {

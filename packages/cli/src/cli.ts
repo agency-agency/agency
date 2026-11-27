@@ -10,9 +10,9 @@
 // Exit codes follow hc (`@agency/rpc` `EXIT_CODES`): usage 2, not_found 3, unavailable 5, invalid_params 6,
 // blocked 9, conflict 10, forbidden 13, anything else 1.
 import { spawnSync } from 'node:child_process'
-import { fstatSync } from 'node:fs'
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util'
 import { ControlClient, ControlError, ENV, EXIT_CODES, controlSocketPath, exitCode, readToken, tokenFileOf, type Env } from '@agency/rpc'
+import { watchProcessReader } from '@agency/cli'
 
 /** Everything a verb touches outside the floor, so a spec can run the CLI in-process. */
 export interface CliIo {
@@ -42,37 +42,7 @@ export function processIo(): CliIo {
       const result = spawnSync(command, [...args], { stdio: 'inherit', env })
       return { status: result.status, signal: result.signal, ...result.error ? { error: result.error as NodeJS.ErrnoException } : {} }
     },
-    watchReader: onGone => {
-      let called = false
-      const gone = () => {
-        if (!called) {
-          called = true
-          onGone()
-        }
-      }
-      process.stdout.on('error', gone)
-      // A reader that spawned the CLI (Imagine, over SSH) closes its stdin pipe to stop it; a terminal or /dev/null never ends.
-      let piped = false
-      try {
-        const stat = fstatSync(0)
-        piped = stat.isFIFO() || stat.isSocket()
-      } catch {
-        piped = false
-      }
-      if (piped) {
-        process.stdin.on('end', gone)
-        process.stdin.on('close', gone)
-        process.stdin.resume()
-      }
-      return () => {
-        process.stdout.off('error', gone)
-        if (piped) {
-          process.stdin.off('end', gone)
-          process.stdin.off('close', gone)
-          process.stdin.destroy()
-        }
-      }
-    },
+    watchReader: watchProcessReader,
   }
 }
 

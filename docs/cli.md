@@ -20,7 +20,7 @@ hc itself: only `attach` runs hc, and only to attach.
   lists it for the role of the caller). A command that is not a verb here (`tree`, `agencies ls`, a plugin's own) runs
   as `agency <name> [args]`: the client reads its parameters from `commands.schema` and prints a table or, with
   `--json`, the answer. A streaming command (`events.watch`) prints its answer, then each notification as a JSON line,
-  until the program closes it (exit 5) or the reader interrupts (exit 0).
+  until the program closes it (exit 5) or its reader goes away: stdin closed or stdout broken (exit 0).
 
 ## Process verbs
 

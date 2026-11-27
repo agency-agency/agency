@@ -1,7 +1,8 @@
 // The agency verbs against F12's real control server and handlers (their strict param schemas, the role gates, the closure
 // check) over the F5 fixture floor and FakeHc: what the CLI sends is what the floor takes.
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { runCli, type CliIo as GenericIo } from '@agency/cli'
 import { PersonOutcomeSchema } from '@factory-floor/floor'
 import { controlFloor, type ControlFixture } from '../../control/test/floor.ts'
 import { runVerbs, type CliIo, type Values } from '../src/cli.ts'
@@ -137,6 +138,21 @@ describe('the CLI on the real control server', () => {
     }
     // The workflow Source is not installed on this fixture: its methods say so.
     expect((await agency(['workflow', 'ls'])).code).toBe(5)
+  })
+  it('events.watch on the table streams through the generic client: its answer, then each event row as a JSON line', async () => {
+    let out = ''
+    let leave: (() => void) | undefined
+    const io: GenericIo = { env: { AGENCY_FLOOR_SOCKET: f.control.path }, cwd: '/', out: text => { out += text }, err: text => { out += text },
+      watchReader: onGone => { leave = onGone; return () => {} } }
+    const running = runCli(['events.watch', '--json'], io, { binName: 'agency', version: '0' })
+    await vi.waitFor(() => expect(out).toContain('"since"'))
+    expect((await agency(['pause', '--reason', 'watch me'])).code).toBe(0)
+    expect((await agency(['resume'])).code).toBe(0)
+    await vi.waitFor(() => expect(out).toContain('"type":"floor.resumed"'))
+    const rows = out.split('\n').filter(line => line.startsWith('{"seq"')).map(line => JSON.parse(line) as { type: string })
+    expect(rows.map(row => row.type)).toEqual(['floor.paused', 'floor.resumed'])
+    leave!()
+    expect(await running).toBe(0)
   })
 })
 
