@@ -2,7 +2,8 @@
 // Changed: its first case (the Source's journal replays with zero dispatch) on the floor fixture; the other cases are new.
 // The workflow Source on the floor fixture: a run's nodes become Tickets with no Eval of the brain, whatever `eval.mode`
 // says; a resumed run reuses its node Tickets; `abort` ends a run and its open nodes; the journal replays with no dispatch.
-import { readFileSync, rmSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseJournal, runWorkflow } from '@factory-floor/workflow'
 import { newDirectory } from '../fixture.ts'
@@ -51,6 +52,20 @@ describe('workflow Source: nodes admitted by their run', () => {
     expect(decisions.map(decision => decision.kind)).toEqual(['accept', 'accept', 'accept'])
     expect(decisions.every(decision => JSON.stringify(decision.reason).includes(run))).toBe(true)
     expect(h.journal(run)).not.toMatch(/"tokens":0/)
+  })
+
+  it('raises every call of a 20-wide parallel() as a node Trigger before any node ends: no count of the Source\'s holds one back', async () => {
+    const { h, directory } = start()
+    await h.started
+    const script = join(directory, 'wide.workflow.js')
+    writeFileSync(script, `export const meta = { name: 'wide', description: 'Twenty nodes at once' }
+return (await parallel(Array.from({ length: 20 }, (_, i) => () => agent('node ' + i, { label: 'n' + i })))).length
+`)
+    const { run_id: run } = h.runs.startRun({ script, cwd: directory })
+    await until(() => h.received().length === 20)
+    expect(new Set(h.received().map(([label]) => label)).size).toBe(20)
+    expect(h.run(run)?.state).toBe('running')
+    expect(h.store.tickets.list().filter(ticket => ticket.ended)).toEqual([])
   })
 
   it('takes recipe as the default route of the nodes, and pair as its alias', async () => {
