@@ -1,5 +1,5 @@
 // From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/control/src/plugin.ts
-// Changed: Lifted into commands-socket: serve ctx.commands over a local Unix control socket via @agency/rpc's createControlServer, with hello identity resolvers, an optional roles filter, CommandError converted into ControlError (its data and uncertain flag kept), and the socket closed (and its file removed) on dispose. A `hello` answers what the resolver's caller carries as `hello` (a worker's Ticket, Assignment and recipe), and `listen` serves the same table on a second path with its own resolvers (the floor's worker-only socket).
+// Changed: Lifted into commands-socket: serve ctx.commands over a local Unix control socket via @agency/rpc's createControlServer, with hello identity resolvers, an optional roles filter, CommandError converted into ControlError (its data and uncertain flag kept), an unexpected failure logged, and the socket closed (and its file removed) on dispose. A `hello` answers what the resolver's caller carries as `hello` (a worker's Ticket, Assignment and recipe), and `listen` serves the same table on a second path with its own resolvers (the floor's worker-only socket).
 
 import { createControlServer, ControlError, controlSocketPath, type ControlServer } from '@agency/rpc'
 import { CommandError, type Caller } from '@agency/commands'
@@ -43,7 +43,11 @@ export const name = 'commands-socket'
 export const inject = ['commands']
 
 export interface Config {
-  /** The socket path; default `controlSocketPath({ profile })`: `$AGENCY_FLOOR_SOCKET`, else `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock`. */
+  /**
+   * The socket path; default `controlSocketPath({ profile })`: `$AGENCY_FLOOR_SOCKET`, else
+   * `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock`. The floor hands its workers the worker-only socket beside that default
+   * path, so move the socket with `$AGENCY_FLOOR_SOCKET` rather than with this key when the floor runs here.
+   */
   path?: string
   /** The profile whose default socket this is; default the profile `agency serve` runs, else `floor`. */
   profile?: string
@@ -120,6 +124,11 @@ function serve(ctx: Context, options: ServeOptions): Promise<ControlServer> {
         throw error
       }
     },
+    // What the server answers `internal`: a handler's own failure, a stream line too long to send. The caller sees only
+    // the message, so the stack goes to the log.
+    onError: (error, where) => {
+      ctx.logger.error('%s failed on %s: %s', where.method ?? 'a connection', options.path, error instanceof Error ? error.stack ?? error.message : String(error))
+    },
   })
 }
 
@@ -135,15 +144,19 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
   }
 
-  const server = await serve(ctx, { path, roles: config.roles, resolvers: () => resolvers, implicitPerson: true })
-  const extra = new Set<ControlServer>()
+  // Every server this plugin opened: the socket of the table and each `listen`. Disposal waits for one being opened and
+  // closes them all.
+  const servers = new Set<ControlServer>()
+  await ctx.effect(async () => {
+    servers.add(await serve(ctx, { path, roles: config.roles, resolvers: () => resolvers, implicitPerson: true }))
+    return async () => { await Promise.all([...servers].map(server => server.close())) }
+  }, 'commands-socket')
 
   async function listen(options: ListenOptions): Promise<{ readonly path: string; close(): Promise<void> }> {
     const own = await serve(ctx, { path: options.path, roles: options.roles, resolvers: () => options.identify, implicitPerson: false })
-    extra.add(own)
-    return { path: own.path, close: async () => { extra.delete(own); await own.close() } }
+    servers.add(own)
+    return { path: own.path, close: async () => { servers.delete(own); await own.close() } }
   }
 
-  ctx.effect(() => async () => { await Promise.all([server.close(), ...[...extra].map(other => other.close())]) }, 'commands-socket')
-  ctx.provide('commandsSocket', { path: server.path, identify, listen })
+  ctx.provide('commandsSocket', { path, identify, listen })
 }

@@ -151,7 +151,7 @@ it('removes the socket file when the fiber is disposed', async () => {
   expect(existsSync(socketPath)).toBe(false)
 })
 
-// --- the join: what a hello answers, what an error carries, a stream, a worker-only socket -------------------------------
+// --- what a hello answers, what an error carries, a stream, a second socket on the same table ---------------------------
 
 it('answers a hello with what the resolver\'s caller carries, and hands every command the whole caller', async () => {
   const { ctx, socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
@@ -186,6 +186,17 @@ it('carries an error\'s data and its uncertain flag to the caller', async () => 
   expect(await refused(client, 'cs.fail')).toMatchObject({ kind: 'conflict', message: 'taken', hint: 'pick another', uncertain: false,
     data: { code: 'nameTaken', values: { name: 'a' } } })
   expect(await refused(client, 'cs.maybe')).toMatchObject({ kind: 'unavailable', uncertain: true })
+})
+
+it('answers a handler\'s own failure internal, and logs it with its stack for the operator', async () => {
+  const { ctx, socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
+  const logged: string[] = []
+  ctx.logger.exporter({ export: message => { if (message.type === 'error') logged.push(message.args.map(String).join(' ')) } })
+  ctx.commands.register({ name: 'cs.crash', summary: 'Throws a plain error.', handler: () => { throw new TypeError('the store is gone') } })
+  const client = await ControlClient.connect(socket.path)
+  clients.push(client)
+  expect(await refused(client, 'cs.crash')).toMatchObject({ kind: 'internal', message: 'internal error in cs.crash: the store is gone' })
+  await vi.waitFor(() => expect(logged.join('\n')).toMatch(/cs\.crash.*TypeError: the store is gone/s))
 })
 
 it('refuses params that are an array or a scalar, even for a command that takes none (a null is no params, as JSON-RPC reads it)', async () => {
