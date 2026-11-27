@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/workflow-start.spec.ts
-// Changed: on `workflow-host.ts`, the run's admission accepts each node; `recipe` for `pair`; no setup gate (its cases are the floor's `ready`); the plugin entry on a Cordis 4.1 `Context` with a stand-in `orchestrator`, and an unknown key ends the start (`start_failed`, exit 1); the plugin entry beside a `workflowEngine` (WK).
+// Changed: on `workflow-host.ts`, the run's admission accepts each node; `recipe` for `pair`; no setup gate (its cases are the floor's `ready`); the plugin entry on a Cordis 4.1 `Context` with a stand-in `orchestrator`, and an unknown key ends the start (`start_failed`, exit 1); the plugin entry beside a `workflowEngine` (WK); the Config has no `concurrency`, and a case shows the key refused.
 // Starting workflow runs: idempotence, the run's key and recipe, status, pinned scripts and nested workflow() children, the
 // refusals the tools answer, and the Source's plugin entry.
 import { Context } from '@deepseek-ai/cordis'
@@ -281,9 +281,9 @@ describe('the plugin entry', () => {
     await fiber.dispose()
     begin.mockRestore()
   })
-  it('defaults to a poll every 2000 ms, a warning after an hour offered, 16 calls in flight, one attempt per call and no recipe', () => {
+  it('defaults to a poll every 2000 ms, a warning after an hour offered, one attempt per call and no recipe', () => {
     const config = workflowPlugin.Config({})
-    expect([config.pollMs.get(), config.offeredWarnSeconds.get(), config.concurrency, config.maxAttempts, config.recipe]).toEqual([2000, 3600, 16, 1, ''])
+    expect([config.pollMs.get(), config.offeredWarnSeconds.get(), config.maxAttempts, config.recipe]).toEqual([2000, 3600, 1, ''])
   })
   it('reads pollMs at each poll, so a value committed in place applies without a remount', () => {
     vi.useFakeTimers()
@@ -334,5 +334,12 @@ describe('the plugin entry', () => {
       expect(exit).toHaveBeenCalledWith(1)
       expect(begin).not.toHaveBeenCalled()
     } finally { exit.mockRestore(); begin.mockRestore() }
+  })
+  it('has no concurrency key: a configuration that still bounds a run\'s calls in flight is refused at start, not run with a cap', () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+    try {
+      expect(() => workflowPlugin.apply(new Context(), workflowPlugin.Config({ concurrency: 16 } as never))).toThrow('keys it does not use: concurrency')
+      expect(exit).toHaveBeenCalledWith(1)
+    } finally { exit.mockRestore() }
   })
 })

@@ -1,4 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/meta.ts
+// Changed: the meta shape checked by hand (`decodeMeta`), not by Effect Schema.
 /**
  * The `export const meta = {...}` header of a workflow script.
  *
@@ -13,29 +14,45 @@
  * The meta declaration is then cut out of the source and replaced by the same
  * number of newlines, so line numbers in the body's stack traces stay true.
  */
-import { Schema } from "effect";
-
 export class MetaError extends Error {
   override readonly name = "MetaError";
 }
 
 /** The validated meta shape. Only `name` and `description` are required. */
-export const WorkflowMeta = Schema.Struct({
-  name: Schema.String.check(Schema.isNonEmpty()),
-  description: Schema.String.check(Schema.isNonEmpty()),
-  phases: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        title: Schema.String,
-        detail: Schema.optionalKey(Schema.String),
-        model: Schema.optionalKey(Schema.String),
-      }),
-    ),
-  ),
-});
-export type WorkflowMeta = typeof WorkflowMeta.Type;
+export interface WorkflowMeta {
+  readonly name: string;
+  readonly description: string;
+  readonly phases?: readonly { readonly title: string; readonly detail?: string; readonly model?: string }[];
+}
 
-const decodeMeta = Schema.decodeUnknownSync(WorkflowMeta);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * The parsed literal as a `WorkflowMeta`: a non-empty `name` and `description`, and `phases`, when present, an array of
+ * `{title, detail?, model?}` strings. Keys the shape does not name are dropped, so a script whose meta carries others
+ * (`whenToUse`, say) still loads. Throws an Error naming the first field that is wrong.
+ */
+function decodeMeta(raw: unknown): WorkflowMeta {
+  if (!isRecord(raw)) throw new Error("meta is not an object");
+  const { name, description, phases } = raw;
+  if (typeof name !== "string" || name === "") throw new Error("name must be a non-empty string");
+  if (typeof description !== "string" || description === "") throw new Error("description must be a non-empty string");
+  if (phases === undefined) return { name, description };
+  if (!Array.isArray(phases)) throw new Error("phases must be an array");
+  const out = phases.map((ph: unknown, i) => {
+    if (!isRecord(ph)) throw new Error(`phases[${i}] must be an object`);
+    if (typeof ph.title !== "string") throw new Error(`phases[${i}].title must be a string`);
+    for (const k of ["detail", "model"] as const) {
+      if (ph[k] !== undefined && typeof ph[k] !== "string") throw new Error(`phases[${i}].${k} must be a string`);
+    }
+    return {
+      title: ph.title,
+      ...(ph.detail !== undefined && { detail: ph.detail as string }),
+      ...(ph.model !== undefined && { model: ph.model as string }),
+    };
+  });
+  return { name, description, phases: out };
+}
 
 type Literal = null | boolean | number | string | Literal[] | { [k: string]: Literal };
 

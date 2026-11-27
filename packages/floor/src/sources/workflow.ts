@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow.ts
-// Changed: `recipe` for `pair`; nodes are admitted by their run (`workflow-admission.ts`), not by an Eval; the failure relay goes to the brain; abort stops node Tickets; plugin name and imports re-pointed; the Source is the `workflowEngine`'s provider (WK); node usage asked of the `floor/worker-usage` listeners (N4).
+// Changed: `recipe` for `pair`; nodes are admitted by their run (`workflow-admission.ts`), not by an Eval; the failure relay goes to the brain; abort stops node Tickets; plugin name and imports re-pointed; the Source is the `workflowEngine`'s provider (WK); node usage asked of the `floor/worker-usage` listeners (N4); no `concurrency` key, so a run's calls in flight have no bound of the Source's.
 /**
  * Workflow Source kind and Cordis plugin entry: runs workflow scripts, each `agent()` call a node Trigger that becomes a Ticket
  * without an Eval of its own. The plugin also injects the floor's workflow contract, the `workflowEngine` service, and is its
@@ -24,8 +24,6 @@ export const Config = s.object({
     .description('How often a node that waits reads its ticket for a failed or blocked report, in milliseconds; a node settles as soon as its ticket ends.').volatile(),
   offeredWarnSeconds: s.number().min(60).max(604800).step(1).default(3600)
     .description('How long a node may stay offered before its admission runs until the log warns once and the health detail counts it, in seconds; nothing here expires it.').volatile(),
-  concurrency: s.number().min(1).max(64).step(1).default(16)
-    .description('agent() calls of one run in flight at once (the run\'s fan-out); the Executor\'s worker slots still cap the tickets that run.'),
   maxAttempts: s.number().min(1).max(MAX_ATTEMPTS).step(1).default(1)
     .description('Attempts at each agent() call, each one a new Trigger; with 1, a node whose ticket fails or whose reply does not match its schema returns null.'),
   usageWaitSeconds: s.number().min(0).max(600).step(1).default(30)

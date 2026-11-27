@@ -1,8 +1,8 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/workflow/semantics.spec.ts
-// Changed (factory-floor F2): a fully cached resume now journals exactly one `resumed` line.
+// Changed (factory-floor F2): a fully cached resume now journals exactly one `resumed` line; the default-concurrency case is now a run that names no concurrency and has no bound.
 import { describe, expect, it } from "vitest";
 import { MockBackend, stubFromSchema, type AgentCall, type AgentOutcome, type Backend } from "../src/backend.ts";
-import { defaultConcurrency, ITEMS_PER_CALL_CAP, LIFETIME_AGENT_CAP, runWorkflow } from "../src/interpreter.ts";
+import { ITEMS_PER_CALL_CAP, LIFETIME_AGENT_CAP, runWorkflow } from "../src/interpreter.ts";
 import { MemoryJournal, parseJournal } from "../src/journal.ts";
 import { SchemaPreflightError } from "../src/jsonschema.ts";
 import { chainKey } from "../src/key.ts";
@@ -232,8 +232,12 @@ describe("budget: a hard ceiling", () => {
 });
 
 describe("caps", () => {
-  it("default concurrency is min(16, cpus - 2), at least 1 (the real journals peak at 16 on this 32-cpu box)", () => {
-    expect([defaultConcurrency(32), defaultConcurrency(18), defaultConcurrency(8), defaultConcurrency(2), defaultConcurrency(1)]).toEqual([16, 16, 6, 1, 1]);
+  it("a run that names no concurrency has no bound: 40 parallel calls are all in flight at once", async () => {
+    const r = await runWorkflow(wf(`return (await parallel(Array.from({ length: 40 }, (_, i) => () => agent('p' + i)))).length`), {
+      backend: new MockBackend({ latency: () => 5 }),
+    });
+    expect(r.result).toBe(40);
+    expect(r.peakConcurrency).toBe(40);
   });
   it("never runs more agents at once than the cap", async () => {
     const r = await run(`return (await parallel(Array.from({ length: 40 }, (_, i) => () => agent('p' + i)))).length`, {

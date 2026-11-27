@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/journal.ts
-// Changed (factory-floor F2): a fifth line type `resumed`, decoded by parseJournal and a run boundary in splitRuns.
+// Changed (factory-floor F2): a fifth line type `resumed`, decoded by parseJournal and a run boundary in splitRuns; lines checked by hand (`decodeEvent`), not by Effect Schema.
 /**
  * journal.jsonl, in the harness's own format.
  *
@@ -21,44 +21,80 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { Schema } from "effect";
 import { CID_PATTERN, KEY_PATTERN } from "./key.ts";
 
-const Key = Schema.String.check(Schema.isPattern(KEY_PATTERN));
-const Cid = Schema.String.check(Schema.isPattern(CID_PATTERN));
 /**
- * Output tokens a call spent (what budget.spent() counts), on its terminal line (D10). Optional: harness journals
- * carry none, and neither does a call whose usage was not measured (factory-floor).
+ * One journal line. `tokens`, on a terminal line, is the output tokens the call spent, what budget.spent() counts (D10);
+ * harness journals carry none, and neither does a call whose usage was not measured (factory-floor).
  */
-const Tokens = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0));
-
-export const JournalEvent = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("launched") }),
+export type JournalEvent =
+  | { readonly type: "launched" }
   /** The start of a resumed run (factory-floor); a harness journal has none. */
-  Schema.Struct({ type: Schema.Literal("resumed") }),
-  Schema.Struct({
-    type: Schema.Literal("started"),
-    key: Key,
-    agentId: Schema.String,
-    label: Schema.optionalKey(Schema.String),
-    phase: Schema.optionalKey(Schema.String),
-    /** The call's content identity (key.ts contentId); absent in harness journals. */
-    cid: Schema.optionalKey(Cid),
-    /**
-     * D06: the call's lane, `<epoch>.r<realm>/<combinator>:<item>/...`, when it
-     * was invoked synchronously inside a parallel() thunk or a pipeline() stage;
-     * absent otherwise. Two calls whose lanes differ first in the item of one
-     * combinator ran on independent chains (see record.ts siblingLanes).
-     */
-    lane: Schema.optionalKey(Schema.String),
-  }),
-  Schema.Struct({ type: Schema.Literal("result"), key: Key, agentId: Schema.String, result: Schema.Unknown, tokens: Schema.optionalKey(Tokens) }),
+  | { readonly type: "resumed" }
+  | {
+      readonly type: "started";
+      readonly key: string;
+      readonly agentId: string;
+      readonly label?: string;
+      readonly phase?: string;
+      /** The call's content identity (key.ts contentId); absent in harness journals. */
+      readonly cid?: string;
+      /**
+       * D06: the call's lane, `<epoch>.r<realm>/<combinator>:<item>/...`, when it
+       * was invoked synchronously inside a parallel() thunk or a pipeline() stage;
+       * absent otherwise. Two calls whose lanes differ first in the item of one
+       * combinator ran on independent chains (see record.ts siblingLanes).
+       */
+      readonly lane?: string;
+    }
+  | { readonly type: "result"; readonly key: string; readonly agentId: string; readonly result: unknown; readonly tokens?: number }
   /** `error`: the failure reason (D08); absent in harness journals, which drop unknown keys. */
-  Schema.Struct({ type: Schema.Literal("failed"), key: Key, agentId: Schema.String, tokens: Schema.optionalKey(Tokens), error: Schema.optionalKey(Schema.String), budgetExhausted: Schema.optionalKey(Schema.Boolean) }),
-]);
-export type JournalEvent = typeof JournalEvent.Type;
+  | {
+      readonly type: "failed";
+      readonly key: string;
+      readonly agentId: string;
+      readonly tokens?: number;
+      readonly error?: string;
+      readonly budgetExhausted?: boolean;
+    };
 
-const decodeEvent = Schema.decodeUnknownOption(JournalEvent);
+/**
+ * One parsed journal line as a `JournalEvent`, or undefined when it is not one: not an object, an unknown `type`, a
+ * missing or mistyped field, a `key` or `cid` that does not match its pattern, or a `tokens` that is not a number of at
+ * least 0. The event carries only the fields its line type names, so a line with a field this reader does not know
+ * still reads; a known field of the wrong type makes the line one that `parseJournal` skips and counts.
+ */
+function decodeEvent(raw: unknown): JournalEvent | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const line = raw as Readonly<Record<string, unknown>>;
+  const { type, key, agentId, tokens } = line;
+  /** The field is absent or a string. */
+  const optionalString = (field: string): boolean => line[field] === undefined || typeof line[field] === "string";
+  /** The optional fields the line carries, in the order the event type declares them. */
+  const present = (...fields: string[]) =>
+    Object.fromEntries(fields.filter((field) => line[field] !== undefined).map((field) => [field, line[field]]));
+  if (type === "launched" || type === "resumed") return { type };
+  if (typeof key !== "string" || !KEY_PATTERN.test(key) || typeof agentId !== "string") return undefined;
+  const tokensOk = tokens === undefined || (typeof tokens === "number" && tokens >= 0);
+  switch (type) {
+    case "started": {
+      const { cid } = line;
+      const cidOk = cid === undefined || (typeof cid === "string" && CID_PATTERN.test(cid));
+      if (!cidOk || !optionalString("label") || !optionalString("phase") || !optionalString("lane")) return undefined;
+      return { type, key, agentId, ...present("label", "phase", "cid", "lane") };
+    }
+    case "result":
+      if (!tokensOk || !Object.hasOwn(line, "result")) return undefined;
+      return { type, key, agentId, result: line.result, ...present("tokens") };
+    case "failed": {
+      const budgetOk = line.budgetExhausted === undefined || typeof line.budgetExhausted === "boolean";
+      if (!tokensOk || !optionalString("error") || !budgetOk) return undefined;
+      return { type, key, agentId, ...present("tokens", "error", "budgetExhausted") };
+    }
+    default:
+      return undefined;
+  }
+}
 
 export interface StartedEntry {
   readonly key: string;
@@ -113,7 +149,7 @@ export function parseJournal(text: string): LoadedJournal {
       continue;
     }
     const ev = decodeEvent(raw);
-    if (ev._tag === "Some") events.push(ev.value);
+    if (ev) events.push(ev);
     else skippedLines++;
   }
   const results = new Map<string, unknown>();

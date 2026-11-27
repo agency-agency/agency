@@ -12,7 +12,6 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "ajv": "catalog:",
-    "effect": "catalog:"
+    "ajv": "catalog:"
   }
 }

@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-runs.ts
-// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK); a node of an ended run whose Ticket ended reads `stopped` (H3); a run's token `budget`, kept on its record and passed through the engine's start request to the interpreter's `budgetTotal` (L2); a settled node is charged the tokens its workers' transcripts report (`workerUsage`, N4).
+// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK); a node of an ended run whose Ticket ended reads `stopped` (H3); a run's token `budget`, kept on its record and passed through the engine's start request to the interpreter's `budgetTotal` (L2); a settled node is charged the tokens its workers' transcripts report (`workerUsage`, N4); no `concurrency` of the Source's passed to the interpreter.
 /**
  * Starts, drives, resumes and reports workflow runs: each run is the interpreter over its pinned script and a `TicketBackend`.
  * The runs go through the floor's workflow contract, the `workflowEngine` service: the Source is its provider, and a run
@@ -30,9 +30,9 @@ const USAGE_POLL_MS = 100
 export interface RunsLogger { info(format: string, ...args: unknown[]): void; warn(format: string, ...args: unknown[]): void }
 /**
  * The workflow Source's machine settings, as the plugin's Config declares them; `pollMs` and `offeredWarnSeconds` are read at
- * each use. `concurrency` is a run's own fan-out (agent() calls in flight at once); the worker slots are the Executor's.
+ * each use. None bounds a run's agent() calls in flight: each is a node Ticket, admitted by rule.
  */
-export interface RunsConfig { pollMs: Volatile<number>; offeredWarnSeconds: Volatile<number>; usageWaitSeconds: Volatile<number>; concurrency: number; maxAttempts: number; recipe: string }
+export interface RunsConfig { pollMs: Volatile<number>; offeredWarnSeconds: Volatile<number>; usageWaitSeconds: Volatile<number>; maxAttempts: number; recipe: string }
 /** A start request: `recipe` is the default worker recipe of the run's nodes, `pair` its former name, accepted as an alias. */
 export type StartRequest = WorkflowStart
 export interface StartResult { run_id: string; state: 'started' | 'already-started'; script_sha256: string; name: string; max_agents?: number; budget?: number }
@@ -363,7 +363,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
       journal: new KvJournal(source, run.id, signal), ...resumeFrom && { resumeFrom },
       events: engineSink({ id: run.id, meta: request.meta }, emit),
       cacheIdentity: 'content', resumeFailures: 'replay', isRetryableFailure: retriedOnResume,
-      concurrency: this.config.concurrency, maxAttempts: this.config.maxAttempts, resolveWorkflow: pinnedResolver(source, run),
+      maxAttempts: this.config.maxAttempts, resolveWorkflow: pinnedResolver(source, run),
       ...run.maxAgents !== undefined && { maxAgents: run.maxAgents },
       ...request.budgetTotal !== undefined && { budgetTotal: request.budgetTotal },
     }).catch((error: unknown) => ({ status: 'failed' as const, result: null, error: String(error) }))
