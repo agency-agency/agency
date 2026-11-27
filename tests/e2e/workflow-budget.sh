@@ -145,6 +145,8 @@ floor="$root/floor"
 account="$root/fake-claude-config"
 cwd="$root/cwd"
 mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home} "$account" "$cwd"
+# The default profile has no web bundle: this run reads the panel, so its profile lists the web bundle itself.
+printf '%s\n' '{"private":true,"type":"module","agency":{"profile":{"bundles":["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-web"]}}}' >"$floor/work/profiles/floor/package.json"
 budget_one=300
 argv_json="[\"$node\", \"$fake_worker\", \"{brief}\", \"--session-id\", \"{sessionId}\"]"
 env_json="{ \"AGENCY_BIN\": \"$repo/bin/agency\", \"AGENCY_NODE\": \"$node\", \"CLAUDE_CONFIG_DIR\": \"$account\", \"FAKE_WORKER_TRANSCRIPT\": \"claude\", \"FAKE_WORKER_STEP_MS\": \"300\", \"FAKE_WORKER_TAIL_MS\": \"1500\" }"

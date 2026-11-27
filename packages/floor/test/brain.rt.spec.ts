@@ -11,6 +11,8 @@ import { Context, type Fiber } from '@deepseek-ai/cordis'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { ControlClient } from '@factory-floor/control'
 import * as controlPlugin from '@factory-floor/control/plugin'
+import Commands from '../../agency/commands/src/index.ts'
+import * as commandsSocket from '../../agency/commands-socket/src/index.ts'
 import { assertPrivateRuntime, type StartedTestCore, startTestCore, type StopReport } from '@factory-floor/hc-client/testing'
 import HcService from '@factory-floor/hc/service'
 import * as store from '@factory-floor/store/plugin'
@@ -68,7 +70,10 @@ describe('the brain on a private core', () => {
     await plug(HcService, { socket: core.socket, backoffMinMs: 50, backoffMaxMs: 250 })
     await until('hc connected', () => ctx.hc.state.connected)
     await plug(orchestrator, { configPath, engine: true, passSeconds: 1 })
-    await plug(controlPlugin, { socket: join(directory, 'control.sock'), profile: 'rt' })
+    // The floor's control rows go on the core's command table and its socket (the `commands` and `commands-socket` rows).
+    await plug(Commands)
+    await plug(commandsSocket, { path: join(directory, 'control.sock') })
+    await plug(controlPlugin, {})
     await plug(brainPlugin, {})
     // The owner may ask on the direct Source (the composition also admits the machine owner once withOwner is wired).
     ctx.orchestrator.store.saveSettings({ ...ctx.orchestrator.store.settings(), ...DIRECT_SETTINGS })
