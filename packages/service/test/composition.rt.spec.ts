@@ -76,7 +76,7 @@ describe('the floor composed by its bundles on a private core', () => {
       passEnv: ['HOME', 'PATH'],
       executor: { watchSeconds: 2, resumeDelaySeconds: 0 },
       recipes: {
-        fake: { harness: 'fake', argv: [process.execPath, fakeWorkerPath, '{brief}'], reportsStatus: true, maxWorkers: 2,
+        fake: { harness: 'fake', argv: [process.execPath, fakeWorkerPath, '{brief}'], reportsStatus: true,
           env: { AGENCY_BIN: reporter, AGENCY_NODE: process.execPath, FAKE_WORKER_STEP_MS: '100' }, use_when: 'specs', caveat: 'does no work' },
       },
     }, null, 2))

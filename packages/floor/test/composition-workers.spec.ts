@@ -202,9 +202,9 @@ describe('workers and needs-me', () => {
     const estate = JSON.parse(answer.content[0]!.text) as Estate
     const { at: _at, ...same } = await floorEstate(f)
     expect({ ...estate, at: undefined }).toEqual({ ...same, at: undefined })
-    // The stand-in executor reports no CONWIP, so the work in process is the floor's running worker, and nothing caps it.
-    expect(estate.floor).toEqual({ max: null, running: 1, idle: null })
-    expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', cap: null, running: 1, idle: null, limit: null, use_when: 'tests' }])
+    // The stand-in executor reports no workers, so the work in process is the floor's running worker, and no number caps it.
+    expect(estate.floor).toEqual({ running: 1 })
+    expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', running: 1, use_when: 'tests' }])
     expect(estate.intents).toMatchObject({ source: 'on', directory: intentDir({ agencyRoot: root }), worked: 0, skipped: 0 })
     expect(estate.intents.open.map(row => [row.slug, row.state, row.title])).toEqual([['tidy-docs', 'unread', 'Tidy the docs']])
     // It takes no arguments, and it is the brain's only: a worker and a person are refused.

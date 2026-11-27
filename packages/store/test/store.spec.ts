@@ -11,10 +11,10 @@ import { SCHEMA, SchemaRefused, Store } from '../src/store.ts'
 import { KV } from '../src/kv.ts'
 
 /** A stand-in for the floor's settings schema: the two fields these cases read, with their defaults. */
-interface StandIn { paused: boolean; executor: { maxWorkers: number } }
+interface StandIn { paused: boolean; executor: { directory: string } }
 const SettingsSchema = { parse: (value: unknown): StandIn => {
   const given = value as Partial<StandIn>
-  return { ...given, paused: given.paused ?? false, executor: { maxWorkers: 1, ...given.executor } }
+  return { ...given, paused: given.paused ?? false, executor: { directory: '', ...given.executor } }
 } }
 
 
@@ -203,8 +203,8 @@ it('keeps the settings as versions: the current settings are the snapshot of the
   const settings = () => store.settings() as unknown as StandIn
   expect(settings()).toEqual(SettingsSchema.parse({}))
   store.saveSettings({ ...settings(), paused: true }, { source: 'panel', block: 'pause', policyVersion: 'v', policyChanged: false, notified: [] })
-  store.saveSettings({ ...settings(), executor: { ...settings().executor, maxWorkers: 5 } })
-  expect(store.settings()).toMatchObject({ paused: true, executor: { maxWorkers: 5 } })
+  store.saveSettings({ ...settings(), executor: { ...settings().executor, directory: '/work' } })
+  expect(store.settings()).toMatchObject({ paused: true, executor: { directory: '/work' } })
   expect(store.settingsHistory().map(version => [version.revision, version.source])).toEqual([[2, 'internal'], [1, 'panel']])
   expect([store.get(KV.settings.revision), store.blockRevision('pause'), store.keys('settings').filter(name => name === 'settings')]).toEqual([2, 1, []])
   store.close()

@@ -310,7 +310,6 @@ cat >"$floor/config/floor.jsonc" <<JSON
                "--allowedTools", "mcp__orchestrator__orchestrator_report,Write"],
       "env": { "CLAUDE_CONFIG_DIR": "$account", "AGENCY_MCP_LOG": "$mcp_log" },
       "reportsStatus": false,
-      "maxWorkers": 1,
       "use_when": "the real-Claude end-to-end run",
       "caveat": "one short haiku session of the account CLAUDE_CONFIG_DIR names"
     }

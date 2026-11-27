@@ -255,7 +255,6 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "argv": $argv_json,
       "env": $env_json,
       "reportsStatus": true,
-      "maxWorkers": 2,
       "use_when": "the workflow-budget end-to-end run",
       "caveat": "does no work: it writes a Claude-shaped transcript of 404 output tokens and reports ready"
     }

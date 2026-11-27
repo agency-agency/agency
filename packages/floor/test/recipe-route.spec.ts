@@ -1,16 +1,16 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/dshd-route.spec.ts
 // Changed: routes recipes (`selectRecipe`, `pair` as an alias) and covers recipes.ts: tunables, argv placeholders, the
-// credential refusal, CONWIP caps and `recipe check` problems.
+// credential refusal and `recipe check` problems.
 import { describe, expect, it } from 'vitest'
 import type { Recipe } from '../src/machine.ts'
-import { CREDENTIAL_ENV, DEFAULT_TUNABLES, executorTunables, finishArgv, passEnvOf, placeholdersOf, recipeArgv, recipeCaps,
+import { CREDENTIAL_ENV, DEFAULT_TUNABLES, executorTunables, finishArgv, passEnvOf, placeholdersOf, recipeArgv,
   recipeProblems, snapshotOf } from '../src/executor/recipes.ts'
 import { selectRecipe } from '../src/executor/route.ts'
 
 const recipe = (overrides: Partial<Recipe> = {}): Recipe => ({ harness: 'claude', argv: ['claude'], env: {}, passEnv: [], reportsStatus: true,
   use_when: '', caveat: '', ...overrides })
 const RECIPES: Record<string, Recipe> = {
-  opus: recipe({ model: 'opus', effort: 'high', maxWorkers: 2 }),
+  opus: recipe({ model: 'opus', effort: 'high' }),
   'opus-low': recipe({ model: 'opus', effort: 'low' }),
   sonnet: recipe({ model: 'sonnet' }),
   shell: recipe({ harness: 'shell', argv: ['bash', '-lc', '{brief}'] }),
@@ -66,8 +66,7 @@ describe('recipes.ts', () => {
       { passEnv: [] }, ['claude'])
     expect(problems.join('\n')).toMatch(/both argv and a template[\s\S]*unknown placeholder[\s\S]*no template t[\s\S]*not an absolute path[\s\S]*MY_TOKEN[\s\S]*SECRET_X/)
   })
-  it('gives the recipe caps of the CONWIP recipe axis and a snapshot with env names only', () => {
-    expect(recipeCaps(RECIPES)).toEqual([['opus', 2]])
+  it('gives a snapshot with env names only, and a recipe has no worker cap to declare', () => {
     expect(snapshotOf(RECIPES.opus!, ['claude', 'brief'], { PATH: '/bin', AGENCY_WORKER: 'w' })).toEqual({ argv: ['claude', 'brief'],
       env: ['AGENCY_WORKER', 'PATH'], model: 'opus', effort: 'high' })
   })

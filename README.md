@@ -15,7 +15,7 @@ terminal and its launch token.
 ```
 Source ─Trigger─▶ Thread ─▶ Eval ─(person: agency eval decide │ brain: orchestrator_eval_decide)─▶ Ticket
                                                                                                     │ Assignment
-             agency report / orchestrator_report ◀── worker = hc terminal running a recipe ◀───────┘ (CONWIP-admitted)
+             agency report / orchestrator_report ◀── worker = hc terminal running a recipe ◀───────┘ (admitted by rule)
 ```
 
 ## Quick start
@@ -26,7 +26,7 @@ through `nix shell`.
 
 ```sh
 alias agency=~/mecattaf/factory-floor/bin/agency
-agency status                                    # hc, the brain, the web port, Ticket counts, CONWIP, health
+agency status                                    # hc, the brain, the web port, Ticket counts, workers, health
 agency say "write PONG into /tmp/pong.txt"       # a direct Trigger from the floor's owner
 agency eval ls                                   # the candidate it made, with its Eval id
 agency eval decide <eval> --accept --recipe fake --title pong --scope 'one file' --reason 'first try'
@@ -62,7 +62,7 @@ as `claude`, in [`docs/recipes.md`](docs/recipes.md)) to have an agent do the wo
 | Page | What it covers |
 |---|---|
 | [`docs/getting-started.md`](docs/getting-started.md) | What runs where, ten pasteable steps, the demo, the traps |
-| [`docs/concepts.md`](docs/concepts.md) | The domain in nine short sections: the floor, work, CONWIP, workers and recipes, attention, Evals, workflows, chat, commands |
+| [`docs/concepts.md`](docs/concepts.md) | The domain in nine short sections: the floor, work, admission, workers and recipes, attention, Evals, workflows, chat, commands |
 | [`docs/cli.md`](docs/cli.md) | Every verb, its flags and its control method. It is generated from `packages/cli/src/verbs.ts`, and a spec checks it. |
 | [`docs/recipes.md`](docs/recipes.md) | How to write a recipe: fields, placeholders, environment rules, routing, caps, step recipes, standing workers, one section per harness |
 | [`docs/conventions.md`](docs/conventions.md) | Run mode, pins, package and Cordis rules, names, test safety, gates, landing |
@@ -97,7 +97,7 @@ Several packages have a README of their own: `boot`, `hc`, `hc-client`, `mcp`, `
 | `./check` | `scripts/lineage-check`, one typecheck over the workspace, every unit spec. `./check --quick` runs only changed packages. |
 | `./check-runtime` | Every `*.rt.spec.ts` and `tests/e2e`, one file at a time, inside `~/.local/bin/runtime-test`. Each starts a private hc core and never touches the live one. |
 | `tests/e2e/proof.sh` | The whole floor through the CLI on a private core: Intent → candidate → accept → hc terminal with `floor.*` labels → the worker's own `agency report ready` → Ticket completed. Then `say`, a person's closure, the standing fake brain deciding a card, a 3-node workflow with no Eval per node, the panel, and a clean SIGTERM. |
-| `tests/e2e/drills/run.sh` | Seven drills: core restart and holder loss (cut), the closure reasons, a floor `kill -9` (restart), exits without a report, a blocked worker, silence and nudges, CONWIP holds |
+| `tests/e2e/drills/run.sh` | Six drills: core restart and holder loss (cut), the closure reasons, a floor `kill -9` (restart), exits without a report, a blocked worker, silence and nudges |
 | `tests/e2e/lifecycle.sh` | A person's verbs after the accept: `ticket retry` (and `--recipe`), `ticket handoff`, `ticket block` and `resolve`, `workflow abort` of a run whose nodes never report, and `ps --all` listing every ended worker. |
 | `tests/e2e/claude-worker.sh` | One real Claude Code (haiku) worker through the floor on a private core. It is manual: it spends a model turn, so no spec runs it. |
 

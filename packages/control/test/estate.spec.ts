@@ -1,4 +1,4 @@
-// `estate` on a real socket: the person and the brain read idle capacity per recipe beside the open Intents; a worker may
+// `estate` on a real socket: the person and the brain read the work in process per recipe beside the open Intents; a worker may
 // not. With the intent Source installed it reads that Source's directory; with it off, the Source's default directory.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -29,7 +29,7 @@ function agency(slug: string): string {
 }
 
 describe('estate', () => {
-  it('counts each recipe\'s running workers against its cap and the floor\'s, and reads the default intent directory while the Source is off', async () => {
+  it('counts each recipe\'s running workers, with no cap to count them against, and reads the default intent directory while the Source is off', async () => {
     const f = (fx = await controlFloor())
     // The intent Source's default is the home directory's agency: a temporary one here.
     process.env.HOME = agency('tidy-docs')
@@ -37,10 +37,11 @@ describe('estate', () => {
     await f.worker(ticket)
     const person = await f.connect()
     const answer = await person.call<Estate>('estate')
-    expect(answer.floor).toEqual({ max: 4, running: 1, idle: 3 })
+    expect(answer.floor).toEqual({ running: 1 })
     const byName = Object.fromEntries(answer.recipes.map(row => [row.recipe, row]))
-    expect(byName.fake).toMatchObject({ cap: 1, running: 1, idle: 0, limit: 'recipe' })
-    expect(byName.claude).toMatchObject({ cap: null, running: 0, idle: 3, limit: 'floor' })
+    expect(byName.fake).toMatchObject({ running: 1 })
+    expect(byName.claude).toMatchObject({ running: 0 })
+    expect(byName.fake).not.toHaveProperty('cap')
     expect(answer.intents).toMatchObject({ source: 'off', directory: intentDir({ agencyRoot: process.env.HOME }), worked: 0 })
     expect(answer.intents.open.map(row => [row.slug, row.state])).toEqual([['tidy-docs', 'unread']])
   })
@@ -84,7 +85,7 @@ describe('estate', () => {
     const { at: _tool, ...fromTool } = JSON.parse(called.content[0]!.text) as Estate
     const { at: _method, ...fromMethod } = await brain.call<Estate>('estate')
     expect(fromTool).toEqual(fromMethod)
-    expect(fromTool.floor).toEqual({ max: 4, running: 1, idle: 3 })
+    expect(fromTool.floor).toEqual({ running: 1 })
     expect(fromTool.intents.open.map(row => [row.slug, row.state])).toEqual([['ship-notes', 'unread']])
 
     const worker = await f.connect({ terminal: w.address, token: w.token })

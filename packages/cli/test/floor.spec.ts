@@ -26,7 +26,7 @@ describe('the CLI on the real control server', () => {
   it('reads the floor: status, ps, recipes, views', async () => {
     const status = await agency(['status', '--json'])
     expect(status.err).toBe('')
-    expect(status.json()).toMatchObject({ paused: false, hc: { connected: true }, web: { port: 4321 }, conwip: { max: 4 } })
+    expect(status.json()).toMatchObject({ paused: false, hc: { connected: true }, web: { port: 4321 }, workers: { running: expect.any(Number) } })
     expect((await agency(['status'])).out).toMatch(/^web +port 4321$/m)
     expect((await agency(['ps', '--json'])).json()).toEqual([])
     expect((await agency(['recipe', 'ls', '--json'])).json().map((row: { name: string }) => row.name)).toEqual(expect.arrayContaining(['fake', 'claude', 'ghost']))

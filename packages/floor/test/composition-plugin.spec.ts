@@ -74,7 +74,7 @@ it('reloads the recipes and defaultRecipe from floor.jsonc into the Machine the 
   await fiber
   const floor = ctx.get('orchestrator')!
   writeFileSync(path, CONFIG.replace('"defaultRecipe": "fake"', `"defaultRecipe": "fake-two"`)
-    .replace('"caveat": "" } }', '"caveat": "" }, "fake-two": { "harness": "shell", "argv": ["fake-worker", "{brief}"], "maxWorkers": 1 } }')
+    .replace('"caveat": "" } }', '"caveat": "" }, "fake-two": { "harness": "shell", "argv": ["fake-worker", "{brief}"] } }')
     .replace('"watchSeconds": 30', '"watchSeconds": 10'))
   expect(floor.reloadRecipes()).toMatchObject({ path, recipes: ['fake', 'fake-two'], defaultRecipe: 'fake-two', previousDefault: 'fake',
     added: ['fake-two'], removed: [], changed: [], notReloaded: ['executor'] })

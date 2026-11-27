@@ -9,7 +9,7 @@ the worker with role `brain`. The binary is `agency`.
 
 1. [The floor](#1-the-floor)
 2. [Work: from Trigger to report](#2-work-from-trigger-to-report)
-3. [Policy and CONWIP](#3-policy-and-conwip)
+3. [Admission by rule, and no count](#3-admission-by-rule-and-no-count)
 4. [Workers and recipes](#4-workers-and-recipes)
 5. [Attention](#5-attention)
 6. [Evals and gates](#6-evals-and-gates)
@@ -74,23 +74,22 @@ agency ticket show <ticket>       # the Assignment, its worker and the events
 Code: `packages/core/src/engine.ts`, `packages/core/src/model.ts`, `packages/floor/src/sources/direct.ts`,
 `packages/floor/src/sources/intent.ts`, `packages/floor/src/sources/scheduled.ts`.
 
-## 3. Policy and CONWIP
+## 3. Admission by rule, and no count
 
-CONWIP ("constant work in process") is how the floor decides when to launch. A launch is admitted only while every
-cap it is charged to has room. A launch that does not fit is **held**. It waits, never expires, and launches in order
-when room appears. `agency status` names the cap that holds it.
+No agent and no person stands in front of a request, and no number limits how many workers run. A request becomes work
+by rule (`packages/floor/src/sources/rule-admission.ts`): a typed request from the owner (`agency say`), an Intent the
+owner wrote and a due scheduled occurrence are admitted; anything else is ignored, and its Decision says why. The recipe
+is the Trigger's own (`meta.recipe`), else `defaultRecipe` of `floor.jsonc`. Order is first come, first served.
 
-| Axis | Cap | Default |
-|---|---|---|
-| floor | settings `executor.maxWorkers` | 3 |
-| recipe | the recipe's `maxWorkers` in `floor.jsonc` | none (only the floor cap) |
-| namespace | in the CONWIP gate, but no config declares one yet | none |
+A launch waits only while herdr-core is unreachable. It is never failed and never expires, `agency status` lists it with
+the reason, and it launches once hc answers. A paused floor and a relaunch after a restart (`resumeDelaySeconds`) wait
+too, and say so. The counts that remain bound short calls in flight (the effect queue's limits in `hc-executor.ts`), not
+workers.
 
-1. Only Tickets hold slots. A workflow run that waits on its nodes holds none.
-2. A slot is reserved before the first `await` of a launch, so two launches cannot take the last slot.
-3. A person's launch or wake may use one slot beyond the floor cap, so a person never waits behind automatic work.
-4. Candidates do not expire either. An Eval's deadline (`eval.timeoutSeconds`) starts only when its card reaches the
-   brain, so candidates queue safely while no brain is attached.
+1. Only Tickets are workers. A workflow run that waits on its nodes is none; each of its nodes is a Ticket, admitted
+   by the run that started it.
+2. The brain and `agency eval decide` stay for the person's override of a candidate that the rules ignored; the default
+   composition does not put a candidate in front of either.
 
 There are two retry budgets, and they never mix:
 - The **agent budget** covers the task itself. A worker that exits (with any code) or is killed by someone else
@@ -100,12 +99,11 @@ There are two retry budgets, and they never mix:
   started is relaunched on its own after `resumeDelaySeconds`. Five such failures in a row are absorbed. The sixth
   (`infraAttempts` + 1) records a `failed` report.
 
-`agency status --estate` shows, per recipe, how many launches the gate would still admit, beside the open Intents no
-live Ticket works on. The brain reads the same answer with its tool `orchestrator_estate`, and the panel shows it in its
+`agency status --estate` shows, per recipe, the work in process, beside the open Intents no live Ticket works on. The brain reads the same answer with its tool `orchestrator_estate`, and the panel shows it in its
 Estate section (JSON: `/api/floor/estate`).
 
-Code: `packages/floor/src/conwip.ts`, `packages/floor/src/executor/slots.ts`,
-`packages/floor/src/executor/hc-executor.ts`, `packages/floor/src/estate.ts`, `tests/e2e/drills/conwip.sh`.
+Code: `packages/floor/src/sources/rule-admission.ts`, `packages/floor/src/executor/hc-executor.ts`,
+`packages/floor/src/estate.ts`.
 
 ## 4. Workers and recipes
 
@@ -122,7 +120,7 @@ message. A recipe is one way to run a worker: an argv, an environment, a harness
 | verdict | How the end of a terminal is read when no report came first: `completed`, `task-failed`, `cut`, `lost`, `never-ran`, `killed`, `stopped`, `superseded` |
 
 How a launch goes:
-1. CONWIP admits it (section 3).
+1. A rule admits it (section 3).
 2. The brief is composed and the recipe's argv filled.
 3. The `floor/worker-launch` waterfall lets plugins decorate it (the chat plugin adds `--session-id` and a private
    `--settings`).

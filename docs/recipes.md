@@ -23,7 +23,6 @@ A recipe name is lowercase words joined by `-`. Unknown keys are refused.
 | `env` | object | Added to the worker's environment, after the top-level `env` |
 | `passEnv` | string[] | Names copied from the floor's own environment, added to the top-level `passEnv` |
 | `model`, `effort` | string | Routing metadata: a workflow node's `agent(prompt, {model, effort})` picks a recipe by them. Recorded in the launch snapshot. |
-| `maxWorkers` | integer ≥ 1 | At most this many workers of this recipe at once (the CONWIP recipe axis) |
 | `keep` | boolean | Keep the terminal after its Ticket ended, whatever `executor.removeEnded` says |
 | `reportsStatus` | boolean | Whether the harness reports its turn state over OSC 7501 (Claude does, as `app claude-code`). It is recorded, and the floor reads hc's status for every worker either way. |
 | `step` | boolean | The program is a promoted protocol step, not a harness (see [Step recipes](#step-recipes)) |
@@ -76,11 +75,11 @@ match, or the launch fails: an unknown or ambiguous route never falls back to an
 <id> --recipe <name>` and `agency ticket handoff <id> --to <name>` move an open Ticket to another recipe. The floor
 remembers the move for that Ticket.
 
-## Caps, keeping and stopping
+## Keeping and stopping
 
-- **Caps.** `maxWorkers` caps one recipe. The floor-wide cap is the settings' `executor.maxWorkers` (default 3). A
-  launch over either cap is held, and it waits without expiring (`agency status` names the cap). See CONWIP in
-  [`docs/concepts.md`](concepts.md#3-policy-and-conwip).
+- **No cap.** No number limits how many workers of a recipe run, and `maxWorkers` is refused as an unknown key. A launch
+  waits only while hc is unreachable (`agency status` says why). See
+  [`docs/concepts.md`](concepts.md#3-admission-by-rule-and-no-count).
 - **Keeping.** By default the floor removes a worker's terminal once its Ticket ended (`executor.removeEnded`). Set
   `keep: true` on a recipe to leave its terminals in hc, so a person can still `agency attach` to them, or read them.
 - **Stopping.** A worker whose own report (`ready`, `dropped`) ended its Ticket keeps running until that turn ends
@@ -140,7 +139,7 @@ a workflow node, or any Ticket, run a deterministic script with no model.
 "chats-link-check": {
   "harness": "shell", "step": true,
   "argv": ["/home/tom/.agency/protocols/chats/steps/link", "--check"],
-  "tailLines": 20, "maxWorkers": 1,
+  "tailLines": 20,
   "use_when": "A workflow node that only checks the chats protocol's links."
 }
 ```
@@ -195,8 +194,7 @@ session without bundle-chat, so there is nothing to resume).
            "--allowedTools", "Read,mcp__orchestrator__orchestrator_read,mcp__orchestrator__orchestrator_route,…"],
   "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
   "cwd": "<a trusted directory>",
-  "reportsStatus": true,
-  "maxWorkers": 1
+  "reportsStatus": true
 }
 ```
 

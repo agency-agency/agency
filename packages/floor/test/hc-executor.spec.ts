@@ -1,9 +1,8 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/dshd-executor.spec.ts
 // Changed: the spec pattern (a real Store and Engine, a fake worker runtime, the test as the brain) over FakeHc and the hc
-// executor: report-based ending, guarded delivery, CONWIP rules R1, R3 and R5, the person's extra slot, the last-slot
-// race, name_taken adoption, a core id change and the boot sweep.
+// executor: report-based ending, guarded delivery, no count of workers (R3 and R5 kept, the CONWIP rules R1, R2 and R4 gone), name_taken adoption, a core id change and the boot sweep.
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { latestAssignment } from '@factory-floor/core'
 import { LABEL } from '@factory-floor/hc'
 import { reportingAgent } from '@factory-floor/hc/fake'
@@ -134,6 +133,36 @@ describe('hc executor: delivery', () => {
     expect(f.get(b.id).undelivered).toHaveLength(0)
   })
 
+  it('types nothing into a terminal that is no longer the Assignment\'s: a reused address, another worker\'s labels', async () => {
+    const f = floor()
+    const ticket = await f.ticket('5o')
+    const { address } = f.binding(ticket.id)!
+    // The stream stalls, so only the send's own look can notice. hc hands an address out again after a core restart; here
+    // another floor's terminal answers at this worker's address.
+    f.hc.stallEvents()
+    await f.hc.label(address!, { [LABEL.assignment]: 'someone-else', [LABEL.id]: 'another-floor' })
+    const failed = vi.spyOn(f.engine, 'deliveryFailed')
+    f.engine.note(ticket.id, 'this was meant for the worker that held the address before')
+    await f.settle()
+    expect(f.hc.sends(address!)).toHaveLength(0)
+    expect(failed).toHaveBeenCalledWith(ticket.id, expect.any(String), expect.stringMatching(/no longer this assignment's.*nothing was typed/))
+  })
+
+  it('types nothing into an address the core of a restart no longer knows', async () => {
+    const f = floor()
+    const ticket = await f.ticket('5p')
+    const { address } = f.binding(ticket.id)!
+    f.hc.stallEvents()
+    f.hc.restartCore()
+    // The new core's first terminal takes the first address again.
+    await f.hc.run({ argv: ['stranger'], cwd: f.directory, env: {}, labels: { [LABEL.id]: MASTER }, name: 'stranger', outlive_parent: true, no_parent: true, no_notify: true })
+    const failed = vi.spyOn(f.engine, 'deliveryFailed')
+    f.engine.note(ticket.id, 'one more thing')
+    await f.settle()
+    expect(f.hc.sends(address!)).toHaveLength(0)
+    expect(failed).toHaveBeenCalledWith(ticket.id, expect.any(String), expect.stringMatching(/no longer this assignment's/))
+  })
+
   it('records a failed delivery to a worker whose terminal ended', async () => {
     const f = floor()
     const ticket = await f.ticket('5')
@@ -214,63 +243,34 @@ describe('hc executor: verdicts on the running Assignment', () => {
   })
 })
 
-describe('hc executor: CONWIP', () => {
-  it('R1: a launch held by the floor cap stays queued for hours, never failing, and starts once a slot frees', async () => {
-    const f = floor({ maxWorkers: 1 })
-    const a = await f.ticket('20')
-    const b = await f.ticket('21')
-    expect(runs(f)).toHaveLength(1)
+describe('hc executor: no count of workers', () => {
+  it('launches every admitted Ticket, however many: twenty workers where the old ceiling was 16 and its default 3', async () => {
+    const f = floor()
+    const tickets = []
+    for (let n = 0; n < 20; n++) tickets.push(await f.ticket(`cap${n}`))
+    expect(runs(f)).toHaveLength(20)
+    for (const ticket of tickets) expect(f.binding(ticket.id)!.state).toBe('running')
+    expect(f.executor.workers()).toMatchObject({ running: 20, held: [] })
+    expect(f.executor.workers().wip).toEqual([{ recipe: 'agent', count: 20 }])
+  })
+
+  it('a launch waits only while hc is unreachable, says why, never fails, and starts once hc is back', async () => {
+    const f = floor()
+    f.hc.disconnect('the core is down')
+    const t = await f.ticket('hold1')
     await f.advance(6 * 3_600_000, 600_000)
-    const held = latestAssignment(f.get(b.id))!
+    const held = latestAssignment(f.get(t.id))!
     expect(held.state).toBe('pending')
     expect(held.report).toBeUndefined()
     expect(f.effects.pending('launch', held.id)).toBe(true)
-    expect(f.executor.conwip()).toMatchObject({ max: 1, used: 1, held: [{ assignment: held.id, axis: 'floor', subject: 'floor', cap: 1 }] })
-    const error = f.store.db.prepare("SELECT attempts, error FROM effect WHERE kind = 'launch'").get() as { attempts: number }
-    expect(error.attempts).toBe(0)
-    await f.report(a.id, 'ready', 'done')
-    await f.advance(10_000)
-    expect(runs(f)).toHaveLength(2)
-    expect(f.binding(b.id)!.state).toBe('running')
-  })
-
-  it('two launches of one recipe cannot take its last slot at once', async () => {
-    const f = floor({ maxWorkers: 3, recipes: { agent: { ...AGENT, maxWorkers: 1 } } })
-    const a = await f.ticket('22')
-    const b = await f.ticket('23')
-    await f.settle()
-    expect(runs(f)).toHaveLength(1)
-    expect(f.binding(a.id)!.state).toBe('running')
-    expect(f.executor.conwip().held).toEqual([{ assignment: latestAssignment(f.get(b.id))!.id, axis: 'recipe', subject: 'agent', cap: 1 }])
-  })
-
-  it('held launches take a freed slot oldest first, even when a later one comes due first (the conwip drill)', async () => {
-    const f = floor({ maxWorkers: 3, recipes: { agent: { ...AGENT, maxWorkers: 1 } }, tunables: { stopGraceSeconds: 0 } })
-    const a = await f.ticket('30')
-    const b = await f.ticket('31')
-    await f.advance(3_000)
-    const c = await f.ticket('32')
-    // b's held launch retries at 5 s and comes due again at 10 s; c's comes due at 8 s, first after the slot frees.
-    await f.advance(2_000)
-    const [heldB, heldC] = [latestAssignment(f.get(b.id))!.id, latestAssignment(f.get(c.id))!.id]
-    expect(f.executor.conwip().held.map(item => item.assignment)).toEqual([heldB, heldC])
-    await f.report(a.id, 'ready', 'done')
-    expect(f.binding(a.id)!.state).toBe('ended')
-    await f.advance(3_000)
-    expect(latestAssignment(f.get(c.id))!.state).toBe('pending')
-    await f.advance(2_000)
-    expect(f.binding(b.id)!.state).toBe('running')
-    expect(latestAssignment(f.get(c.id))!.state).toBe('pending')
-    expect(f.executor.conwip().held).toEqual([{ assignment: heldC, axis: 'recipe', subject: 'agent', cap: 1 }])
-  })
-
-  it('a held launch holds back no later launch that its cap does not bind', async () => {
-    const f = floor({ maxWorkers: 3, recipes: { agent: { ...AGENT, maxWorkers: 1 }, other: { ...AGENT, argv: ['other-agent', '--print'] } } })
-    await f.ticket('33')
-    const b = await f.ticket('34')
-    const c = await f.ticket('35', { meta: { recipe: 'other' } })
-    expect(f.binding(c.id)!.state).toBe('running')
-    expect(f.executor.conwip().held).toEqual([{ assignment: latestAssignment(f.get(b.id))!.id, axis: 'recipe', subject: 'agent', cap: 1 }])
+    expect(f.executor.workers().held).toEqual([{ assignment: held.id, ticket: t.id, reason: expect.stringMatching(/^hc is not reachable: .*the core is down/) }])
+    expect(f.executor.workers().running).toBe(0)
+    const row = f.store.db.prepare("SELECT attempts FROM effect WHERE kind = 'launch'").get() as { attempts: number }
+    expect(row.attempts).toBe(0)
+    f.hc.reconnect()
+    await f.advance(10 * 60_000, 60_000)
+    expect(f.binding(t.id)!.state).toBe('running')
+    expect(f.executor.workers().held).toEqual([])
   })
 
   it('R3: five infrastructure failures leave the agent budget untouched; the sixth records the Ticket failed', async () => {
@@ -293,31 +293,14 @@ describe('hc executor: CONWIP', () => {
     expect(g.store.get(KV.hc.infra(u.id))).toBeUndefined()
   }, 60_000)
 
-  it('R5: a workflow run waiting on its nodes holds no worker slot', async () => {
-    const f = floor({ maxWorkers: 1 })
+  it('R5: a workflow run waiting on its nodes is no worker; its node is', async () => {
+    const f = floor()
     f.store.set(KV.workflow.run('run-1'), { id: 'run-1', state: 'running' } as never)
     const node = await f.ticket('26', { meta: { kind: 'workflow-node', run: 'run-1', labels: { 'floor.run': 'run-1', 'floor.node': 'n1', 'floor.id': 'forged' } } })
     expect(f.binding(node.id)!.state).toBe('running')
     const labels = f.hc.peek(f.binding(node.id)!.address!).labels
     expect(labels).toMatchObject({ 'floor.run': 'run-1', 'floor.node': 'n1', [LABEL.id]: MASTER })
-    expect(f.executor.conwip().used).toBe(1)
-  })
-
-  it("a person's retry takes one slot beyond the floor cap; other work stays held", async () => {
-    const f = floor({ maxWorkers: 1 })
-    const b = await f.ticket('27')
-    f.hc.terminal(f.binding(b.id)!.address!).exit(1)
-    await f.settle()
-    expect(latestAssignment(f.get(b.id))!.report!.state).toBe('failed')
-    const a = await f.ticket('28')
-    expect(f.binding(a.id)!.state).toBe('running')
-    f.engine.retryTicket(b.id)
-    await f.advance(10_000)
-    expect(f.binding(b.id, 2)!.state).toBe('running')
-    const c = await f.ticket('29')
-    await f.advance(10_000)
-    expect(latestAssignment(f.get(c.id))!.state).toBe('pending')
-    expect(f.executor.conwip().held[0]).toMatchObject({ axis: 'floor', cap: 1 })
+    expect(f.executor.workers().running).toBe(1)
   })
 
   it("a person's reroute moves a Ticket's next Assignments to another recipe (ticket.retry --recipe, ticket.handoff)", async () => {
@@ -389,22 +372,26 @@ describe('hc executor: adoption and the boot sweep', () => {
 
   it('resumes after a restart: adopts the running worker, relaunches pending work after the delay, sweeps and cuts', async () => {
     const clock = { now: Date.parse('2026-11-26T01:00:00.000Z') }
-    const f = floor({ clock, maxWorkers: 2, tunables: { resumeDelaySeconds: 120, stopGraceSeconds: 0 } })
+    const f = floor({ clock, tunables: { resumeDelaySeconds: 120, stopGraceSeconds: 0 } })
+    const { hc } = f
     const running = await f.ticket('40')
     const done = await f.ticket('41')
     await f.report(done.id, 'ready', 'done')
     // The removal of the ended worker had not run when the floor stopped.
     f.store.set(KV.hc.binding(latestAssignment(f.get(done.id))!.id), { ...f.binding(done.id)!, removedAt: undefined } as never)
     const pending = await f.ticket('42')
+    // hc is down while this Ticket is accepted, so its launch waits.
+    hc.disconnect()
     const third = await f.ticket('43')
     expect(latestAssignment(f.get(third.id))!.state).toBe('pending')
     // A running Assignment whose binding is gone (the binding row was lost).
     f.store.delete(KV.hc.binding(latestAssignment(f.get(pending.id))!.id))
-    const { directory, hc } = f
+    const { directory } = f
     await f.stop()
     floors = floors.filter(item => item !== f)
+    hc.reconnect()
     clock.now += 60_000
-    const g = floor({ directory, hc, clock, maxWorkers: 2, tunables: { resumeDelaySeconds: 120, stopGraceSeconds: 0 } })
+    const g = floor({ directory, hc, clock, tunables: { resumeDelaySeconds: 120, stopGraceSeconds: 0 } })
     expect(g.boot).toEqual([{ adopted: 1, relaunched: 1, cut: 1, swept: 1 }])
     await g.settle()
     expect(g.binding(running.id)!.state).toBe('running')

@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/http.spec.ts
-// Changed: the floor's read-only routes on a WebServer at port 0 over the real composition (a temp Store, the stand-in executor), with a stand-in hc and CONWIP holds; no writes, setup or DSH panel.
+// Changed: the floor's read-only routes on a WebServer at port 0 over the real composition (a temp Store, the stand-in executor), with a stand-in hc and held launches; no writes, setup or DSH panel.
 /**
  * The `web` plugin through Cordis: each route's shape, the health answer, the loopback and same-origin refusal, the event
  * stream (rows, new rows, its end on dispose), the panel's escaping and headers, and nothing registered under `/chat`.
@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import WebServer from '../../webserver/src/index.ts'
 import { KV } from '../../store/src/index.ts'
-import type { ConwipHold } from '../../floor/src/executor/port.ts'
+import type { HeldLaunch } from '../../floor/src/executor/port.ts'
 import { DIRECT_SETTINGS, said, testFloor } from '../../floor/test/composition-fixture.ts'
 import { floorEstate, type Estate } from '../../floor/src/estate.ts'
 import { intentDir, intentKind } from '../../floor/src/sources/intent.ts'
@@ -61,11 +61,11 @@ async function setUp(options: { stopping?: () => boolean; tunables?: { idleNudge
     boundAt: new Date().toISOString() })
   const terminals = new Map<string, WebTerminal>([['t1', { state: 'live', status: { state: 'working' } }], ['t2', { state: 'live', status: { state: 'idle' } }]])
   const hc: WebHc = { state: { connected: true, core: { id: CORE, version: '0.1.22' }, why: null }, terminal: address => terminals.get(address) }
-  const holds: ConwipHold[] = [{ assignment: 'a-held', ticket: ticket.id, axis: 'recipe', subject: 'stand-in', cap: 1 }]
-  // The real composition, with the executor's CONWIP report (the stand-in executor has none) and a switchable stop.
+  const holds: HeldLaunch[] = [{ assignment: 'a-held', ticket: ticket.id, reason: 'hc is not reachable: the core is down' }]
+  // The real composition, with the executor's workers report (the stand-in executor has none) and a switchable stop.
   const runtime: WebFloor = {
     masterId: f.masterId, machine: f.machine, store: f.store, sources: f.sources, get health() { return f.health }, workers: f.workers, lifetime: f.lifetime,
-    executor: { ...f.executor, conwip: () => ({ max: 4, used: 1, held: holds }), ...options.tunables ? { tunables: options.tunables } : {} },
+    executor: { ...f.executor, workers: () => ({ running: 1, held: holds }), ...options.tunables ? { tunables: options.tunables } : {} },
     paused: () => f.paused(), closing: options.stopping ?? (() => f.closing()), needsMe: () => f.needsMe(), links: () => f.links(),
   }
   const ctx = new Context()
@@ -150,7 +150,7 @@ describe('web plugin', () => {
       const body = await getJson(port, path)
       expect(body).toMatchObject({ status: 'ok', floor: { id: f.masterId, version: '0.1.0' }, paused: false,
         hc: { connected: true, core: CORE, version: '0.1.22', why: null }, brain: { worker: 'fl-brain', state: 'running', status: 'idle' },
-        conwip: { max: 4, used: 1, held: 1 }, errors: [] })
+        workers: { running: 1, held: 1 }, errors: [] })
     }
     stopping = true
     const reply = await send(port, '/healthz')
@@ -161,8 +161,8 @@ describe('web plugin', () => {
   it('serves each /api/floor route in its shape', async () => {
     const { port, ticket, f } = await setUp()
     const overview = await getJson<{ status: Record<string, unknown>; needsMe: unknown[]; overview: Record<string, unknown> }>(port, '/api/floor/overview')
-    expect(overview.status).toMatchObject({ floor: { id: f.masterId }, conwip: { max: 4, used: 1,
-      held: [{ assignment: 'a-held', ticket: ticket.id, axis: 'recipe', subject: 'stand-in', cap: 1, text: 'held by cap recipe:stand-in 1' }] } })
+    expect(overview.status).toMatchObject({ floor: { id: f.masterId }, workers: { running: 1,
+      held: [{ assignment: 'a-held', ticket: ticket.id, reason: 'hc is not reachable: the core is down' }] } })
     expect(overview.needsMe).toEqual([])
     expect(Object.keys(overview.overview).sort()).toEqual(['executor', 'flow', 'person', 'policyVersion', 'problems'])
     expect(overview.overview.flow).toMatchObject({ received: 1, accepted: 1 })
@@ -267,8 +267,8 @@ describe('web plugin', () => {
     expect(body).not.toContain('<b>pick</b>')
     expect(body).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;quotes&#39;')
     expect(body).toContain(f.masterId)
-    expect(body).toContain('CONWIP 1/4')
-    expect(body).toContain('held by cap recipe:stand-in 1')
+    expect(body).toContain('1 running · 1 held')
+    expect(body).toContain('hc is not reachable: the core is down')
     expect(body).toContain('brain fl-brain idle')
     expect(body).toContain('fl-rename-build-job-a1')
     const at = (id: string) => body.indexOf(`id="${id}"`)
@@ -278,9 +278,9 @@ describe('web plugin', () => {
     expect(at('workers')).toBeLessThan(at('held'))
     expect(at('held')).toBeLessThan(at('estate'))
     expect(at('estate')).toBeLessThan(at('events'))
-    // The estate: CONWIP's 4 minus the one running worker is the stand-in recipe's idle capacity; no intent Source, its default directory.
-    expect(body).toContain('Floor: 1/4 in process, 3 idle.')
-    expect(body).toContain('Estate <span class="count">3 idle · 0 open Intents</span>')
+    // The estate: the one running worker is in process; no intent Source, its default directory.
+    expect(body).toContain('Floor: 1 in process.')
+    expect(body).toContain('Estate <span class="count">1 in process · 0 open Intents</span>')
     expect(body).toContain(`Intents in <code>${join(floor!.directory, 'home', '.agency', 'intent')}</code> (the intent Source is off: read for this view only)`)
     expect((await send(port, '/', { method: 'HEAD' })).body).toBe('')
   })
@@ -302,10 +302,10 @@ describe('web plugin', () => {
 
     const estate = await getJson<Estate>(port, '/api/floor/estate')
     const { at: _at, ...same } = await floorEstate({ machine: f.machine, store: f.store, sources: f.sources, workers: f.workers,
-      paused: () => f.paused(), executor: { conwip: () => ({ max: 4, used: 1, held: [] }) } })
+      paused: () => f.paused(), executor: { workers: () => ({ running: 1, held: [] }) } })
     expect({ ...estate, at: undefined }).toEqual({ ...same, at: undefined })
-    expect(estate.floor).toEqual({ max: 4, running: 1, idle: 3 })
-    expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', cap: null, running: 1, idle: 3, limit: 'floor', use_when: 'tests' }])
+    expect(estate.floor).toEqual({ running: 1 })
+    expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', running: 1, use_when: 'tests' }])
     expect(estate.intents).toMatchObject({ source: 'on', directory: dir, worked: 0, skipped: 1 })
     expect(estate.intents.open.map(row => [row.slug, row.state])).toEqual([['oldest', 'unread'], ['middle', 'unread'], ['newest', 'unread']])
     expect((await send(port, '/api/floor/estate/more')).status).toBe(404)
@@ -315,7 +315,7 @@ describe('web plugin', () => {
     const section = body.slice(body.indexOf('id="estate"'), body.indexOf('id="events"'))
     expect(section).toContain('<code>stand-in</code>')
     expect(section).toContain('the intent Source reads it')
-    expect(section).toContain('3 idle · 3 open Intents')
+    expect(section).toContain('1 in process · 3 open Intents')
     expect(section).toContain('3 with no live Ticket, 0 worked on, 1 skipped')
     // estateIntents 2: the two oldest are listed, the third counted; the title is text, never markup.
     expect(section).toContain('<code title="' + join(dir, 'oldest.md') + '">oldest</code>')

@@ -37,7 +37,7 @@ drill_init lifecycle "$@"
 
 fixture="$repo/tests/e2e/fixture-abort.workflow.js"
 recipe_of() { jq -n --arg node "$node" --arg worker "$fake_worker" --arg agency "$repo/bin/agency" --arg lead "${1:-}" '{
-  harness: "fake", argv: ([$node, $worker] + (if $lead == "" then [] else [$lead] end) + ["{brief}"]), reportsStatus: true, maxWorkers: 4,
+  harness: "fake", argv: ([$node, $worker] + (if $lead == "" then [] else [$lead] end) + ["{brief}"]), reportsStatus: true,
   env: {AGENCY_BIN: $agency, AGENCY_NODE: $node, FAKE_WORKER_STEP_MS: "400"}, use_when: "the lifecycle proof",
   caveat: "does no work: it reports with its summary marker"}'; }
 drill_floor_json=$(jq -n --argjson alt "$(recipe_of)" --argjson held "$(recipe_of 'FAKE:hold the retry under fake-held, until released')" \

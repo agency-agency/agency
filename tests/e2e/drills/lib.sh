@@ -229,10 +229,10 @@ write_host() {
     passEnv: ["HOME", "PATH"],
     executor: {watchSeconds: 2, resumeDelaySeconds: 0},
     recipes: {
-      fake: {harness: "fake", argv: [$node, $worker, "{brief}"], reportsStatus: true, maxWorkers: 4,
+      fake: {harness: "fake", argv: [$node, $worker, "{brief}"], reportsStatus: true,
         env: {AGENCY_BIN: $agency, AGENCY_NODE: $node, FAKE_WORKER_STEP_MS: "400"},
         use_when: "a drill", caveat: "does no work: it reports with its summary marker"},
-      gated: {harness: "fake", argv: [$node, $worker, "{brief}"], reportsStatus: true, maxWorkers: 4,
+      gated: {harness: "fake", argv: [$node, $worker, "{brief}"], reportsStatus: true,
         env: {AGENCY_BIN: $gated, AGENCY_NODE: $node, DRILL_AGENCY: $agency, DRILL_GATES: $gates, FAKE_WORKER_STEP_MS: "200"},
         use_when: "a drill that decides when its worker reports", caveat: "its report waits for the drill to open the Ticket gate"}
     }}')

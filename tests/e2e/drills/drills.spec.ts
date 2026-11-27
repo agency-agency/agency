@@ -17,7 +17,6 @@ const DRILLS: [name: string, what: string][] = [
   ['exit', 'a worker that exits before it reports fails its task and waits for a person'],
   ['blocked', 'a blocked worker refuses a guarded send (exit 9) and is never killed'],
   ['silence', 'a silent worker gets idleNudgeMax reminders, then waits in needs-me'],
-  ['conwip', 'a recipe cap holds launches in order, and held work never expires'],
 ]
 
 function run(name: string): Promise<{ code: number | null; err: string }> {

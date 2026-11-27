@@ -1,6 +1,6 @@
 // A control server on a real socket in a temp dir, over the F5 fixture's Store and Engine, F13's tool sets, FakeHc, and the
 // direct Source. The test plays the brain (it decides candidates) and stands in for the parts later WPs build: the assessor's
-// person path decides through the Engine, the workers are read straight from the hc bindings, and the executor reports CONWIP
+// person path decides through the Engine, the workers are read straight from the hc bindings, and the executor reports its workers
 // holds the test sets.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,7 +10,7 @@ import type { Outcome, Ticket } from '@factory-floor/core'
 import { KV, type HcBinding, type WorkerBinding } from '@factory-floor/store'
 import { FakeHc, reportingAgent } from '@factory-floor/hc/fake'
 import { LABEL } from '@factory-floor/hc'
-import type { ConwipHold } from '@factory-floor/floor/executor/port'
+import type { HeldLaunch } from '@factory-floor/floor/executor/port'
 import type { WorkerView } from '@factory-floor/floor/runtime-types'
 import { floorEstate } from '@factory-floor/floor/estate'
 import { readFloorConfig, reloadRecipes, type LoadedConfig } from '@factory-floor/floor'
@@ -57,13 +57,13 @@ export async function controlFloor() {
     state: { get connected() { return true }, get core() { return { id: fake.coreId, version: fake.version } }, why: null },
     terminal: address => { try { return fake.peek(address) } catch { return undefined } },
   }
-  const holds: ConwipHold[] = []
+  const holds: HeldLaunch[] = []
   const reroute = vi.fn<(ticketId: string, recipe: string) => void>()
   // The floor.jsonc this floor started from, which `recipe.reload` reads again: the fixture's recipes, the stand-in with an argv.
   const configPath = join(directory, 'floor.jsonc')
   const configValue = { owner: h.machine.owner, defaultRecipe: h.machine.defaultRecipe, recipes: {
     'stand-in': { harness: 'stand-in', argv: ['stand-in'], reportsStatus: true, use_when: 'tests' },
-    fake: { harness: 'fake', argv: ['node', 'fake-worker.mjs'], reportsStatus: true, use_when: 'tests', maxWorkers: 1 },
+    fake: { harness: 'fake', argv: ['node', 'fake-worker.mjs'], reportsStatus: true, use_when: 'tests' },
     claude: { harness: 'claude', template: 'claude', reportsStatus: true, use_when: 'real work' },
     ghost: { harness: 'ghost', template: 'ghost', use_when: 'never', cwd: '/nonexistent/ghost' } } }
   const writeConfig = (value: unknown) => { writeFileSync(configPath, typeof value === 'string' ? value : JSON.stringify(value, null, 2)) }
@@ -77,7 +77,7 @@ export async function controlFloor() {
     reloadRecipes: () => reloadRecipes(machine, config),
     store: h.store, engine: h.engine, health: h.board.all as ControlFloor['health'], tools: tools.tools, settings: tools.host.settings,
     paused: () => h.store.settings().paused, receive: h.receive, sources: h.sources,
-    executor: { activeCount: () => h.running().length, conwip: () => ({ max: 4, used: h.running().length, held: holds }), reroute },
+    executor: { activeCount: () => h.running().length, workers: () => ({ running: h.running().length, held: holds }), reroute },
     workers: bindingWorkers(h.store),
     assessor: {
       decideFromPerson: (evalId, outcome) => {

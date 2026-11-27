@@ -115,6 +115,13 @@ export interface FloorOptions {
   /** The executor's `idleNudgeMax`, which `needsMe` reads. */
   idleNudgeMax?: number
   eventRetention?: EventRetention
+  /**
+   * Who decides a candidate: `rules` (the default) admits a typed request from the owner, an Intent and a scheduled
+   * occurrence and ignores the rest, with no agent and no person in front of it; `queue` is the donor's queue, where
+   * every candidate waits for the brain or for `agency eval decide`. It stays only for the eval commands and their specs,
+   * until a later lane removes them.
+   */
+  admission?: 'rules' | 'queue'
   /** The `floor.jsonc` the machine came from, which `reloadRecipes` reads again; absent: there is nothing to reload. */
   config?: LoadedConfig
 }
@@ -190,8 +197,8 @@ export class FloorComposition implements FloorRuntime {
     const assessor = this.assessor = new QueueAssessor({ get engine() { return runtime.engine }, store, sources, effects, commands, machine,
       paused: () => this.paused() })
     const runs = storedRuns(store)
-    // Rules admit: no agent and no person decides a candidate (the QueueAssessor above serves only a person's `eval decide`).
-    const nodes = new RunNodeAssessor(new RuleAssessor(effects, () => this.engine, machine.owner), effects, () => this.engine, runs)
+    // Rules admit: no agent and no person decides a candidate. The QueueAssessor above answers `eval decide` and serves the `queue` admission.
+    const nodes = new RunNodeAssessor(options.admission === 'queue' ? assessor : new RuleAssessor(effects, () => this.engine, machine.owner), effects, () => this.engine, runs)
     // The owner's own words (agency say, the intent directory) and due scheduled occurrences are explicit requests whatever the settings list.
     const policy = () => withRunNodes(withScheduled(withOwner(settingsPolicy(store.settings(), sources), machine.owner, sources), sources), runs, nodes)
     this.policy = policy

@@ -45,7 +45,7 @@ agency status
 agency whoami
 ```
 
-`agency status` names the core, the brain, the web port, the Ticket counts, CONWIP use and one health row per part:
+`agency status` names the core, the brain, the web port, the Ticket counts, the workers running and one health row per part:
 
 ```text
 paused   no
@@ -53,7 +53,7 @@ hc       connected, core 6c0e891de46f7a9460b47ac347407adb (hc 0.1.22)
 brain    none
 web      port 3082
 tickets  0 open, 0 running, 0 evaluating, 0 need me
-conwip   0/3 in use
+workers  0 running
 health   runtime ready: The floor is ready
 health   reply ready: Nothing waiting
 …
@@ -261,7 +261,6 @@ absolute. A second fake recipe, for example:
   "argv": ["/nix/store/…-nodejs-24.18.0/bin/node", "/home/tom/mecattaf/factory-floor/packages/testkit/src/fake-worker.mjs", "{brief}"],
   "env": { "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency", "AGENCY_NODE": "/nix/store/…-nodejs-24.18.0/bin/node" },
   "reportsStatus": true,
-  "maxWorkers": 1,
   "use_when": "A second fake, to see a new recipe arrive.",
   "caveat": "Does no work."
 }

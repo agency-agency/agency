@@ -1,5 +1,5 @@
 // The control methods on a real socket: identity by hello and launch token, the role gate of every method, a worker that
-// reports only on its own Ticket, closure reasons, the views (needs-me lists a blocked worker), status with a CONWIP hold,
+// reports only on its own Ticket, closure reasons, the views (needs-me lists a blocked worker), status with a held launch,
 // the guarded send, and the event stream.
 import { afterEach, describe, expect, it } from 'vitest'
 import { KV } from '@factory-floor/store'
@@ -201,12 +201,12 @@ describe('views and status', () => {
     expect((await person.call<{ rows: unknown[][] }>('view', { name: 'needs-me' })).rows).toEqual([])
   })
 
-  it('shows a held launch with the cap that binds it, hc, counts and the web port', async () => {
+  it('shows a held launch with why it waits, hc, counts and the web port', async () => {
     const f = await setup()
     const ticket = await f.ticket()
-    f.holds.push({ assignment: ticket.assignments.at(-1)!.id, ticket: ticket.id, axis: 'recipe', subject: 'fake', cap: 1 })
+    f.holds.push({ assignment: ticket.assignments.at(-1)!.id, ticket: ticket.id, reason: 'hc is not reachable: the core is down' })
     const status = await (await f.connect()).call<Record<string, unknown>>('status')
-    expect(status).toMatchObject({ paused: false, conwip: { max: 4, held: [{ axis: 'recipe', subject: 'fake', cap: 1, ticket: ticket.id }] },
+    expect(status).toMatchObject({ paused: false, workers: { running: 1, held: [{ reason: 'hc is not reachable: the core is down', ticket: ticket.id }] },
       hc: { connected: true, core: f.fake.coreId, version: '0.1.22' }, counts: { open: 1, running: 1, evaluating: 0, needsMe: 0 },
       brain: null, web: { port: 4321 } })
   })
@@ -274,7 +274,7 @@ describe('candidates, workers, tools', () => {
     const person = await f.connect()
     const recipes = await person.call<{ name: string; default: boolean }[]>('recipe.ls')
     expect(recipes.map(item => item.name).sort()).toEqual(['claude', 'fake', 'ghost', 'stand-in'])
-    expect(await person.call('recipe.show', { name: 'fake' })).toMatchObject({ name: 'fake', harness: 'fake', maxWorkers: 1 })
+    expect(await person.call('recipe.show', { name: 'fake' })).toMatchObject({ name: 'fake', harness: 'fake' })
     const checks = await person.call<{ name: string; ok: boolean; problems: string[] }[]>('recipe.check')
     const by = Object.fromEntries(checks.map(item => [item.name, item]))
     expect(by.claude!.ok).toBe(true)
@@ -290,16 +290,16 @@ describe('candidates, workers, tools', () => {
     expect(before).toEqual(['stand-in*', 'fake', 'claude', 'ghost'])
     // Unchanged file: nothing added, removed or changed.
     expect(await person.call('recipe.reload')).toMatchObject({ path: f.configPath, added: [], removed: [], changed: [], notReloaded: [] })
-    // A new recipe, a new default, a changed cap, and an executor block the reload does not apply.
+    // A new recipe, a new default, a changed recipe, and an executor block the reload does not apply.
     const { recipes } = f.configValue
     f.writeConfig({ ...f.configValue, defaultRecipe: 'fake-two', executor: { watchSeconds: 5 },
-      recipes: { ...recipes, fake: { ...recipes.fake, maxWorkers: 2 }, 'fake-two': { harness: 'fake', argv: ['node', 'fake-worker.mjs', '{brief}'] } } })
+      recipes: { ...recipes, fake: { ...recipes.fake, caveat: 'changed' }, 'fake-two': { harness: 'fake', argv: ['node', 'fake-worker.mjs', '{brief}'] } } })
     const reload = await person.call<Record<string, unknown>>('recipe.reload')
     expect(reload).toMatchObject({ recipes: ['stand-in', 'fake', 'claude', 'ghost', 'fake-two'], defaultRecipe: 'fake-two', previousDefault: 'stand-in',
       added: ['fake-two'], removed: [], changed: ['fake'], notReloaded: ['executor'] })
     expect(reload.note).toContain('executor changed in the file and take effect at the next restart')
     expect(await names()).toEqual(['stand-in', 'fake', 'claude', 'ghost', 'fake-two*'])
-    expect(await person.call('recipe.show', { name: 'fake' })).toMatchObject({ maxWorkers: 2 })
+    expect(await person.call('recipe.show', { name: 'fake' })).toMatchObject({ caveat: 'changed' })
     const loaded = await names()
     // Not JSONC, not a floor config, a recipe recipeProblems refuses: invalid_params with the problems, the set unchanged.
     for (const [broken, problem] of [

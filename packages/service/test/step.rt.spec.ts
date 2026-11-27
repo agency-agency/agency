@@ -67,7 +67,7 @@ describe('step recipes on a private core', () => {
     programs.hello = step(protocols, 'demo', 'hello', 'echo "hello from $0"\necho "first argument: $1"\necho "line three"\necho "line four"\nexit 0')
     programs.fail = step(protocols, 'demo', 'fail', 'echo "checking"\necho "unlinked: 2" >&2\nexit 3')
     programs.answer = step(protocols, 'demo', 'answer', `printf '{"ok":true,"pad":"%s"}\\n' '${'x'.repeat(PAD)}'`)
-    const recipe = (program: string, extra: object = {}) => ({ harness: 'shell', step: true, argv: [program], reportsStatus: false, maxWorkers: 2,
+    const recipe = (program: string, extra: object = {}) => ({ harness: 'shell', step: true, argv: [program], reportsStatus: false,
       use_when: 'specs', caveat: 'a spec step', ...extra })
     writeFileSync(join(dir, 'config', 'floor.jsonc'), JSON.stringify({
       owner: { id: 'tom', name: 'Tom' },

@@ -314,7 +314,6 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "harness": "fake",
       "argv": ["$node", "$fake_worker", "{brief}"],
       "reportsStatus": true,
-      "maxWorkers": 1,
       "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "500" },
       "use_when": "Every Ticket of this run: a stand-in worker that reports ready.",
       "caveat": "Does no work: it reports ready with a fixed summary."
@@ -329,7 +328,6 @@ cat >"$floor/config/floor.jsonc" <<JSON
                "--allowedTools", "$brain_tools"],
       "env": { "CLAUDE_CONFIG_DIR": "$account", "AGENCY_MCP_LOG": "$mcp_log" },
       "reportsStatus": true,
-      "maxWorkers": 1,
       "use_when": "Only the standing brain of this run; route no Ticket to it.",
       "caveat": "One short haiku session of the account CLAUDE_CONFIG_DIR names."
     }

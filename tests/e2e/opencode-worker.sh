@@ -312,7 +312,6 @@ cat >"$floor/config/floor.jsonc" <<JSON
       },
       "reportsStatus": false,
       "keep": true,
-      "maxWorkers": 1,
       "use_when": "the opencode-on-Gufo end-to-end run",
       "caveat": "one opencode run task on Gufo; it reports by running agency report with its bash tool"
     }

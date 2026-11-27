@@ -40,8 +40,8 @@ describe('hc executor: report grace', () => {
     await f.advance(4_000, 1_000)
     expect(kills(f)).toHaveLength(0)
     expect(f.hc.peek(address).state).toBe('live')
-    // The slot stays held while the stop waits, as it does for any stop not yet recorded.
-    expect(f.executor.conwip().used).toBe(1)
+    // The worker counts as running while its stop waits, as it does for any stop not yet recorded.
+    expect(f.executor.workers().running).toBe(1)
     expect(f.binding(ticketId)!.state).toBe('running')
 
     // The status event looks again at once: no clock moves.
@@ -50,7 +50,7 @@ describe('hc executor: report grace', () => {
     expect(kills(f)).toHaveLength(1)
     expect(f.binding(ticketId)!.ended?.verdict).toBe('stopped')
     expect(f.binding(ticketId)!.removedAt).toBeDefined()
-    expect(f.executor.conwip().used).toBe(0)
+    expect(f.executor.workers().running).toBe(0)
     expect(f.effects.pending('hc-stop')).toBe(false)
   })
 
@@ -119,7 +119,7 @@ describe('hc executor: report grace', () => {
     await f.advance(3_000, 1_000)
     expect(kills(f)).toHaveLength(0)
     expect(f.hc.peek(address).state).toBe('live')
-    expect(f.executor.conwip().used).toBe(1)
+    expect(f.executor.workers().running).toBe(1)
     expect(f.binding(ticket.id)!.state).toBe('running')
 
     // hc's finished event looks again at once: no clock moves, and the worker's own exit is what the binding records.
@@ -129,7 +129,7 @@ describe('hc executor: report grace', () => {
     expect(f.binding(ticket.id)!.state).toBe('ended')
     expect(f.binding(ticket.id)!.ended).toMatchObject({ exitCode: 0 })
     expect(f.binding(ticket.id)!.ended?.verdict).not.toBe('stopped')
-    expect(f.executor.conwip().used).toBe(0)
+    expect(f.executor.workers().running).toBe(0)
     expect(f.effects.pending('hc-stop')).toBe(false)
     expect(f.get(ticket.id).ended?.outcome).toBe('completed')
   })

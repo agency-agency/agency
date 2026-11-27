@@ -25,16 +25,16 @@ const STATUS: StatusResult = {
   paused: false,
   health: [{ name: 'hc', state: 'ok', detail: 'following core-1' }],
   counts: { open: 2, running: 1, evaluating: 0, needsMe: 1 },
-  conwip: { max: 4, used: 3, held: [{ assignment: 'a-held', ticket: 't3', axis: 'recipe', subject: 'fake', cap: 3 }] },
+  workers: { running: 3, held: [{ assignment: 'a-held', ticket: 't3', reason: 'hc is not reachable: the core is down' }] },
   hc: { connected: true, core: 'core-1', version: '0.1.22', why: null },
   brain: null,
   web: { port: 3182 },
 }
 const ESTATE = {
-  at: '2026-11-26T03:00:00.000Z', paused: false, floor: { max: 4, running: 3, idle: 1 },
+  at: '2026-11-26T03:00:00.000Z', paused: false, floor: { running: 3 },
   recipes: [
-    { recipe: 'claude', harness: 'claude', cap: null, running: 0, idle: 1, limit: 'floor', use_when: 'real work' },
-    { recipe: 'fake', harness: 'fake', cap: 3, running: 3, idle: 0, limit: 'recipe', use_when: 'tests' },
+    { recipe: 'claude', harness: 'claude', running: 0, use_when: 'real work' },
+    { recipe: 'fake', harness: 'fake', running: 3, use_when: 'tests' },
   ],
   intents: { source: 'off', directory: '/home/tom/.agency/intent', worked: 1, skipped: 0, open: [
     { slug: 'tidy-docs', title: 'Tidy the docs', path: '/home/tom/.agency/intent/tidy-docs.md', modified: '2026-11-20T10:00:00.000Z',
@@ -243,21 +243,21 @@ describe('human output', () => {
     expect(out).toContain('worker fl-old-t0-a1 still runs under the removed recipe gone; a relaunch of it is refused')
   })
 
-  it('status prints a held launch with its cap', async () => {
+  it('status prints a held launch with why it waits', async () => {
     const { out } = await agency(['status'])
-    expect(out).toMatch(/^held +a-held \(ticket t3\) held by cap recipe:fake 3\/3$/m)
-    expect(out).toMatch(/^conwip +3\/4 in use$/m)
+    expect(out).toMatch(/^held +a-held \(ticket t3\) held: hc is not reachable: the core is down$/m)
+    expect(out).toMatch(/^workers +3 running$/m)
     expect(out).toMatch(/^hc +connected, core core-1 \(hc 0\.1\.22\)$/m)
   })
 
-  it('status --estate prints the floor\'s slack, each recipe\'s idle capacity and the open Intents with where they stand', async () => {
+  it('status --estate prints the work in process of each recipe and the open Intents with where they stand', async () => {
     const { out, code } = await agency(['status', '--estate'])
     expect(code).toBe(0)
-    expect(out).toMatch(/^floor +3\/4 in process, 1 idle$/m)
+    expect(out).toMatch(/^floor +3 in process$/m)
     expect(out).toMatch(/^intents +\/home\/tom\/\.agency\/intent \(source off, read for this view only\): 2 with no live Ticket, 1 worked on$/m)
-    expect(out).toMatch(/^RECIPE +HARNESS +CAP +RUNNING +IDLE +LIMIT +USE WHEN$/m)
-    expect(out).toMatch(/^claude +claude +- +0 +1 +floor +real work$/m)
-    expect(out).toMatch(/^fake +fake +3 +3 +0 +recipe +tests$/m)
+    expect(out).toMatch(/^RECIPE +HARNESS +RUNNING +USE WHEN$/m)
+    expect(out).toMatch(/^claude +claude +0 +real work$/m)
+    expect(out).toMatch(/^fake +fake +3 +tests$/m)
     expect(out).toMatch(/^tidy-docs +unread +2026-11-20T10:00:00\.000Z +Tidy the docs$/m)
     expect(out).toMatch(/^say-hello +ended completed \(t9\) +2026-11-21T10:00:00\.000Z +-$/m)
     expect(out.split('\n').every(line => line === line.trimEnd())).toBe(true)

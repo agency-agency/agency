@@ -378,7 +378,6 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "env": $env_json,
       "reportsStatus": true,
       "keep": true,
-      "maxWorkers": 1,
       "use_when": "the chat-browser end-to-end run",
       "caveat": "one short haiku session of the account CLAUDE_CONFIG_DIR names, driven from the /chat page"
     }

@@ -278,9 +278,10 @@ export class HcExecutor implements ExecutorPort {
     this.host.store.set(REROUTED(ticketId), recipe)
   }
 
-  /** What `agency status` shows of the workers: how many run, the launches waiting for hc with why, and the work in process by recipe. */
+  /** What `agency status` shows of the workers: how many run (a worker whose stop is not yet recorded still does), the launches waiting for hc with why, and the work in process by recipe. */
   workers(): { running: number; held: HeldLaunch[]; wip: WipCount[] } {
-    return { running: this.runningTickets().length,
+    const running = new Set([...this.runningTickets().map(({ ticket }) => ticket.id), ...[...this.stopping.values()].map(item => item.ticketId)])
+    return { running: running.size,
       held: [...this.held].map(([assignment, { ticketId, reason }]) => ({ assignment, ticket: ticketId, reason })), wip: this.wip() }
   }
 

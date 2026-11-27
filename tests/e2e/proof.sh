@@ -245,7 +245,6 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "harness": "fake",
       "argv": ["$node", "$fake_worker", "{brief}"],
       "reportsStatus": true,
-      "maxWorkers": 2,
       "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "1500" },
       "use_when": "the end-to-end proof",
       "caveat": "does no work: it reports ready with its summary marker"
