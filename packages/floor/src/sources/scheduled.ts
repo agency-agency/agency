@@ -1,10 +1,10 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/scheduled.ts
-// Changed: the record names a `recipe` (`pair` kept as its alias); `Deployment` is `Machine`; no setup gate; `AGENCY_SCHEDULED_*` variables; plugin name and imports re-pointed.
+// Changed: the record names a `recipe` (`pair` kept as its alias); `Deployment` is `Machine`; no setup gate; `AGENCY_SCHEDULED_*` variables; the default inbox is beside the state directory, where the heartbeat writes; `agency` in the meta; plugin name and imports re-pointed.
 /**
  * Scheduled source kind and Cordis plugin entry: one Trigger per occurrence record a scheduler drops into an inbox directory.
  * The inbox is where the heartbeat writes: `inbox/scheduled` beside the floor's own state directory, in the master agency's
  * state (`~/.agency/state/master/inbox/scheduled` for the default `~/.agency/state/master/factory-floor`). The plugin's row may
- * name another. A private floor, whose state directory is its own, so reads a private inbox and never the live one.
+ * name another. A private floor has a state directory of its own, so it reads an inbox of its own, never the live one.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'

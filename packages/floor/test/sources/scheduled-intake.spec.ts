@@ -1,10 +1,13 @@
 // The scheduled Source as the heartbeat feeds it: an occurrence record in the inbox is one candidate carrying its agency,
-// the same record replayed after a restart is none, and the Source reads the inbox it is configured with and no other.
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+// the same record replayed after a restart is none, and with its default row the Source reads the heartbeat's inbox and no other.
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { newDirectory, restartableHost } from '../fixture.ts'
+import { Context } from '@deepseek-ai/cordis'
+import { floorHost, newDirectory, restartableHost } from '../fixture.ts'
+import * as scheduled from '../../src/sources/scheduled.ts'
 import { Config, inboxOf, readInbox, scheduledKind } from '../../src/sources/scheduled.ts'
+import { until } from './workflow-host.ts'
 
 const SETTINGS = { eval: { mode: 'auto' }, policy: { sources: { scheduled: { admission: { occurrence: { unlistedUnaddressed: 'inferred' } } } } } }
 const record = (cwd: string) => ({ v: 1, kind: 'schedule', namespace: 'agency/communications', item: 'nightly-digest', name: 'Nightly digest', cwd,
@@ -12,7 +15,7 @@ const record = (cwd: string) => ({ v: 1, kind: 'schedule', namespace: 'agency/co
 const NAME = 'agency+communications~nightly-digest@20261112T0200Z.json'
 
 const cleanup: (() => Promise<void>)[] = []
-afterEach(async () => { for (const stop of cleanup.splice(0)) await stop() })
+afterEach(async () => { for (const stop of cleanup.splice(0).reverse()) await stop() })
 
 function setup() {
   const floor = restartableHost({ settings: SETTINGS }); cleanup.push(() => floor.remove())
@@ -55,15 +58,25 @@ describe('scheduled Source: heartbeat occurrences', () => {
     expect(floor.host.store.read.threadTriggers(`scheduled:${NAME.slice(0, -5)}`, 5)).toHaveLength(1)
   })
 
-  it('reads the inbox it is given and no other, such as a sibling inbox of another floor', async () => {
-    const { floor, inbox, work, kind } = setup()
-    floor.host.sources.register(kind)
-    const other = join(dirname(dirname(inbox)), 'other', 'inbox', 'scheduled')
-    mkdirSync(other, { recursive: true, mode: 0o700 })
-    writeFileSync(join(other, NAME), JSON.stringify(record(work)))
-    const tally = await readInbox(floor.host.context(kind), inbox)
-    expect(tally.read).toBe(0)
-    expect(floor.host.candidates).toEqual([])
-    expect(readdirSync(other)).toEqual([NAME])
+  it('with its default row reads the heartbeat inbox and no other: not one inside the state directory, not another floor\'s', async () => {
+    const root = newDirectory(); cleanup.push(async () => { rmSync(root, { recursive: true, force: true }) })
+    const h = floorHost(join(root, 'master', 'factory-floor'), { settings: SETTINGS }); cleanup.push(() => h.stop())
+    const work = join(root, 'communications'); mkdirSync(work)
+    const heartbeat = join(root, 'master', 'inbox', 'scheduled')
+    const inside = join(root, 'master', 'factory-floor', 'inbox', 'scheduled'), other = join(root, 'other', 'inbox', 'scheduled')
+    for (const inbox of [heartbeat, inside, other]) mkdirSync(inbox, { recursive: true, mode: 0o700 })
+    writeFileSync(join(heartbeat, NAME), JSON.stringify(record(work)))
+    const elsewhere = { ...record(work), item: 'weekly-review', due: '2026-11-16T07:00:00.000Z' }
+    writeFileSync(join(inside, 'agency+communications~weekly-review@20261116T0700Z.json'), JSON.stringify(elsewhere))
+    writeFileSync(join(other, 'agency+communications~weekly-review@20261116T0700Z.json'), JSON.stringify(elsewhere))
+
+    const ctx = new Context()
+    ctx.plugin({ name: 'orchestrator-stand-in', apply: (child: Context) => { child.provide('orchestrator', { ...h, ready: Promise.resolve() }) } })
+    const fiber = ctx.plugin(scheduled, {}); cleanup.push(async () => { await fiber.dispose() })
+    await fiber
+    await until(() => existsSync(join(heartbeat, '.done', NAME)))
+    expect(h.offered().map(candidate => candidate.triggers[0]!.meta.item)).toEqual(['nightly-digest'])
+    expect(readdirSync(inside)).toEqual(['agency+communications~weekly-review@20261116T0700Z.json'])
+    expect(readdirSync(other)).toEqual(['agency+communications~weekly-review@20261116T0700Z.json'])
   })
 })

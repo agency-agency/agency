@@ -187,8 +187,8 @@ in
       default = "${home}/.agency/state/master/factory-floor";
       defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/.agency/state/master/factory-floor"'';
       description = ''
-        The floor's own state directory (its database, briefs, tokens, its own inbox/scheduled). A fresh directory:
-        never the retired floor's orchestrator.sqlite beside it.
+        The floor's own state directory (its database, briefs, tokens). The scheduled Source reads inbox/scheduled
+        beside it, where the heartbeat writes. A fresh directory: never the retired floor's orchestrator.sqlite beside it.
       '';
     };
 
