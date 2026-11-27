@@ -10,6 +10,8 @@
     "bundle": {
       "patch": "./cordis.patch.yml",
       "required": [
+        "commands",
+        "commands-socket",
         "store",
         "hc",
         "orchestrator",

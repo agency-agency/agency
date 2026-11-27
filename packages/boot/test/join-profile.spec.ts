@@ -1,5 +1,6 @@
 // The one profile: a new profile composes the core's bundle and the floor's, with the logger and the timer
 // once, the command table and its socket before the floor's `control` row that injects them, and no web or chat row.
+// The floor bundle requires the core rows as well: a profile that lists no core bundle stops at start and names them.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -13,12 +14,12 @@ const cliAnchor = join(repo, 'packages', 'cli', 'package.json')
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 
-function composed() {
+function composed(bundles?: readonly string[]) {
   const root = mkdtempSync(join(tmpdir(), 'join-profile-'))
   roots.push(root)
   const dir = join(root, 'profiles', 'floor')
   mkdirSync(dir, { recursive: true })
-  ensureProfile(dir, { nodeModules: join(repo, 'packages', 'cli', 'node_modules') })
+  ensureProfile(dir, { nodeModules: join(repo, 'packages', 'cli', 'node_modules'), ...bundles ? { bundles } : {} })
   const warnings: string[] = []
   const profile = loadProfile({ name: 'floor', dir }, { installAnchor: cliAnchor })
   return { dir, profile, rows: composeEntries(profile.layers, line => warnings.push(line)), warnings }
@@ -45,5 +46,11 @@ describe('the default profile', () => {
     expect(rows.some(row => row.name.includes('chat'))).toBe(false)
     expect(warnings).toEqual([])
     expect(profile.required).toEqual(['commands', 'commands-socket', 'store', 'hc', 'orchestrator', 'control'])
+  })
+
+  it('requires the core rows from the floor bundle too, so a profile the old default wrote fails naming them', () => {
+    const { rows, profile } = composed(['@factory-floor/bundle-base', '@factory-floor/bundle-web'])
+    expect(rows.map(row => row.id)).not.toContain('commands')
+    expect(profile.required.slice(0, 2)).toEqual(['commands', 'commands-socket'])
   })
 })
