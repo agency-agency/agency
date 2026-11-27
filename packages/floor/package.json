@@ -29,6 +29,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@agency/agencies": "workspace:*",
     "@deepseek-ai/schemastery": "catalog:",
     "@factory-floor/control": "workspace:*",
     "@factory-floor/core": "workspace:*",

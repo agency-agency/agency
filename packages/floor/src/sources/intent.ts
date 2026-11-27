@@ -1,12 +1,20 @@
 /**
- * The intent Source: reads the owner's Intents, `<agencyRoot>/.agency/intent/<slug>.md`, and gives each version of each file
- * one Trigger, so the brain or a person can take an Intent up as a Ticket. It only reads: every file is opened read-only and
- * nothing under the directory is ever written, moved or deleted (an Intent is fulfilled, and resolved by its owner, never
- * by a run). `README.md` and the `resolved/` folder are not Intents.
+ * The intent Source: reads the owner's Intents, `<agency root>/.agency/intent/<slug>.md`, of the agencies its row names and of
+ * no other folder, and gives each version of each scoped file one Trigger, so the floor can take an Intent up as a Ticket. It
+ * only reads: every file is opened read-only and nothing under the directory is ever written, moved or deleted (an Intent is
+ * fulfilled, and resolved by its owner, never by a run). `README.md` and the `resolved/` folder are not Intents.
  *
- * Each Intent has its own Thread, `intent:<slug>`, and each version of its file the Trigger `intent:<slug>@<sha256 12>`: an
- * unchanged file is the same Trigger (the Engine answers `duplicate`), and a changed one is a follow-up on the Intent's
- * Thread, which reaches the Ticket that took the Intent up. A file that vanished is only logged.
+ * An Intent is offered only when it is scoped: this user's own file, carrying a "Done means" section (a Markdown heading of
+ * that name with text under it). A file without one is not offered; the estate lists it as `unscoped` with that reason, the
+ * Source's health counts and names it, and the log names it once per version. Adding the section is an edit, so a new
+ * version, which is then offered.
+ *
+ * Each Intent has its own Thread, `intent:<agency>:<slug>`, and each version of its file the Trigger
+ * `intent:<agency>:<slug>@<sha256 12>`. The agency is its id as the heartbeat names it (`master` for the home directory, else
+ * the path from home to its root), so two agencies' `same-slug.md` never meet. An unchanged file is the same Trigger (the
+ * Engine answers `duplicate`), and a changed one is a follow-up on the Intent's Thread, which reaches the Ticket that took the
+ * Intent up. A file that vanished is only logged. Every Trigger's meta names its `agency` and its `cwd`, the agency's root,
+ * where the Ticket's worker starts.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
@@ -14,9 +22,10 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { z } from 'zod'
-import { threadKey, type Trigger } from '@factory-floor/core'
+import { agencyId, MASTER } from '@agency/agencies'
+import { threadKey, type ThreadRef, type Trigger } from '@factory-floor/core'
 import type { Owner } from '../machine.ts'
 import { health, sourceContext, type SourceContext } from './host.ts'
 import type { SourceKind } from './kind.ts'
@@ -28,52 +37,113 @@ export const SOURCE = 'intent'
 export const INTENT_MAX_CHARS = 32_768
 /** An Intent's name: its file name without `.md`. */
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/
+/** How many files not offered the Source's health names, of each kind; the rest are counted. */
+const HEALTH_NAMES = 5
 
 /** Plugin configuration of the intent Source's row; changing a key remounts the plugin. */
 export const Config = s.object({
-  agencyRoot: s.string().pattern(/^(\/|$)/).default('')
-    .description('The agency whose .agency/intent directory is read. Absolute path; empty for the home directory (the master agency).'),
+  agencies: s.array(s.string().pattern(/^\//)).default([])
+    .description('The agency roots whose .agency/intent directories are read, as absolute paths. None by default: the Source reads no folder its row does not name, the master agency\'s (the home directory) included.'),
   pollSeconds: s.number().min(2).max(3600).step(1).default(30)
-    .description('How often the intent directory is read, in seconds.'),
+    .description('How often the intent directories are read, in seconds.'),
 })
 export type IntentConfig = ReturnType<typeof Config>
-/** The directory this plugin reads. */
-export const intentDir = (config: Pick<IntentConfig, 'agencyRoot'>): string => join(config.agencyRoot || homedir(), '.agency', 'intent')
+/** The Intent directory of an agency root; an empty root is the home directory (the master agency). */
+export const intentDir = (config: { agencyRoot: string }): string => join(config.agencyRoot || homedir(), '.agency', 'intent')
+
+/** One agency the Source reads: its id, its root and the Intent directory in it. */
+export interface IntentAgency { agency: string; agencyRoot: string; dir: string }
+/** The agencies a row names, each root once whatever its spelling; a row naming none reads nothing. */
+export function intentDirs(config: Pick<IntentConfig, 'agencies'>, home: string = homedir()): IntentAgency[] {
+  return [...new Set(config.agencies.map(root => resolve(root)))]
+    .map(agencyRoot => ({ agency: agencyId(agencyRoot, resolve(home)), agencyRoot, dir: intentDir({ agencyRoot }) }))
+}
+/** The Thread of an Intent: the agency's id and the slug, so two agencies' files of one name are two Threads. */
+export const intentThread = (agency: string, slug: string): ThreadRef => ({ source: SOURCE, id: `${agency}:${slug}` })
 
 /** Trigger meta of an Intent version. */
-export interface IntentMeta { slug: string; path: string; sha256: string; chars: number }
-/** One Intent file as read. */
-export interface IntentFile { slug: string; path: string; text: string; sha256: string; modified: string }
+export interface IntentMeta {
+  slug: string
+  path: string
+  sha256: string
+  chars: number
+  /** The agency the Intent is in, by its id. */
+  agency: string
+  /** The agency's root, where a worker of the Intent starts. */
+  cwd: string
+  /** Always true: only a scoped Intent becomes a Trigger. */
+  scoped: true
+}
+/** One Intent file as read. `unscoped` is why it is not a scoped unit of work; absent when it is. */
+export interface IntentFile {
+  slug: string
+  path: string
+  text: string
+  sha256: string
+  modified: string
+  agency: string
+  agencyRoot: string
+  unscoped?: string
+}
 
 const code = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | undefined)?.code
-/** The first Markdown heading of an Intent, which titles its Thread. */
-const heading = (text: string): string | undefined => /^#\s+(.+?)\s*#*\s*$/m.exec(text)?.[1]
+/** The first level-one Markdown heading of an Intent, which titles its Thread and its estate row. */
+export const intentTitle = (text: string): string | undefined => /^#\s+(.+?)\s*#*\s*$/m.exec(text)?.[1]
 
-/** The Trigger of one version of an Intent: the owner's own words, addressed to the floor, on the Intent's Thread. */
+/** A fence line opens or closes a code block, inside which no line is a heading. */
+const FENCE = /^ {0,3}(```|~~~)/
+/** An ATX heading line and its text. */
+const HEADING = /^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/
+/**
+ * The "Done means" section of an Intent: the text under a Markdown heading of that name (any level, an optional trailing colon,
+ * any case), up to the next heading, outside code fences. Undefined when there is no such heading or nothing under it.
+ */
+export function doneMeans(text: string): string | undefined {
+  let inside = false, fenced = false
+  const body: string[] = []
+  for (const row of text.split(/\r?\n/)) {
+    if (FENCE.test(row)) fenced = !fenced
+    const titled = fenced ? undefined : HEADING.exec(row)
+    if (titled) {
+      if (inside) break
+      inside = /^done means\s*:?$/i.test(titled[1]!)
+      continue
+    }
+    if (inside) body.push(row)
+  }
+  return body.join('\n').trim() || undefined
+}
+/** The one reason an Intent is not scoped. */
+export const NOT_SCOPED = 'no "Done means" section'
+
+/** The Trigger of one version of a scoped Intent: the owner's own words, addressed to the floor, on the Intent's Thread. */
 export function intentTrigger(owner: Owner, file: IntentFile): Trigger {
   const cut = file.text.length > INTENT_MAX_CHARS
   const body = cut ? `${file.text.slice(0, INTENT_MAX_CHARS)}\n\n[… ${file.text.length - INTENT_MAX_CHARS} more characters; read the file for the rest]` : file.text
-  const meta: IntentMeta = { slug: file.slug, path: file.path, sha256: file.sha256, chars: file.text.length }
+  const thread = intentThread(file.agency, file.slug)
+  const meta: IntentMeta = { slug: file.slug, path: file.path, sha256: file.sha256, chars: file.text.length, agency: file.agency,
+    cwd: file.agencyRoot, scoped: true }
   return {
-    id: `${SOURCE}:${file.slug}@${file.sha256.slice(0, 12)}`,
+    id: `${threadKey(thread)}@${file.sha256.slice(0, 12)}`,
     source: SOURCE,
-    threads: [{ source: SOURCE, id: file.slug }],
+    threads: [thread],
     actor: { source: SOURCE, id: owner.id },
     human: true,
     addressed: 'direct',
     at: file.modified,
-    text: `[Intent] ${file.slug}\nFile: ${file.path} (read-only: an Intent is resolved by its owner, never moved or edited by the work)\n\n${body}`,
+    text: `[Intent] ${file.slug} (agency ${file.agency})\nFile: ${file.path} (read-only: an Intent is resolved by its owner, never moved or edited by the work)\n\n${body}`,
     meta: { ...meta },
   }
 }
 
-/** What one read of the directory found. */
+/** What one read of a directory found; `files` holds every Intent, scoped or not. */
 export interface IntentRound { files: IntentFile[]; skipped: { name: string; why: string }[] }
 /**
- * Reads every Intent of `dir` once, by name, with read-only, no-follow opens. A name that is not a slug, a link, a file another
- * user owns, or one that cannot be read is skipped with its reason; a missing directory is no Intent at all.
+ * Reads every Intent of `dir`, the Intent directory of the agency `agency` at `agencyRoot`, once, by name, with read-only,
+ * no-follow opens. A name that is not a slug, a link, a file another user owns, or one that cannot be read is skipped with its
+ * reason; a missing directory is no Intent at all. A file without a "Done means" section is returned with `unscoped` naming that.
  */
-export async function readIntents(dir: string): Promise<IntentRound> {
+export async function readIntents(dir: string, agency: string = MASTER, agencyRoot = ''): Promise<IntentRound> {
   const round: IntentRound = { files: [], skipped: [] }
   let names: string[]
   try { names = await readdir(dir) } catch (error) {
@@ -100,7 +170,9 @@ export async function readIntents(dir: string): Promise<IntentRound> {
       if (code(error) !== 'ENOENT') round.skipped.push({ name, why: String(error) })
       continue
     }
-    round.files.push({ slug, path, text, sha256: createHash('sha256').update(text).digest('hex'), modified: info.mtime.toISOString() })
+    const sha256 = createHash('sha256').update(text).digest('hex')
+    round.files.push({ slug, path, text, sha256, modified: info.mtime.toISOString(), agency, agencyRoot,
+      ...doneMeans(text) === undefined ? { unscoped: NOT_SCOPED } : {} })
   }
   return round
 }
@@ -108,65 +180,112 @@ export async function readIntents(dir: string): Promise<IntentRound> {
 /** What the reader logs through. */
 export interface IntentLogger { info(format: string, ...args: unknown[]): void; warn(format: string, ...args: unknown[]): void }
 
+/** The agency of an `<agency>:<slug>` key: a slug has no colon, so the last one splits it. */
+const agencyOfKey = (key: string): string => key.slice(0, key.lastIndexOf(':'))
+/** Up to `HEALTH_NAMES` names, and an ellipsis for the rest. */
+const named = (names: readonly string[]): string => names.slice(0, HEALTH_NAMES).join(', ') + (names.length > HEALTH_NAMES ? ', …' : '')
+
 /**
- * The intent reader of one Source instance: each `poll` reads the directory once and hands the Engine the Trigger of each
- * Intent version it has not stored yet. It remembers the slugs it saw, so a vanished file and a skipped name are logged once.
+ * The intent reader of one Source instance: each `poll` reads the Intent directory of each agency it was given, and of nothing
+ * else, once, and hands the Engine the Trigger of each scoped Intent version it has not stored yet. A skipped name and an
+ * unscoped version are logged once each; an Intent seen by the last poll that is gone is logged once, unless its agency's
+ * directory could not be read this time.
  */
 export class IntentReader {
+  /** The Intents the last poll found, as `<agency>:<slug>`. */
   private readonly seen = new Set<string>()
-  private readonly skipped = new Set<string>()
-  private readonly total = { stored: 0 }
-  constructor(private readonly ctx: Pick<SourceContext, 'machine' | 'receive' | 'triggers' | 'threads' | 'report'>, private readonly dir: string,
-    private readonly logger: IntentLogger) {}
-  /** Reads the directory once; returns how many new Triggers it stored. */
+  /** What was logged as not offered, so each is logged once. */
+  private readonly logged = new Set<string>()
+  private stored = 0
+  constructor(private readonly ctx: Pick<SourceContext, 'machine' | 'receive' | 'triggers' | 'threads' | 'report'>,
+    private readonly agencies: readonly IntentAgency[], private readonly logger: IntentLogger) {}
+
+  /** Reads each agency's directory once; returns how many new Triggers it stored. */
   async poll(signal?: AbortSignal): Promise<number> {
-    const round = await readIntents(this.dir)
-    let stored = 0
-    const present = new Set<string>()
-    for (const file of round.files) {
-      if (signal?.aborted) return stored
-      present.add(file.slug)
-      const trigger = intentTrigger(this.ctx.machine.owner, file)
-      if (this.ctx.triggers.get(trigger.id)) continue
-      const result = await this.ctx.receive(trigger)
-      if (result === 'filtered') continue
-      if (result === 'stored') stored += 1
-      this.ctx.threads.describe(threadKey(trigger.threads[0]!), { label: `Intent · ${heading(file.text) ?? file.slug}`,
-        facts: { file: { label: { zh: '文件', en: 'File' }, value: file.path } } })
+    let stored = 0, scoped = 0
+    const present = new Set<string>(), unscoped: string[] = [], skipped: string[] = [], unreadable = new Map<string, string>()
+    for (const { agency, agencyRoot, dir } of this.agencies) {
+      let round: IntentRound
+      // One agency's directory that cannot be read does not stop the others.
+      try { round = await readIntents(dir, agency, agencyRoot) } catch (error) { unreadable.set(agency, String(error)); continue }
+      for (const { name, why } of round.skipped) {
+        skipped.push(`${agency}/${name}: ${why}`)
+        this.once(`${agency}:${name}:${why}`, () => this.logger.warn('intent: skipped %s in %s (%s)', name, dir, why))
+      }
+      for (const file of round.files) {
+        if (signal?.aborted) return stored
+        present.add(`${agency}:${file.slug}`)
+        if (file.unscoped) {
+          unscoped.push(`${agency}/${file.slug}.md`)
+          const why = file.unscoped
+          this.once(`${agency}:${file.slug}@${file.sha256}`, () => this.logger.info('intent: not offered %s in %s (%s)', `${file.slug}.md`, dir, why))
+          continue
+        }
+        scoped += 1
+        if (await this.take(file)) stored += 1
+      }
     }
-    for (const slug of this.seen) if (!present.has(slug)) this.logger.info('intent: %s is gone from %s; its Thread and Tickets stay', slug, this.dir)
+    for (const key of this.seen) {
+      if (!present.has(key) && !unreadable.has(agencyOfKey(key))) this.logger.info('intent: %s is gone; its Thread and Tickets stay', key)
+    }
     this.seen.clear()
-    for (const slug of present) this.seen.add(slug)
-    for (const { name, why } of round.skipped) {
-      if (this.skipped.has(name)) continue
-      this.skipped.add(name)
-      this.logger.warn('intent: skipped %s in %s (%s)', name, this.dir, why)
-    }
-    this.total.stored += stored
-    this.ctx.report(SOURCE, { state: 'ready', at: new Date().toISOString(),
-      detail: `${present.size} intents in ${this.dir}; ${this.total.stored} new versions taken in${round.skipped.length ? `; ${round.skipped.length} skipped` : ''}` })
+    for (const key of present) this.seen.add(key)
+    this.stored += stored
+    this.ctx.report(SOURCE, { state: unreadable.size ? 'error' : 'ready', at: new Date().toISOString(),
+      detail: this.detail(scoped, unscoped, skipped, unreadable) })
     return stored
+  }
+
+  /** Hands the Engine the Trigger of one scoped version unless it is stored already; true when this stored it. */
+  private async take(file: IntentFile): Promise<boolean> {
+    const trigger = intentTrigger(this.ctx.machine.owner, file)
+    if (this.ctx.triggers.get(trigger.id)) return false
+    const result = await this.ctx.receive(trigger)
+    if (result === 'filtered') return false
+    this.ctx.threads.describe(threadKey(trigger.threads[0]!), { label: `Intent · ${intentTitle(file.text) ?? file.slug}`,
+      facts: { file: { label: { zh: '文件', en: 'File' }, value: file.path } } })
+    return result === 'stored'
+  }
+
+  /** Runs `log` the first time this reader meets `key`. */
+  private once(key: string, log: () => void): void {
+    if (this.logged.has(key)) return
+    this.logged.add(key)
+    log()
+  }
+
+  /** The health detail of a poll: what it read, what it did not offer and why, and which directories it could not read. */
+  private detail(scoped: number, unscoped: readonly string[], skipped: readonly string[], unreadable: ReadonlyMap<string, string>): string {
+    if (!this.agencies.length) return 'No agency is named on the row, so no Intent directory is read'
+    const parts = [`${this.agencies.length} ${this.agencies.length === 1 ? 'agency' : 'agencies'}`, `${scoped} scoped intents`,
+      `${this.stored} new versions taken in`]
+    if (unscoped.length) parts.push(`${unscoped.length} not offered, ${NOT_SCOPED} (${named(unscoped)})`)
+    if (skipped.length) parts.push(`${skipped.length} skipped (${named(skipped)})`)
+    if (unreadable.size) parts.push(`unreadable: ${[...unreadable].map(([agency, error]) => `${agency}: ${error}`).join('; ')}`)
+    return parts.join('; ')
   }
 }
 
 /** The intent kind: one Thread per Intent, observed, on the `intent` row. */
 export function intentKind(config: IntentConfig): SourceKind<Record<string, never>> {
+  const agencies = intentDirs(config)
   return {
     kind: SOURCE,
     title: { zh: '意图', en: 'Intents' },
-    description: { zh: '只读地读取 .agency/intent 下的意图文件；每个文件版本一个触发。', en: 'Reads the Intent files of .agency/intent, read-only; one Trigger per version of a file.' },
+    description: { zh: '只读地读取所配置各机构 .agency/intent 下的、带“完成标准”的意图文件；每个文件版本一个触发。', en: 'Reads the scoped Intent files (with a "Done means" section) of .agency/intent of the configured agencies, read-only; one Trigger per version of a file.' },
     schema: z.object({}).strict(),
-    fields: [{ key: 'directory', type: 'fact', label: { zh: '目录', en: 'Directory' } }],
-    facts: () => ({ directory: intentDir(config) }),
+    fields: [{ key: 'directories', type: 'fact', label: { zh: '目录', en: 'Directories' } }],
+    // `directory` and `agency` are the first agency's: the one directory the estate reads.
+    facts: () => ({ directories: agencies.map(item => item.dir).join('\n'), directory: agencies[0]?.dir ?? '', agency: agencies[0]?.agency ?? '' }),
     health: [SOURCE],
     scope: () => ({ listened: true, observed: true, row: SOURCE }),
-    find: query => ({ threads: /^intent:[a-z0-9-]+$/.test(query.trim()) ? [query.trim()] : [], terms: query.trim() ? [query.trim()] : [] }),
+    find: query => ({ threads: /^intent:[^\s@]+:[a-z0-9-]+$/.test(query.trim()) ? [query.trim()] : [], terms: query.trim() ? [query.trim()] : [] }),
   }
 }
 
 async function watch(ctx: SourceContext, config: IntentConfig, logger: IntentLogger, signal: AbortSignal): Promise<void> {
   await ctx.ready
-  const reader = new IntentReader(ctx, intentDir(config), logger)
+  const reader = new IntentReader(ctx, intentDirs(config), logger)
   let failures = 0
   while (!signal.aborted) {
     if (!ctx.config(SOURCE)) ctx.report(SOURCE, health('paused', 'sourceOff'))

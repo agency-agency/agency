@@ -298,7 +298,7 @@ describe('web plugin', () => {
     write('middle', 'no heading\n', 1_700_000_100)
     write('newest', '# Newest\n', 1_700_000_200)
     writeFileSync(join(dir, 'Not A Slug.md'), '# skipped\n')
-    const unregister = f.sources.register(intentKind({ agencyRoot: root, pollSeconds: 30 }))
+    const unregister = f.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
 
     const estate = await getJson<Estate>(port, '/api/floor/estate')
     const { at: _at, ...same } = await floorEstate({ machine: f.machine, store: f.store, sources: f.sources, workers: f.workers,
@@ -307,7 +307,7 @@ describe('web plugin', () => {
     expect(estate.floor).toEqual({ max: 4, running: 1, idle: 3 })
     expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', cap: null, running: 1, idle: 3, limit: 'floor', use_when: 'tests' }])
     expect(estate.intents).toMatchObject({ source: 'on', directory: dir, worked: 0, skipped: 1 })
-    expect(estate.intents.open.map(row => [row.slug, row.state])).toEqual([['oldest', 'unread'], ['middle', 'unread'], ['newest', 'unread']])
+    expect(estate.intents.open.map(row => [row.slug, row.state])).toEqual([['oldest', 'unscoped'], ['middle', 'unscoped'], ['newest', 'unscoped']])
     expect((await send(port, '/api/floor/estate/more')).status).toBe(404)
     expect((await send(port, '/api/floor/estate', { method: 'POST' })).status).toBe(405)
 
@@ -330,7 +330,7 @@ describe('web plugin', () => {
     const broken = join(floor!.directory, 'broken')
     mkdirSync(join(broken, '.agency'), { recursive: true })
     writeFileSync(intentDir({ agencyRoot: broken }), 'a file, not a directory\n')
-    f.sources.register(intentKind({ agencyRoot: broken, pollSeconds: 30 }))
+    f.sources.register(intentKind({ agencies: [broken], pollSeconds: 30 }))
     const page = await send(port, '/')
     expect(page.status).toBe(200)
     expect(page.body).toMatch(/The estate could not be read: ENOTDIR/)
