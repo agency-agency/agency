@@ -1,12 +1,11 @@
-// The `control` Cordis plugin: the floor's methods as rows of the core's command table (plan P2 F12, joined in lane
-// D-join). It adds each method of `protocol.ts` to `ctx.commands` with its role and parameters, resolves the floor's
-// identities (the person, a Ticket's worker, the brain) for the `hello` of the one control socket the `commands-socket`
-// row serves, and opens the worker-only sibling socket (`<profile>.worker.sock`, R22) on that same server code: there a
-// `hello` must prove a Ticket's worker with its launch token, and only the worker methods answer. It provides
-// `ctx.control`, through which other plugins add methods (`register(method, handler, {roles})` returns a disposer; wrap it
-// in the plugin's own `ctx.effect`). A row names it `@factory-floor/control/plugin`; the bundle lists the core's rows
-// first. A start that fails (a floor already on the socket, a path too long) logs `start_failed` and exits 1, since
-// Cordis would only log it.
+// The `control` Cordis plugin: the floor's methods as rows of the core's command table (plan P2 F12). It adds each method
+// of `protocol.ts` to `ctx.commands` with its roles and parameters, resolves the floor's identities (the person, a Ticket's
+// worker, the brain) for the `hello` of the one socket the `commands-socket` row serves, and opens the worker-only socket
+// beside it (`<profile>.worker.sock`, R22) on the same server code: there a `hello` must prove a Ticket's worker with its
+// launch token, and only the worker methods answer. It provides `ctx.control`, through which other plugins add methods
+// (`register(method, handler, {roles})` returns a disposer; wrap it in the plugin's own `ctx.effect`). A row names it
+// `@factory-floor/control/plugin`; the bundle lists the core's rows first. A start that fails (a method taken, a floor
+// already on the worker socket, a path too long) logs `start_failed` and exits 1, since Cordis would only log it.
 import { readFileSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'

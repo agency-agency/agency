@@ -1,5 +1,5 @@
-// From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/agency/cli/src/main.ts
-// Changed: `plugin new` lifted out of the agency-core entry point so the one agency entry (packages/cli) can call it.
+// `agency plugin new`: the command line of @agency/scaffold's `scaffoldPlugin`, which the agency entry (packages/cli) runs
+// before any call on the socket.
 import { join } from 'node:path'
 import { scaffoldPlugin, ScaffoldError } from '@agency/scaffold'
 
@@ -44,7 +44,6 @@ function parsePluginNew(args: readonly string[]): { name: string; kind: 'service
   }
   return { name, kind, dir }
 }
-
 
 /** `agency plugin new <name> [--kind service|function|bundle] [--dir <path>]`: @returns the exit code. */
 export async function runPluginNew(args: readonly string[]): Promise<number> {

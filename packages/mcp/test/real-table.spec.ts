@@ -1,4 +1,4 @@
-// The bridge on the real command table (lane D-join): the worker-only socket of the joined program answers the bridge's
+// The bridge on the real command table: the worker-only socket of the joined program answers the bridge's
 // `hello` with the worker, its Ticket, Assignment and recipe, lists the worker's tools, and lands a report on the caller's
 // own Ticket; a hello with the wrong token is refused, and the bridge then offers only its `whoami` tool.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'

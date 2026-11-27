@@ -1,10 +1,9 @@
-// agency: the factory-floor CLI entry, run by bin/agency.
-// F4 dispatches --version, serve and --dump-config (the launcher lives in @factory-floor/boot); F13 adds mcp, the MCP
-// bridge a harness starts; F32 adds plugin, which edits a profile's bundle list locally; every other verb is a call on the floor's control socket (cli.ts, verbs.ts; F15).
-// With no arguments it prints the ten-line "start here" that points at docs/getting-started.md (G4).
-// This is the one agency program: a verb of its own table is run here (rendered text); any other word is a command of the
-// running program's table, found by discovery (`agency commands ls`) and run by the generic client (@agency/cli), so the
-// core's commands (`tree`, `agencies ls`, `plugin new`) and a plugin's own need no verb written here.
+// agency: the one agency program's entry, run by bin/agency. It runs --version, serve and --dump-config (the launcher lives
+// in @factory-floor/boot), mcp (the MCP bridge a harness starts) and plugin (a profile's bundle list, and `plugin new`)
+// itself. A verb of the floor's table (cli.ts, verbs.ts) is a call on the program's socket, rendered as text; any other
+// word is a command of the running program's table, found by discovery (`agency commands ls`) and run by the generic
+// client (@agency/cli), so the core's commands (`tree`, `agencies ls`) and a plugin's own need no verb written here.
+// With no arguments it prints the ten-line "start here" that points at docs/getting-started.md.
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

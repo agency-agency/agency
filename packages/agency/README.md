@@ -53,8 +53,8 @@ There is one binary, `bin/agency`. It runs `packages/cli/src/main.ts` from sourc
 The core and the floor are one program with one socket and one profile.
 
 1. `agency serve --profile <name|dir>` goes to the floor's own boot (`runServe` in `@factory-floor/boot`). Packages are
-   found from `packages/cli/package.json`. The home is `$AGENCY_FLOOR_HOME`, else `~/.local/state/agency-floor`; the
-   core has no home of its own any more.
+   found from `packages/cli/package.json`. The home is `$AGENCY_FLOOR_HOME`, else `~/.local/state/agency-floor`, for
+   the core and the floor alike.
    - A profile is a folder whose `package.json` names the bundles:
      `"agency": { "profile": { "bundles": ["@agency/bundle-core"] } }` is the core alone (see
      `packages/agency/bundle-core/test/fixtures/profile`). A new profile lists `@agency/bundle-core` and

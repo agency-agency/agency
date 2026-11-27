@@ -1,4 +1,4 @@
-// The floor's methods as rows of the core's command table (lane D-join): each name of `protocol.ts` METHODS with the roles,
+// The floor's methods as rows of the core's command table: each name of `protocol.ts` METHODS with the roles,
 // the summary and the stream flag it names there, the parameters the generic client builds a command line from, and the
 // handler of `handlers/`. The parameters are a description for discovery and a first check by the table (a name it does not
 // know, a value of the wrong type); each handler still validates its own params with zod, so its refusals and messages are
@@ -36,7 +36,7 @@ export const PARAMS: Readonly<Record<string, Record<string, ParamSpec>>> = {
   'ticket.resolve': { id, text: str('The answer its worker is told.', { positional: true }) },
   report: {
     state: str('ready, blocked, failed or working.', { positional: true }), summary: str('What happened.', { positional: true }),
-    human_action: json('What a person must do (required with blocked).'), question_for_trigger_id: str('The Trigger whose asker the question is for.'),
+    human_action: json('What a person must do, as a string (required with blocked); null clears the pending one.'), question_for_trigger_id: str('The Trigger whose asker the question is for.'),
     reply_to_trigger_id: str('The Trigger this report answers.'), pr_number: num('Accepted from older workers and ignored.'), ticket: str('Ignored: a worker reports on its own Ticket only.'),
   },
   'workflow.start': {
