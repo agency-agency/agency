@@ -1,7 +1,8 @@
 /**
  * Admission by rule: a request becomes work with no agent and no person in front of it, and no number in the decision.
  * Three kinds of request are admitted, and anything else is ignored with the reason why:
- * - a typed request from the owner (`agency say`, the direct Source) and an Intent the owner wrote (the intent Source);
+ * - a typed request from the owner (`agency say`, the direct Source) and a scoped Intent the owner wrote (the intent Source
+ *   marks a version `meta.scoped` when its file says what Done means; an unscoped one waits for its owner to scope it);
  * - a scheduled occurrence, which the owner's own schedule produced.
  * Each is admitted only as an explicit request, as the Policy's gate judged it: the Engine refuses an accept of an inferred one.
  * The recipe is the Trigger's own (`meta.recipe`), else the floor's `defaultRecipe`: the executor reads it when the Assignment
@@ -21,6 +22,7 @@ import type { Effects } from '@factory-floor/store'
 import { personTicketName } from '../app/assessor.ts'
 import type { Owner } from '../machine.ts'
 import { ownedBy } from './direct.ts'
+import { intentTitle, SOURCE as INTENT } from './intent.ts'
 import { SOURCE as SCHEDULED } from './scheduled.ts'
 
 declare module '@factory-floor/store' {
@@ -40,13 +42,24 @@ const typedByOwner = (owner: Owner, trigger: Pick<Trigger, 'source' | 'actor' | 
   trigger.human && ownedBy(owner, trigger.source, trigger.actor)
 /** Whether a Trigger is a due scheduled occurrence: no sender, from the scheduled Source. */
 const isOccurrence = (trigger: Pick<Trigger, 'source' | 'human'>): boolean => trigger.source === SCHEDULED && !trigger.human
+/** Whether a Trigger is an Intent version its Source did not mark scoped: it does not yet say what Done means. */
+const unscopedIntent = (trigger: Pick<Trigger, 'source' | 'meta'>): boolean => trigger.source === INTENT && trigger.meta.scoped !== true
+/** Whether a Trigger is a request the rule admits: the owner's own words (an Intent only once scoped), or a due occurrence. */
+const admissible = (owner: Owner, trigger: Trigger): boolean => (typedByOwner(owner, trigger) && !unscopedIntent(trigger)) || isOccurrence(trigger)
 
 const clip = (text: string, chars: number): string => text.length > chars ? `${text.slice(0, chars - 1)}…` : text
-/** The Ticket title of a request: a scheduled item's `namespace:item`, else the first line of what was said, without Markdown heading marks. */
+/**
+ * The Ticket title of a request: a scheduled item's `namespace:item`; an Intent's first heading, as its estate row is titled,
+ * else its slug; else the first line of what was said, without Markdown heading marks.
+ */
 function titleOf(trigger: Trigger): string {
   const meta = trigger.meta
   if (isOccurrence(trigger)) {
     if (typeof meta.namespace === 'string' && typeof meta.item === 'string') return clip(`${meta.namespace}:${meta.item}`, TITLE_CHARS)
+  }
+  if (trigger.source === INTENT) {
+    const title = intentTitle(trigger.text) ?? (typeof meta.slug === 'string' ? meta.slug : undefined)
+    if (title) return clip(title, TITLE_CHARS)
   }
   const line = trigger.text.split('\n').map(text => text.replace(/^#+\s*/, '').trim()).find(Boolean)
   return clip(line ?? 'Request', TITLE_CHARS)
@@ -60,8 +73,12 @@ function titleOf(trigger: Trigger): string {
 export function admitByRule(candidate: Pick<Candidate, 'triggers' | 'strength'>, owner: Owner): AssessmentOutcome {
   const sources = [...new Set(candidate.triggers.map(item => item.source))].join(', ') || 'no Trigger'
   const ignore = (why: string): AssessmentOutcome => ({ kind: 'ignore', reason: said(`Not admitted by rule: ${why}; this came from ${sources}.`) })
-  const trigger = candidate.triggers.findLast(item => typedByOwner(owner, item) || isOccurrence(item))
-  if (!trigger) return ignore('a request is admitted when the owner typed it or a scheduled occurrence is due')
+  const trigger = candidate.triggers.findLast(item => admissible(owner, item))
+  if (!trigger) {
+    return ignore(candidate.triggers.some(item => typedByOwner(owner, item) && unscopedIntent(item))
+      ? 'an Intent is admitted once it is scoped, with a "Done means" section'
+      : 'a request is admitted when the owner typed it or a scheduled occurrence is due')
+  }
   if (candidate.strength !== 'explicit') return ignore('the Policy judged this request inferred, and a rule admits only an explicit one')
   const title = titleOf(trigger)
   const why = isOccurrence(trigger)

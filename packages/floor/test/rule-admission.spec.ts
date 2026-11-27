@@ -14,7 +14,7 @@ import { HcExecutor } from '../src/executor/hc-executor.ts'
 import { DEFAULT_TUNABLES } from '../src/executor/recipes.ts'
 import { SettingsSchema } from '../src/policy.ts'
 import { directKind, say, sayTrigger } from '../src/sources/direct.ts'
-import { intentKind, intentTrigger } from '../src/sources/intent.ts'
+import { intentKind, intentTrigger, type IntentFile } from '../src/sources/intent.ts'
 import { admitByRule } from '../src/sources/rule-admission.ts'
 import { scheduledKind, scheduledTrigger, type OccurrenceRecord } from '../src/sources/scheduled.ts'
 import { ALICE, SOURCE, message, newDirectory, testMachine } from './fixture.ts'
@@ -23,6 +23,9 @@ import { AGENT, followFake } from './hc-harness.ts'
 const OWNER = { id: 'test-owner' }
 const RECORD: OccurrenceRecord = { v: 1, kind: 'schedule', namespace: 'master', item: 'nightly-notes', name: 'Nightly notes', cwd: '/tmp', due: '2026-11-27T02:00:00.000Z',
   missed: 0, revision: 'abcdef012345', text: 'Summarise the day.', by: 'heartbeat', at: '2026-11-27T02:00:01.000Z' }
+/** A scoped Intent file of the master agency, as the intent Source reads it. */
+const INTENT_FILE: IntentFile = { slug: 'say-hello', path: '/agency/.agency/intent/say-hello.md', text: '# Say hello\n\nWrite one line.\n\n## Done means\n\nOne line.',
+  sha256: 'a'.repeat(64), modified: '2026-11-27T00:00:00Z', agency: 'master', agencyRoot: '/agency' }
 const reasonOf = (outcome: AssessmentOutcome) => outcome.reason as Reason
 /** A candidate of `triggers` as the gate judged it: explicit unless said. */
 const candidate = (triggers: Trigger[], strength: Strength = 'explicit') => ({ triggers, strength })
@@ -36,13 +39,23 @@ describe('the rule', () => {
     expect(reasonText(reasonOf(outcome))).toMatch(/Typed by the owner test-owner on direct/)
   })
 
-  it('accepts an Intent the owner wrote and a scheduled occurrence, titled by namespace and item', () => {
-    const file = { slug: 'say-hello', path: '/agency/.agency/intent/say-hello.md', text: '# Say hello\n\nWrite one line.', sha256: 'a'.repeat(64), modified: '2026-11-27T00:00:00Z',
-      agency: 'master', agencyRoot: '/agency' }
-    expect(admitByRule(candidate([intentTrigger(OWNER, file)]), OWNER)).toMatchObject({ kind: 'accept' })
+  it('accepts a scoped Intent the owner wrote, titled by its heading, and a scheduled occurrence, titled by namespace and item', () => {
+    expect(admitByRule(candidate([intentTrigger(OWNER, INTENT_FILE)]), OWNER)).toMatchObject({ kind: 'accept', title: 'Say hello', name: 'say-hello' })
     const outcome = admitByRule(candidate([occurrence()]), OWNER)
     expect(outcome).toMatchObject({ kind: 'accept', title: 'master:nightly-notes' })
     expect(reasonText(reasonOf(outcome))).toMatch(/scheduled occurrence is due/)
+  })
+
+  it('titles an Intent with no heading by its slug', () => {
+    const outcome = admitByRule(candidate([intentTrigger(OWNER, { ...INTENT_FILE, text: 'Write one line.\n\n## Done means\n\nOne line.' })]), OWNER)
+    expect(outcome).toMatchObject({ kind: 'accept', title: 'say-hello' })
+  })
+
+  it('ignores an Intent version its Source did not mark scoped, and says it waits for a Done means section', () => {
+    const scoped = intentTrigger(OWNER, INTENT_FILE)
+    const outcome = admitByRule(candidate([{ ...scoped, meta: { ...scoped.meta, scoped: false } }]), OWNER)
+    expect(outcome).toMatchObject({ kind: 'ignore' })
+    expect(reasonText(reasonOf(outcome))).toMatch(/^Not admitted by rule: an Intent is admitted once it is scoped.*this came from intent\./)
   })
 
   it('ignores anything else and names where it came from: another sender, a bot, a message of a listed person', () => {
@@ -113,15 +126,17 @@ describe('the composition admits by rule', () => {
     expect(hc.peek(binding.address!).labels[LABEL.id]).toBe(floor.masterId)
   })
 
-  it('admits an Intent the owner wrote the same way', async () => {
-    const { floor, settle, ticketOf, directory } = await setup()
-    // The Intent's agency root is its worker's directory (`meta.cwd`), so it must exist.
-    const trigger = intentTrigger(floor.machine.owner, { slug: 'say-hello', path: '/agency/.agency/intent/say-hello.md', text: '# Say hello\n\nWrite one line.',
-      sha256: 'b'.repeat(64), modified: new Date().toISOString(), agency: 'master', agencyRoot: directory })
+  it('admits a scoped Intent the owner wrote the same way, titled by its heading, and starts its worker in the agency\'s root', async () => {
+    const { floor, store, hc, settle, ticketOf, directory } = await setup()
+    const trigger = intentTrigger(floor.machine.owner, { ...INTENT_FILE, agencyRoot: directory, sha256: 'b'.repeat(64), modified: new Date().toISOString() })
     floor.receive(trigger)
     await settle()
-    expect(ticketOf(trigger).decision).toMatchObject({ kind: 'accept', strength: 'explicit' })
-    expect(latestAssignment(ticketOf(trigger).ticket!)!.state).toBe('running')
+    const { decision, ticket } = ticketOf(trigger)
+    expect(decision).toMatchObject({ kind: 'accept', strength: 'explicit' })
+    expect(ticket).toMatchObject({ title: 'Say hello' })
+    expect(latestAssignment(ticket!)!.state).toBe('running')
+    const binding = store.get(KV.hc.binding(latestAssignment(ticket!)!.id))!
+    expect([binding.cwd, hc.peek(binding.address!).cwd]).toEqual([directory, directory])
   })
 
   it('admits a scheduled occurrence although the Policy lists nobody and the mode is observe, and keeps its Mandate while its Source listens', async () => {
