@@ -194,7 +194,7 @@ Their names are taken: a floor plugin injects them and does not provide its own 
 | Nix | `flake.nix`: `packages.default` (`agency`, `agency-service`, run from a workspace tree in the store with the run-mode flags) and `homeManagerModules.default` (`services.factory-floor`, the unit above); `nix/README.md`. Builds go to strix only |
 | Service env | `AGENCY_FLOOR_STATE_DIR` (store `stateDir`), `AGENCY_FLOOR_CONFIG` (orchestrator `configPath`), `AGENCY_FLOOR_WEB_HOST`, `AGENCY_FLOOR_WEB_PORT` (webserver), `AGENCY_NODE`, `AGENCY_BIN`; read by the bundle rows (`!!js`), each falling back to the plugin's default |
 | Chat exports | `AGENCY_CHAT_EXPORT_DIR`, default `<tmpdir>/agency-chat-<uid>`: reader-opencode keeps there (`opencode/<store hash>-<session>.ndjson`, 0600) the row export the chat follower tails; never inside a harness store (I3) |
-| Default profile | `@factory-floor/bundle-base` (`logger timer store hc orchestrator control brain source-direct workflow-engine source-workflow`, `source-scheduled` and `source-intent` disabled; required `store hc orchestrator control`), then `@factory-floor/bundle-web` (`webserver web`; required `webserver`) |
+| Default profile | `@factory-floor/bundle-base` (`logger timer store hc orchestrator control brain source-direct workflow-engine source-workflow`, `source-scheduled`, `source-intent` and `source-github` disabled; required `store hc orchestrator control`), then `@factory-floor/bundle-web` (`webserver web`; required `webserver`) |
 
 ## Safety in tests
 

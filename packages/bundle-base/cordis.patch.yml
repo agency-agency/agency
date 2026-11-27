@@ -6,7 +6,8 @@
 #   AGENCY_FLOOR_CONFIG      orchestrator.configPath    (default ~/.config/agency/factory-floor/floor.jsonc)
 #   HC_SOCKET                the core hc follows        (default $XDG_RUNTIME_DIR/herdr-core/default.sock; never started)
 #   AGENCY_FLOOR_SOCKET      the control socket         (default $XDG_RUNTIME_DIR/agency-floor/<profile>.sock)
-# The scheduled and intent Sources are off: a profile turns one on with `- id: source-intent` / `disabled: false`.
+# The scheduled, intent and GitHub Sources are off: a profile turns one on with `- id: source-intent` / `disabled: false`.
+# The GitHub Source also needs a repository in its row's config (`repository: owner/name`); it uses the gh of whoever runs the floor.
 - insert:
     - id: logger
       name: '@deepseek-ai/cordis-plugin-logger-console'
@@ -40,4 +41,7 @@
       disabled: true
     - id: source-intent
       name: '@factory-floor/floor/sources/intent'
+      disabled: true
+    - id: source-github
+      name: '@factory-floor/floor/sources/github'
       disabled: true
