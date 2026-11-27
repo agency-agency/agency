@@ -19,7 +19,6 @@ import type { SourceKind } from './kind.ts'
 import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
 import { cursorAt, pause, POLL_HORIZON_MS, pollThreads as pollEach } from './poll.ts'
 
-export { commentTrigger, type GithubComment } from './github-trigger.ts'
 /** A notification of the gh account; `subject.url` is the API address of its Issue or PR. */
 const NotificationSchema = z.looseObject({
   repository: z.looseObject({ full_name: z.string() }), subject: z.looseObject({ url: z.string().nullish() }),
@@ -30,7 +29,8 @@ const NotificationSchema = z.looseObject({
  * repository is named, and acts as the account the `cli` command is signed in to; broad intake is off unless a switch is on.
  */
 export const Config = s.object({
-  repository: s.string().pattern(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?$/).default('')
+  // An owner is letters, digits and hyphens; a name is never `.` or `..`, so every API path stays under `repos/<owner>/<name>`.
+  repository: s.string().pattern(/^([A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9_.-]+)?$/).default('')
     .description('The repository this Source watches, as owner/name. Empty keeps the Source off.'),
   cli: s.string().default('gh')
     .description('The GitHub CLI: a command name or an absolute path. The floor acts as the account it is signed in to.'),
@@ -110,6 +110,11 @@ export const githubKind = (config: GithubConfig): SourceKind<Record<string, neve
 })
 export const name = 'source-github'
 export const inject = SOURCE_INJECT
+/**
+ * Registers the GitHub kind and polls the repository while the plugin lives; disposal aborts the poll, waits for the round in
+ * flight and unregisters the kind. Without a repository the kind is registered and nothing is polled.
+ * @throws through `knownKeys` (which exits the floor) when the row names a key this plugin does not use.
+ */
 export function apply(ctx: Context, config: GithubConfig): void {
   const kind = githubKind(knownKeys(ctx, name, config, Config.dict))
   ctx.effect(() => orchestratorOf(ctx).sources.register(kind), 'github: source kind')
@@ -154,7 +159,6 @@ const newRound = (ctx: SourceContext, config: GithubConfig, signal?: AbortSignal
   github: new Github(ctx.commands, config.repository, config.cli).withSignal(signal), pulls: new Map(), read: new Set(),
   failures: [], dropped: [], abandoned: [], tally: { skipped: 0 } })
 const stopped = (ctx: SourceContext, round: Round): boolean => !!round.signal?.aborted || !ctx.config(SOURCE)
-export type Retry = GithubRetry
 const RETRY_WINDOW_MS = 24 * 3600_000
 /** True when GitHub returns HTTP 410 (Gone); HTTP 404 is retried because it can indicate revoked access to a private repository. */
 const deleted = (error: unknown): boolean => error instanceof CliError && error.code === 410
@@ -342,7 +346,7 @@ async function pollNotifications(ctx: SourceContext, round: Round): Promise<{ co
   ctx.atomic(() => { state.set(KV.github.since, cursorAt(round.started)); state.set(KV.github.retries, retries) })
   return { count: notifications.length, interval }
 }
-async function readNotified(ctx: SourceContext, round: Round, number: number, item: Retry): Promise<void> {
+async function readNotified(ctx: SourceContext, round: Round, number: number, item: GithubRetry): Promise<void> {
   const { since } = item
   let isPr = item.pr
   if (!isPr) {
