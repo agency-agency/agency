@@ -23,6 +23,13 @@ export interface ListenOptions {
   identify: Resolver[]
 }
 
+/** A socket `listen` opened. */
+export interface Listener {
+  readonly path: string
+  /** Stops it and removes its file; the plugin's disposal does the same. */
+  close(): Promise<void>
+}
+
 /** `ctx.commandsSocket`: the command table, served over a local Unix control socket. */
 export interface CommandsSocket {
   /** The path the server listens on. */
@@ -30,7 +37,7 @@ export interface CommandsSocket {
   /** Register an identity resolver for `hello`; the disposer removes only this resolver. */
   identify(resolver: Resolver): () => void
   /** Serve the same table on a second path, with its own resolvers; it closes with the plugin, or with `close`. */
-  listen(options: ListenOptions): Promise<{ readonly path: string; close(): Promise<void> }>
+  listen(options: ListenOptions): Promise<Listener>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -155,7 +162,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return async () => { await Promise.all([...servers].map(server => server.close())) }
   }, 'commands-socket')
 
-  async function listen(options: ListenOptions): Promise<{ readonly path: string; close(): Promise<void> }> {
+  async function listen(options: ListenOptions): Promise<Listener> {
     const own = await serve(ctx, { path: options.path, roles: options.roles, resolvers: () => options.identify, implicitPerson: false })
     servers.add(own)
     return { path: own.path, close: async () => { servers.delete(own); await own.close() } }
