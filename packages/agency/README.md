@@ -1,5 +1,5 @@
 ---
-description: "The agency core: what it is, its packages, how bin/agency-core boots it, and where the factory floor plugs in."
+description: "The agency core: what it is, its packages, how bin/agency boots it, and where the factory floor plugs in."
 kind: "package-reference"
 ---
 
@@ -37,7 +37,7 @@ profile.
 | `@agency/storage-sqlite` | Storage in SQLite (DSH). |
 | `@agency/storage-domain` | Typed tables over any backend (`ctx.storageDomain`, DSH). |
 | `@agency/scaffold` | `plugin new`: writes a new plugin package in this repository's house style. |
-| `@agency/cli` | The generic client (`runCli`) and `src/main.ts`, which `bin/agency-core` runs. |
+| `@agency/cli` | The generic client (`runCli`, streaming commands included) and `plugin new`; `bin/agency` (packages/cli) calls both. |
 | `@agency/bundle-core` | The patch that composes the core: nine rows (below). |
 
 herdr-core stays where it was and keeps its names tonight: `@factory-floor/hc` (the `hc` service, `ctx.hc`) and
@@ -47,32 +47,36 @@ herdr-core stays where it was and keeps its names tonight: `@factory-floor/hc` (
 only through `ctx.hc.call`, each for a stated reason; `packages/hc/src/coverage.ts` lists them, and a spec fails when a
 method has neither a named member nor a reason.
 
-## How `bin/agency-core` boots the core
+## How `bin/agency` boots the program
 
-`bin/agency-core` runs `packages/agency/cli/src/main.ts` from source with node. It is a dev binary on no `PATH`.
+There is one binary, `bin/agency`. It runs `packages/cli/src/main.ts` from source with node (a dev binary on no `PATH`).
+The core and the floor are one program with one socket and one profile.
 
-1. Unless `AGENCY_FLOOR_HOME` is already set, `main.ts` sets it to `<XDG state home>/agency-core`, which is
-   `~/.local/state/agency-core` by default. This keeps it apart from the live floor's home,
-   `~/.local/state/agency-floor`.
-2. `agency-core serve --profile <name|dir>` goes to the floor's own boot (`runServe` in `@factory-floor/boot`).
-   Packages are found from `packages/agency/cli/package.json`, and the program calls itself `agency-core`.
-   - A profile is a folder whose `package.json` names the bundle:
-     `"agency": { "profile": { "bundles": ["@agency/bundle-core"] } }`. See
-     `packages/agency/bundle-core/test/fixtures/profile`.
+1. `agency serve --profile <name|dir>` goes to the floor's own boot (`runServe` in `@factory-floor/boot`). Packages are
+   found from `packages/cli/package.json`. The home is `$AGENCY_FLOOR_HOME`, else `~/.local/state/agency-floor`; the
+   core has no home of its own any more.
+   - A profile is a folder whose `package.json` names the bundles:
+     `"agency": { "profile": { "bundles": ["@agency/bundle-core"] } }` is the core alone (see
+     `packages/agency/bundle-core/test/fixtures/profile`). A new profile lists `@agency/bundle-core` and
+     `@factory-floor/bundle-base`, the floor, and no web bundle (boot's `DEFAULT_BUNDLES`).
    - A bare name means `<home>/profiles/<name>`.
-3. `@agency/bundle-core` composes these rows, in order: `logger`, `timer`, `commands`, `commands-socket`,
-   `storage`, `storage-json` (files under `<home>/storages`), `agencies`, `agencies-commands`, `inventory`.
-4. `commands-socket` listens at the core socket. That is `$AGENCY_CORE_SOCKET`, else
-   `$XDG_RUNTIME_DIR/agency-core/core.sock`, else `<XDG state home>/agency/run/core.sock`.
-5. Any other verb is a client call: `agency-core agencies ls`, `agency-core tree`, `agency-core commands ls`. The
-   client connects to the socket, reads `commands.schema`, and turns its arguments into one call. It keeps no verb
-   list of its own: a command that a plugin registers appears in the client at once. `--json` prints JSON, and
-   `--socket` names another socket.
-6. `agency-core plugin ls|add|remove` edits a profile (boot's `runPlugin`).
-   `agency-core plugin new <name> [--kind service|function|bundle] [--dir <path>]` writes a new package.
+2. `@agency/bundle-core` composes these rows, in order: `logger`, `timer`, `commands`, `commands-socket`,
+   `storage`, `storage-json` (files under `<home>/storages`), `agencies`, `agencies-commands`, `inventory`. The floor's
+   bundle adds `store`, `hc`, `orchestrator`, `control` and the rest, and no second `logger` or `timer`.
+3. `commands-socket` listens at the one socket: `$AGENCY_FLOOR_SOCKET`, else
+   `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock`. The floor's `control` row adds its methods to `ctx.commands` and its
+   identities to `ctx.commandsSocket.identify`, and opens `<profile>.worker.sock` beside it with `ctx.commandsSocket.listen`:
+   the same server code, its own resolvers, no implicit person, and only the `worker` role.
+4. A verb of the floor's own table (`agency ticket ls`) is rendered by `packages/cli`. Any other word is a client call:
+   `agency agencies ls`, `agency tree`, `agency commands ls`. The client connects to the socket, reads `commands.schema`,
+   and turns its arguments into one call. It keeps no verb list of its own: a command that a plugin registers appears in
+   the client at once. A streaming command prints its answer and then each notification until the program closes it
+   or the reader interrupts. `--json` prints JSON, and `--socket` names another socket.
+5. `agency plugin ls|add|remove` edits a profile (boot's `runPlugin`).
+   `agency plugin new <name> [--kind service|function|bundle] [--dir <path>]` writes a new package.
 
-`packages/agency/cli/test/e2e.spec.ts` does all of this end to end in a temp folder: it serves a profile, lists two
-agencies, sees nine active rows, then stops on SIGTERM and checks that the socket is gone.
+`packages/agency/cli/test/e2e.spec.ts` does this end to end in a temp folder, with the core's bundle alone: it serves a
+profile, lists two agencies, sees nine active rows, then stops on SIGTERM and checks that the socket is gone.
 
 ## Where the factory floor plugs in
 
@@ -85,7 +89,11 @@ It meets the core at these points, and only these:
   `['person']` (the role of anyone who connects), and `'*'` admits everyone. `register` refuses a name that is
   already taken.
 - **The core socket.** `ctx.commandsSocket.identify(resolver)` lets the floor say who a connecting program is (for
-  example, a worker's role) from its `hello`. `ctx.commandsSocket.path` is where the socket is.
+  example, a worker's role) from its `hello`: the caller a resolver returns may carry `hello`, the object the `hello`
+  call answers (a worker's Ticket, Assignment and recipe), and every command sees the whole caller. A thrown
+  `ControlError` refuses the connection. `ctx.commandsSocket.path` is where the socket is, and `listen({ path, roles,
+  identify })` serves the same table on a second path for its own resolvers. A `CommandError` carries `data` and
+  `uncertain` to the caller as a `ControlError` does.
 - **Storage.** `ctx.storage` holds the backends. The core's profile has `storage-json` with its files under
   `<home>/storages`; `storage-sqlite` is there for a profile that wants it. For typed tables, add the
   `@agency/storage-domain` row and use `ctx.storageDomain`.
@@ -94,8 +102,9 @@ It meets the core at these points, and only these:
 - **herdr-core.** Add the row `{ id: hc, name: '@factory-floor/hc/service' }` to get `ctx.hc`; bundle-core has no hc
   row. Every terminal the floor starts goes through `ctx.hc` (`launch`, `input`, `waits`, `attach`, `stream`, ...).
   Its config names the core socket; by default hc's own default, the live core.
-- **A second socket**, if the floor ever needs one: `@agency/rpc` (`createControlServer`, `ControlClient`).
-- **New plugins:** `agency-core plugin new floor-<name> --kind service|function`.
+- **The wire**: `@agency/rpc` (`createControlServer`, `ControlClient`, the environment names, the launch tokens) is the one
+  control library; the floor keeps no copy.
+- **New plugins:** `agency plugin new floor-<name> --kind service|function`.
 
 ## Deliberately absent
 
