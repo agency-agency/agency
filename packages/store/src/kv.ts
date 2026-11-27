@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/kv.ts
-// Changed: the schema key holds the floor-1 marker; dshd, GitHub, Feishu and legacy-queue families dropped; hc-binding: and
+// Changed: the schema key holds the floor-1 marker; dshd, Feishu and legacy-queue families dropped; the GitHub families kept; hc-binding: and
 // worker-binding: added; value types owned by @factory-floor/floor come through the FloorTypes augmentation.
 /**
  * Typed key-value store keys and key families grouped by the single component that owns and writes each family.
@@ -117,6 +117,9 @@ export interface WorkerBinding {
   boundAt: string
 }
 
+/** A notified Issue or PR whose read failed, retried until it reads or its failures pass 24 hours. */
+export interface GithubRetry { since: string; pr: boolean; failedAt?: string; attempts?: number }
+
 type PromptVersion = FloorType<'promptVersion', { revision: number }>
 
 export const KV = {
@@ -136,6 +139,16 @@ export const KV = {
   sessions: { prompts: family<number[], [session: string]>('session-prompts:') },
   /** Per-Source resolved display names mapping a named ID to its display name. */
   sources: { labels: family<Record<string, string>, [source: string]>('source-labels:') },
+  /**
+   * GitHub Source: notification cursor and pending retries; per-Issue/PR read cursor shared by notification and polled reads;
+   * per-stream cursor, start times by kind, and ETag; default-branch CI state; and per-PR CI fingerprint and revision (`revision`
+   * counts reported CI changes so each produces a distinct Trigger ID).
+   */
+  github: { since: record<string>('github-since'), retries: record<Record<string, GithubRetry>>('github-retry'),
+    cursor: family<string, [number: number]>('github-cursor:'),
+    stream: family<{ since: string; started: Record<string, string>; etag?: string }, [stream: string]>('github-stream:'),
+    branchCi: record<{ branch?: string; failures?: string[]; revision: number }>('github-branch-ci'),
+    ci: family<{ fingerprint: string; revision: number }, [number: number]>('github-ci:') },
   /** hc executor: the terminal binding of each Assignment it launched, by Assignment ID. */
   hc: { binding: family<HcBinding, [assignment: string]>('hc-binding:'),
     /** The infrastructure-failure budget each Ticket has spent, by Ticket ID (rule R3: it never spends the agent budget). */

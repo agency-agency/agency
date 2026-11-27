@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./sources/direct": "./src/sources/direct.ts",
+    "./sources/github": "./src/sources/github.ts",
     "./sources/intent": "./src/sources/intent.ts",
     "./sources/scheduled": "./src/sources/scheduled.ts",
     "./sources/workflow": "./src/sources/workflow.ts",

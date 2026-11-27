@@ -101,9 +101,10 @@ describe('the example profile', () => {
     expect(code).toBe(0)
     const rows = JSON.parse(out) as { id: string; name: string; disabled?: boolean; config?: unknown }[]
     expect(rows.map(row => row.id)).toEqual(['logger', 'timer', 'store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct',
-      'workflow-engine', 'source-workflow', 'source-scheduled', 'source-intent', 'webserver', 'web'])
+      'workflow-engine', 'source-workflow', 'source-scheduled', 'source-intent', 'source-github', 'webserver', 'web'])
     expect(rows.find(row => row.id === 'source-scheduled')!.disabled).toBe(false)
     expect(rows.find(row => row.id === 'source-intent')!.disabled).toBe(true)
+    expect(rows.find(row => row.id === 'source-github')!.disabled).toBe(true)
     expect(rows.find(row => row.id === 'webserver')!.config).toEqual({ host: '127.0.0.1', port: 3182 })
   }, 30_000)
 })
