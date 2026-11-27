@@ -311,31 +311,31 @@ describe('Commands', () => {
       params: { val: { type: 'json', description: 'A JSON value' } },
       handler: (p) => p.val,
     }))
-    try {
-      await commands.dispatch('json.val', { val: NaN }, makeCall())
-    } catch (e) {
-      expect((e as CommandError).kind).toBe('invalid_params')
+    for (const val of [NaN, Infinity, { a: NaN }, [1, () => 1], new Map(), new Date(0), 1n]) {
+      await expect(commands.dispatch('json.val', { val }, makeCall()))
+        .rejects.toMatchObject({ kind: 'invalid_params' })
     }
+    const cyclic: Record<string, unknown> = {}
+    cyclic.self = cyclic
+    await expect(commands.dispatch('json.val', { val: cyclic }, makeCall()))
+      .rejects.toMatchObject({ kind: 'invalid_params' })
     expect(await commands.dispatch('json.val', { val: null }, makeCall())).toBeNull()
+    const nested = { a: [1, 'x', null, { b: true }], c: Object.create(null) as Record<string, unknown> }
+    expect(await commands.dispatch('json.val', { val: nested }, makeCall())).toBe(nested)
   })
 
   it('refuses null params', async () => {
     commands.register(makeSpec({ name: 'nop.null' }))
-    try {
-      await commands.dispatch('nop.null', null as unknown as Record<string, unknown>, makeCall())
-    } catch (e) {
-      expect((e as CommandError).kind).toBe('invalid_params')
-    }
+    await expect(commands.dispatch('nop.null', null as unknown as Record<string, unknown>, makeCall()))
+      .rejects.toMatchObject({ kind: 'invalid_params' })
+    expect(await commands.dispatch('nop.null', undefined, makeCall())).toBe('ok')
   })
 
   it('requires params to be a plain object', async () => {
     commands.register(makeSpec({ name: 'plain' }))
     for (const bad of [new Date(), new Map(), ['not', 'a plain object']]) {
-      try {
-        await commands.dispatch('plain', bad as unknown as Record<string, unknown>, makeCall())
-      } catch (e) {
-        expect((e as CommandError).kind).toBe('invalid_params')
-      }
+      await expect(commands.dispatch('plain', bad as unknown as Record<string, unknown>, makeCall()))
+        .rejects.toMatchObject({ kind: 'invalid_params' })
     }
   })
 
@@ -344,14 +344,10 @@ describe('Commands', () => {
       name: 'bad.entry.null',
       params: { a: null } as unknown as Record<string, ParamSpec>,
     }))).toThrow(CommandError)
-    try {
-      commands.register(makeSpec({
-        name: 'bad.entry.str',
-        params: { b: 'not an object' } as unknown as Record<string, ParamSpec>,
-      }))
-    } catch (e) {
-      expect((e as CommandError).kind).toBe('invalid_params')
-    }
+    expect(() => commands.register(makeSpec({
+      name: 'bad.entry.str',
+      params: { b: 'not an object' } as unknown as Record<string, ParamSpec>,
+    }))).toThrow(expect.objectContaining({ kind: 'invalid_params' }))
   })
 
   it('commands.schema lists an admin command only to admin callers', async () => {

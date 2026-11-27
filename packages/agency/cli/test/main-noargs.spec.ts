@@ -42,7 +42,9 @@ describe('agency-core with no arguments', () => {
       const env = isolatedEnv(root)
       const { code, stdout } = runBin([], env)
       expect(code).toBe(0)
-      expect(stdout.split('\n').length).toBeGreaterThan(1)
+      // the generic client's help, not the version line it printed before; the core it looked for is the temp one
+      expect(stdout.startsWith('Usage: agency-core ')).toBe(true)
+      expect(stdout).toContain(`core is not running at ${join(root, 'agency-core', 'core.sock')}`)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

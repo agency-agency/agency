@@ -94,15 +94,19 @@ function checkParamType(value: unknown, type: string): boolean {
   }
 }
 
-/** JSON-compatible: strings, finite numbers, booleans, `null`, arrays and plain objects. */
-function isJsonCompatible(value: unknown): boolean {
-  if (value === undefined) return false
-  if (value === null) return true
-  const t = typeof value
-  if (t === 'string' || t === 'boolean') return true
-  if (t === 'number') return Number.isFinite(value)
-  if (t === 'object') return true
-  return false // functions, symbols and bigints are not JSON-compatible
+/** JSON-compatible: strings, finite numbers, booleans, `null`, and arrays and plain objects made of those, without cycles. */
+function isJsonCompatible(value: unknown, ancestors: Set<object> = new Set()): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
+  if (typeof value === 'number') return Number.isFinite(value)
+  if (typeof value !== 'object' || ancestors.has(value)) return false // undefined, functions, symbols, bigints, cycles
+  const proto = Object.getPrototypeOf(value)
+  if (!Array.isArray(value) && proto !== null && proto !== Object.prototype) return false
+  ancestors.add(value)
+  try {
+    return Object.values(value).every(item => isJsonCompatible(item, ancestors))
+  } finally {
+    ancestors.delete(value)
+  }
 }
 
 /** Validate call params against a descriptor's param specs. */
