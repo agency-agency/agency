@@ -360,3 +360,13 @@ describe('Commands', () => {
     expect(adminSchema.commands.map(c => c.name)).toContain('admin.tool')
   })
 })
+
+describe('CommandError', () => {
+  it('carries its data and the uncertain flag, which default to none and false', () => {
+    const plain = new CommandError('conflict', 'taken')
+    expect(plain.data).toBeUndefined()
+    expect(plain.uncertain).toBe(false)
+    const full = new CommandError('unavailable', 'no answer', { hint: 'look first', data: { hc: 'uncertain' }, uncertain: true })
+    expect(full).toMatchObject({ kind: 'unavailable', hint: 'look first', data: { hc: 'uncertain' }, uncertain: true })
+  })
+})

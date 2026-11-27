@@ -1,15 +1,18 @@
 import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import {
-  CORE_ENV,
-  CORE_SOCKET_DIR,
+  ENV,
+  SOCKET_DIR,
   SOCKET_PATH_MAX,
   checkSocketPath,
-  coreSocketPath,
+  controlSocketPath,
   privateDir,
+  tokenFileOf,
+  workerEnv,
+  workerSocketPath,
 } from '../src/index.ts'
 
 let root: string
@@ -41,102 +44,36 @@ describe('env', () => {
     })
   })
 
-  describe('coreSocketPath', () => {
-    it('uses $AGENCY_CORE_SOCKET when set and non-empty', () => {
-      expect(
-        coreSocketPath({
-          profile: 'main',
-          env: {
-            [CORE_ENV.socket]: '/tmp/override.sock',
-            XDG_RUNTIME_DIR: '/run/user/1000',
-          },
-        }),
-      ).toBe('/tmp/override.sock')
+  describe('controlSocketPath', () => {
+    it('uses $AGENCY_FLOOR_SOCKET when set and non-empty', () => {
+      expect(controlSocketPath({ profile: 'main', env: { [ENV.socket]: '/tmp/override.sock', XDG_RUNTIME_DIR: '/run/user/1000' } })).toBe('/tmp/override.sock')
     })
 
-    it('ignores $AGENCY_CORE_SOCKET if empty', () => {
-      expect(
-        coreSocketPath({
-          profile: 'main',
-          env: {
-            [CORE_ENV.socket]: '',
-            XDG_RUNTIME_DIR: '/run/user/1000',
-          },
-        }),
-      ).toBe(`/run/user/1000/${CORE_SOCKET_DIR}/main.sock`)
+    it('ignores $AGENCY_FLOOR_SOCKET if empty', () => {
+      expect(controlSocketPath({ profile: 'main', env: { [ENV.socket]: '', XDG_RUNTIME_DIR: '/run/user/1000' } })).toBe(`/run/user/1000/${SOCKET_DIR}/main.sock`)
     })
 
-    it('uses $XDG_RUNTIME_DIR/agency-core/<profile>.sock when set and non-empty', () => {
-      expect(
-        coreSocketPath({
-          profile: 'test-profile',
-          env: { XDG_RUNTIME_DIR: '/run/user/1000' },
-        }),
-      ).toBe('/run/user/1000/agency-core/test-profile.sock')
+    it('uses $XDG_RUNTIME_DIR/agency-floor/<profile>.sock, and has no place for a socket without either variable', () => {
+      expect(controlSocketPath({ profile: 'floor', env: { XDG_RUNTIME_DIR: '/run/user/1000' } })).toBe('/run/user/1000/agency-floor/floor.sock')
+      expect(() => controlSocketPath({ profile: 'floor', env: {} })).toThrow(/XDG_RUNTIME_DIR/)
+      expect(() => controlSocketPath({ profile: 'floor', env: { XDG_RUNTIME_DIR: '', XDG_STATE_HOME: '/custom/state' } })).toThrow(/XDG_RUNTIME_DIR/)
     })
 
-    it('falls back to $XDG_STATE_HOME/agency/run/<profile>.sock when XDG_RUNTIME_DIR is absent or empty', () => {
-      expect(
-        coreSocketPath({
-          profile: 'state-profile',
-          env: { XDG_STATE_HOME: '/custom/state' },
-        }),
-      ).toBe('/custom/state/agency/run/state-profile.sock')
-
-      expect(
-        coreSocketPath({
-          profile: 'state-profile',
-          env: { XDG_RUNTIME_DIR: '', XDG_STATE_HOME: '/custom/state' },
-        }),
-      ).toBe('/custom/state/agency/run/state-profile.sock')
-    })
-
-    it('falls back to ~/.local/state/agency/run/<profile>.sock when both XDG_RUNTIME_DIR and XDG_STATE_HOME are absent or empty', () => {
-      expect(
-        coreSocketPath({
-          profile: 'home-profile',
-          env: {},
-        }),
-      ).toBe(join(homedir(), '.local', 'state', 'agency', 'run', 'home-profile.sock'))
-
-      expect(
-        coreSocketPath({
-          profile: 'home-profile',
-          env: { XDG_RUNTIME_DIR: '', XDG_STATE_HOME: '' },
-        }),
-      ).toBe(join(homedir(), '.local', 'state', 'agency', 'run', 'home-profile.sock'))
-    })
-
-    it('refuses bad profile names', () => {
-      expect(() => coreSocketPath({ profile: '../escape', env: { XDG_RUNTIME_DIR: '/run' } })).toThrow(/profile/)
-      expect(() => coreSocketPath({ profile: '', env: { XDG_RUNTIME_DIR: '/run' } })).toThrow(/profile/)
-      expect(() => coreSocketPath({ profile: '-invalid', env: { XDG_RUNTIME_DIR: '/run' } })).toThrow(/profile/)
-      expect(() => coreSocketPath({ profile: '.invalid', env: { XDG_RUNTIME_DIR: '/run' } })).toThrow(/profile/)
-      expect(() => coreSocketPath({ profile: 'bad/slash', env: { XDG_RUNTIME_DIR: '/run' } })).toThrow(/profile/)
-      expect(() => coreSocketPath({ profile: 'bad space', env: { XDG_RUNTIME_DIR: '/run' } })).toThrow(/profile/)
+    it('refuses bad profile names, among them one the worker-only socket would take', () => {
+      for (const profile of ['../escape', '', '-invalid', '.invalid', 'bad/slash', 'bad space', 'x.worker']) {
+        expect(() => controlSocketPath({ profile, env: { XDG_RUNTIME_DIR: '/run' } })).toThrow(/profile/)
+      }
     })
 
     it('refuses socket paths exceeding 107 bytes', () => {
-      expect(() =>
-        coreSocketPath({
-          profile: 'p',
-          env: { XDG_RUNTIME_DIR: `/${'r'.repeat(100)}` },
-        }),
-      ).toThrow(/107-byte/)
+      expect(() => controlSocketPath({ profile: 'p', env: { XDG_RUNTIME_DIR: `/${'r'.repeat(100)}` } })).toThrow(/107-byte/)
+      expect(() => controlSocketPath({ profile: 'p', env: { [ENV.socket]: `/${'x'.repeat(107)}` } })).toThrow(/107-byte/)
+    })
 
-      expect(() =>
-        coreSocketPath({
-          profile: 'p',
-          env: { XDG_STATE_HOME: `/${'s'.repeat(100)}` },
-        }),
-      ).toThrow(/107-byte/)
-
-      expect(() =>
-        coreSocketPath({
-          profile: 'p',
-          env: { [CORE_ENV.socket]: `/${'x'.repeat(107)}` },
-        }),
-      ).toThrow(/107-byte/)
+    it('has a worker-only socket beside it, and the one scheme names no core-only variable', () => {
+      expect(workerSocketPath('/run/user/1000/agency-floor/floor.sock')).toBe('/run/user/1000/agency-floor/floor.worker.sock')
+      expect(workerSocketPath('/tmp/x')).toBe('/tmp/x.worker.sock')
+      expect(Object.values(ENV)).not.toContain('AGENCY_CORE_SOCKET')
     })
   })
 
@@ -162,5 +99,37 @@ describe('env', () => {
       await writeFile(file, 'data')
       await expect(privateDir(file)).rejects.toThrow(/EEXIST|not a directory/)
     })
+  })
+
+  it('workerEnv names the plan §2.6 variables', () => {
+    expect(
+      workerEnv({ socket: '/s', tokenFile: '/t', worker: 'w', ticket: 'tk', assignment: 'as', recipe: 'claude' }),
+    ).toEqual({
+      AGENCY_FLOOR_SOCKET: '/s',
+      AGENCY_FLOOR_TOKEN_FILE: '/t',
+      AGENCY_FLOOR_LAUNCH_FILE: '/t',
+      AGENCY_WORKER: 'w',
+      AGENCY_TICKET: 'tk',
+      AGENCY_ASSIGNMENT: 'as',
+      AGENCY_RECIPE: 'claude',
+    })
+    expect(workerEnv({ socket: '/s', tokenFile: '/t', worker: 'brain' })).toEqual({
+      AGENCY_FLOOR_SOCKET: '/s',
+      AGENCY_FLOOR_TOKEN_FILE: '/t',
+      AGENCY_FLOOR_LAUNCH_FILE: '/t',
+      AGENCY_WORKER: 'brain',
+    })
+  })
+
+  it('the launch token file has a twin name that no credential scrub matches, and readers take either', () => {
+    // dsh 0.2.2 drops /KEY|PASSWORD|SECRET|TOKEN/i names from what its bash runs (measured in H1)
+    const scrub = /KEY|PASSWORD|SECRET|TOKEN/i
+    const env = workerEnv({ socket: '/s', tokenFile: '/t', worker: 'w' })
+    const scrubbed = Object.fromEntries(Object.entries(env).filter(([name]) => !scrub.test(name)))
+    expect(scrubbed[ENV.launchFile]).toBe('/t')
+    expect(tokenFileOf(scrubbed)).toBe('/t')
+    expect(tokenFileOf({ [ENV.tokenFile]: '/a', [ENV.launchFile]: '/b' })).toBe('/a')
+    expect(tokenFileOf({ [ENV.tokenFile]: '', [ENV.launchFile]: '/b' })).toBe('/b')
+    expect(tokenFileOf({})).toBeUndefined()
   })
 })

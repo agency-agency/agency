@@ -4,9 +4,9 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import Commands from '@agency/commands'
+import Commands, { CommandError } from '@agency/commands'
 import * as plugin from '../src/index.ts'
 import { ControlClient, ControlError } from '@agency/rpc'
 
@@ -149,4 +149,107 @@ it('removes the socket file when the fiber is disposed', async () => {
   expect(existsSync(socketPath)).toBe(true)
   await fiber.dispose()
   expect(existsSync(socketPath)).toBe(false)
+})
+
+// --- the join: what a hello answers, what an error carries, a stream, a worker-only socket -------------------------------
+
+it('answers a hello with what the resolver\'s caller carries, and hands every command the whole caller', async () => {
+  const { ctx, socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
+  socket.identify(hello => hello.terminal === 't1'
+    ? { role: 'worker', worker: 'w1', ticket: 'tk1', assignment: 'as1', hello: { role: 'worker', worker: 'w1', ticket: 'tk1', assignment: 'as1', recipe: 'fake' } }
+    : undefined)
+  ctx.commands.register({ name: 'cs.me', summary: 'The caller.', roles: ['worker'], handler: (_params, call) => call.caller })
+  const client = await ControlClient.connect(socket.path)
+  clients.push(client)
+  expect(await client.call('hello', { terminal: 't1' })).toEqual({ role: 'worker', worker: 'w1', ticket: 'tk1', assignment: 'as1', recipe: 'fake' })
+  expect(await client.call('cs.me')).toMatchObject({ role: 'worker', worker: 'w1', ticket: 'tk1', assignment: 'as1' })
+  // A hello nobody claims is still the local person, answering the role alone.
+  const other = await ControlClient.connect(socket.path)
+  clients.push(other)
+  expect(await other.call('hello', { terminal: 'nobody' })).toEqual({ role: 'person' })
+})
+
+it('carries an error\'s data and its uncertain flag to the caller', async () => {
+  const { ctx, socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
+  ctx.commands.register({
+    name: 'cs.fail',
+    summary: 'Fails with a code.',
+    handler: () => { throw new CommandError('conflict', 'taken', { hint: 'pick another', data: { code: 'nameTaken', values: { name: 'a' } } }) },
+  })
+  ctx.commands.register({
+    name: 'cs.maybe',
+    summary: 'Fails with no answer.',
+    handler: () => { throw new CommandError('unavailable', 'no answer from hc', { uncertain: true }) },
+  })
+  const client = await ControlClient.connect(socket.path)
+  clients.push(client)
+  expect(await refused(client, 'cs.fail')).toMatchObject({ kind: 'conflict', message: 'taken', hint: 'pick another', uncertain: false,
+    data: { code: 'nameTaken', values: { name: 'a' } } })
+  expect(await refused(client, 'cs.maybe')).toMatchObject({ kind: 'unavailable', uncertain: true })
+})
+
+it('refuses params that are an array or a scalar, even for a command that takes none (a null is no params, as JSON-RPC reads it)', async () => {
+  const { ctx, socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
+  ctx.commands.register({ name: 'cs.none', summary: 'Takes nothing.', handler: () => ({ ok: true }) })
+  const client = await ControlClient.connect(socket.path)
+  clients.push(client)
+  for (const params of [[], [1], 'text', 7]) {
+    expect(await refused(client, 'cs.none', params), JSON.stringify(params)).toMatchObject({ kind: 'invalid_params' })
+  }
+  expect(await client.call('cs.none')).toEqual({ ok: true })
+})
+
+it('feeds a streaming command\'s notifications to a subscriber, and tells the handler when the connection ends', async () => {
+  const { ctx, socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
+  let ended: () => void = () => {}
+  const stopped = new Promise<void>(resolve => { ended = resolve })
+  ctx.commands.register({
+    name: 'cs.watch',
+    summary: 'Streams two items.',
+    stream: true,
+    handler: (_params, call) => {
+      setTimeout(() => { call.notify({ n: 1 }); call.notify({ n: 2 }) }, 10)
+      call.signal.addEventListener('abort', ended, { once: true })
+      return { watching: true }
+    },
+  })
+  const client = await ControlClient.connect(socket.path)
+  const items: unknown[] = []
+  const stream = await client.subscribe('cs.watch', {}, item => items.push(item))
+  expect(stream.result).toEqual({ watching: true })
+  await vi.waitFor(() => expect(items).toEqual([{ n: 1 }, { n: 2 }]))
+  client.close()
+  await stopped
+})
+
+it('serves the same table on a second path for its own resolvers, where nothing is the person by default', async () => {
+  const directory = makeDirectory()
+  const { ctx, socket } = await plugIn(join(directory, 'commands.sock'))
+  ctx.commands.register({ name: 'cs.open', summary: 'Anyone.', roles: ['*'], handler: (_params, call) => ({ role: call.caller.role }) })
+  ctx.commands.register({ name: 'cs.boss', summary: 'The person.', handler: () => ({ ok: true }) })
+  const workerPath = join(directory, 'commands.worker.sock')
+  const listener = await socket.listen({ path: workerPath, roles: ['worker'],
+    identify: [hello => hello.terminal === 't1' ? { role: 'worker', worker: 'w1', hello: { role: 'worker', worker: 'w1' } } : undefined] })
+  expect(existsSync(workerPath)).toBe(true)
+
+  const worker = await ControlClient.connect(workerPath)
+  clients.push(worker)
+  expect(await worker.call('hello', { terminal: 't1' })).toEqual({ role: 'worker', worker: 'w1' })
+  expect(await worker.call('cs.open')).toEqual({ role: 'worker' })
+  expect(await refused(worker, 'cs.boss')).toMatchObject({ kind: 'forbidden' })
+  // The ordinary socket's resolvers do not reach this one, and an unclaimed hello (the implicit one included) is refused.
+  socket.identify(() => ({ role: 'worker' }))
+  for (const hello of [undefined, { terminal: 'nobody' }]) {
+    const stranger = await ControlClient.connect(workerPath)
+    clients.push(stranger)
+    expect(await refused(stranger, hello === undefined ? 'cs.open' : 'hello', hello)).toMatchObject({ kind: 'forbidden' })
+  }
+  // The listener closes by itself, and with the plugin.
+  await listener.close()
+  expect(existsSync(workerPath)).toBe(false)
+  const again = await socket.listen({ path: workerPath, identify: [] })
+  expect(existsSync(workerPath)).toBe(true)
+  void again
+  await fibers[0]!.fiber.dispose()
+  expect(existsSync(workerPath)).toBe(false)
 })

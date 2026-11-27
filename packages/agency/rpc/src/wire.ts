@@ -105,6 +105,8 @@ export class ControlError extends Error {
   toJSON(): JsonRpcErrorObject {
     const data: JsonRpcErrorObject['data'] = { ...this.data, kind: this.kind }
     if (this.hint !== undefined) data.hint = this.hint
+    // The outcome is unknown (an hc call that got no answer): the caller reads it back as `uncertain`.
+    if (this.uncertain) data.uncertain = true
     return { code: this.code, message: this.message, data }
   }
 
@@ -114,11 +116,13 @@ export class ControlError extends Error {
     const data = isObject(error.data) ? { ...error.data } : {}
     const kind = typeof data.kind === 'string' ? data.kind : kindOfCode(error.code)
     const hint = typeof data.hint === 'string' ? data.hint : undefined
+    const uncertain = data.uncertain === true
     delete data.kind
     delete data.hint
+    delete data.uncertain
     const message = typeof error.message === 'string' ? error.message : kind
     const code = typeof error.code === 'number' ? error.code : defaultCode(kind)
-    return new ControlError(kind, message, { code, data, ...(hint === undefined ? {} : { hint }) })
+    return new ControlError(kind, message, { code, data, ...(hint === undefined ? {} : { hint }), ...(uncertain ? { uncertain } : {}) })
   }
 }
 
