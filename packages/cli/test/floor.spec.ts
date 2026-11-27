@@ -78,7 +78,7 @@ describe('the CLI on the real control server', () => {
     expect(whoami.json()).toMatchObject({ role: 'worker', worker: worker.name, ticket: ticket.id, assignment: worker.assignment })
     const close = await agency(['ticket', 'close', ticket.id, '--reason', 'canceled'], env)
     expect(close.code).toBe(13)
-    expect(close.err).toContain('forbidden: ticket.close is for person or brain')
+    expect(close.err).toContain('forbidden: command "ticket.close" requires role person or brain; caller is worker')
     const blocked = await agency(['report', 'blocked', 'need', 'keys'], env)
     expect(blocked.code).not.toBe(0)
     const reported = await agency(['report', 'ready', 'the', 'notes', 'are', 'written'], env)
@@ -133,7 +133,7 @@ describe('the CLI on the real control server', () => {
     for (const argv of [['discover'], ['handover', 'fl-brain', '--to', 'b2'], ['up', '--plan'], ['down', '--reason', 'x'], ['adopt', 't', '--as', 'h']]) {
       const ran = await agency(argv)
       expect(ran.code, argv.join(' ')).toBe(3)
-      expect(ran.err).toContain('not_found: no control method')
+      expect(ran.err).toContain('not_found: unknown command')
     }
     // The workflow Source is not installed on this fixture: its methods say so.
     expect((await agency(['workflow', 'ls'])).code).toBe(5)

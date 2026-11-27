@@ -7,12 +7,12 @@
 // CLI is the floor's person. `report` always says who it is, and outside a worker's terminal it refuses before it connects
 // (exit 13).
 //
-// Exit codes follow hc (`@factory-floor/control` `EXIT_CODES`): usage 2, not_found 3, unavailable 5, invalid_params 6,
+// Exit codes follow hc (`@agency/rpc` `EXIT_CODES`): usage 2, not_found 3, unavailable 5, invalid_params 6,
 // blocked 9, conflict 10, forbidden 13, anything else 1.
 import { spawnSync } from 'node:child_process'
 import { fstatSync } from 'node:fs'
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util'
-import { ControlClient, ControlError, ENV, EXIT_CODES, controlSocketPath, exitCode, readToken, tokenFileOf, type Env } from '@factory-floor/control'
+import { ControlClient, ControlError, ENV, EXIT_CODES, controlSocketPath, exitCode, readToken, tokenFileOf, type Env } from '@agency/rpc'
 
 /** Everything a verb touches outside the floor, so a spec can run the CLI in-process. */
 export interface CliIo {
@@ -218,7 +218,7 @@ function parseConfig(verb: Verb): ParseArgsOptionsConfig {
 }
 
 /** The leading `--json`, `--socket <p>`, `--profile <n>` before the verb, moved after it. */
-function splitGlobals(argv: readonly string[]): { globals: string[]; rest: string[] } {
+export function splitGlobals(argv: readonly string[]): { globals: string[]; rest: string[] } {
   const globals: string[] = []
   let i = 0
   for (; i < argv.length; i++) {

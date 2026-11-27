@@ -2,7 +2,8 @@
 // cannot drift (a spec compares docs/cli.md with `cliDocs()`; `scripts/with-node node --experimental-transform-types
 // packages/cli/scripts/docs.ts` rewrites it).
 import { PLUGIN_USAGE, SERVE_USAGE } from '@factory-floor/boot'
-import { EXIT_CODES } from '@factory-floor/control'
+import { EXIT_CODES } from '@agency/rpc'
+import { METHODS } from '@factory-floor/control'
 import { COMMON, type OptionSpec, type Usage, type Verb } from './cli.ts'
 
 /** The process verbs main.ts runs itself, before the table. */
@@ -42,6 +43,7 @@ export function usage(verbs: readonly Verb[]): Usage {
       const out = ['usage: agency <verb> [options]   (every verb also takes --json, --socket <path>, --profile <name>, --help)', '']
       for (const [group, members] of groups(verbs)) out.push(`${group}:`, ...members.map(verb => listed(line(verb), verb.summary)), '')
       out.push('process:', ...PROCESS_LINES.map(([synopsis, summary]) => listed(`agency ${synopsis}`, summary)), '')
+      out.push('every command of the running program:', listed('agency commands ls', 'the command table with each command\'s roles; a command that is not a verb above runs as agency <name> [args], by what the table says of its parameters'), '')
       out.push(`exit codes: ${Object.entries(EXIT_CODES).map(([kind, code]) => `${kind} ${code}`).join(', ')}, anything else 1`)
       return out.join('\n')
     },
@@ -90,12 +92,22 @@ export function cliDocs(verbs: readonly Verb[]): string {
     `- **Exit codes** (as hc): ${Object.entries(EXIT_CODES).map(([kind, code]) => `${kind} ${code}`).join(', ')}, anything else 1.`,
     '  A call that got no answer may have been carried out; the CLI says so and never repeats it.',
     '- **Not built yet.** `discover` and `handover` call methods that no handler answers yet (not_found, exit 3).',
+    '- **One program, one socket.** The verbs below are rows of the same command table the core serves (`agency commands ls`',
+    '  lists it for the role of the caller). A command that is not a verb here (`tree`, `agencies ls`, a plugin\'s own) runs',
+    '  as `agency <name> [args]`: the client reads its parameters from `commands.schema` and prints a table or, with',
+    '  `--json`, the answer. A streaming command (`events.watch`) prints its answer, then each notification as a JSON line,',
+    '  until the program closes it (exit 5) or the reader interrupts (exit 0).',
     '',
     '## Process verbs',
     '',
     ...PROCESS_LINES.map(([synopsis, summary]) => `- \`agency ${synopsis}\`: ${summary}`),
     '',
   ]
+  out.push('## The command table', '',
+    'The floor\'s rows on the core\'s table, with the roles that may call each (a worker reaches the floor on its own socket,',
+    '`<profile>.worker.sock`, and only as a worker of one Ticket; `view`, `ps` and `events.watch` are not its to call).', '',
+    '| Command | Roles | Summary |', '| --- | --- | --- |',
+    ...Object.entries(METHODS).map(([method, spec]) => `| \`${method}\`${'stream' in spec ? ' (stream)' : ''} | ${spec.roles.join(', ')} | ${spec.summary.replaceAll('|', '\\|')} |`), '')
   for (const [group, members] of groups(verbs)) {
     out.push(`## ${group[0]!.toUpperCase()}${group.slice(1)}`, '')
     for (const verb of members) {

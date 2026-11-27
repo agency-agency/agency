@@ -5,7 +5,7 @@
 // hc's `attach` starts a core when none answers, and a core hands its environment to every terminal it opens. So hc runs
 // with a cleaned environment: only what it needs to find the same core (the rule of ~/.local/bin/hc-station).
 import { constants } from 'node:os'
-import { ControlError, type Env } from '@factory-floor/control'
+import { ControlError, type Env } from '@agency/rpc'
 import type { CliIo } from './cli.ts'
 
 /** What `hc attach` keeps of the environment: enough to find the same core and draw on this terminal, no tokens. */
