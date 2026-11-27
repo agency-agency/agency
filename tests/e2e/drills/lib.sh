@@ -237,6 +237,14 @@ write_host() {
         use_when: "a drill that decides when its worker reports", caveat: "its report waits for the drill to open the Ticket gate"}
     }}')
   jq -n --argjson base "$base" --argjson extra "$drill_floor_json" '$base * $extra' >"$floor/config/floor.jsonc"
+  # The orchestrator's queue admission, so that `accept` has a candidate to decide (the default admits by rule).
+  mkdir -p "$floor/work/profiles/floor"
+  cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
+- id: orchestrator
+  config:
+    configPath: $floor/config/floor.jsonc
+    admission: queue
+YAML
   note "host: $floor/config/floor.jsonc: recipes $(jq -c '.recipes | keys' "$floor/config/floor.jsonc"), executor $(jq -c .executor "$floor/config/floor.jsonc")"
 }
 

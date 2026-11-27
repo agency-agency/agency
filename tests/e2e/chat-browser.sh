@@ -386,6 +386,13 @@ cat >"$floor/config/floor.jsonc" <<JSON
 JSON
 note "host: $floor/config/floor.jsonc"
 note "$(sed -n '/"argv"/,/"env"/p' "$floor/config/floor.jsonc" | sed 's/^/  /')"
+# The orchestrator's queue admission, so the accept below has a candidate to decide (the default admits by rule).
+cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
+- id: orchestrator
+  config:
+    configPath: $floor/config/floor.jsonc
+    admission: queue
+YAML
 added=$(env -i "${person_env[@]}" AGENCY_FLOOR_HOME="$floor/work" "$repo/bin/agency" plugin --profile floor add @factory-floor/bundle-chat 2>&1) \
   || fail "agency plugin add @factory-floor/bundle-chat failed: $added"
 note "\$ AGENCY_FLOOR_HOME=$floor/work agency plugin --profile floor add @factory-floor/bundle-chat"
