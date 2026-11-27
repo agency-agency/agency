@@ -1,7 +1,7 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/policy.spec.ts
-// Changed: the Policy's generic cases over two network-free test kinds (chat, tracker) shaped as the donor's two Sources; the settings migration and kind-specific cases dropped (listed at the end).
+// Changed: the Policy's generic cases over two network-free test kinds (chat, tracker) shaped as the donor's two Sources; the settings migration and kind-specific cases dropped (listed at the end); the executor block's retired worker cap.
 import { describe, expect, it } from 'vitest'
-import { SettingsSchema, assessmentOutcome, policyEffects, settingsPolicy, policyVersion, allowedSender, anyoneAllowed, type Settings } from '../../src/policy.ts'
+import { ExecutorConfigSchema, SettingsSchema, assessmentOutcome, policyEffects, settingsPolicy, policyVersion, allowedSender, anyoneAllowed, type Settings } from '../../src/policy.ts'
 import { SourceRegistry } from '../../src/sources/registry.ts'
 import type { MandateBasis, Thread, Ticket, Trigger } from '@factory-floor/core'
 import { CHAT_SOURCE, chatKind } from './chat-kind.ts'
@@ -420,6 +420,14 @@ describe('bots and events without a sender', () => {
 
 // Dropped: 'moves each member\'s identity into each Source\'s part of the Policy and drops the fields prompts and the execution environment replaced': no settings migration (the floor's store starts fresh, P2 §1.3).
 // Dropped: 'moves pre-domain chat lists into the Feishu Source, the pause into a setting of its own, and members into the Sources\' parts': no settings migration.
+describe('executor settings', () => {
+  it('parses a stored revision that still carries the retired worker cap, dropping it, and refuses a save that names it', () => {
+    expect(SettingsSchema.parse({ executor: { maxWorkers: 3, directory: '/work' } }).executor).toEqual({ directory: '/work', prepare: '' })
+    expect(() => ExecutorConfigSchema.parse({ maxWorkers: 3 })).toThrow(/maxWorkers/)
+    expect(() => SettingsSchema.parse({ executor: { directroy: '/work' } })).toThrow(/directroy/)
+  })
+})
+
 // Dropped: 'leaves chats that were observed only while admission was off outside the Feishu Source': no settings migration.
 // Dropped: 'renames the variables a stored prepare command reads from earlier project names to the current one': no settings migration.
 // Dropped: 'reads a stored GitHub Source configuration that names a merge account without it': no settings migration and no such Source.

@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/policy.ts
-// Changed: role models and blocked worker commands dropped (no DSH Sessions, no command shims); imports re-pointed; the executor's `maxWorkers` dropped, and the executor block is no longer strict, so settings saved with it still parse.
+// Changed: role models and blocked worker commands dropped (no DSH Sessions, no command shims); imports re-pointed; the executor's `maxWorkers` dropped (a stored revision that has it still parses).
 /**
  * Runtime settings schemas, assessment validation, and policy gate evaluation.
  * Who may originate work is configured per Source in that Source's own identities; the Policy never maps a person across Sources.
@@ -84,21 +84,27 @@ export const EvalConfigSchema = z.object({
   mode: z.enum(['off', 'observe', 'auto']).default('observe'),
   timeoutSeconds: z.number().int().min(LIMITS.evalTimeoutSeconds.min).max(LIMITS.evalTimeoutSeconds.max).default(120),
 }).strict()
-/**
- * Executor settings: ticket directory root (empty defaults to `<stateDir>/work`) and `prepare` command. No number limits how
- * many workers run. Settings saved before that carry a `maxWorkers`, which is dropped on read, so no stored revision refuses to parse.
- */
+/** Executor settings: ticket directory root (empty defaults to `<stateDir>/work`) and `prepare` command. No number limits how many workers run. */
 export const ExecutorConfigSchema = z.object({
   directory: z.string().trim().refine(path => path === '' || path.startsWith('/'), 'An absolute path, or empty for <stateDir>/work').default(''),
   prepare: z.string().max(LIMITS.prepareCommand).default(''),
-})
+}).strict()
+/**
+ * The executor block of stored settings: a revision saved by a floor that still had a worker cap carries `maxWorkers`,
+ * which nothing reads; it is dropped so that revision parses. A save that names it is refused, as any unknown key is.
+ */
+const StoredExecutorSchema = z.preprocess(value => {
+  if (typeof value !== 'object' || value === null || !('maxWorkers' in value)) return value
+  const { maxWorkers: _retired, ...rest } = value as Record<string, unknown>
+  return rest
+}, ExecutorConfigSchema)
 export const SourceInstanceSchema = z.object({ enabled: z.boolean().default(true), config: z.record(z.string(), z.unknown()).default({}) }).strict()
 export const SettingsSchema = z.object({
   paused: z.boolean().default(false),
   sources: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), SourceInstanceSchema).default({}),
   policy: PolicyConfigSchema.default(() => PolicyConfigSchema.parse({})),
   eval: EvalConfigSchema.default(() => EvalConfigSchema.parse({})),
-  executor: ExecutorConfigSchema.default(() => ExecutorConfigSchema.parse({})),
+  executor: StoredExecutorSchema.default(() => ExecutorConfigSchema.parse({})),
 }).strict()
 export type Settings = z.infer<typeof SettingsSchema>
 export type SettingsBlock = 'policy' | 'eval' | 'executor' | `source:${string}`

@@ -218,7 +218,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/environment.ts` | dropped | code-host credential helper and worker git config |
 | `packages/floor/src/limits.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/limits.ts` | near-verbatim | the `maxWorkers` bound dropped: no number limits workers (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/navigation.ts` | dropped | opens DSH Sessions |
-| `packages/floor/src/policy.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/policy.ts` | near-verbatim | role models and blocked worker commands dropped; imports re-pointed; the executor's `maxWorkers` dropped, and the executor block no longer strict, so settings saved with it still parse (F5) |
+| `packages/floor/src/policy.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/policy.ts` | near-verbatim | role models and blocked worker commands dropped; imports re-pointed; the executor's `maxWorkers` dropped (a stored revision that has it still parses) (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/setup.ts` | dropped | no account setup |
 | `packages/floor/src/sources/admission-context.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/admission-context.ts` | verbatim | (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/feishu-channel.ts` | dropped | no Feishu Source (P2 §1.3) |
