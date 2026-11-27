@@ -21,6 +21,7 @@ import type { FloorRuntime, FloorTools, WorkerLaunch, WorkerState, WorkerView, W
 import type { Health, SourceContext } from '../sources/host.ts'
 import { withOwner } from '../sources/direct.ts'
 import { SourceRegistry } from '../sources/registry.ts'
+import { RuleAssessor, withScheduled } from '../sources/rule-admission.ts'
 import { RUN_NODE_RULE, RunNodeAssessor, storedRuns, withRunNodes } from '../sources/workflow-admission.ts'
 import { QueueAssessor } from './assessor.ts'
 import { BootSummary } from './boot-summary.ts'
@@ -189,9 +190,10 @@ export class FloorComposition implements FloorRuntime {
     const assessor = this.assessor = new QueueAssessor({ get engine() { return runtime.engine }, store, sources, effects, commands, machine,
       paused: () => this.paused() })
     const runs = storedRuns(store)
-    const nodes = new RunNodeAssessor(assessor, effects, () => this.engine, runs)
-    // The owner's own words (agency say, the intent directory) are explicit requests whatever the settings list.
-    const policy = () => withRunNodes(withOwner(settingsPolicy(store.settings(), sources), machine.owner, sources), runs, nodes)
+    // Rules admit: no agent and no person decides a candidate (the QueueAssessor above serves only a person's `eval decide`).
+    const nodes = new RunNodeAssessor(new RuleAssessor(effects, () => this.engine, machine.owner), effects, () => this.engine, runs)
+    // The owner's own words (agency say, the intent directory) and due scheduled occurrences are explicit requests whatever the settings list.
+    const policy = () => withRunNodes(withScheduled(withOwner(settingsPolicy(store.settings(), sources), machine.owner, sources), sources), runs, nodes)
     this.policy = policy
     const waterfall = options.waterfall ?? ((_launch, next) => next())
     const executor = this.executor = options.executor({

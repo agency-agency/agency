@@ -84,12 +84,14 @@ export const EvalConfigSchema = z.object({
   mode: z.enum(['off', 'observe', 'auto']).default('observe'),
   timeoutSeconds: z.number().int().min(LIMITS.evalTimeoutSeconds.min).max(LIMITS.evalTimeoutSeconds.max).default(120),
 }).strict()
-/** Executor settings: concurrency (the CONWIP `floor` cap), ticket directory root (empty defaults to `<stateDir>/work`) and `prepare` command. */
+/**
+ * Executor settings: ticket directory root (empty defaults to `<stateDir>/work`) and `prepare` command. No number limits how
+ * many workers run. Settings saved before that carry a `maxWorkers`, which is dropped on read, so no stored revision refuses to parse.
+ */
 export const ExecutorConfigSchema = z.object({
-  maxWorkers: z.number().int().min(LIMITS.maxWorkers.min).max(LIMITS.maxWorkers.max).default(3),
   directory: z.string().trim().refine(path => path === '' || path.startsWith('/'), 'An absolute path, or empty for <stateDir>/work').default(''),
   prepare: z.string().max(LIMITS.prepareCommand).default(''),
-}).strict()
+})
 export const SourceInstanceSchema = z.object({ enabled: z.boolean().default(true), config: z.record(z.string(), z.unknown()).default({}) }).strict()
 export const SettingsSchema = z.object({
   paused: z.boolean().default(false),
@@ -106,7 +108,7 @@ export type SettingsOrigin = 'panel' | 'tool' | 'sync'
 export const POLICY_REVISION = 'mandate-v3'
 /**
  * Compute a version hash for settings that affect work authorization.
- * Changes to concurrency, pause state, or polling intervals do not invalidate existing decisions.
+ * Changes to pause state or polling intervals do not invalidate existing decisions.
  */
 export function policyVersion(settings: Settings): string {
   return key(POLICY_REVISION, JSON.stringify({ rules: settings.policy.rules, mode: settings.eval.mode, sources: settings.policy.sources }))

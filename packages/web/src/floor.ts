@@ -1,5 +1,5 @@
 // What the web routes read: a Pick of the `orchestrator` service (`FloorRuntime`) and the few facts of the `hc` service the
-// status line shows. Narrow on purpose, so a spec can hand in a stand-in for one part (the executor's CONWIP holds) and keep
+// status line shows. Narrow on purpose, so a spec can hand in a stand-in for one part (the executor's held launches) and keep
 // the real composition for the rest.
 import type { FloorRuntime, WorkerState } from '@factory-floor/floor/runtime-types'
 

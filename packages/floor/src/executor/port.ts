@@ -1,15 +1,13 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/port.ts
 // Changed: an explicit interface instead of a `Pick` of the in-process DshExecutor; `needsAccount` and `workerEnvironment` dropped.
 import type { AssessmentOutcome, Assignment, Executor, Ticket } from '@factory-floor/core'
-import type { ConwipAxis, WipCount } from '../conwip.ts'
 
-/** One launch CONWIP holds: its Assignment and the cap that binds it (`heldBy` prints it as `held by cap <axis>:<subject> <cap>`). */
-export interface ConwipHold { assignment: string; ticket?: string; axis: ConwipAxis; subject: string; cap: number }
-/**
- * CONWIP as `agency status` shows it: the floor-wide cap, the slots in use, and the launches held back, oldest first; `wip`
- * is the work in process by recipe the gate counts, which `agency status --estate` reads.
- */
-export interface ConwipStatus { max: number; used: number; held: ConwipHold[]; wip?: WipCount[] }
+/** One launch waiting, as `agency status` shows it: its Assignment, its Ticket and why it waits (hc is unreachable). */
+export interface HeldLaunch { assignment: string; ticket: string; reason: string }
+/** Work in process of one recipe: its running workers, launches under way and stops not yet recorded. A reading, never a limit. */
+export interface WipCount { recipe: string; count: number }
+/** What `agency status` shows of the workers: how many run, the launches waiting and why, and the work in process by recipe. */
+export interface WorkersStatus { running: number; held: HeldLaunch[]; wip?: WipCount[] }
 
 /** The Executor as the composition uses it: the core port plus preparing new Tickets and the host's lifecycle. F9's `HcExecutor` implements it. */
 export interface ExecutorPort extends Executor {
@@ -28,10 +26,10 @@ export interface ExecutorPort extends Executor {
   shutdown(): Promise<void>
   /** Releases listeners and timers; called after `shutdown`. */
   dispose(): void
-  /** Number of open Tickets whose worker holds a slot. */
+  /** Number of open Tickets whose worker runs. */
   activeCount(): number
-  /** The CONWIP caps, the slots in use and the held launches with their binding cap (control `status`). */
-  conwip?(): ConwipStatus
+  /** The workers running, the launches held and why (control `status`). */
+  workers?(): WorkersStatus
   /**
    * The next Assignment of `ticketId` runs under `recipe`: a person's `ticket.retry --recipe` or `ticket.handoff`. The control
    * server calls it in the transaction that starts that Assignment, before `engine.retryTicket`.

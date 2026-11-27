@@ -17,8 +17,8 @@ export interface ControlFloor extends Pick<FloorRuntime, 'masterId' | 'machine' 
   readonly assessor: PersonDecisions
   /** Pause and resume. */
   readonly settings: Pick<FloorRuntime['settings'], 'pause'>
-  /** The slots in use, the CONWIP holds, and the recipe change of a retry or a handoff. */
-  readonly executor: Pick<ExecutorPort, 'activeCount' | 'conwip' | 'reroute'>
+  /** The workers running, the launches held, and the recipe change of a retry or a handoff. */
+  readonly executor: Pick<ExecutorPort, 'activeCount' | 'workers' | 'reroute'>
   /** The workers by binding; `all` adds the ended ones. */
   readonly workers: { list(options?: { all?: boolean }): WorkerView[]; get(nameOrAddress: string): WorkerView | undefined }
 }

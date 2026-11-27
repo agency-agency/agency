@@ -1,7 +1,7 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/dshd.ts
 // Changed: each Assignment runs as one hc terminal on HcPort instead of a dshd unit: it takes Inputs (guarded sends), ends
 // on the worker's own report, watches from hc events with a terminal.get poll as fallback, nudges an idle worker, admits
-// launches by CONWIP (floor and recipe caps, rules R1-R6), spends a separate infrastructure budget, and sweeps at boot; a
+// launches with no count of workers (a launch waits only while hc is unreachable), spends a separate infrastructure budget, and sweeps at boot; a
 // step recipe's worker (`step.ts`) ends on its exit instead, with its output tail as the report.
 /**
  * The hc executor: every Assignment is one worker, an hc terminal that runs a recipe's harness in the Ticket's directory
@@ -14,11 +14,9 @@
  * (the infrastructure budget, counted per Ticket in `hc-infra:`), never the other way round. A step recipe's worker is the
  * exception: it never reports, so its own exit is its report (`step.ts`), read with the tail of what it printed.
  *
- * CONWIP: a launch is admitted only when the floor cap (settings `executor.maxWorkers`) and its recipe's cap
- * (`maxWorkers`) have slack; a held launch throws `Later` naming the binding cap and waits without expiring (R1), and held
- * launches take a freed slot oldest first (`admit`). Only
- * Tickets hold slots: a workflow run waiting on its nodes holds none (R5). `WorkerSlots.reserve` runs before the first
- * `await`, so two launches cannot take the last slot.
+ * No number limits how many workers run: every admitted Assignment launches, first come, first served. A launch waits
+ * (`Later`, never expiring) only while hc is unreachable, and `held` says why; a paused floor and a relaunch after a
+ * restart (`resumeDelaySeconds`) wait too, and say so. The effects' `limit`s below bound short hc calls in flight, never workers.
  */
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
@@ -31,19 +29,16 @@ import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVe
 import type { BrainInbox } from '../app/brain-inbox.ts'
 import { reportRelay } from '../app/notices.ts'
 import { executionRoot } from '../app/execution-environment.ts'
-import { conwipCaps, conwipVerdict, heldBy, type ConwipCap, type ConwipItem, type WipCount } from '../conwip.ts'
-import { LIMITS } from '../limits.ts'
 import type { Machine, Recipe } from '../machine.ts'
 import type { Settings } from '../policy.ts'
 import type { WorkerLaunch, WorkerView } from '../runtime-types.ts'
 import { batchOf, composeBrief, inherited, inputMessage, sourceTrigger, ticketExecution } from './brief.ts'
 import { workerName } from './names.ts'
 import { IDLE_NUDGE, nudgeStep, resting } from './nudge.ts'
-import type { ExecutorPort } from './port.ts'
-import { DEFAULT_TUNABLES, finishArgv, passEnvOf, placeholdersOf, recipeArgv, recipeCaps, snapshotOf, type BriefArg,
+import type { ExecutorPort, HeldLaunch, WipCount } from './port.ts'
+import { DEFAULT_TUNABLES, finishArgv, passEnvOf, placeholdersOf, recipeArgv, snapshotOf, type BriefArg,
   type ExecutorTunables } from './recipes.ts'
 import { selectRecipe } from './route.ts'
-import { WorkerSlots } from './slots.ts'
 import { DEFAULT_TAIL_LINES, isStep, outputTail, stepFile, stepLabel, stepReport, type StepOutput } from './step.ts'
 import { endFacts, infraSummary, settlementOf, verdictOf, type EndFacts } from './verdict.ts'
 import { workerViewOf } from './view.ts'
@@ -142,8 +137,11 @@ export interface HcExecutorOptions {
   now?: () => number
 }
 
-/** One launch held by a CONWIP cap, as `agency status` shows it. */
-export interface HeldLaunch { assignment: string; axis: ConwipCap['axis']; subject: string; cap: number }
+
+/** Bounds on short hc calls in flight at once, per effect kind; none of them is a bound on how many workers exist. */
+const LAUNCH_CALLS = 4
+const WATCH_CALLS = 8
+const SHORT_CALLS = 4
 
 /** Whether `assignmentId` is the live Ticket's latest Assignment and the only one running, so its worker's end may settle it. */
 const current = (ticket: Ticket, assignmentId: string): boolean => {
@@ -156,18 +154,17 @@ const message = (error: unknown): string => error instanceof Error ? error.messa
 export class HcExecutor implements ExecutorPort {
   /** An interactive worker reads Inputs that arrive while it runs: `deliver` types them into its terminal. */
   readonly takesInput = true
-  readonly slots: WorkerSlots
   readonly tunables: ExecutorTunables
   private readonly hc: HcPort
   private readonly now: () => number
-  /** Launches under way, by Assignment ID, with their recipe: they count against the caps. */
+  /** Launches under way, by Assignment ID, with their recipe. */
   private readonly launching = new Map<string, string>()
-  /** Workers whose Assignment the domain ended and whose stop has not recorded their end, by Assignment ID: they hold their slot. */
+  /** Workers whose Assignment the domain ended and whose stop has not recorded their end, by Assignment ID. */
   private readonly stopping = new Map<string, { ticketId: string; recipe: string }>()
   /** Stops that wait for their worker's turn to end (`holdForTurn`), by Assignment ID: an event of that worker looks again at once. */
   private readonly graceful = new Map<string, EffectPayloads['hc-stop']>()
-  /** Launches a CONWIP cap holds now, by Assignment ID, in the order they were first held: the queue a freed slot serves. */
-  private readonly held = new Map<string, { cap: ConwipCap; ticketId: string; recipe: string; by: 'launch' | 'person' }>()
+  /** Launches waiting for hc now, by Assignment ID, with why: `status` shows them. */
+  private readonly held = new Map<string, { ticketId: string; reason: string }>()
   /** Launches of work from before the start, or after a cut, that wait for `resumeDelaySeconds`. */
   private readonly resumeHeld = new Set<string>()
   /** Looks in a row that found a terminal still `spawn_pending`, by Assignment ID. */
@@ -183,19 +180,16 @@ export class HcExecutor implements ExecutorPort {
     this.tunables = options.tunables ?? DEFAULT_TUNABLES
     this.now = options.now ?? Date.now
     this.startedAt = this.now()
-    this.slots = new WorkerSlots(() => [...this.runningTickets().map(({ ticket }) => ticket.id), ...[...this.stopping.values()].map(item => item.ticketId)],
-      () => host.settings().executor.maxWorkers)
     const { effects } = host
     const watchMs = this.tunables.watchSeconds * 1000
-    // A held launch throws Later and is looked at again; at least one runs per pass, so a person's launch can take its +1 slot.
-    effects.handle('launch', payload => this.launchQueued(payload), { limit: () => host.paused() ? 0 : Math.max(1, this.slots.launches()), retry: [5000, 300_000] })
+    // A launch that waits (hc is unreachable, the floor is paused) throws Later and is looked at again.
+    effects.handle('launch', payload => this.launchQueued(payload), { limit: () => host.paused() ? 0 : LAUNCH_CALLS, retry: [5000, 300_000] })
     // One row per Ticket keeps each Ticket's Inputs in order; unordered across Tickets, so one blocked worker holds back no other.
-    effects.handle('delivery', payload => this.deliverQueued(payload), { limit: () => 4, retry: [2000, 60_000] })
-    effects.handle('hc-watch', payload => this.watch(payload), { limit: () => LIMITS.maxWorkers.max, retry: [watchMs, Math.max(watchMs, 60_000)] })
-    effects.handle('hc-nudge', payload => this.nudge(payload), { limit: () => 4, retry: [Math.min(watchMs, this.tunables.idleNudgeSeconds * 1000), 300_000] })
-    // Fixed: bounds on short hc calls in flight at once, not a deployment tunable.
-    effects.handle('hc-stop', payload => this.stopQueued(payload), { limit: () => 4, retry: [2000, 60_000] })
-    effects.handle('hc-rm', payload => this.removeQueued(payload), { limit: () => 4, retry: [2000, 60_000] })
+    effects.handle('delivery', payload => this.deliverQueued(payload), { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
+    effects.handle('hc-watch', payload => this.watch(payload), { limit: () => WATCH_CALLS, retry: [watchMs, Math.max(watchMs, 60_000)] })
+    effects.handle('hc-nudge', payload => this.nudge(payload), { limit: () => SHORT_CALLS, retry: [Math.min(watchMs, this.tunables.idleNudgeSeconds * 1000), 300_000] })
+    effects.handle('hc-stop', payload => this.stopQueued(payload), { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
+    effects.handle('hc-rm', payload => this.removeQueued(payload), { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
   }
 
   // ---- ExecutorPort ---------------------------------------------------------------------------------------------
@@ -257,7 +251,7 @@ export class HcExecutor implements ExecutorPort {
         else if (binding.state === 'running') { this.watchLater(ticket.id, running.id); counts.adopted++ }
       } else if (latest?.state === 'pending' && !waitsForPerson(ticket)) { this.start(ticket, latest); counts.relaunched++ }
     }
-    // A stop still queued from before the restart holds its worker's slot until it records the end.
+    // A stop still queued from before the restart counts as work in process until it records the end.
     for (const name of store.keys(BINDING)) {
       const assignmentId = name.slice(BINDING.prefix.length)
       if (!this.host.effects.pending('hc-stop', assignmentId)) continue
@@ -284,15 +278,15 @@ export class HcExecutor implements ExecutorPort {
     this.host.store.set(REROUTED(ticketId), recipe)
   }
 
-  /** The CONWIP state for `agency status`: the floor cap, the slots in use, the launches a cap holds now, and the work in process by recipe. */
-  conwip(): { max: number; used: number; held: HeldLaunch[]; wip: WipCount[] } {
-    return { max: this.host.settings().executor.maxWorkers, used: this.slots.used(),
-      held: [...this.held].map(([assignment, { cap }]) => ({ assignment, axis: cap.axis, subject: cap.subject, cap: cap.cap })), wip: this.wip() }
+  /** What `agency status` shows of the workers: how many run, the launches waiting for hc with why, and the work in process by recipe. */
+  workers(): { running: number; held: HeldLaunch[]; wip: WipCount[] } {
+    return { running: this.runningTickets().length,
+      held: [...this.held].map(([assignment, { ticketId, reason }]) => ({ assignment, ticket: ticketId, reason })), wip: this.wip() }
   }
 
-  // ---- workers and caps ------------------------------------------------------------------------------------------
+  // ---- workers ---------------------------------------------------------------------------------------------------
 
-  /** Open Tickets whose running Assignment's worker runs, with that binding; a worker that ended frees its slot. */
+  /** Open Tickets whose running Assignment's worker runs, with that binding. */
   private runningTickets(): { ticket: Ticket; binding: HcBinding }[] {
     return this.host.store.tickets.open().flatMap(ticket => {
       const running = runningAssignment(ticket)
@@ -308,39 +302,6 @@ export class HcExecutor implements ExecutorPort {
     for (const recipe of this.launching.values()) add(recipe)
     for (const { recipe } of this.stopping.values()) add(recipe)
     return [...counts].map(([recipe, count]) => ({ recipe, count }))
-  }
-  /**
-   * Admits a launch by CONWIP: the floor cap (`maxWorkers`, one more for a person's launch) and the recipe's cap. A refusal
-   * throws `Later` naming the binding cap; the launch waits, as queued work never expires (R1).
-   *
-   * Held launches go first, oldest first: each held launch retries on its own `Later` delay, so the one whose retry comes
-   * due first after a slot frees would otherwise take it, whatever its place. A launch held before this one that the caps
-   * would admit now counts as admitted already (`pendingAdmits`), so this one waits behind it on the cap they share.
-   */
-  private admit(ticketId: string, assignmentId: string, recipe: string, by: 'launch' | 'person'): void {
-    const wip = this.wip(), recipes = recipeCaps(this.host.machine.recipes)
-    const context = (who: 'launch' | 'person') => ({ caps: conwipCaps(this.host.settings().executor.maxWorkers + (who === 'person' ? 1 : 0), recipes, []), wip })
-    const ahead: ConwipItem[] = []
-    for (const [id, hold] of this.held) {
-      if (id === assignmentId) break
-      if (this.stillPending(hold.ticketId, id) && conwipVerdict({ recipe: hold.recipe }, context(hold.by), ahead).admissible) ahead.push({ recipe: hold.recipe })
-    }
-    const verdict = conwipVerdict({ recipe }, context(by), ahead)
-    if (verdict.admissible) { this.held.delete(assignmentId); return }
-    const cap = verdict.binding!
-    // Setting a key the map holds keeps its place, so a launch held again keeps its turn.
-    this.held.set(assignmentId, { cap, ticketId, recipe, by })
-    throw new Later(heldBy(cap.axis === 'floor' && by === 'person' ? { ...cap, cap: cap.cap - 1 } : cap))
-  }
-  /** A launch is a person's when a person retried the Ticket or a person's message woke it: it may take one slot more. */
-  private launchedBy(ticket: Ticket, assignment: Assignment): 'launch' | 'person' {
-    const k = ticket.assignments.findIndex(item => item.id === assignment.id)
-    if (k > 0 && ticket.assignments[k - 1]!.endedReason === 'retried') return 'person'
-    const woken = ticket.undelivered.some(id => {
-      const input = ticket.inputs.find(item => item.id === id)
-      return input?.kind === 'resumed' && !!this.host.store.triggers.get(input.triggerId)?.human
-    })
-    return woken ? 'person' : 'launch'
   }
   /**
    * The recipe a Ticket runs under: the one a person moved it to (`reroute`), else the one its accept named (`audit.recipe`,
@@ -389,20 +350,21 @@ export class HcExecutor implements ExecutorPort {
       if (error instanceof LaunchRefused) { this.launchFailed(ticketId, assignmentId, error); return }
       throw error
     }
-    const by = this.launchedBy(ticket, assignment)
-    // Synchronous up to the reservation: no await between the cap check and the slot, so two launches cannot take the last one.
-    this.admit(ticketId, assignmentId, recipe.name, by)
-    this.slots.reserve(ticketId, by)
     this.launching.set(assignmentId, recipe.name)
-    try { await this.launch(ticket, assignment, stored, recipe) }
+    try { await this.launch(ticket, assignment, stored, recipe); this.held.delete(assignmentId) }
     catch (error) {
       if (this.host.closing() || error instanceof Later) throw error
       if (error instanceof LaunchRefused) { this.launchFailed(ticketId, assignmentId, error); return }
-      // No core to reach is waiting, not failing: the launch stays queued until one is up (the floor never starts one).
-      if (error instanceof HcNoCore || error instanceof HcUnavailable) throw new Later(`hc is not reachable: ${error.message}`)
+      // No core to reach is waiting, not failing: the launch stays queued, and says why, until one is up (the floor never starts one).
+      if (error instanceof HcNoCore || error instanceof HcUnavailable) {
+        const reason = `hc is not reachable: ${error.message}`
+        this.held.set(assignmentId, { ticketId, reason })
+        throw new Later(reason)
+      }
+      this.held.delete(assignmentId)
       if (this.stillPending(ticketId, assignmentId) && this.spendInfra(ticketId, `launch: ${message(error)}`)) return
       throw error
-    } finally { this.launching.delete(assignmentId); this.slots.free(ticketId) }
+    } finally { this.launching.delete(assignmentId) }
   }
   /** Whether the Assignment is still the live Ticket's pending one, which a launch may start. */
   private stillPending(ticketId: string, assignmentId: string): boolean {
@@ -614,7 +576,6 @@ export class HcExecutor implements ExecutorPort {
   }
   /** Records a failed launch on its Ticket and relays it to the brain; the Ticket waits for a person's message or a retry. */
   private launchFailed(ticketId: string, assignmentId: string, error: unknown): void {
-    // A refused launch is no longer held, so it holds back no later one.
     this.held.delete(assignmentId)
     const ticket = this.host.store.tickets.get(ticketId)
     if (!ticket || !liveTicket(ticket) || latestAssignment(ticket)?.id !== assignmentId) return
@@ -648,7 +609,8 @@ export class HcExecutor implements ExecutorPort {
   /**
    * Types the Ticket's waiting Inputs into its worker with a guarded send (`force: false`): a worker blocked on a dialog,
    * or not in the state asked, takes nothing, and the delivery waits (`Later`) until a person answered it. A worker whose
-   * terminal ended takes nothing either: the Ticket records the failed delivery, and a retry starts a new worker.
+   * terminal ended, or that is no longer this Assignment's (a reused address, another core), takes nothing either: the Ticket
+   * records the failed delivery, and a retry starts a new worker.
    */
   private async deliverQueued({ ticketId }: { ticketId: string }): Promise<void> {
     const { store } = this.host
@@ -674,6 +636,16 @@ export class HcExecutor implements ExecutorPort {
       return line === undefined ? [] : [line]
     }).join('\n\n')
     if (!text) { store.atomic(() => { this.host.engine.inputsDelivered(ticketId, running.id, ids) }); return }
+    // An address alone is no ownership: hc reuses ids after a core restart, so the terminal is read fresh and typed into only
+    // while it is this Assignment's own (its core, the floor's id and the Assignment's label), as adopt, stop and nudge ask.
+    const core = await this.coreId()
+    const terminal = binding.core === core ? await this.hc.get(binding.address) : undefined
+    if (!terminal || !this.ours(terminal, running.id)) {
+      store.atomic(() => { this.host.engine.deliveryFailed(ticketId, running.id, `worker ${binding.name}'s terminal is no longer this assignment's: `
+        + 'nothing was typed into it; retry the ticket to start a new worker') })
+      this.watchLater(ticketId, running.id)
+      return
+    }
     let started: boolean | null
     try { started = (await this.hc.send(binding.address, text, { force: false })).started }
     catch (error) {

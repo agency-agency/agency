@@ -27,7 +27,7 @@ const PERSON_BRAIN: readonly ControlRole[] = ['person', 'brain']
 export const METHODS = {
   hello: { roles: ALL, summary: 'Say who this connection is: a terminal and its launch token, or nothing for the person.' },
   whoami: { roles: ALL, summary: 'What hello answered on this connection.' },
-  status: { roles: ALL, summary: 'Pause state, health, counts, CONWIP use and holds, hc, the brain and the web port.' },
+  status: { roles: ALL, summary: 'Pause state, health, counts, workers running and launches held, hc, the brain and the web port.' },
   estate: { roles: PERSON_BRAIN, summary: 'Idle capacity per recipe beside the open Intents no live Ticket works on; a read.' },
   pause: { roles: PERSON_BRAIN, summary: 'Pause processing: Sources still record Triggers; evaluation, launches and replies wait.' },
   resume: { roles: PERSON_BRAIN, summary: 'Resume processing.' },
@@ -81,15 +81,15 @@ export interface HelloResult {
   floor: { id: string; version: string }
 }
 
-/** One CONWIP hold, as status prints it (`held by cap recipe:<name> 3`). */
-export interface ConwipHeld { assignment: string; ticket?: string; axis: string; subject: string; cap: number }
+/** One launch waiting, as status prints it: its Assignment, its Ticket and why (hc is unreachable). */
+export interface HeldLaunch { assignment: string; ticket: string; reason: string }
 
 export interface StatusResult {
   paused: boolean
   health: { name: string; state: string; detail: string; at?: string }[]
   counts: { open: number; running: number; evaluating: number; needsMe: number }
-  /** `max` is null when the executor does not report CONWIP. */
-  conwip: { max: number | null; used: number; held: ConwipHeld[] }
+  /** The workers running, and the launches waiting with why; no number limits how many workers run. */
+  workers: { running: number; held: HeldLaunch[] }
   hc: { connected: boolean; core: string | null; version: string | null; why: string | null }
   brain: { worker: string; address: string; status: string | null; live: boolean } | null
   web: { port: number | null }

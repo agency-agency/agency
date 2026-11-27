@@ -65,7 +65,7 @@ export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler
     },
     'recipe.ls': () => Object.entries(floor.machine.recipes).map(([name, recipe]) => ({ name, harness: recipe.harness,
       ...recipe.model ? { model: recipe.model } : {}, ...recipe.effort ? { effort: recipe.effort } : {},
-      ...recipe.maxWorkers !== undefined ? { maxWorkers: recipe.maxWorkers } : {}, use_when: recipe.use_when, caveat: recipe.caveat,
+      use_when: recipe.use_when, caveat: recipe.caveat,
       default: name === floor.machine.defaultRecipe })),
     'recipe.show': params => {
       const { name } = parse(NameSchema, params)

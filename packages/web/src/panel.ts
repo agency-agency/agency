@@ -1,6 +1,6 @@
 // `GET /`: the floor panel, server-rendered HTML with no build step, no framework and no script. It shows what needs the person
 // first (`docs/upstream/000-philosophy.md`): the status line, needs-me, the problems, the running
-// workers, the launches CONWIP holds back, the estate (idle capacity beside unaddressed Intents), then the recent events. It
+// workers, the launches held back, the estate (what runs beside unaddressed Intents), then the recent events. It
 // never writes; the person acts through `agency`.
 // Every value reaches the page through `html`, which escapes it, so a Ticket title cannot become markup.
 import type { NeedsMeItem } from '@factory-floor/floor'
@@ -69,12 +69,12 @@ function floorModel(deps: WebDeps, now: number): Omit<PanelModel, 'estate' | 'es
   const answer = overviewAnswer(deps)
   const events = floor.store.read.recentEvents(deps.recentEvents)
   const titles: Record<string, string> = {}
-  for (const id of new Set([...events.flatMap(event => event.ticket ? [event.ticket] : []), ...answer.status.conwip.held.flatMap(hold => hold.ticket ? [hold.ticket] : [])])) {
+  for (const id of new Set([...events.flatMap(event => event.ticket ? [event.ticket] : []), ...answer.status.workers.held.map(hold => hold.ticket)])) {
     const title = floor.store.tickets.get(id)?.title
     if (title !== undefined) titles[id] = title
   }
   return { status: answer.status, needsMe: answer.needsMe, problems: answer.overview.problems,
-    workers: workerRows(deps), held: answer.status.conwip.held, events, titles, now }
+    workers: workerRows(deps), held: answer.status.workers.held, events, titles, now }
 }
 
 /** How long ago `at` was, in the largest whole unit. */
@@ -122,12 +122,12 @@ function statusChips(status: StatusLine) {
   const brain = status.brain
   const brainChip = brain ? html`<span class="chip ${brain.state === 'blocked' || brain.state === 'ended' || brain.status === 'blocked' ? 'warn' : 'ok'}">brain ${brain.worker} ${brain.status ?? brain.state}</span>`
     : html`<span class="chip dim">no brain: a person decides</span>`
-  const { conwip } = status
-  const wip = conwip.max === null ? `${String(conwip.used)} running` : `CONWIP ${String(conwip.used)}/${String(conwip.max)}`
+  const { workers } = status
+  const wip = `${String(workers.running)} running`
   return html`<p class="status">
     <span class="chip ${status.stopping ? 'bad' : status.paused ? 'warn' : 'ok'}">${status.stopping ? 'stopping' : status.paused ? 'paused' : 'running'}</span>
     ${hcChip} ${brainChip}
-    <span class="chip ${conwip.held.length ? 'warn' : 'ok'}">${wip}${conwip.held.length ? ` · ${String(conwip.held.length)} held` : ''}</span>
+    <span class="chip ${workers.held.length ? 'warn' : 'ok'}">${wip}${workers.held.length ? ` · ${String(workers.held.length)} held` : ''}</span>
     <span class="chip ${status.needsMe ? 'bad' : 'ok'}">${status.needsMe ? `${String(status.needsMe)} need you` : 'nothing needs you'}</span>
   </p>`
 }
@@ -166,7 +166,7 @@ function workersSection(model: PanelModel) {
 function heldSection(model: PanelModel) {
   if (!model.held.length) return ''
   return html`<section id="held"><h2>Held launches <span class="count">${model.held.length}</span></h2><ul class="items">
-    ${model.held.map(hold => html`<li>${ticketRef(hold.ticket, model.titles)} <span class="dim">${hold.text}</span></li>`)}</ul></section>`
+    ${model.held.map(hold => html`<li>${ticketRef(hold.ticket, model.titles)} <span class="dim">${hold.reason}</span></li>`)}</ul></section>`
 }
 
 /** An Intent's state word with what `last` and `decision` add, as `agency status --estate` prints it. */
@@ -175,26 +175,24 @@ function intentState(row: EstateIntent, now: number) {
   return row.decision && row.state === row.decision.kind ? html`${row.state} ${when(row.decision.at, now)}` : row.state
 }
 
-/** Tom's R15: what compute is idle beside what intent no live Ticket works on. */
+/** Tom's R15: what runs beside what intent no live Ticket works on. */
 function estateSection(model: PanelModel) {
   const { estate } = model
   if ('error' in estate) {
     return html`<section id="estate"><h2>Estate</h2><p class="empty">The estate could not be read: ${estate.error}</p></section>`
   }
   const { floor, intents } = estate
-  const idle = floor.idle === null ? 'no cap' : `${String(floor.idle)} idle`
-  const capacity = floor.max === null ? `${String(floor.running)} in process, no floor cap reported` : `${String(floor.running)}/${String(floor.max)} in process, ${idle}`
-  const recipes = estate.recipes.map(row => html`<tr><td><code>${row.recipe}</code></td><td>${row.harness}</td><td>${row.cap ?? '—'}</td>
-    <td>${row.running}</td><td class="${row.idle === 0 ? 'state-blocked' : ''}">${row.idle ?? 'no cap'}</td><td class="dim">${row.limit ?? '—'}</td>
-    <td class="dim">${row.use_when}</td></tr>`)
+  const capacity = `${String(floor.running)} in process`
+  const recipes = estate.recipes.map(row => html`<tr><td><code>${row.recipe}</code></td><td>${row.harness}</td>
+    <td>${row.running}</td><td class="dim">${row.use_when}</td></tr>`)
   const listed = intents.open.slice(0, model.estateIntents)
   const rest = intents.open.length - listed.length
   const rows = listed.map(row => html`<tr><td><code title="${row.path}">${row.slug}</code></td><td>${intentState(row, model.now)}</td>
     <td>${when(row.modified, model.now)}</td><td>${row.title ?? html`<span class="dim">—</span>`}</td></tr>`)
   const source = intents.source === 'on' ? 'the intent Source reads it' : 'the intent Source is off: read for this view only'
-  return html`<section id="estate"><h2>Estate <span class="count">${idle} · ${intents.open.length} open ${intents.open.length === 1 ? 'Intent' : 'Intents'}</span></h2>
-    <p>${estate.paused ? html`<span class="chip warn">paused: idle capacity waits for resume</span> ` : ''}Floor: ${capacity}.</p>
-    ${recipes.length ? html`<table><thead><tr><th>recipe</th><th>harness</th><th>cap</th><th>running</th><th>idle</th><th>limit</th><th>use when</th></tr></thead><tbody>${recipes}</tbody></table>`
+  return html`<section id="estate"><h2>Estate <span class="count">${capacity} · ${intents.open.length} open ${intents.open.length === 1 ? 'Intent' : 'Intents'}</span></h2>
+    <p>${estate.paused ? html`<span class="chip warn">paused: launches wait for resume</span> ` : ''}Floor: ${capacity}.</p>
+    ${recipes.length ? html`<table><thead><tr><th>recipe</th><th>harness</th><th>running</th><th>use when</th></tr></thead><tbody>${recipes}</tbody></table>`
       : html`<p class="empty">No recipe is configured.</p>`}
     <p class="dim">Intents in <code>${intents.directory}</code> (${source}): ${intents.open.length} with no live Ticket, ${intents.worked} worked on${intents.skipped ? `, ${String(intents.skipped)} skipped` : ''}.</p>
     ${rows.length ? html`<table><thead><tr><th>intent</th><th>state</th><th>modified</th><th>title</th></tr></thead><tbody>${rows}</tbody></table>`

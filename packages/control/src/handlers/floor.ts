@@ -18,7 +18,7 @@ const count = (deps: HandlerDeps, sql: string): number => Number((deps.floor.sto
 
 export function status(deps: HandlerDeps): StatusResult {
   const { floor, hc } = deps
-  const conwip = floor.executor.conwip?.()
+  const workers = floor.executor.workers?.()
   const brain = floor.store.keys(KV.workers.binding).map(key => floor.store.get(key)).find(binding => binding?.role === 'brain')
   const terminal = brain && hc.state.core?.id === brain.core ? hc.terminal(brain.address) : undefined
   return {
@@ -30,8 +30,7 @@ export function status(deps: HandlerDeps): StatusResult {
       evaluating: count(deps, `SELECT COUNT(*) AS n FROM thread WHERE value -> '$.evaluating' IS NOT NULL`),
       needsMe: runView(floor.store.db, 'needs-me', { nudgeMax: deps.idleNudgeMax, limit: 1000 }, id => floor.store.tickets.get(id)).rows.length,
     },
-    conwip: conwip ? { max: conwip.max, used: conwip.used, held: conwip.held.map(hold => ({ ...hold })) }
-      : { max: null, used: floor.executor.activeCount(), held: [] },
+    workers: { running: workers?.running ?? floor.executor.activeCount(), held: workers?.held.map(hold => ({ ...hold })) ?? [] },
     hc: { connected: hc.state.connected, core: hc.state.core?.id ?? null, version: hc.state.core?.version ?? null, why: hc.state.why },
     brain: brain ? { worker: brain.worker, address: brain.address, status: terminal?.status?.state ?? null, live: terminal?.state === 'live' } : null,
     web: { port: deps.webPort() },
