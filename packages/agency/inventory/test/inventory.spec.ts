@@ -177,3 +177,11 @@ describe('tree command', () => {
     expect(ctx.commands.has('tree')).toBe(false)
   })
 })
+
+describe('Config', () => {
+  it('is a Schemastery object that takes an empty row config', () => {
+    expect(inventoryPlugin.Config({})).toEqual({})
+    expect(inventoryPlugin.Config(undefined)).toEqual({})
+    expect(() => inventoryPlugin.Config('not an object' as never)).toThrow()
+  })
+})

@@ -15,6 +15,7 @@
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/cordis-plugin-loader": "catalog:",
+    "@deepseek-ai/schemastery": "catalog:",
     "@agency/commands": "workspace:*"
   },
   "devDependencies": {

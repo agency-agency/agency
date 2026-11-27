@@ -1,6 +1,7 @@
 // Concept from deepseek-ai/deepseek-harness@4b399c3 packages/host/plugin-inventory/src/index.ts (the plugin around readPluginInventory); no code taken, LINEAGE.md row mode concept
-// Changed: Lifted the function-plugin shape into Cordis agency (name, inject, Config, apply, no default export); registers the read-only `tree` command; entry reading and state mapping live in ./read.ts; Config is an empty Cordis ~standard schema.
+// Changed: Lifted the function-plugin shape into Cordis agency (name, inject, Config, apply, no default export); registers the read-only `tree` command; entry reading and state mapping live in ./read.ts; Config is an empty Schemastery object.
 import type { Context } from '@deepseek-ai/cordis'
+import Schema from '@deepseek-ai/schemastery'
 import type { TableResult } from '@agency/commands'
 import { readInventory } from './read.ts'
 
@@ -9,15 +10,7 @@ export const inject = ['commands', 'loader']
 
 export interface Config {}
 
-export const Config = {
-  '~standard': {
-    version: 1 as const,
-    vendor: 'agency/inventory',
-    validate(value: unknown): { value: Config } {
-      return { value: (value ?? {}) as Config }
-    },
-  },
-}
+export const Config: Schema<Config> = Schema.object({})
 
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.commands.register({
