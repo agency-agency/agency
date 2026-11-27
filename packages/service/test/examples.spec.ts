@@ -93,14 +93,15 @@ describe('examples/floor.jsonc', () => {
 })
 
 describe('the example profile', () => {
-  it('composes over bundle-base and bundle-web, with the scheduled Source on and the panel on 3182', async () => {
+  it('composes over bundle-core, bundle-base and bundle-web, with the scheduled Source on and the panel on 3182', async () => {
     const home = temp()
     const { code, out, err } = await exec(join(repo, 'bin', 'agency'), ['serve', '--profile', example('profile'), '--dump-config'],
       { PATH: process.env['PATH'] ?? '', AGENCY_NODE: process.execPath, AGENCY_FLOOR_HOME: home, HOME: home })
     expect(err).toBe('')
     expect(code).toBe(0)
     const rows = JSON.parse(out) as { id: string; name: string; disabled?: boolean; config?: unknown }[]
-    expect(rows.map(row => row.id)).toEqual(['logger', 'timer', 'store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct',
+    expect(rows.map(row => row.id)).toEqual(['logger', 'timer', 'commands', 'commands-socket', 'storage', 'storage-json', 'agencies', 'agencies-commands',
+      'inventory', 'store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct',
       'workflow-engine', 'source-workflow', 'source-scheduled', 'source-intent', 'webserver', 'web'])
     expect(rows.find(row => row.id === 'source-scheduled')!.disabled).toBe(false)
     expect(rows.find(row => row.id === 'source-intent')!.disabled).toBe(true)
