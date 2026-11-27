@@ -69,11 +69,14 @@ describe("journal line validation", () => {
       skipped({ type: "started", key: KEY }),
       skipped({ type: "started", key: KEY, agentId: "a", cid: "c1:nope" }),
       skipped({ type: "started", key: KEY, agentId: "a", label: 3 }),
+      skipped({ type: "started", key: KEY, agentId: "a", phase: 1 }),
+      skipped({ type: "started", key: KEY, agentId: "a", lane: null }),
       skipped({ type: "result", key: KEY, agentId: "a" }),
       skipped({ type: "result", key: KEY, agentId: "a", result: 1, tokens: -1 }),
       skipped({ type: "failed", key: KEY, agentId: "a", tokens: "9" }),
+      skipped({ type: "failed", key: KEY, agentId: "a", error: 1 }),
       skipped({ type: "failed", key: KEY, agentId: "a", budgetExhausted: "yes" }),
-    ]).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+    ]).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
   });
   it("keeps a result whose value is null or falsy, and drops a field the line kind does not name", () => {
     const l = parseJournal(line({ type: "result", key: KEY, agentId: "a", result: null, extra: 1 }) + line({ type: "launched", more: true }));

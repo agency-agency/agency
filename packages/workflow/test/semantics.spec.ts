@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/workflow/semantics.spec.ts
-// Changed (factory-floor F2): a fully cached resume now journals exactly one `resumed` line.
+// Changed (factory-floor F2): a fully cached resume now journals exactly one `resumed` line; the default-concurrency case is now a run that names no concurrency and has no bound.
 import { describe, expect, it } from "vitest";
 import { MockBackend, stubFromSchema, type AgentCall, type AgentOutcome, type Backend } from "../src/backend.ts";
 import { ITEMS_PER_CALL_CAP, LIFETIME_AGENT_CAP, runWorkflow } from "../src/interpreter.ts";

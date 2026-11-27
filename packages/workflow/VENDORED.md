@@ -71,6 +71,19 @@ A local patch (factory-floor N1), a fix to a defect Substrate `6e6a722` also has
    concurrency slot and writes a `failed` line, as before the patch; `receipts/N1/upstream.patch` predates this and
    mints above the `try`.
 
+Changed here, without Effect (agency, 27 Nov 2026; Tom: "no more effects, prefer cordis itself"):
+
+10. **No Effect library.** Substrate decodes the `meta` literal and each journal line with Effect `Schema`. Here
+    `decodeMeta` (`meta.ts`) and `decodeEvent` (`journal.ts`) check the same shapes by hand. They accept and refuse
+    the same literals and lines, drop a field the shape does not name, and skip and count an unknown or malformed
+    line as before. Two things differ: a refused meta's message names the wrong field in its own words after the
+    same `meta does not have the required shape` prefix, and `WorkflowMeta` and `JournalEvent` are types, no longer
+    schema values. `test/journal-compat.spec.ts` reads a journal the Effect decoder wrote and compares the result
+    with what that decoder parsed from it.
+11. **No default fan-out.** Substrate bounds a run that names no `concurrency` at `min(16, cpus - 2)` calls in flight
+    (`defaultConcurrency`, gone). Here such a run has no bound: on the floor each call is a Ticket and a worker, and
+    no number limits how many workers run. A run's explicit `concurrency` (the CLI's `--concurrency`) still bounds it.
+
 ### What that means for journals shared with the superagent or the harness
 
 - A call with no route has the cid Substrate gives it, and a call with `pair` the cid the superagent gives it, so
@@ -83,10 +96,14 @@ A local patch (factory-floor N1), a fix to a defect Substrate `6e6a722` also has
 
 ## Tests
 
-- `test/*.spec.ts` except the two below: the superagent's `tests/workflow/*.spec.ts` with import paths rewritten
-  (`../../src/workflow/` to `../src/`). One assertion changed, in `semantics.spec.ts`: a fully cached resume now
-  journals exactly one `resumed` line, where it journaled nothing.
+- `test/*.spec.ts` except the three below: the superagent's `tests/workflow/*.spec.ts` with import paths rewritten
+  (`../../src/workflow/` to `../src/`). Two cases changed, in `semantics.spec.ts`: a fully cached resume now
+  journals exactly one `resumed` line, where it journaled nothing; and the case for `defaultConcurrency` is now a
+  run that names no `concurrency` and has all 40 of its calls in flight at once (difference 11).
 - `test/floor-delta.spec.ts`: the cases for differences 3 to 7.
+- `test/journal-compat.spec.ts`: difference 10. `test/fixtures/journal-before-effect-removal.jsonl` was written, and
+  `.parsed.json` beside it parsed, by the code before it; the spec also resumes a run from that journal with no call
+  dispatched, and pins which lines and meta literals are skipped or refused.
 - `test/zero-dispatch.spec.ts`: the superagent's `tests/workflow-zero-dispatch.spec.ts`. Its first case ran the
   fixture through the superagent's workflow Source on a real Store; here a scripted backend answers the three nodes,
   and the replay is the same. The Source-level case belongs with the Source (F10). The second case stays opt-in on
@@ -119,8 +136,9 @@ A summary of Substrate's README at `6e6a722`; the code comments are the full tex
 - **Retry.** `maxAttempts` (default 3) covers a schema mismatch, `no structured output` and `no text output`, with
   `previousErrors` fed back. A backend error or a `skipped` outcome ends the call at once.
 - **Caps.** `workflow()` nests 1 level (`MAX_NESTING`). A `parallel` or `pipeline` call takes at most 4096 items
-  (`ITEMS_PER_CALL_CAP`). A run makes at most 1000 `agent()` calls (`LIFETIME_AGENT_CAP`). A budget counts output
-  tokens and is a ceiling: a call that would pass it is refused at invocation and again at admission.
+  (`ITEMS_PER_CALL_CAP`). A run makes at most 1000 `agent()` calls (`LIFETIME_AGENT_CAP`), with no bound on how many
+  are in flight unless it names a `concurrency` (difference 11). A budget counts output tokens and is a ceiling: a
+  call that would pass it is refused at invocation and again at admission.
 - **Resume identity.** `cacheIdentity: "chain"`, the default, is the harness's chained key, answered only along the
   longest prefix of calls that did not change. `cacheIdentity: "content"` (`c1:<sha256>#<occurrence>`, `key.ts`)
   looks every call up on its own, so an early failure does not discard later cached work. `resumeFrom` takes a `LoadedJournal` from `parseJournal`.
@@ -147,12 +165,7 @@ differences, and change the commits above and in `LINEAGE.md`. Do not pull Subst
 
 ## Costs of carrying it
 
-- **Dependencies.** `ajv` is `8.20.0`, an exact pin in the workspace catalog. The Effect library is gone: the
-  `meta` literal and the journal lines are checked by hand in `meta.ts` and `journal.ts` (Tom, 27 Nov 2026: "no more
-  effects, prefer cordis itself"). Unknown journal lines are still skipped and counted.
-- **Fan-out.** The harness's default `min(16, cpus - 2)` is not carried over: a run that names no `concurrency` has no
-  bound, because each call is a Ticket and a worker and no number limits how many run. `concurrency` stays an explicit
-  per-run option (the CLI's `--concurrency`).
+- **Dependencies.** One: `ajv` `8.20.0`, an exact pin in the workspace catalog.
 - **Run mode.** The code keeps Substrate's constructor parameter properties, so it runs only under
   `--experimental-transform-types` (or after a build), never under Node's default type stripping.
 - **The Cordis-native workflow format** is later work (Tom, resolution 12). This package stays the ultracode dialect,

@@ -1,11 +1,10 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/interpreter.ts
-// Changed (factory-floor F2): `tokens` only when usage was measured, a `resumed` line on resume, maxAttempts doc; (N1) one agentId per call, not per attempt.
+// Changed (factory-floor F2): `tokens` only when usage was measured, a `resumed` line on resume, maxAttempts doc; (N1) one agentId per call, not per attempt; no default concurrency (`defaultConcurrency` removed).
 /**
  * The interpreter: runs one workflow script against one Backend.
  *
- * Plain async/await, as in the rest of substrate (DESIGN.md section 2); the
- * boundaries (meta, journal lines) are checked by hand and no library carries
- * them. The semaphore below is twenty lines of FIFO.
+ * Plain async/await, as in the rest of substrate (DESIGN.md section 2), with
+ * no concurrency runtime: the semaphore below is twenty lines of FIFO.
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -96,9 +95,8 @@ export interface RunOptions {
   readonly backend: Backend;
   readonly args?: unknown;
   /**
-   * Calls in flight at once, for a run that asks for a bound (the CLI's `--concurrency`). Absent: no bound. Each call is
-   * a Ticket and a worker on the floor, and this engine puts no count of its own on how many run; the harness's own
-   * default, min(16, cpus - 2), is not carried over.
+   * Calls in flight at once, for a run that asks for a bound (the CLI's `--concurrency`). Absent, the interpreter holds
+   * no call back and the Backend's host decides what runs: on the floor each call is a Ticket, admitted by rule.
    */
   readonly concurrency?: number;
   readonly maxAgents?: number;

@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/journal.ts
-// Changed (factory-floor F2): a fifth line type `resumed`, decoded by parseJournal and a run boundary in splitRuns.
+// Changed (factory-floor F2): a fifth line type `resumed`, decoded by parseJournal and a run boundary in splitRuns; lines checked by hand (`decodeEvent`), not by Effect Schema.
 /**
  * journal.jsonl, in the harness's own format.
  *
@@ -23,7 +23,10 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CID_PATTERN, KEY_PATTERN } from "./key.ts";
 
-/** `tokens`, on a terminal line: what budget.spent() counts (D10). Optional: harness journals carry none, nor does a call whose usage was not measured (factory-floor). */
+/**
+ * One journal line. `tokens`, on a terminal line, is the output tokens the call spent, what budget.spent() counts (D10);
+ * harness journals carry none, and neither does a call whose usage was not measured (factory-floor).
+ */
 export type JournalEvent =
   | { readonly type: "launched" }
   /** The start of a resumed run (factory-floor); a harness journal has none. */
@@ -55,42 +58,39 @@ export type JournalEvent =
       readonly budgetExhausted?: boolean;
     };
 
-type Line = Record<string, unknown>;
-
 /**
- * Read one parsed journal line as a `JournalEvent`, or undefined when it is not one: an unknown `type`, a missing or
- * mistyped field, a `key` or `cid` that does not match its pattern, a negative or non-numeric `tokens`. A field the
- * line type does not name is dropped from the result (the decoder this replaced did the same), so a line a later
- * version wrote with more fields still reads here; a line with a wrong one is skipped and counted.
+ * One parsed journal line as a `JournalEvent`, or undefined when it is not one: not an object, an unknown `type`, a
+ * missing or mistyped field, a `key` or `cid` that does not match its pattern, or a `tokens` that is not a number of at
+ * least 0. The event carries only the fields its line type names, so a line with a field this reader does not know
+ * still reads; a known field of the wrong type makes the line one that `parseJournal` skips and counts.
  */
 function decodeEvent(raw: unknown): JournalEvent | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
-  const l = raw as Line;
-  const str = (k: string): boolean => l[k] === undefined || typeof l[k] === "string";
-  const opt = <K extends string>(k: K, ok: boolean) => (l[k] !== undefined && ok ? { [k]: l[k] } : {});
-  const keyOk = typeof l.key === "string" && KEY_PATTERN.test(l.key) && typeof l.agentId === "string";
-  const tokensOk = l.tokens === undefined || (typeof l.tokens === "number" && l.tokens >= 0);
-  switch (l.type) {
-    case "launched":
-    case "resumed":
-      return { type: l.type };
+  const line = raw as Readonly<Record<string, unknown>>;
+  const { type, key, agentId, tokens } = line;
+  /** The field is absent or a string. */
+  const optionalString = (field: string): boolean => line[field] === undefined || typeof line[field] === "string";
+  /** The optional fields the line carries, in the order the event type declares them. */
+  const present = (...fields: string[]) =>
+    Object.fromEntries(fields.filter((field) => line[field] !== undefined).map((field) => [field, line[field]]));
+  if (type === "launched" || type === "resumed") return { type };
+  if (typeof key !== "string" || !KEY_PATTERN.test(key) || typeof agentId !== "string") return undefined;
+  const tokensOk = tokens === undefined || (typeof tokens === "number" && tokens >= 0);
+  switch (type) {
     case "started": {
-      const cidOk = l.cid === undefined || (typeof l.cid === "string" && CID_PATTERN.test(l.cid));
-      if (!keyOk || !str("label") || !str("phase") || !cidOk || !str("lane")) return undefined;
-      return {
-        type: "started", key: l.key as string, agentId: l.agentId as string,
-        ...opt("label", true), ...opt("phase", true), ...opt("cid", true), ...opt("lane", true),
-      };
+      const { cid } = line;
+      const cidOk = cid === undefined || (typeof cid === "string" && CID_PATTERN.test(cid));
+      if (!cidOk || !optionalString("label") || !optionalString("phase") || !optionalString("lane")) return undefined;
+      return { type, key, agentId, ...present("label", "phase", "cid", "lane") };
     }
     case "result":
-      if (!keyOk || !("result" in l) || !tokensOk) return undefined;
-      return { type: "result", key: l.key as string, agentId: l.agentId as string, result: l.result, ...opt("tokens", true) };
-    case "failed":
-      if (!keyOk || !tokensOk || !str("error") || (l.budgetExhausted !== undefined && typeof l.budgetExhausted !== "boolean")) return undefined;
-      return {
-        type: "failed", key: l.key as string, agentId: l.agentId as string,
-        ...opt("tokens", true), ...opt("error", true), ...opt("budgetExhausted", true),
-      };
+      if (!tokensOk || !Object.hasOwn(line, "result")) return undefined;
+      return { type, key, agentId, result: line.result, ...present("tokens") };
+    case "failed": {
+      const budgetOk = line.budgetExhausted === undefined || typeof line.budgetExhausted === "boolean";
+      if (!tokensOk || !optionalString("error") || !budgetOk) return undefined;
+      return { type, key, agentId, ...present("tokens", "error", "budgetExhausted") };
+    }
     default:
       return undefined;
   }

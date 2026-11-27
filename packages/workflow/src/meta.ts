@@ -1,4 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/meta.ts
+// Changed: the meta shape checked by hand (`decodeMeta`), not by Effect Schema.
 /**
  * The `export const meta = {...}` header of a workflow script.
  *
@@ -27,9 +28,9 @@ export interface WorkflowMeta {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * Check the parsed literal against `WorkflowMeta`, by hand: a non-empty `name` and `description`, and `phases`, when
- * present, an array of `{title, detail?, model?}` strings. Keys the shape does not name are dropped from the result, as
- * the schema decoder this replaced dropped them. Throws an Error naming the first field that is wrong.
+ * The parsed literal as a `WorkflowMeta`: a non-empty `name` and `description`, and `phases`, when present, an array of
+ * `{title, detail?, model?}` strings. Keys the shape does not name are dropped, so a script whose meta carries others
+ * (`whenToUse`, say) still loads. Throws an Error naming the first field that is wrong.
  */
 function decodeMeta(raw: unknown): WorkflowMeta {
   if (!isRecord(raw)) throw new Error("meta is not an object");
