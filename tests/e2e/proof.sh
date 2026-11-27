@@ -393,9 +393,9 @@ summary=$(jq -r '.ticket.assignments[-1].report | select(.state == "ready") | .s
 ag view recent --limit 40 >/dev/null
 view=$(agq view recent --limit 200 --json)
 rows=$(jq -c '[.rows[] | if type == "array" then {seq: .[0], at: .[1], type: .[2], ticket: .[3], thread: .[4]} else . end]' <<<"$view")
-jq -e '.[] | select(.type == "trigger.received" and (.thread | test("^intent:.+:hello$")))' <<<"$rows" >/dev/null || fail "view recent has no trigger.received on intent:hello"
+jq -e '.[] | select(.type == "trigger.received" and ((.thread // "") | test("^intent:.+:hello$")))' <<<"$rows" >/dev/null || fail "view recent has no trigger.received on intent:hello"
 jq -e --arg t "$ticket" '.[] | select(.type == "ticket.ended" and .ticket == $t)' <<<"$rows" >/dev/null || fail "view recent has no ticket.ended for $ticket"
-note "ok: view recent, oldest first, for this Ticket's thread: $(jq -r --arg t "$ticket" '[.[] | select((.thread | test("^intent:.+:hello$")) or .ticket == $t)] | sort_by(.seq) | map(.type) | join(" -> ")' <<<"$rows")"
+note "ok: view recent, oldest first, for this Ticket's thread: $(jq -r --arg t "$ticket" '[.[] | select(((.thread // "") | test("^intent:.+:hello$")) or .ticket == $t)] | sort_by(.seq) | map(.type) | join(" -> ")' <<<"$rows")"
 
 note ""
 note "== step 5b: agency say, accepted in the JSON form the fake brain types; the same life"
