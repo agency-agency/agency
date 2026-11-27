@@ -305,4 +305,4 @@ conflict 10, forbidden 13, anything else 1. A call that got no answer may have b
 never repeats it. [`docs/cli.md`](cli.md) is the full reference.
 
 Code: `packages/control/src/protocol.ts`, `packages/cli/src/verbs.ts`, `packages/mcp/README.md`,
-`packages/floor/src/app/tools/host.ts`, `packages/control/src/token.ts`.
+`packages/floor/src/app/tools/host.ts`, `packages/agency/rpc/src/token.ts`.

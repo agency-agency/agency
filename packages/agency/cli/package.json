@@ -2,7 +2,7 @@
   "name": "@agency/cli",
   "version": "0.1.0",
   "private": true,
-  "description": "Generic agency-core CLI client and launcher.",
+  "description": "The generic client of the agency command table: discovery, one call or a stream, and plugin new.",
   "license": "MIT",
   "type": "module",
   "exports": {

@@ -28,7 +28,7 @@ profile.
 | `@agency/paths` | `~` expansion and the machine-level folders under `agency` (XDG, `AGENCY_HOME` overrides). Never a path inside a `.agency`. |
 | `@agency/agencies` | `discoverAgencies`, the same walk the heartbeat does (from `dotfiles` `pkgs/scheduled`). The `agencies` service (`ctx.agencies`). The `agencies.ls` and `agencies.show` commands (subpath `@agency/agencies/commands`). |
 | `@agency/commands` | The command table (`ctx.commands`) and its own `commands.ls` and `commands.schema`. |
-| `@agency/rpc` | The socket protocol: newline-delimited JSON-RPC over a Unix socket, server and client, taken from this repository's `packages/control` with the floor taken out. `coreSocketPath` names the core's socket. |
+| `@agency/rpc` | The socket protocol: newline-delimited JSON-RPC over a Unix socket, server and client, taken from this repository's `packages/control`, which now imports it. `controlSocketPath` names the one socket and `workerSocketPath` the workers' socket beside it; `ENV` names the environment the program and its workers share. |
 | `@agency/commands-socket` | Serves `ctx.commands` on the core socket (`ctx.commandsSocket`). |
 | `@agency/cmdline` | `ctx.cmdlineArgs`, `ctx.appExit`, `ctx.appReady` (DSH `boot/cmdline`), for a later one-shot mode. |
 | `@agency/inventory` | The `tree` command: the running plugin tree as the Cordis Loader has it. |

@@ -74,13 +74,15 @@ it('calls a registered command', async () => {
   expect(await client.call('cs.echo', { text: 'hello' })).toEqual({ text: 'hello' })
 })
 
-it('returns not_found for an unknown command', async () => {
-  const { socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
+it('returns not_found for an unknown command, as JSON-RPC\'s method not found; a handler\'s own not_found keeps the domain code', async () => {
+  const { ctx, socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
+  ctx.commands.register({ name: 'cs.lookup', summary: 'Finds nothing.', handler: () => { throw new CommandError('not_found', 'no such cat') } })
   const client = await ControlClient.connect(socket.path)
   clients.push(client)
   const error = await refused(client, 'cs.does-not-exist')
   expect(error).toBeInstanceOf(ControlError)
-  expect((error as ControlError).kind).toBe('not_found')
+  expect(error).toMatchObject({ kind: 'not_found', code: -32601, message: 'unknown command "cs.does-not-exist"' })
+  expect(await refused(client, 'cs.lookup')).toMatchObject({ kind: 'not_found', code: -32000, message: 'no such cat' })
 })
 
 it('refuses a caller without the command role', async () => {
