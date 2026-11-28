@@ -86,19 +86,22 @@ it('refuses, start_failed and a rejected start (no process exit), a spawn of thi
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
   const errors: unknown[][] = []
   const rejected: string[] = []
-  for (const config of [
-    { transport: 'spawn' as const, bin: '/nonexistent/bin/herdr-core' },
-    { transport: 'spawn' as const },
-    { socket: `/tmp/${'x'.repeat(120)}.sock` },
-  ]) {
-    const ctx = new Context()
-    ctx.logger.exporter({ export: (message) => { if (message.type === 'error') errors.push(message.args) } })
-    // the start rejects, so the launcher's audit (hc is a required row) reports it and exits; the service never does
-    await Promise.resolve(ctx.plugin(HcService, config)).catch((error: unknown) => { rejected.push(String(error)) })
-    expect(ctx.get('hc')).toBeUndefined()
+  try {
+    for (const config of [
+      { transport: 'spawn' as const, bin: '/nonexistent/bin/herdr-core' },
+      { transport: 'spawn' as const },
+      { socket: `/tmp/${'x'.repeat(120)}.sock` },
+    ]) {
+      const ctx = new Context()
+      ctx.logger.exporter({ export: (message) => { if (message.type === 'error') errors.push(message.args) } })
+      // the start rejects, so the launcher's audit (hc is a required row) reports it and exits; the service never does
+      await Promise.resolve(ctx.plugin(HcService, config)).catch((error: unknown) => { rejected.push(String(error)) })
+      expect(ctx.get('hc')).toBeUndefined()
+    }
+    expect(exit).not.toHaveBeenCalled()
+  } finally {
+    exit.mockRestore()
   }
-  expect(exit).not.toHaveBeenCalled()
-  exit.mockRestore()
   expect(rejected).toEqual([expect.stringContaining('whose `connect` starts a core'), expect.stringContaining('needs `bin`'), expect.stringContaining('107')])
   expect(errors.filter((args) => args[0] === 'start_failed: %s').map((args) => String(args[1]))).toEqual([
     expect.stringContaining('whose `connect` starts a core'),

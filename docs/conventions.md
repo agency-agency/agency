@@ -95,9 +95,10 @@ How the pins were chosen, checked on npm on 25 Nov 2026:
 - Read an optional service with `ctx.get`, not through the property proxy.
 - Never import `FiberState`; it is a const enum and is absent at runtime.
 - A failed start logs `start_failed` and rejects (throws); a plugin never calls `process.exit`. The launcher's audit then
-  exits 1 when the failed row is one its bundles require (`agency.bundle.required`) and warns when it is not, as for a
-  Source row. One exception: the `orchestrator` row exits itself, with 78 for a bad `floor.jsonc` (the unit does not
-  restart on 78).
+  exits when the failed row is one its bundles require (`agency.bundle.required`) and warns when it is not, as for a
+  Source row. The exit is 1, or 78 when the error carries the launcher's configuration-error mark
+  (`Symbol.for('agency.configError')`, `CONFIG_ERROR` in `@factory-floor/boot`), as `FloorConfigError` does for a bad
+  `floor.jsonc`; the unit does not restart on 78.
 - A deployment-varying value is a `Config` field or a `floor.jsonc` key, never a literal.
 - Add no work markers and no vestigial code.
 - The services on `Context` are `store`, `hc`, `orchestrator`, `control`, `webServer` and `chat` (the chat plugin,

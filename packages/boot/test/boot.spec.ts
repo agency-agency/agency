@@ -352,6 +352,66 @@ describe('agency serve (spawned)', () => {
     expect(err).not.toMatch(READY)
   }, 30_000)
 
+  it('exits 78 when a required row rejects with the floor\'s FloorConfigError, and only warns when that row is optional', async () => {
+    const bundle = (required: string[]) => ({
+      name: 'a',
+      required,
+      patch: `- insert:
+    - id: probe
+      name: ${plugin('probe-service.ts')}
+    - id: configured
+      name: ${plugin('config-error.ts')}
+`,
+    })
+    const fx = fixture({ bundles: [bundle(['probe', 'configured'])] })
+    const required = run(['serve', '--profile', fx.profile], fx)
+    expect((await required.exit).code).toBe(78)
+    expect(required.stderr()).toContain('agency: start_failed: 1 required row did not activate')
+    expect(required.stderr()).toContain('fixture config refused on purpose')
+    const optional = fixture({ bundles: [bundle(['probe'])] })
+    const kept = run(['serve', '--profile', optional.profile], optional)
+    await kept.waitFor(READY)
+    expect(kept.stderr()).toContain('agency: warning: row configured')
+    kept.child.kill('SIGINT')
+    expect((await kept.exit).code).toBe(130)
+  }, 30_000)
+
+  // A required row that fails at once beside one whose start takes 25 s and holds the disposal as long (the store's lock wait).
+  const SLOW_AND_FAILING: FixtureSpec = {
+    bundles: [{
+      name: 'a',
+      required: ['slow', 'failing'],
+      patch: `- insert:
+    - id: slow
+      name: ${plugin('slow.ts')}
+    - id: failing
+      name: ${plugin('failing-service.ts')}
+`,
+    }],
+  }
+
+  it('ends startup soon after a required row fails, naming a slower required row as still starting, without waiting for it', async () => {
+    const fx = fixture(SLOW_AND_FAILING)
+    const started = Date.now()
+    const r = run(['serve', '--profile', fx.profile], fx)
+    const { code } = await r.exit
+    expect(code).toBe(1)
+    // Not the slow row's 25 s. Its apply holds the disposal too, so the launcher's 5 s disposal bound ends the process.
+    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(r.stderr()).toContain('agency: start_failed: 2 required rows did not activate')
+    expect(r.stderr()).toContain('fixture service init failed on purpose')
+    expect(r.stderr()).toMatch(/ slow \(required\) \([^)]*slow\.ts\)\n {4}still starting when startup ended\n/)
+  }, 30_000)
+
+  it('leaves the exit to a signal that arrives within that grace: SIGTERM exits 0, with no start_failed', async () => {
+    const fx = fixture(SLOW_AND_FAILING)
+    const r = run(['serve', '--profile', fx.profile], fx)
+    await r.waitFor(/fixture service init failing/)
+    r.child.kill('SIGTERM')
+    expect((await r.exit).code).toBe(0)
+    expect(r.stderr()).not.toContain('start_failed')
+  }, 30_000)
+
   it('warns about every inactive optional row (failed import, failed apply, pending service) and keeps serving; SIGINT exits 130', async () => {
     const fx = fixture({
       bundles: [{

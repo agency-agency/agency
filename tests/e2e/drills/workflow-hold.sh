@@ -24,6 +24,7 @@ write_host
 start_floor
 
 run_json() { agq workflow status "$run" --json | jq -c '(.runs // .) | if type == "array" then .[0] else . end'; }
+run_json_ok() { run_json >/dev/null; }
 node_field() { run_json | jq -r --arg label "$1" --arg field "$2" '.nodes[] | select(.label == $label) | .[$field] // empty'; }
 states() { run_json | jq -c '[.nodes[] | {label, state}]'; }
 # held_with N_DONE: the run is held, still running, with N_DONE nodes done and no node whose Ticket works.
@@ -64,7 +65,7 @@ note "ok: n1 done, no node running, one Ticket in all; nodes $(states)"
 step "3. restart the floor: the run is still held, one node done and none running"
 stop_floor
 start_floor
-until_true "the restarted floor to give the run's status" 30 run_json
+until_true "the restarted floor to give the run's status" 30 run_json_ok
 until_true "the run held after the restart, with one node done" 30 held_with 1
 sleep 5
 held_with 1 || fail "after the restart the run is not held with one node done: $(cat "$root/run.json")"

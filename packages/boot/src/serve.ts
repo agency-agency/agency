@@ -1,5 +1,6 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), apps/cli/src/profile-boot.ts
 // Ported: runProfile with boot() and mountRootInclude() of app-boot inlined; SIGHUP recompose, hmr heal and loader.exit from the cordis-node24 spike; the profile watch from DSH hmr (F32).
+// This repository's: exit 78 for a configuration error, and the end of startup soon after a required row fails.
 import { existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -9,7 +10,7 @@ import Group from '@deepseek-ai/cordis-plugin-group'
 import type {} from '@deepseek-ai/cordis-plugin-hmr'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader, { type Entry, type EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
-import { activationWarnings, auditEntries, inactiveLine, startupDiagnostic } from './audit.ts'
+import { activationWarnings, auditEntries, failedOnConfig, inactiveLine, startupDiagnostic, type AuditResult } from './audit.ts'
 import { installFailLoud } from './fail-loud.ts'
 import {
   composeEntries,
@@ -28,9 +29,18 @@ import { profileInputs, profileWatchFiles, watchConfig } from './watch-config.ts
 // Fiber states (cordis fiber.ts); FiberState is not a runtime export (trap T1).
 const FIBER_ACTIVE = 2
 const FIBER_FAILED = 3
+/** How long startup waits, once a required row failed, for the rest of the tree to settle before it ends anyway. */
+const START_FAILED_GRACE_MS = 250
 
 /** Exit code of a full reload request (HMR saw a framework file change): EX_TEMPFAIL, so systemd restarts us. */
 export const EXIT_RELOAD = 75
+
+/**
+ * Exit code of a startup that failed on its configuration (EX_CONFIG): a required row rejected with an error marked
+ * `CONFIG_ERROR`, such as the orchestrator row's `FloorConfigError` for a floor.jsonc it cannot start on.
+ * `factory-floor.service` sets `RestartPreventExitStatus=78`, so that start is not retried in a loop.
+ */
+export const EXIT_CONFIG = 78
 
 /** What every row's `!!js` and every plugin can read as `ctx.profileContext`. */
 export interface ProfileContext {
@@ -146,8 +156,10 @@ export interface ServeOptions {
  * - An unhandled rejection or uncaught exception, at any time, prints one line and exits 1 after a release
  *   bounded at 2 s (`installFailLoud`).
  * - A required row that is enabled but not active, a required id no layer inserts, or an inactive root Include
- *   prints a `start_failed` diagnostic listing every inactive row, disposes the tree and exits 1. Other inactive
- *   rows are warnings: never silent, and never fatal.
+ *   prints a `start_failed` diagnostic listing every inactive row, disposes the tree (bounded like a signal) and exits
+ *   1, or {@link EXIT_CONFIG} when a failed required row rejected with a configuration error. Startup does not wait
+ *   for the slowest row once a required row has failed: 250 ms later the diagnostic names the rows still starting,
+ *   and the exit follows. Other inactive rows are warnings: never silent, and never fatal.
  * - SIGHUP re-reads every layer and applies them with one `entry.update` on the root Include. Unless `--no-watch`,
  *   a change to the profile's manifest bundle list, its `cordis.patch.yml` or an overlay does the same once the
  *   write settles. Recomposes, heals and watch events share one queue, so tree changes never interleave.
@@ -213,6 +225,29 @@ export async function serve(args: ServeArgs, installation: Installation, options
     shutdown.interrupt(EXIT_RELOAD)
   }
 
+  /** End a failed startup: the diagnostic, then disposal and the exit, even if a row leaked a handle. */
+  const failStartup = (result: AuditResult): void => {
+    process.stderr.write(startupDiagnostic(binName, result))
+    shutdown.interrupt(failedOnConfig(result) ? EXIT_CONFIG : 1)
+  }
+  // A required row that fails ends startup without waiting for the slowest row: a second floor's commands-socket row fails
+  // at once while its store row waits out the 30 s lock. A short grace lets a tree that settles anyway take the audit
+  // below, so its diagnostic names every failure; otherwise startup ends here, on the tree as it stands.
+  let starting = true
+  let grace: ReturnType<typeof setTimeout> | undefined
+  const unwatch = ctx.on('internal/status', (fiber) => {
+    const id = fiber.entry?.options.id
+    if (grace !== undefined || fiber.state !== FIBER_FAILED || id === undefined || !required.includes(id)) return
+    grace = setTimeout(() => {
+      // A signal's disposal (or a row) may have taken the tree down meanwhile, and the Loader with it: that shutdown owns
+      // the exit.
+      if (!starting || ctx.get('loader') === undefined) return
+      starting = false
+      unwatch()
+      void auditEntries(ctx, { required, settled: false }).then(failStartup)
+    }, START_FAILED_GRACE_MS)
+  })
+
   const includeConfig = (patches = layerPatches(profile.layers)): Include.Config => ({
     path: pathToFileURL(profile.rootPath).href,
     patches,
@@ -225,11 +260,13 @@ export async function serve(args: ServeArgs, installation: Installation, options
   await loader.await()
   if (ctx.get('loader') === undefined) return ctx
 
+  if (!starting) return undefined
+  starting = false
+  unwatch()
+  clearTimeout(grace)
   const result = await auditEntries(ctx, { required, bootstrap: rootInclude })
   if (result.fatal.size > 0) {
-    process.stderr.write(startupDiagnostic(binName, result))
-    // Dispose, then exit 1 even if a row leaked a handle; bounded like a signal.
-    shutdown.interrupt(1)
+    failStartup(result)
     return undefined
   }
   process.stderr.write(activationWarnings(binName, result))

@@ -96,8 +96,13 @@ export const FloorConfigSchema = z.object({
   }
 })
 
-/** A configuration the floor cannot start on: a `floor.jsonc` that cannot be read or holds no floor, or a row naming a retired key. */
+/**
+ * A configuration the floor cannot start on: a `floor.jsonc` that cannot be read or holds no floor, or a row naming a retired
+ * key. It carries the launcher's configuration-error mark (`CONFIG_ERROR` in `@factory-floor/boot`), so `agency serve`
+ * exits 78 on it and `factory-floor.service` does not restart a start that cannot succeed.
+ */
 export class FloorConfigError extends Error {}
+Object.defineProperty(FloorConfigError.prototype, Symbol.for('agency.configError'), { value: true })
 
 /**
  * How long the scheduled Source waits for the inbox lock a killed floor left to go stale: past `LOCK_STALE_MS`, as DSH's
