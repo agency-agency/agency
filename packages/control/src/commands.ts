@@ -46,6 +46,8 @@ export const PARAMS: Readonly<Record<string, Record<string, ParamSpec>>> = {
   'workflow.status': { run: str('The run id.', { positional: true }) },
   'workflow.trace': { run: str('The run id.', { positional: true }) },
   'workflow.abort': { run: str('The run id.', { positional: true }), reason: str('Why.') },
+  'workflow.hold': { run: str('The run id.', { positional: true }), reason: str('Why.') },
+  'workflow.resume': { run: str('The run id.', { positional: true }) },
   view: { name: str('The view name.', { positional: true }), sql: flag('Print the view\'s SQL instead of running it.'), limit: num('At most this many rows.') },
   'recipe.show': { name: str('The recipe name.', { positional: true }) },
   'recipe.check': { name: str('Check this recipe only.', { positional: true }) },

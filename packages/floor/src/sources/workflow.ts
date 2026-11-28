@@ -34,7 +34,7 @@ export const Config = s.object({
 export type WorkflowConfig = ReturnType<typeof Config>
 
 /** The workflow kind: its nodes are senderless, and the run's admission accepts each node of a running run (no Eval per node). */
-export const workflowKind = (runs: Pick<WorkflowRuns, 'startRun' | 'status' | 'abort' | 'trace' | 'ticketEnded'>): SourceKind<Record<string, never>> => ({
+export const workflowKind = (runs: Pick<WorkflowRuns, 'startRun' | 'status' | 'abort' | 'hold' | 'resume' | 'trace' | 'ticketEnded'>): SourceKind<Record<string, never>> => ({
   kind: SOURCE,
   title: { zh: '工作流', en: 'Workflows' },
   description: { zh: '运行工作流脚本；脚本的每个 agent() 调用成为一张工单，运行已获接受，节点不再单独研判。',

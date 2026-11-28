@@ -1,8 +1,9 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-tools.ts
-// Changed: typed against `WorkflowToolRuns` (the runs implement it); `recipe` is the default worker route, `pair` its alias; adds `_abort` and `_trace`; `budget`, the run's token ceiling (L2).
+// Changed: typed against `WorkflowToolRuns` (the runs implement it); `recipe` is the default worker route, `pair` its alias; adds `_abort` and `_trace`; adds `_hold` and `_resume` (S1); `budget`, the run's token ceiling (L2).
 /**
  * The workflow Source's tools: `orchestrator_workflow_start` starts a run of a script, `orchestrator_workflow_status` reads
- * runs, `orchestrator_workflow_abort` ends one, `orchestrator_workflow_trace` reads its journal. The control socket's
+ * runs, `orchestrator_workflow_abort` ends one, `orchestrator_workflow_hold` and `_resume` hold one between nodes and release it,
+ * `orchestrator_workflow_trace` reads its journal. The control socket's
  * `workflow.*` methods call the same tools.
  */
 import { z } from 'zod'
@@ -27,6 +28,8 @@ export interface WorkflowToolRuns {
   startRun(request: WorkflowStart): unknown
   status(runId?: string): unknown
   abort(runId: string, reason?: string): unknown
+  hold(runId: string, by?: string, reason?: string): unknown
+  resume(runId: string): unknown
   trace(runId: string): unknown
 }
 
@@ -49,6 +52,18 @@ export function workflowTools(runs: WorkflowToolRuns): SourceTool[] {
       description: 'End a running run: its open node Tickets stop, no node starts again, and the run ends failed with the error aborted. Only on a person\'s request.',
       schema: z.object({ run_id: z.string().min(1), reason: z.string().trim().min(1).max(500).optional() }).strict(),
       execute: async args => ({ run: runs.abort(args.run_id, args.reason) }),
+    }),
+    sourceTool({
+      name: 'orchestrator_workflow_hold',
+      description: 'Hold a running run between nodes: the nodes already running finish and are journaled, no new node starts, and the run stays held, across a restart too, until it is resumed. Only on a person\'s request.',
+      schema: z.object({ run_id: z.string().min(1), by: z.string().trim().min(1).max(200).optional(), reason: z.string().trim().min(1).max(500).optional() }).strict(),
+      execute: async args => ({ run: runs.hold(args.run_id, args.by, args.reason) }),
+    }),
+    sourceTool({
+      name: 'orchestrator_workflow_resume',
+      description: 'Release a held run: it goes on from its journal, and no node that finished runs again. Only on a person\'s request.',
+      schema: z.object({ run_id: z.string().min(1) }).strict(),
+      execute: async args => ({ run: runs.resume(args.run_id) }),
     }),
     sourceTool({
       name: 'orchestrator_workflow_trace',

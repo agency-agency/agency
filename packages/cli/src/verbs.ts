@@ -432,6 +432,12 @@ export const VERBS: readonly Verb[] = [
   rpc({ name: 'workflow abort', group: WORKFLOWS, synopsis: '<run> [--reason <text>]', args: [1, 1], method: 'workflow.abort',
     options: { reason: reasonOpt('Why.') }, params: call => ({ run: call.positionals[0], ...optional(call.values, 'reason') }),
     summary: 'End a run: its open node Tickets stop.' }),
+  rpc({ name: 'workflow hold', group: WORKFLOWS, synopsis: '<run> [--reason <text>]', args: [1, 1], method: 'workflow.hold',
+    options: { reason: reasonOpt('Why.') }, params: call => ({ run: call.positionals[0], ...optional(call.values, 'reason') }),
+    summary: 'Hold a run between nodes: running nodes finish, none starts, until it is resumed.',
+    notes: ['A held run stays held across a restart of the floor. `agency workflow status <run>` says who held it, when, and after which node.'] }),
+  rpc({ name: 'workflow resume', group: WORKFLOWS, synopsis: '<run>', args: [1, 1], method: 'workflow.resume',
+    params: call => ({ run: call.positionals[0] }), summary: 'Resume a held run from its journal; no finished node runs again.' }),
 
   rpc<RecipeRow[]>({ name: 'recipe ls', group: RECIPES, synopsis: '', args: [0, 0], method: 'recipe.ls', human: recipeLsText,
     summary: 'The recipes workers run under.' }),
