@@ -166,6 +166,17 @@ describe('createHcPort subscribe', () => {
     expect(script.stream!.closed).toBe(1)
   })
 
+  it('ends with a closed item on a missed that brings no snapshot, never an empty one', async () => {
+    const items: HcStreamItem[] = []
+    const { connection, script } = scripted(() => ({ seq: 0, terminals: [RAW], channel: 1 }))
+    await createHcPort(connection).subscribe({}, (item) => items.push(item))
+    await tick()
+    script.stream!.handlers.onData(line({ jsonrpc: '2.0', method: 'missed', params: { seq: 4 } }))
+    script.stream!.handlers.onData(line({ jsonrpc: '2.0', method: 'event', params: { seq: 5, type: 'removed', terminal: 't1', data: {} } }))
+    expect(items).toEqual([{ type: 'closed', why: 'hc sent a missed without its snapshot' }])
+    expect(script.stream!.closed).toBe(1)
+  })
+
   it('keeps the stream going when a listener throws, and hands the error to onListenerError', async () => {
     const errors: unknown[] = []
     const seen: string[] = []
