@@ -144,7 +144,9 @@ export class TranscriptFollower {
   start(): this {
     if (this.#started || this.#stopped) return this
     this.#started = true
-    void this.#run(async () => { await this.#tick() }).finally(() => this.#resolveReady())
+    // #run logs a failed read; `then` with both arms, because a `finally` would hand that rejection on to nobody
+    const ready = () => this.#resolveReady()
+    this.#run(() => this.#tick()).then(ready, ready)
     const ms = this.#opts.pollMs ?? POLL_MS
     this.#timer = setInterval(() => this.poll(), ms)
     this.#timer.unref?.()

@@ -10,7 +10,7 @@ import type { TranscriptRef } from '@factory-floor/chat-model/reader'
 import { claudeReader } from '@factory-floor/chat-reader-claude'
 
 import { TranscriptFollower, type FollowReason } from '../src/follower.ts'
-import { SID, assistantLine, claudeHome, cleanup, tempRoot, turnEndLine, turnLines, userLine } from './helpers.ts'
+import { SID, assistantLine, claudeHome, cleanup, sleep, tempRoot, turnEndLine, turnLines, userLine, watchRejections } from './helpers.ts'
 
 function follower(path: string, extra: { windowBytes?: number } = {}) {
   const seen: { reason: FollowReason; changes: readonly TurnChange[] }[] = []
@@ -184,6 +184,24 @@ describe('TranscriptFollower', () => {
     await f.stop()
     const after = statSync(path)
     expect([after.size, after.mtimeMs, after.mode]).toEqual([before.size, before.mtimeMs, before.mode])
+  })
+
+  it('a first load that throws is logged and leaves no unhandled rejection (the floor exits on one)', async () => {
+    const rejections = watchRejections()
+    const home = claudeHome()
+    const path = home.write(turnLines('One.', 'A.'))
+    const lines: string[] = []
+    const broken = { ...claudeReader, createDecoder: () => { throw new Error('the decoder broke') } }
+    const f = new TranscriptFollower({
+      ref: { harness: 'claude', path, sessionId: SID }, reader: broken, pollMs: 10_000, watch: false,
+      onChange: () => {}, log: (line) => lines.push(line),
+    })
+    cleanup(() => f.stop())
+    f.start()
+    await f.ready
+    await sleep(20)
+    expect(rejections).toEqual([])
+    expect(lines.some((line) => line.includes('the decoder broke'))).toBe(true)
   })
 
   it('reads nothing once stopped', async () => {
