@@ -29,6 +29,22 @@ const WORKFLOW: Record<string, { tool: string; args(params: unknown, call: Handl
   'workflow.resume': { tool: 'orchestrator_workflow_resume', args: params => ({ run_id: parse(RunSchema, params).run }) },
 }
 
+/**
+ * Runs the caller's own worker tool `name` with `args`, as the tool host issues it to the worker of its Ticket's current
+ * Assignment, and answers with that Ticket and the tool's result. A person, or a worker whose Assignment a retry or a
+ * handoff replaced, is refused `forbidden`.
+ */
+export async function workerTool(floor: Pick<ControlFloor, 'tools'>, call: HandlerCall, name: string, args: unknown): Promise<{ ticket: string } & Record<string, unknown>> {
+  const { identity } = call
+  if (identity.role !== 'worker') throw new ControlError('forbidden', `only a worker calls ${name}, on its own Ticket`)
+  const tool = floor.tools.toolsFor(identity).find(item => item.name === name)
+  if (!tool) {
+    const { none } = floor.tools.list(identity)
+    throw new ControlError('forbidden', none ?? `worker ${identity.worker} may not call ${name} on ticket ${identity.ticket}`)
+  }
+  return { ticket: identity.ticket, ...await tool.execute(tool.schema.parse(args), call.signal) as Record<string, unknown> }
+}
+
 export function workHandlers(deps: HandlerDeps): Record<string, ControlHandler> {
   const { floor } = deps
   const sourceTool = (name: string): SourceTool => {
@@ -44,15 +60,9 @@ export function workHandlers(deps: HandlerDeps): Record<string, ControlHandler> 
   return {
     ...workflow,
     report: async (params, call) => {
-      if (call.identity.role !== 'worker') throw new ControlError('forbidden', 'only a worker reports, on its own Ticket')
       const { ticket: _ticket, ...args } = parse(ReportSchema, params)
-      const tool = floor.tools.toolsFor(call.identity).find(item => item.name === 'orchestrator_report')
-      if (!tool) {
-        const { none } = floor.tools.list(call.identity)
-        throw new ControlError('forbidden', none ?? `worker ${call.identity.worker} may not report on ticket ${call.identity.ticket}`)
-      }
-      const result = await tool.execute(tool.schema.parse(args), call.signal) as Record<string, unknown>
-      return { ticket: call.identity.ticket, state: args.state, ...result }
+      const { ticket, ...result } = await workerTool(floor, call, 'orchestrator_report', args)
+      return { ticket, state: args.state, ...result }
     },
     'tools.list': (_params, call) => floor.tools.list(call.identity),
     'tools.call': (params, call) => {

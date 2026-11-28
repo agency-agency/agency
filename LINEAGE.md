@@ -23,6 +23,7 @@ a header without a row fails, a file row without its file or header fails, and e
 | `Heyvhuang/copybook-skills` | `7efd216` | CC-BY-4.0 | 2026 Vox (@Voxyz_ai) | the lane-brief template, as the worker's brief (its skill text is CC BY 4.0; its manifests and configuration are MIT) |
 | `cofy-x/dsh-cron` | `e7a5731` | MIT | 2026 rcyw | the occurrence-to-outcome join, concept only, no code (T10) |
 | `Anmulzhao/DSH-AGINT` | `ed0add8` | MIT | 2026 anmul | plugin conventions, concepts only, no code |
+| `kunchenguid/firstmate` | `dbb3f19` | MIT | 2026 Kun Chen | the steering inbox and its doorbell, concept only, no code |
 
 ## Files and concepts
 
@@ -224,6 +225,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/executor/usage.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | port | `usageValue`, `addUsage`; `TokenUsage` is the Store's (F5) |
 | `packages/floor/src/executor/hc-executor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | port | the dshd skeleton (launch effect, frozen binding before the call, bind in one transaction, watch, settle, stop, rm, resume, brief sweep) on HcPort: guarded delivery that reads the terminal fresh first, events plus poll, nudges, launches with no count of workers (a launch waits only while hc is unreachable), an infrastructure budget, launch tokens (F9) |
 | `packages/floor/src/executor/verdict.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dshd.ts` | port | `verdictOf` reads an hc terminal (state, reason, exit code, labels, core id); each verdict's settlement and budget made explicit (F9) |
+| `packages/floor/src/mailbox.ts` | `kunchenguid/firstmate` | `dbb3f19` | `bin/fm-send.sh`, `bin/fm-task-inbox-lib.sh` | concept | the steering inbox: the body is kept once, a constant one-line doorbell is typed after it, and the worker's own move marks it taken; the record, the states and the `hc-ring` effect are this floor's (T6) |
 | `packages/floor/src/executor/nudge.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/domain/queue-stuck-sweep.ts` | concept | the wake ladder as one `hc-nudge` effect: remind an idle worker with no report, at most `idleNudgeMax` times, never end its Ticket (F9) |
 | `packages/floor/src/executor/hc-executor.ts` | `mvschwarz/openrig` | `0c9c28241` | `packages/daemon/src/domain/workflow-boot-sweep.ts` | concept | `resume` reports what it found (adopted, relaunched, cut, swept) and never advances state to report it (F9) |
 | `packages/floor/src/executor/hc-executor.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/executor/dsh.ts` | concept | lines 616-631, `handedOff`: a worker that exits after a ready report or a question no Input followed, or after a blocked or failed report no person answered (`waitsForPerson`), has handed off, and its report stands (F, X1) |

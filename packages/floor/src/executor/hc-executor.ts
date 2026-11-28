@@ -34,6 +34,7 @@ import type { Machine, Recipe } from '../machine.ts'
 import type { Settings } from '../policy.ts'
 import type { WorkerLaunch, WorkerView } from '../runtime-types.ts'
 import { batchOf, composeBrief, inherited, inputMessage, sourceTrigger, ticketExecution } from './brief.ts'
+import { DOORBELL, rung, unrung } from '../mailbox.ts'
 import { workerName } from './names.ts'
 import { IDLE_NUDGE, nudgeStep, resting } from './nudge.ts'
 import type { ExecutorPort, HeldLaunch, WipCount } from './port.ts'
@@ -61,6 +62,8 @@ declare module '@factory-floor/store' {
     'hc-stop': { ticketId: string; assignmentId: string; reason: string; grace?: ReportGrace }
     /** Remove the ended terminal of an Assignment whose Ticket ended; the key is the Assignment ID. */
     'hc-rm': { ticketId: string; assignmentId: string }
+    /** Type the doorbell line into a worker whose inbox holds messages it was not told of; the key is the Ticket ID. */
+    'hc-ring': { ticketId: string }
   }
 }
 
@@ -204,6 +207,7 @@ export class HcExecutor implements ExecutorPort {
     effects.handle('hc-nudge', payload => this.nudge(payload), { limit: () => SHORT_CALLS, retry: [Math.min(watchMs, this.tunables.idleNudgeSeconds * 1000), 300_000] })
     effects.handle('hc-stop', payload => this.stopQueued(payload), { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
     effects.handle('hc-rm', payload => this.removeQueued(payload), { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
+    effects.handle('hc-ring', payload => this.doorbell(payload), { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
   }
 
   // ---- ExecutorPort ---------------------------------------------------------------------------------------------
@@ -219,6 +223,10 @@ export class HcExecutor implements ExecutorPort {
   /** Queues the delivery of the Ticket's waiting Inputs to its worker; deliveries of one Ticket coalesce. */
   deliver(ticket: Ticket, _assignment: Assignment): void {
     this.host.effects.enqueue('delivery', ticket.id, { ticketId: ticket.id })
+  }
+  /** Queues the doorbell of the Ticket's worker; rings of one Ticket coalesce. */
+  ring(ticketId: string): void {
+    this.host.effects.enqueue('hc-ring', ticketId, { ticketId })
   }
   /**
    * Queues the stop of the Assignment's worker, which the domain already ended. When the worker's own report ended the
@@ -689,6 +697,38 @@ export class HcExecutor implements ExecutorPort {
       this.host.engine.inputsDelivered(ticketId, running.id, ids)
       if (started !== false) this.host.engine.inputsRead(ticketId, ids)
     })
+  }
+
+  /**
+   * Types the doorbell (`DOORBELL`, one constant line) into the Ticket's worker once for the messages its inbox holds that no
+   * ring covered, after the same fresh ownership check `deliverQueued` makes: only a terminal that is this Assignment's own, on
+   * this core, is typed into, with a guarded send (`force: false`). The message is already kept, so a ring that cannot be made
+   * leaves it waiting; one whose answer was lost is recorded and never typed again.
+   */
+  private async doorbell({ ticketId }: { ticketId: string }): Promise<void> {
+    const { store } = this.host
+    const ticket = store.tickets.get(ticketId)
+    const running = ticket && liveTicket(ticket) ? runningAssignment(ticket) : undefined
+    if (!ticket || !running) return
+    const due = unrung(store, ticketId, running.id)
+    if (!due.length) return
+    const binding = store.get(BINDING(running.id))
+    if (!binding || binding.state === 'launching' || !binding.address) throw new Later('The worker is still launching')
+    // A step reads no input and an ended worker takes none: nothing is typed, and the message waits unrung for its Assignment's end.
+    if (binding.step || binding.state === 'ended') return
+    const core = await this.coreId()
+    const terminal = binding.core === core ? await this.hc.get(binding.address) : undefined
+    if (!terminal || !this.ours(terminal, running.id)) { this.watchLater(ticketId, running.id); return }
+    const ids = due.map(message => message.id)
+    try { await this.hc.send(binding.address, DOORBELL, { force: false }) }
+    catch (error) {
+      if (error instanceof HcBlocked || error instanceof HcStatusMismatch) throw new Later(`worker ${binding.name} cannot take input now: ${error.message}`)
+      if (error instanceof HcNoCore || error instanceof HcUnavailable) throw new Later(`hc is not reachable: ${error.message}`)
+      if (error instanceof HcFinished || error instanceof HcNotFound) { this.watchLater(ticketId, running.id); return }
+      if (error instanceof HcPortError && error.uncertain) { rung({ store, now: () => this.iso() }, ticketId, ids, true); return }
+      throw error
+    }
+    rung({ store, now: () => this.iso() }, ticketId, ids)
   }
 
   // ---- watch, nudge and settle -----------------------------------------------------------------------------------

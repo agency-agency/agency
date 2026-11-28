@@ -31,7 +31,7 @@ it('names five views, each a single read query with its own columns', () => {
     expect(viewSql(name)).toMatch(/^SELECT /)
     expect(runView(h.store.db, name)).toMatchObject({ name, rows: [] })
   }
-  expect(runView(h.store.db, 'needs-me').columns).toEqual(['kind', 'id', 'title', 'report', 'question', 'worker', 'status', 'ask', 'nudges', 'at', 'why'])
+  expect(runView(h.store.db, 'needs-me').columns).toEqual(['kind', 'id', 'title', 'report', 'question', 'worker', 'status', 'ask', 'nudges', 'mail', 'at', 'why'])
 })
 
 it('lists running, parked, held, needs-me and recent from the rows the Engine writes', () => {

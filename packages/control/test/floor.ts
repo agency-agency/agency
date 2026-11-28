@@ -80,6 +80,7 @@ export async function controlFloor() {
   }
   const holds: HeldLaunch[] = []
   const reroute = vi.fn<(ticketId: string, recipe: string) => void>()
+  const ring = vi.fn<(ticketId: string) => void>()
   // The floor.jsonc this floor started from, which `recipe.reload` reads again: the fixture's recipes, the stand-in with an argv.
   const configPath = join(directory, 'floor.jsonc')
   const configValue = { owner: h.machine.owner, defaultRecipe: h.machine.defaultRecipe, recipes: {
@@ -99,7 +100,7 @@ export async function controlFloor() {
     store: h.store, engine: h.engine, health: h.board.all as ControlFloor['health'], tools: tools.tools, settings,
     needsMe: () => needsMe(h.store, { idleNudgeMax: 2 }),
     paused: () => h.store.settings().paused, receive: h.receive, sources: h.sources,
-    executor: { activeCount: () => h.running().length, workers: () => ({ running: h.running().length, held: holds }), reroute },
+    executor: { activeCount: () => h.running().length, workers: () => ({ running: h.running().length, held: holds }), reroute, ring },
     workers: bindingWorkers(h.store),
   }
   const socketDir = mkdtempSync(join(tmpdir(), 'ctl-'))
@@ -149,6 +150,6 @@ export async function controlFloor() {
     rmSync(directory, { recursive: true, force: true })
     rmSync(socketDir, { recursive: true, force: true })
   }
-  return { h, fake, hc, pressed, floor, control, holds, reroute, errors, connect, ticket, worker, helper, close, directory, configPath, configValue, writeConfig }
+  return { h, fake, hc, pressed, floor, control, holds, reroute, ring, errors, connect, ticket, worker, helper, close, directory, configPath, configValue, writeConfig }
 }
 export type ControlFixture = Awaited<ReturnType<typeof controlFloor>>

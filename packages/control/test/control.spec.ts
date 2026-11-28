@@ -61,6 +61,33 @@ describe('hello', () => {
 
 })
 
+describe('the steering inbox', () => {
+  it('lets a person leave a message that the worker reads and acknowledges, each as its own role', async () => {
+    const f = await setup()
+    const mine = await f.ticket('tidy the changelog', 'tidy-changelog')
+    const other = await f.ticket('fix the README', 'fix-readme')
+    const w = await f.worker(mine)
+    const person = await f.connect()
+    const worker = await f.connect({ terminal: w.address, token: w.token })
+    expect(await person.call('inbox.leave', { id: mine.id, text: 'use the spare key', message: 'k1' })).toMatchObject({ ticket: mine.id, message: 'k1', state: 'queued', reused: false })
+    expect(f.ring).toHaveBeenCalledWith(mine.id)
+    expect(await person.call('inbox.leave', { id: mine.id, text: 'use the spare key', message: 'k1' })).toMatchObject({ reused: true })
+    expect((await failure(person.call('inbox.leave', { id: mine.id, text: 'another', message: 'k1' }))).kind).toBe('conflict')
+    expect((await failure(person.call('inbox.leave', { id: 'nope', text: 'x' }))).kind).toBe('not_found')
+    expect(await person.call('inbox.ls', {})).toMatchObject([{ ticket: mine.id, id: 'k1', state: 'queued', from: 'person', text: 'use the spare key' }])
+    expect(f.floor.needsMe()).toMatchObject([{ id: mine.id, why: ['mailWaiting'], mail: 1 }])
+    // The worker acts on its own Ticket's inbox; the person has no tools of this kind; another Ticket's inbox stays empty.
+    expect((await failure(person.call('inbox.read'))).kind).toBe('forbidden')
+    expect((await failure(worker.call('inbox.ack', { ids: ['k1'] }))).kind).toBe('conflict')
+    expect(await worker.call('inbox.read')).toMatchObject({ ticket: mine.id, messages: [{ id: 'k1', from: 'person', text: 'use the spare key' }] })
+    expect(await person.call('inbox.ls', { id: mine.id })).toMatchObject([{ state: 'read' }])
+    expect(await worker.call('inbox.ack', {})).toMatchObject({ ticket: mine.id, acknowledged: ['k1'] })
+    expect(await person.call('inbox.ls', { id: mine.id })).toMatchObject([{ state: 'delivered' }])
+    expect(f.floor.needsMe()).toEqual([])
+    expect(await person.call('inbox.ls', { id: other.id })).toEqual([])
+  })
+})
+
 describe('role gates', () => {
   it('lets a worker report only, and only on its own Ticket', async () => {
     const f = await setup()
@@ -68,7 +95,7 @@ describe('role gates', () => {
     const other = await f.ticket('fix the README', 'fix-readme')
     const w = await f.worker(mine)
     const worker = await f.connect({ terminal: w.address, token: w.token })
-    for (const method of ['ticket.close', 'ticket.retry', 'say', 'ticket.note', 'pause', 'worker.send', 'ticket.handoff']) {
+    for (const method of ['ticket.close', 'ticket.retry', 'say', 'ticket.note', 'pause', 'worker.send', 'ticket.handoff', 'inbox.leave', 'inbox.ls']) {
       expect((await failure(worker.call(method, { id: other.id }))).kind, method).toBe('forbidden')
     }
     // A Ticket id in the params is ignored: the report lands on the worker's own Ticket.

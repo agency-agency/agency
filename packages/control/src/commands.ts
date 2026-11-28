@@ -33,6 +33,10 @@ export const PARAMS: Readonly<Record<string, Record<string, ParamSpec>>> = {
   'ticket.handoff': { id, to: str('The recipe the Ticket runs under next (required).') },
   'ticket.block': { id, on: str('What it waits on (required).'), why: str('Why (required).') },
   'ticket.resolve': { id, text: str('The answer its worker is told.', { positional: true }) },
+  'inbox.leave': { id, text: str('The message the worker reads.', { positional: true }), message: str('An id for the message; leaving it again with the same text answers the one kept.') },
+  'inbox.ls': { id: str('The Ticket id; without it, every open Ticket\'s messages.', { positional: true }) },
+  'inbox.read': {},
+  'inbox.ack': { ids: json('The message ids to acknowledge, as a list; without it, every message the worker read.') },
   report: {
     state: str('progress, ready, blocked, failed or dropped.', { positional: true }), summary: str('What happened.', { positional: true }),
     human_action: json('What a person must do, as a string (required with blocked); null clears the pending one.'), question_for_trigger_id: str('The Trigger whose asker the question is for.'),

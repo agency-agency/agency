@@ -1,9 +1,10 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/tools/executor.ts
-// Changed: the PR claim goes through the Source kind that reads pull requests (`claim`), not a GitHub deployment, is refused while none is on, and checks the Assignment again after its read (`staleAssignment`, the check the tool host makes before it issues the tools); refusals carry a control error kind (`ReportRefused`); a blocked report needs `human_action`; a worker's report and followed threads queue nothing for a brain; imports re-pointed.
+// Changed: the PR claim goes through the Source kind that reads pull requests (`claim`), not a GitHub deployment, is refused while none is on, and checks the Assignment again after its read (`staleAssignment`, the check the tool host makes before it issues the tools); refusals carry a control error kind (`ReportRefused`); a blocked report needs `human_action`; a worker's report and followed threads queue nothing for a brain; the inbox tools (`orchestrator_inbox_read`, `orchestrator_inbox_ack`, `mailbox.ts`) added; imports re-pointed.
 /** Worker tools for reading ticket context, acknowledging requests, managing threads, handing back out-of-scope triggers, and reporting status. */
 import { z } from 'zod'
 import { latestAssignment, liveTicket, runningAssignment, type EngineForExecutor, type Ticket } from '@factory-floor/core'
 import { IM_WORDS } from '@factory-floor/store'
+import { acknowledge, read as readMail } from '../../mailbox.ts'
 import { readResource, type ResourceHost } from '../resources.ts'
 import type { Store } from '@factory-floor/store'
 import type { ClaimCheck } from '../../sources/kind.ts'
@@ -12,7 +13,7 @@ import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 
 export interface ExecutorToolsHost {
   readonly engine: Pick<EngineForExecutor, 'report' | 'reply' | 'markUnrelated' | 'handback' | 'followForContext'>
-  readonly store: Pick<Store, 'tickets' | 'triggers' | 'replyStatus' | 'atomic'>
+  readonly store: Pick<Store, 'tickets' | 'triggers' | 'replyStatus' | 'atomic' | 'get' | 'set'>
   readonly resources: ResourceHost
   /** The Source kinds, one of which may read the pull request a report names. */
   readonly sources: Pick<SourceRegistry, 'claim'>
@@ -89,6 +90,18 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket, assignmen
         reason: z.string().trim().min(1).max(300).describe('One sentence on what it asks for beyond this ticket.'),
       }).strict(),
       execute: async args => ({ trigger_id: args.trigger_id, queued: host.engine.handback(ticketId, args.trigger_id, args.reason) }),
+    }),
+    tool({
+      name: 'orchestrator_inbox_read',
+      description: 'Read the messages a person or the floor left for this worker, when the doorbell line says one waits. They stay in the inbox until acknowledged.',
+      schema: z.object({}).strict(),
+      execute: async () => ({ messages: readMail(host, ticketId, assignment).map(({ id, from, at, text }) => ({ id, from, at, text })) }),
+    }),
+    tool({
+      name: 'orchestrator_inbox_ack',
+      description: 'Acknowledge messages you read and acted on or took in; the person sees them as delivered. Without ids, every message you read.',
+      schema: z.object({ ids: z.array(z.string().min(1)).min(1).optional().describe('Message ids from orchestrator_inbox_read.') }).strict(),
+      execute: async args => ({ acknowledged: acknowledge(host, ticketId, assignment, args.ids) }),
     }),
     tool({
       name: 'orchestrator_report',

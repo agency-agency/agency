@@ -88,6 +88,11 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   'ticket.handoff': () => ({ ticket: 't1', assignment: 'a2', recipe: 'codex', closure: 'handed_off_to:codex' }),
   'ticket.block': () => ({ ticket: 't1', attention: { id: 'q1', question: 'Blocked on keys: no access' }, trigger: 'direct:1' }),
   'ticket.resolve': () => ({ ticket: 't1', resolved: 'Blocked on keys: no access', trigger: 'direct:2' }),
+  'inbox.leave': () => ({ ticket: 't1', message: 'm1', state: 'queued', reused: false }),
+  'inbox.ls': () => [{ ticket: 't1', id: 'm1', seq: 1, from: 'person', at: '2026-11-28T01:00:00Z', state: 'delivered', text: 'use the spare key' },
+    { ticket: 't1', id: 'm2', seq: 2, from: 'person', at: '2026-11-28T01:05:00Z', state: 'rung', ringUncertain: true, text: 'and lock the door' }],
+  'inbox.read': () => ({ ticket: 't1', messages: [{ id: 'm1', from: 'person', at: '2026-11-28T01:00:00Z', text: 'use the spare key' }] }),
+  'inbox.ack': () => ({ ticket: 't1', acknowledged: ['m1'] }),
   report: params => ({ ticket: 't1', state: (params as { state: string }).state, ok: true }),
   'workflow.start': () => ({ run_id: 'r1', state: 'running' }),
   'workflow.status': () => ({ runs: [RUN] }),
@@ -199,6 +204,9 @@ const REQUESTS: [string[], string, unknown][] = [
   [['ticket', 'block', 't1', '--on', 'keys', '--why', 'no access'], 'ticket.block', { id: 't1', on: 'keys', why: 'no access' }],
   [['ticket', 'resolve', 't1', 'use', 'the', 'spare'], 'ticket.resolve', { id: 't1', text: 'use the spare' }],
   [['ticket', 'resolve', 't1'], 'ticket.resolve', { id: 't1' }],
+  [['inbox', 'leave', 't1', 'use', 'the', 'spare', 'key', '--message', 'k1'], 'inbox.leave', { id: 't1', text: 'use the spare key', message: 'k1' }],
+  [['inbox', 'ls'], 'inbox.ls', {}],
+  [['inbox', 'ls', 't1'], 'inbox.ls', { id: 't1' }],
   [['workflow', 'start', 'flows/three.js', '--args', '{"n":3}', '--recipe', 'fake', '--max-agents', '9'], 'workflow.start',
     { script: '/work/here/flows/three.js', cwd: '/work/here', args: { n: 3 }, recipe: 'fake', max_agents: 9 }],
   [['workflow', 'start', 'flows/three.js', '--budget', '40000'], 'workflow.start',
@@ -248,7 +256,7 @@ describe('each verb', () => {
 
   it('covers every verb of the table that is one call', () => {
     const tested = new Set(REQUESTS.map(([argv]) => findVerb(VERBS, argv)?.verb.name))
-    const special = new Set(['attach', 'report', 'discover', 'handover', 'relay'])
+    const special = new Set(['attach', 'report', 'inbox read', 'inbox ack', 'discover', 'handover', 'relay'])
     expect(VERBS.map(verb => verb.name).filter(name => !tested.has(name) && !special.has(name))).toEqual([])
   })
 })
@@ -364,6 +372,11 @@ describe('human output', () => {
     }
   })
 
+  it('inbox ls prints where each message stands, and a doorbell whose answer was lost as unconfirmed', async () => {
+    expect((await agency(['inbox', 'ls', 't1'])).out).toBe('t1  m1  delivered  person  2026-11-28T01:00:00Z  use the spare key\n'
+      + 't1  m2  rung (unconfirmed)  person  2026-11-28T01:05:00Z  and lock the door\n')
+  })
+
   it('view --sql prints the query; there is no eval verb: a request is admitted by rule', async () => {
     expect((await agency(['view', 'recent', '--sql'])).out).toBe('SELECT id, title FROM ticket\n')
     for (const argv of [['eval', 'ls'], ['eval', 'decide', 'e1', '--ignore', '--reason', 'x']]) {
@@ -472,6 +485,19 @@ describe('identity', () => {
     expect(seen).toEqual([{ method: 'report', params: { state: 'blocked', summary: 'need the keys', human_action: 'hand over the keys',
       reply_to_trigger_id: 'direct:x' }, who: { role: 'worker', terminal: 'term-1' } }])
     expect(ran.out).toBe('reported blocked on ticket t1\n')
+  })
+
+  it('inbox read and inbox ack say hello as the worker, read its messages, and acknowledge them by id or all of them', async () => {
+    const env = { HC_TERMINAL_ID: 'term-1', AGENCY_FLOOR_TOKEN_FILE: token.file }
+    const read = await agency(['inbox', 'read'], env)
+    expect(read.code).toBe(0)
+    expect(read.out).toBe('m1 (person, 2026-11-28T01:00:00Z):\nuse the spare key\n')
+    expect((await agency(['inbox', 'ack', 'm1'], env)).out).toBe('acknowledged 1 message\n')
+    expect((await agency(['inbox', 'ack'], env)).code).toBe(0)
+    expect(seen.map(call => call.method)).toEqual(['inbox.read', 'inbox.ack', 'inbox.ack'])
+    expect(seen[1]!.params).toEqual({ ids: ['m1'] })
+    expect(seen[2]!.params ?? {}).toEqual({})
+    expect((await agency(['inbox', 'read'])).code).toBe(13)
   })
 
   it('report --pr names the pull request of the work; anything but a number is a usage error', async () => {

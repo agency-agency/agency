@@ -4,13 +4,13 @@
 #
 #   tests/e2e/drills/run.sh [--transcripts DIR] [DRILL...]
 #
-#   DRILL is one of: cut closure restart clean-restart exit blocked silence scheduled workflow-merged (default: all, in that
+#   DRILL is one of: cut closure restart clean-restart exit blocked silence scheduled mailbox workflow-merged (default: all, in that
 #   order).
 #   --transcripts DIR  write each drill's transcript to DIR/drill-<name>-<HHMM>.txt, and its floor log beside it.
 # It prints one line per drill and exits 0 only when every drill exited 0.
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
-all=(cut closure restart clean-restart exit blocked silence scheduled workflow-merged)
+all=(cut closure restart clean-restart exit blocked silence scheduled mailbox workflow-merged)
 dir=''
 names=()
 while [ "$#" -gt 0 ]; do
