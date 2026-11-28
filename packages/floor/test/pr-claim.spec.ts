@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/runtime.spec.ts
-// Changed: the atomic claim-and-report case (lines 1348-1365) and the claim refusals of tests/sources.spec.ts (943-969) driven through the worker's report tool on the floor fixture; `gh` is stubbed at `Commands.run`, so nothing reaches the network; cases added for the double claim, the Source off and a stale Assignment.
+// Changed: the atomic claim-and-report case (lines 1348-1365) and the claim refusals of tests/sources.spec.ts (943-969) driven through the worker's report tool on the floor fixture; `gh` is stubbed at `Commands.run`, so nothing reaches the network; cases added for the double claim, the Source off or with no repository, an already merged pull request and a stale Assignment.
 // A worker's report names its pull request: the claim and the report commit together, and the Ticket follows the pull request to its merge.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Commands } from '../src/infra/commands.ts'

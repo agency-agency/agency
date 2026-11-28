@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/workflow-run.spec.ts
-// Changed: on `workflow-host.ts` with no seeded settings: the run's admission accepts each node, so no case accepts one, and a held node is a person's hold before that admission ran; labels are `floor.run`; the no-answer summary is the hc executor's.
+// Changed: on `workflow-host.ts` with no seeded settings: the run's admission accepts each node, so no case accepts one, and a held node is a person's hold before that admission ran; labels are `floor.run`; the no-answer summary is the hc executor's; a node whose Ticket follows a pull request answers at its merge.
 // Workflow runs on the floor fixture: the fixture's three nodes, restarts at each point of a run, held nodes, failed nodes,
 // later attempts, unsubscribed Threads, filtered nodes, and the parts a node is made of.
 import { rmSync, writeFileSync } from 'node:fs'
