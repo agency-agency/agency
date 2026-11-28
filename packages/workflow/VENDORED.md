@@ -96,7 +96,7 @@ Changed here, without Effect (agency, 27 Nov 2026; the owner: "no more effects, 
 
 ## Tests
 
-- `test/*.spec.ts` except the three below: the superagent's `tests/workflow/*.spec.ts` with import paths rewritten
+- `test/*.spec.ts` except the four below: the superagent's `tests/workflow/*.spec.ts` with import paths rewritten
   (`../../src/workflow/` to `../src/`). Two cases changed, in `semantics.spec.ts`: a fully cached resume now
   journals exactly one `resumed` line, where it journaled nothing; and the case for `defaultConcurrency` is now a
   run that names no `concurrency` and has all 40 of its calls in flight at once (difference 11).
@@ -104,6 +104,9 @@ Changed here, without Effect (agency, 27 Nov 2026; the owner: "no more effects, 
 - `test/journal-compat.spec.ts`: difference 10. `test/fixtures/journal-before-effect-removal.jsonl` was written, and
   `.parsed.json` beside it parsed, by the code before it; the spec also resumes a run from that journal with no call
   dispatched, and pins which lines and meta literals are skipped or refused.
+- `test/hold-compat.spec.ts` (S1): a run's hold lives on the floor's run record, not in the journal. The spec pins the
+  line that relies on: `test/fixtures/journal-with-hold-lines.jsonl`, the journal of `journal-compat` with a `held` and an
+  `unheld` line added, reads as that journal plus two skipped lines, and a run resumes from it with no call dispatched.
 - `test/zero-dispatch.spec.ts`: the superagent's `tests/workflow-zero-dispatch.spec.ts`. Its first case ran the
   fixture through the superagent's workflow Source on a real Store; here a scripted backend answers the three nodes,
   and the replay is the same. The Source-level case belongs with the Source (F10). The second case stays opt-in on

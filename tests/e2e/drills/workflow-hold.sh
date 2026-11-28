@@ -12,7 +12,8 @@
 #   3. The floor is stopped and started again: the run is still held, with one node done and none running, and the restart
 #      raised nothing again (still one Ticket, one terminal's worth of Assignment, no process of the run).
 #   4. `agency workflow resume`: the run goes on from the journal and completes with n2 and n3 asked after n1's answer.
-#   5. Each node ran once: three Tickets with one Assignment each, one `result` journal line per node, and n1, which finished before the restart, one `started` line.
+#   5. Each node ran once: three Tickets with one Assignment each, one `result` journal line per node, and one `started` line for
+#      n1, which finished before the restart, and for n3, first asked after the resume.
 # It exits 0 only when every step held.
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
@@ -89,13 +90,17 @@ for id in $(agq ticket ls --json | jq -r '.[].id'); do
 done
 trace=$(agq workflow trace "$run" --json)
 printf '%s\n' "$trace" >"$root/trace.json"
-# n1 finished before the restart, so the resumed run answered it from the journal and wrote no second line for it. n2 and n3
-# were asked, not answered, when the floor stopped (the interpreter writes a call's `started` line as it raises it), so the resumed
-# run asks them again and a second `started` line is the journal's own form; what must be single is their Ticket and their result.
-[ "$(jq '[.lines[] | select(.type == "started" and .label == "n1")] | length' <<<"$trace")" = 1 ] || fail "n1 has not exactly one started line in the journal"
+# n1 finished before the restart, so the resumed run answered it from the journal and wrote no second line for it. n2 was asked,
+# and waited at the hold, when the floor stopped (the interpreter journals a call's `started` line before it hands the call on), so the
+# resumed run asked it again: its second `started` line is the journal's own form, and what must be single is its Ticket and its
+# result. n3 was first asked after the resume.
+for label in n1 n3; do
+  [ "$(jq --arg label "$label" '[.lines[] | select(.type == "started" and .label == $label)] | length' <<<"$trace")" = 1 ] \
+    || fail "$label has not exactly one started line in the journal"
+done
 [ "$(jq '[.lines[] | select(.type == "result")] | length' <<<"$trace")" = 3 ] || fail "the journal has not exactly three results"
 jq -e '.lines | map(select(.type == "result") | .result) == ["first", "second", "third"]' <<<"$trace" >/dev/null || fail "the results are $(jq -c '[.lines[] | select(.type == "result") | .result]' <<<"$trace")"
-note "ok: three Tickets with one Assignment each; the journal has one result per node and one started line for n1: first, second, third"
+note "ok: three Tickets with one Assignment each; the journal has one result per node and one started line for n1 and n3: first, second, third"
 run_terminals_gone() { [ "$(live_terminals)" = 0 ]; }
 until_true "the removal of the node terminals of run $run" 30 run_terminals_gone
 
