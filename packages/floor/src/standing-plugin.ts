@@ -17,6 +17,9 @@ import type {} from './index.ts'
 
 export const name = 'standing'
 export const inject = ['orchestrator', 'hc', 'control']
+/** What a standing worker that takes Tickets reads besides it. */
+export const TAKES_NOTE = ' The floor may type a Ticket\'s brief into this terminal, one at a time; work it as any worker would and finish it with '
+  + '`agency report <state> <summary>`, which the floor accepts only for the Ticket it typed. Between Tickets you are a helper again.'
 
 export interface Config {}
 export const Config: Schema<Config> = Schema.object({})
@@ -30,7 +33,7 @@ export function apply(ctx: Context): void {
   const hc = ctx.hc.portAs(caller(runtime.masterId))
   const standing = new Standing({
     store: runtime.store, machine: runtime.machine, masterId: runtime.masterId, hc, socket: ctx.control.path, workerSocket: ctx.control.workerPath, log: ctx.logger,
-    brief: () => `${HELPER_NOTE}\n`,
+    brief: worker => `${HELPER_NOTE}${worker.takesTickets ? TAKES_NOTE : ''}\n`,
     async launch<T>(launch: WorkerLaunch, run: (launch: WorkerLaunch) => Promise<T>): Promise<T> {
       let ran: { value: T } | undefined
       await ctx.waterfall('floor/worker-launch', launch, async () => { ran = { value: await run(launch) } })

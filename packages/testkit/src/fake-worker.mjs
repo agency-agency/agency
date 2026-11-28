@@ -10,6 +10,8 @@
 //                        working releases it: the worker leaves working on the test's word, never on a clock)
 //   FAKE:crash           write to stderr and exit 1
 //   FAKE:summary=<text>  use <text> as the report summary (up to the end of its line)
+// FAKE_WORKER_MODE=serve (a standing worker that takes Tickets): ignore the argv brief, and report `ready` for each line the floor
+// types, with that line's FAKE:summary=<text> (or the default), so one program works Ticket after Ticket.
 // A brief that holds JSON (the floor's brief, in argv or in its file) is read as its string values, each starting a line.
 //
 // Environment:
@@ -188,7 +190,22 @@ async function staySilent() {
   }
 }
 
+async function serve() {
+  process.stdout.write(`fake-worker serving terminal=${process.env.HC_TERMINAL_ID ?? '?'}\n`)
+  osc(`state=idle:app=${APP}`)
+  while (true) {
+    const line = await nextLine()
+    if (line === undefined || line === 'quit') return
+    osc('state=working')
+    await sleep(STEP)
+    const text = briefText(line)
+    const ok = report('ready', SUMMARY.exec(text)?.[1] ?? 'fake worker finished')
+    osc(ok ? 'state=done' : 'state=error')
+  }
+}
+
 async function main() {
+  if (process.env.FAKE_WORKER_MODE === 'serve') return serve()
   const args = process.argv.slice(2)
   // A `--session-id <id>` pair (FAKE_WORKER_TRANSCRIPT) is not the brief's.
   const at = args.indexOf('--session-id')

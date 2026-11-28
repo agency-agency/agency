@@ -91,6 +91,11 @@ export interface StandingWorker {
    * a recipe), such as `["claude", "--resume", "{sessionId}"]`. Absent: a lost terminal can only start fresh.
    */
   resume?: string[]
+  /**
+   * Whether the floor hands this worker the Assignments that run under its recipe, instead of launching a new terminal for
+   * each (`app/standing-loan.ts`). Absent: it stays a helper that takes no Ticket.
+   */
+  takesTickets?: boolean
 }
 
 /** The host config file a floor started from, and its blocks as the floor runs them (`recipe.reload` reads it again). */
