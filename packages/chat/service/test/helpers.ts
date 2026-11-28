@@ -39,6 +39,15 @@ export async function waitFor<T>(test: () => T | undefined | false | null, ms = 
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** Node's unhandled rejections while a test runs (packages/boot/src/fail-loud.ts exits the floor on one). */
+export function watchRejections(): unknown[] {
+  const seen: unknown[] = []
+  const on = (err: unknown) => { seen.push(err) }
+  process.on('unhandledRejection', on)
+  cleanup(() => { process.off('unhandledRejection', on) })
+  return seen
+}
+
 type Handlers = Parameters<HcLike['subscribe']>[0]
 
 export interface Call { method: string; params: Record<string, unknown>; opts?: { timeoutMs?: number } }

@@ -2,12 +2,12 @@
 
 Each item is an `it.fails` case in this directory, named after its Ovis case.
 
-1. **A late tool result after /clear draws an orphan card** (`conversation-history.spec.ts`, "reset scanning crosses
-   chunk boundaries, excludes pre-clear full outputs and pending tools"). `foldEvent` makes a stub tool part
-   (`name: 'tool'`, summary "an earlier call") for a `tool/result` whose call it does not hold. That is right after a
-   prepend gap, but after a `/clear` the call is unknown because it was cleared, and the stub shows the pre-clear output
-   in the fresh history. Ovis drops it. Fix idea: remember the call ids cleared (or the clear's seq) and drop their
-   results.
+1. **Fixed in X4: a late tool result after /clear is dropped, as Ovis drops it.** ~~A late tool result after /clear
+   draws an orphan card~~ (`conversation-history.spec.ts`, "reset scanning crosses chunk boundaries, excludes pre-clear
+   full outputs and pending tools"). `foldEvent` makes a stub tool part (summary "an earlier call") for a `tool/result`
+   whose call it does not hold, which is right after a prepend gap. The calls a /clear drops are now remembered
+   (`FoldState.cleared`, the envelope path; `ClaudeDecoderState.cleared`, the `replace` reader-claude emits), and their
+   results draw nothing.
 2. **/clear keeps model and effort** (`conversation-history.spec.ts`, "metadata clears old context and ignores hidden
    assistant usage"). Ovis resets the metadata to `{model: null, reasoning_effort: null}` on a reset; chat-model's
    `clear()` drops only `context`, and reader-claude restates its settings after a clear on purpose (C2: "the settings

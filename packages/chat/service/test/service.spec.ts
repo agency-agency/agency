@@ -1,6 +1,8 @@
 // ChatService over a scripted hc (FakeHc): cards from the status model, lazy binding, the follower's conversation
 // events and their revs, send with transcript evidence, lost connections, seen, interrupt, alerts, removal, rebinding,
 // and the launch hook. The approval hub is a recording double here; approvals.spec.ts runs the real hub and relay.
+import { chmodSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
 
 import type { ChatEvent } from '@factory-floor/chat-model/api'
@@ -9,7 +11,7 @@ import type { HarnessReader, LaunchPlan, TranscriptRef } from '@factory-floor/ch
 import { createClaudeReader } from '@factory-floor/chat-reader-claude'
 
 import { ChatService, type ApprovalHooks, type ApprovalsPort, type ChatServiceOptions } from '../src/service.ts'
-import { FakeHc, SID, SID2, claudeHome, cleanup, sleep, term, turnLines, userLine, assistantLine, turnEndLine, waitFor } from './helpers.ts'
+import { FakeHc, SID, SID2, claudeHome, cleanup, sleep, term, turnLines, userLine, assistantLine, turnEndLine, waitFor, watchRejections } from './helpers.ts'
 
 const FAST = { pollMs: 15, watch: false, lingerMs: 60, relocateMs: 40 }
 
@@ -198,6 +200,22 @@ describe('binding and following', () => {
     expect(second.conversation.history_id).not.toBe(first.conversation.history_id)
     expect(texts(second.conversation.turns)).toEqual(['Rotated.', 'R.'])
     await expect(service.snapshot('w1', { before: first.conversation.cursor! })).rejects.toSatisfy(isHistoryChanged)
+  })
+
+  it.skipIf(process.getuid?.() === 0)('a transcript it may not open answers an empty page, and the read failure is logged, not left unhandled', async () => {
+    const rejections = watchRejections()
+    const { hc, home, service, logs } = setup()
+    const path = home.write(turnLines('Secret.', 'Kept.'))
+    chmodSync(path, 0o000)
+    cleanup(() => chmodSync(path, 0o600))
+    hc.snapshot([term({ labels: home.labels() })])
+    const snap = await service.snapshot('w1')
+    expect(snap.worker.bound).toBe(true)
+    expect(snap.conversation.turns).toEqual([])
+    await sleep(20)
+    expect(rejections).toEqual([])
+    expect(logs.some((line) => line.includes('EACCES'))).toBe(true)
+    expect(service.workers().map((card) => card.worker)).toEqual(['w1'])
   })
 
   it('a worker served from a file has a card and a conversation but refuses sends as unavailable', async () => {

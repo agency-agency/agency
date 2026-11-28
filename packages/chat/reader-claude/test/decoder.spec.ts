@@ -1,6 +1,7 @@
 // The Claude decoder: the spike's skeleton behaviours and each ported Ovis rule, over synthetic fixtures.
 import { describe, expect, it } from 'vitest'
 import type { JournalChange } from '@factory-floor/chat-model/journal-contract'
+import { projectEntries } from '@factory-floor/chat-model/project'
 import { decode, fixture, jsonl, ofType, STREAM, types } from './helpers.ts'
 
 const S = '11111111-2222-4333-8444-555555555555'
@@ -84,6 +85,23 @@ describe('Ovis rules', () => {
     expect(ofType(events, 'turn/start')).toEqual([{ turn: 1, origin: 'human' }])
     // the restated settings head the fresh history
     expect(events[0]?.type).toBe('settings/change')
+  })
+
+  it('drops the result of a call made before a /clear: it belongs to the history the clear ended, not to a card', () => {
+    const at = (s: number) => `2026-11-26T01:00:${String(s).padStart(2, '0')}.000Z`
+    const prompt = (uuid: string, text: string, s: number) => ({ type: 'user', uuid, timestamp: at(s), sessionId: S, origin: { kind: 'human' }, message: { role: 'user', content: text } })
+    const { events, window, decoder } = decode(jsonl(
+      prompt('u1', 'Read a.ts.', 1),
+      { type: 'assistant', uuid: 'a1', timestamp: at(2), sessionId: S, message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 'old', name: 'Read', input: { file_path: 'a.ts' } }], stop_reason: 'tool_use' } },
+      prompt('u2', '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>', 3),
+      { type: 'user', uuid: 'r1', timestamp: at(4), sessionId: S, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'old', content: 'late output' }] } },
+      prompt('u3', 'A new question.', 5),
+    ))
+    expect(decoder.clears()).toBe(1)
+    expect(ofType(events, 'tool/result')).toEqual([])
+    const turns = projectEntries(window.entries).turns
+    expect(turns.map((turn) => turn.parts.map((part) => part.kind))).toEqual([['text']])
+    expect(JSON.stringify(turns)).not.toContain('late output')
   })
 
   it('does not reset on /clear quoted in prose', () => {

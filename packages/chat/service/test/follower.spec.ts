@@ -1,6 +1,6 @@
 // TranscriptFollower: first load from a line boundary, appended bytes only, a missing file waited for, truncation and
 // rotation start a new history, older chunks decoded on demand, read-only. The poll is the guard: watch is off here.
-import { renameSync, statSync, truncateSync, writeFileSync } from 'node:fs'
+import { chmodSync, renameSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -10,7 +10,7 @@ import type { TranscriptRef } from '@factory-floor/chat-model/reader'
 import { claudeReader } from '@factory-floor/chat-reader-claude'
 
 import { TranscriptFollower, type FollowReason } from '../src/follower.ts'
-import { SID, assistantLine, claudeHome, cleanup, tempRoot, turnEndLine, turnLines, userLine } from './helpers.ts'
+import { SID, assistantLine, claudeHome, cleanup, sleep, tempRoot, turnEndLine, turnLines, userLine, watchRejections } from './helpers.ts'
 
 function follower(path: string, extra: { windowBytes?: number } = {}) {
   const seen: { reason: FollowReason; changes: readonly TurnChange[] }[] = []
@@ -184,6 +184,60 @@ describe('TranscriptFollower', () => {
     await f.stop()
     const after = statSync(path)
     expect([after.size, after.mtimeMs, after.mode]).toEqual([before.size, before.mtimeMs, before.mode])
+  })
+
+  it('a first load that throws is logged and leaves no unhandled rejection (the floor exits on one)', async () => {
+    const rejections = watchRejections()
+    const home = claudeHome()
+    const path = home.write(turnLines('One.', 'A.'))
+    const lines: string[] = []
+    const broken = { ...claudeReader, createDecoder: () => { throw new Error('the decoder broke') } }
+    const f = new TranscriptFollower({
+      ref: { harness: 'claude', path, sessionId: SID }, reader: broken, pollMs: 10_000, watch: false,
+      onChange: () => {}, log: (line) => lines.push(line),
+    })
+    cleanup(() => f.stop())
+    f.start()
+    await f.ready
+    await sleep(20)
+    expect(rejections).toEqual([])
+    expect(lines.some((line) => line.includes('the decoder broke'))).toBe(true)
+  })
+
+  it.skipIf(process.getuid?.() === 0)('logs a read that keeps failing once, not at every poll, and says when it reads again', async () => {
+    const home = claudeHome()
+    const path = home.write(turnLines('One.', 'A.'))
+    chmodSync(path, 0o000)
+    const lines: string[] = []
+    const f = new TranscriptFollower({
+      ref: { harness: 'claude', path, sessionId: SID }, reader: claudeReader, pollMs: 10_000, watch: false,
+      onChange: () => {}, log: (line) => lines.push(line),
+    })
+    cleanup(() => f.stop())
+    f.start()
+    await f.ready
+    for (let i = 0; i < 5; i++) await f.poll().catch(() => {})
+    expect(lines.filter((line) => line.includes('read failed'))).toHaveLength(1)
+    chmodSync(path, 0o644)
+    await f.poll()
+    expect(texts(f.newest())).toEqual(['One.', 'A.'])
+    expect(lines.filter((line) => line.includes('reads again'))).toHaveLength(1)
+  })
+
+  it('a stale cursor is the caller\'s error: refused, and not logged as a failed read', async () => {
+    const home = claudeHome()
+    const path = home.write(turnLines('One.', 'A.') + turnLines('Two.', 'B.'))
+    const lines: string[] = []
+    const f = new TranscriptFollower({
+      ref: { harness: 'claude', path, sessionId: SID }, reader: claudeReader, pollMs: 10_000, watch: false,
+      onChange: () => {}, log: (line) => lines.push(line),
+    })
+    cleanup(() => f.stop())
+    f.start()
+    const stale = await f.conversation('claude-jsonl', { before: 'not-a-cursor-of-this-history' }, () => 0).catch((e: unknown) => e)
+    expect(isHistoryChanged(stale)).toBe(true)
+    await f.poll()
+    expect(lines).toEqual([])
   })
 
   it('reads nothing once stopped', async () => {

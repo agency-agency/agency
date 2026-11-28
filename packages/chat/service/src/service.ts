@@ -31,7 +31,7 @@ import type { Alert, ChatApi, ChatEvent, ChatSnapshot, SendReceipt, TurnChange, 
 import { CHAT_CALLER } from '@factory-floor/chat-model/api'
 import { CHAT_LABELS, liveOptedIn } from '@factory-floor/chat-model/labels'
 import type { HcEventLike, HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
-import type { JournalDecoder, JournalEvent } from '@factory-floor/chat-model/journal-contract'
+import type { JournalEvent } from '@factory-floor/chat-model/journal-contract'
 import { HistoryChangedError } from '@factory-floor/chat-model/paging'
 import type { ConversationResponse, ConversationTurn } from '@factory-floor/chat-model/protocol'
 import type { HarnessId, HarnessReader, LaunchPlan, TranscriptRef, WorkerProbe } from '@factory-floor/chat-model/reader'
@@ -163,6 +163,10 @@ interface Entry {
   retry?: ReturnType<typeof setTimeout>
   /** An eager adoption put off by the locate gap (one at a time). */
   adoptLater?: ReturnType<typeof setTimeout>
+  /** Locates in a row that found nothing: each doubles the gap before the next eager one (adoptGap). */
+  misses?: number
+  /** The foreground pid those misses asked about: another program in front starts the count over. */
+  missedFront?: number | null
   follower?: TranscriptFollower
   linger?: ReturnType<typeof setTimeout>
   listeners: Set<(e: ChatEvent) => void>
@@ -179,9 +183,23 @@ const LINGER_MS = 30_000
 const RELOCATE_MS = 2_000
 /** A status-driven locate is skipped within this long of the last one (the retry timer covers the rest). */
 const LOCATE_GAP_MS = 250
+/** The longest gap between two eager adoptions of a terminal no reader binds (an agent whose store it cannot read). */
+const ADOPT_GAP_MAX_MS = 30_000
 const EVIDENCED_KEPT = 4_096
 /** The largest transcript `usage` reads whole (64 MiB); a bigger one is left unmeasured. */
 export const USAGE_MAX_BYTES = 64 * 1024 * 1024
+
+/**
+ * Why a binding is dropped, as the log says it, and whether the session the floor.chat.session label names is over
+ * (the agent cleared its context, or another agent took the front): the next locate then does not read the label.
+ */
+const REBIND = {
+  cleared: { why: 'the agent cleared its context', sessionOver: true },
+  newAgent: { why: 'a new agent is in front of the terminal', sessionOver: true },
+  restarted: { why: 'the terminal restarted', sessionOver: false },
+  newTerminal: { why: 'a new terminal took the name', sessionOver: false },
+} as const
+type Rebind = (typeof REBIND)[keyof typeof REBIND]
 
 export class ChatService implements ChatApi {
   readonly #hc: HcLike | null
@@ -239,7 +257,7 @@ export class ChatService implements ChatApi {
       onChange: (worker) => this.#emit(worker, { type: 'approvals', approvals: this.#approvals?.cards(worker) ?? [] }),
       onTurn: () => {},
       onCommand: (worker, command) => {
-        if (command.name === 'clear') void this.#rebind(worker, 'the agent cleared its context')
+        if (command.name === 'clear') this.#background(this.#rebind(worker, REBIND.cleared), `rebind of ${worker}`)
       },
       log: (line) => this.#log(line),
     }
@@ -250,7 +268,7 @@ export class ChatService implements ChatApi {
       const model = this.#model
       this.#sends = new SendQueue({
         hc: this.#hc,
-        caller: opts.caller ?? CHAT_CALLER,
+        caller: this.#caller,
         now: this.#now,
         statusOf: (worker) => this.#card(worker)?.status,
         harnessOf: (worker) => this.#harnessOf(worker),
@@ -325,7 +343,7 @@ export class ChatService implements ChatApi {
       clearTimeout(entry.linger)
       entry.linger = undefined
     }
-    void this.#bindIfNeeded(entry).then(() => this.#followerFor(entry))
+    this.#background(this.#bindIfNeeded(entry).then(() => this.#followerFor(entry)), `locate of ${key}`)
     this.#liveCheck(key)
     let done = false
     return () => {
@@ -422,7 +440,7 @@ export class ChatService implements ChatApi {
       if (binding) this.#launched.set(p.worker, binding)
       return { argv: plan.argv, env: plan.env, ...(binding ? { binding } : {}) }
     } catch (error) {
-      this.#log(`prepareLaunch of ${p.worker} left undecorated: ${error instanceof Error ? error.message : String(error)}`)
+      this.#log(`prepareLaunch of ${p.worker} left undecorated: ${messageOf(error)}`)
       return { argv: p.argv, env: p.env }
     }
   }
@@ -439,7 +457,7 @@ export class ChatService implements ChatApi {
       }
       await this.#writeLabels(worker, ref)
     } catch (error) {
-      this.#log(`bind of ${worker} failed: ${error instanceof Error ? error.message : String(error)}`)
+      this.#log(`bind of ${worker} failed: ${messageOf(error)}`)
     }
   }
 
@@ -456,10 +474,9 @@ export class ChatService implements ChatApi {
         this.#log(`usage of ${ref.path} not read: over ${USAGE_MAX_BYTES} bytes`)
         return undefined
       }
-      const decoder = (reader.createDecoder as (checkpoint?: unknown, r?: TranscriptRef) => JournalDecoder<unknown>)(undefined, ref)
-      return transcriptUsage(decoder, await readFile(ref.path))
+      return transcriptUsage(reader.createDecoder(undefined, ref), await readFile(ref.path))
     } catch (error) {
-      this.#log(`usage of ${ref.path} not read: ${error instanceof Error ? error.message : String(error)}`)
+      this.#log(`usage of ${ref.path} not read: ${messageOf(error)}`)
       return undefined
     }
   }
@@ -535,7 +552,7 @@ export class ChatService implements ChatApi {
       if (state) {
         const key = keyOf(state)
         this.#sends?.observe(key, { kind: 'reconnect' })
-        if (event.type === 'restarted') void this.#rebind(key, 'the terminal restarted')
+        if (event.type === 'restarted') this.#background(this.#rebind(key, REBIND.restarted), `rebind of ${key}`)
       }
     }
     // N3b: a labels change may add or take back the floor.chat.live opt-in, though the card shows no change
@@ -570,7 +587,7 @@ export class ChatService implements ChatApi {
         case 'created': {
           const entry = this.#entries.get(key)
           if (entry?.binding?.address !== undefined && entry.binding.address !== change.terminal) {
-            void this.#rebind(key, 'a new terminal took the name')
+            this.#background(this.#rebind(key, REBIND.newTerminal), `rebind of ${key}`)
           }
           this.#emitCard(key)
           this.#liveCheck(key)
@@ -644,6 +661,7 @@ export class ChatService implements ChatApi {
         if (!found || entry.binding || this.#closed) return
         const { reader, ref } = found
         // the labels are written when they do not say this transcript yet: a hand-started worker, or a /clear
+        entry.misses = 0
         const write = labelsToWrite(this.#model.find(entry.key)?.labels ?? state.labels, ref)
         this.#setBinding(entry, { reader, ref, address: state.address, ...(write ? { adoptedFront: probe.pid ?? null } : {}) })
         if (entry.skipSessionLabel) {
@@ -652,13 +670,16 @@ export class ChatService implements ChatApi {
         }
         if (write) {
           this.#log(`adopted ${entry.key}: ${ref.harness} session ${ref.sessionId} (pid ${found.pid ?? '?'}, ${found.via})`)
-          void this.#writeLabels(entry.key, ref).catch((error) => this.#log(`labels of ${entry.key}: ${String(error)}`))
+          this.#background(this.#writeLabels(entry.key, ref), `labels of ${entry.key}`)
         }
       })
-      .catch((error) => this.#log(`locate of ${entry.key} failed: ${error instanceof Error ? error.message : String(error)}`))
+      .catch((error) => this.#log(`locate of ${entry.key} failed: ${messageOf(error)}`))
       .finally(() => {
         entry.locating = undefined
-        if (!entry.binding) this.#retryLater(entry)
+        if (entry.binding) return
+        entry.misses = (entry.misses ?? 0) + 1
+        entry.missedFront = frontPid(state)
+        this.#retryLater(entry)
       })
     entry.locating = located
     return located
@@ -679,13 +700,13 @@ export class ChatService implements ChatApi {
   }
 
   /** Drops the binding and finds the transcript again (without the session label when it is over). */
-  async #rebind(key: string, why: string): Promise<void> {
+  async #rebind(key: string, reason: Rebind): Promise<void> {
     const entry = this.#entries.get(key)
     if (!entry || entry.file || this.#closed) return
-    this.#log(`rebinding ${key}: ${why}`)
+    this.#log(`rebinding ${key}: ${reason.why}`)
     // the launch's own ref is over only when it is the binding being dropped (a newer launch keeps its own)
     if (sameRef(entry.binding?.ref, this.#launched.get(key))) this.#launched.delete(key)
-    entry.skipSessionLabel = why === 'the agent cleared its context' || why === 'a new agent is in front of the terminal'
+    entry.skipSessionLabel = reason.sessionOver
     const old = entry.follower
     entry.binding = undefined
     entry.follower = undefined
@@ -703,7 +724,7 @@ export class ChatService implements ChatApi {
     const entry = this.#entries.get(key)
     if (!entry || entry.binding || entry.listeners.size === 0) return
     if (entry.lastLocate !== undefined && this.#now() - entry.lastLocate < LOCATE_GAP_MS) return
-    void this.#bindIfNeeded(entry).then(() => this.#followerFor(entry))
+    this.#background(this.#bindIfNeeded(entry).then(() => this.#followerFor(entry)), `locate of ${key}`)
   }
 
   #retryLater(entry: Entry): void {
@@ -711,7 +732,7 @@ export class ChatService implements ChatApi {
     entry.retry = setTimeout(() => {
       entry.retry = undefined
       if (entry.binding || entry.listeners.size === 0) return
-      void this.#bindIfNeeded(entry).then(() => this.#followerFor(entry))
+      this.#background(this.#bindIfNeeded(entry).then(() => this.#followerFor(entry)), `locate of ${entry.key}`)
     }, this.#follow.relocateMs)
     entry.retry.unref?.()
   }
@@ -725,7 +746,10 @@ export class ChatService implements ChatApi {
 
   /**
    * Adoption without a page (C13): a terminal changed, nothing binds it yet and a reader takes what runs in it (no
-   * /proc read before that). Spaced by LOCATE_GAP_MS. A new agent in front of an adopted terminal is adopted afresh.
+   * /proc read before that). Spaced by adoptGap: LOCATE_GAP_MS, doubled for each locate in a row that found nothing,
+   * so an agent no reader can bind (its store unreadable, two Codex sessions in one folder) is asked at most every
+   * ADOPT_GAP_MAX_MS however often its card changes. Another program in front starts the count over. A new agent in
+   * front of an adopted terminal is adopted afresh.
    */
   #adoptSoon(key: string): void {
     if (!this.#adopt.eager || this.#closed || this.#files.has(key)) return
@@ -740,17 +764,20 @@ export class ChatService implements ChatApi {
       // only a program a reader knows by its argv: the sticky 7501 app may still be the agent that just left
       const { app: _app, ...probe } = probeOf(key, state, true)
       if (readersFor(this.#readers, probe).length === 0) return
-      void this.#rebind(key, 'a new agent is in front of the terminal')
+      this.#background(this.#rebind(key, REBIND.newAgent), `rebind of ${key}`)
       return
     }
     if (this.#launched.has(key) || existing?.locating) return
-    if (existing?.lastLocate !== undefined && this.#now() - existing.lastLocate < LOCATE_GAP_MS) {
+    if (existing && existing.missedFront !== frontPid(state)) existing.misses = 0
+    const gap = adoptGap(existing?.misses ?? 0)
+    const since = existing?.lastLocate === undefined ? Infinity : this.#now() - existing.lastLocate
+    if (existing && since < gap) {
       // a change inside the gap (a quick turn: working, then done) still gets its try, once the gap is over
       if (existing.adoptLater === undefined) {
         existing.adoptLater = setTimeout(() => {
           existing.adoptLater = undefined
           if (this.#entries.get(key) === existing) this.#adoptSoon(key)
-        }, LOCATE_GAP_MS)
+        }, gap - since)
         existing.adoptLater.unref?.()
       }
       return
@@ -758,11 +785,16 @@ export class ChatService implements ChatApi {
     const probe = probeOf(key, state, existing?.skipSessionLabel === true)
     const labelled = state.labels[CHAT_LABELS.harness]
     if (readersFor(this.#readers, probe, state.argv, labelled || undefined).length === 0) return
-    void this.#bindIfNeeded(this.#entry(key))
+    this.#background(this.#bindIfNeeded(this.#entry(key)), `locate of ${key}`)
   }
 
   #readerOf(harness: string): HarnessReader | undefined {
     return this.#readers.find((r) => r.harness === harness)
+  }
+
+  /** Work the service does not wait for: its failure is logged, never left an unhandled rejection (the floor exits on one). */
+  #background(work: Promise<unknown>, what: string): void {
+    work.catch((error: unknown) => this.#log(`${what} failed: ${messageOf(error)}`))
   }
 
   // ---- following ---------------------------------------------------------------------------------------------------
@@ -1028,6 +1060,15 @@ function newestAssistantText(turns: readonly ConversationTurn[]): string | null 
   return null
 }
 
+/** The gap before the next eager adoption after `misses` locates in a row found nothing. */
+function adoptGap(misses: number): number {
+  return Math.min(ADOPT_GAP_MAX_MS, LOCATE_GAP_MS * 2 ** misses)
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 function keyOf(state: WorkerState): string {
   return state.name ?? state.address
 }
@@ -1040,10 +1081,15 @@ function sameRef(a: TranscriptRef | undefined, b: TranscriptRef | undefined): bo
   return a !== undefined && b !== undefined && a.path === b.path && a.sessionId === b.sessionId && a.harness === b.harness
 }
 
+/** The pid a reader is asked about: hc's foreground process, else the one the terminal launched. */
+function frontPid(state: WorkerState): number | null {
+  return state.foreground?.pid ?? state.pid ?? null
+}
+
 /** A reader's view of a worker: what runs in front of its terminal (hc's foreground), else what it launched. */
 function probeOf(worker: string, state: WorkerState, skipSessionLabel: boolean): WorkerProbe {
   const front = state.foreground
-  const pid = front?.pid ?? state.pid ?? undefined
+  const pid = frontPid(state)
   const argv = front?.argv.length ? front.argv : state.argv
   const cwd = front?.cwd || state.cwd
   const labels = { ...state.labels }
@@ -1051,7 +1097,7 @@ function probeOf(worker: string, state: WorkerState, skipSessionLabel: boolean):
   return {
     worker,
     id: state.address,
-    ...(pid !== undefined && pid !== null ? { pid } : {}),
+    ...(pid !== null ? { pid } : {}),
     ...(cwd ? { cwd } : {}),
     ...(argv.length > 0 ? { argv } : {}),
     ...(state.app ? { app: state.app } : {}),

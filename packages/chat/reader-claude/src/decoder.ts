@@ -6,8 +6,10 @@
  * rules into it (resolution 11), each in its own place below and in claude-rules.ts, peer-rules.ts, metadata-rules.ts:
  *
  *  - isMeta rows are model context, never prompts (context/inject); a scheduled prompt keeps its Turn (spike);
- *  - the /clear envelope starts a fresh history: a `replace` with no entries, then seq and turns count from 0;
+ *  - the /clear envelope starts a fresh history: a `replace` with no entries, then seq and turns count from 0; the
+ *    result of a call made before it is dropped (X4, Ovis conversation-history), not drawn as a call of the new one;
  *  - isCompactSummary is compaction/summary (spike);
+ *  - an inline image block whose bytes Claude did not record is no image (X4, Ovis drops it);
  *  - a prompt typed while working (attachment queued_command, commandMode prompt, origin human or none) is a
  *    user/message with placement 'queued'; its queue-operation enqueue is inbox/op (the prompt shows once);
  *  - system local_command and informational rows are notices with their text; the same words from the other kind
@@ -97,6 +99,8 @@ export interface ClaudeDecoderState {
   // ---- C2 ----
   /** /clear resets seen so far: each one began a fresh history. */
   clears: number
+  /** The calls the last /clear left without a result: a result after it belongs to the history it ended (absent in older checkpoints). */
+  cleared?: string[]
   /** claudeTurnEnd over the records so far. */
   turnEnd: ClaudeTurnEnd
   /** The API error text the open Turn last ended a step on, until an answer replaces it. */
@@ -129,6 +133,8 @@ function toBlock(b: any, thinkingAsText = false): ContentBlock {
     case 'tool_use': return { kind: 'tool-use', callId: String(b.id), name: String(b.name) }
     case 'image': {
       const s = asObj(b.source)
+      // Ovis: an inline picture whose bytes Claude did not record is nothing to show
+      if (s?.type === 'base64' && typeof s.data !== 'string') return { kind: 'other', sourceType: 'image' }
       return { kind: 'image', ...(s?.media_type ? { mediaType: String(s.media_type) } : {}), ref: s?.type === 'base64' ? inlineRef(s.data) : String(s?.url ?? s?.path ?? '?') }
     }
     case 'document': {
@@ -341,6 +347,7 @@ export class ClaudeJsonlDecoder implements JournalDecoder<ClaudeDecoderState> {
   private clear(r: Record<string, any>, src: SourcePos): void {
     const s = this.s
     s.clears += 1
+    s.cleared = [...Object.keys(s.calls), ...(s.group?.toolUses.map(u => u.callId) ?? [])]
     s.seq = 0; s.turn = 0; s.turnOpen = false; s.step = 0; s.stepOpen = false; s.group = null
     s.calls = {}; s.pendingRequests = []; s.lastTitle = null; s.turnEnd = null; s.failed = null; s.lastNotice = null
     this.out = [{ kind: 'replace', entries: [] }]
@@ -540,6 +547,10 @@ export class ClaudeJsonlDecoder implements JournalDecoder<ClaudeDecoderState> {
     const callId = String(b.tool_use_id)
     const g = this.s.group
     const inGroup = g !== null && g.toolUses.some(u => u.callId === callId)
+    if (!inGroup && this.s.calls[callId] === undefined && this.s.cleared?.includes(callId)) {
+      this.extra('tool-result.before-clear')
+      return
+    }
     if (!inGroup) this.closeGroup('foreign-tool-result')
     const known = inGroup ? [this.s.turn, this.s.step] : this.s.calls[callId]
     if (!known) this.s.stats.orphanResults += 1

@@ -43,8 +43,11 @@ export interface HarnessReader<State = unknown> {
   decorateLaunch?(plan: LaunchPlan, opts: { worker: string }): { plan: LaunchPlan; ref?: TranscriptRef }
   /** Read-only: never writes in a harness store. */
   locate(probe: WorkerProbe): Promise<TranscriptRef | undefined>
-  /** A decoder over the transcript's bytes, resumed from a checkpoint when given one. */
-  createDecoder(checkpoint?: State): JournalDecoder<State>
+  /**
+   * A decoder over the transcript's bytes, resumed from a checkpoint when given one. `ref` is the transcript it reads,
+   * when the caller knows it: a reader names the journal stream from it (Claude: `claude:<session>`, a subagent's own).
+   */
+  createDecoder(checkpoint?: State, ref?: TranscriptRef): JournalDecoder<State>
   /**
    * N3 (spike): the answer the harness is drawing on its screen now, from hc's `terminal.read` text (the visible screen,
    * never the history), or null. Only the page's live preview reads it: never typed, never stored, never a turn.
