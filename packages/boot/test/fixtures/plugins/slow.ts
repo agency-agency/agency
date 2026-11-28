@@ -1,16 +1,10 @@
-// Spec fixture: a plugin that provides `slow` only after a long wait, which ends early when the tree is disposed (as the store
-// row's lock wait does), so rows that inject `slow` stay pending meanwhile.
+// Spec fixture: a plugin that provides `slow` only after 25 s, and that disposal cannot cut short: Cordis runs a loading
+// fiber's disposers only once its apply returns. The store row's lock wait holds a second floor's startup the same way.
 import type { Context } from '@deepseek-ai/cordis'
 
 export const name = 'fixture-slow'
 
 export async function apply(ctx: Context) {
-  const waiting = new AbortController()
-  ctx.effect(() => () => { waiting.abort() }, 'fixture slow wait')
-  await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, 25_000)
-    waiting.signal.addEventListener('abort', () => { clearTimeout(timer); resolve() })
-  })
-  if (waiting.signal.aborted) return
+  await new Promise<void>((resolve) => { setTimeout(resolve, 25_000) })
   ctx.provide('slow', {})
 }

@@ -1,7 +1,7 @@
 // @factory-floor/boot: the agency launcher. A profile directory, ordered patch layers (bundles, the profile's own
 // cordis.patch.yml, --patch overlays) mounted as one root Include, a required-row audit and fail-loud exits; the
 // profile watch that recomposes a serving tree, and `agency plugin`, which edits a profile's bundle list.
-export { activationWarnings, auditEntries, formatActivationError, inactiveLine, startupDiagnostic } from './audit.ts'
+export { activationWarnings, auditEntries, CONFIG_ERROR, failedOnConfig, formatActivationError, inactiveLine, startupDiagnostic } from './audit.ts'
 export type { AuditOptions, AuditResult, InactiveEntry, InactiveOutcome } from './audit.ts'
 export { FAIL_LOUD_RELEASE_TIMEOUT_MS, installFailLoud } from './fail-loud.ts'
 export type { FailLoudEvent, FailLoudProcess } from './fail-loud.ts'
@@ -29,7 +29,7 @@ export {
   resolveProfile,
 } from './profile.ts'
 export type { EnsureProfileOptions, Layer, LoadProfileOptions, Profile, ProfileLocation } from './profile.ts'
-export { dumpConfig, EXIT_RELOAD, parseServeArgs, runServe, serve, SERVE_USAGE, UsageError } from './serve.ts'
+export { dumpConfig, EXIT_CONFIG, EXIT_RELOAD, parseServeArgs, runServe, serve, SERVE_USAGE, UsageError } from './serve.ts'
 export type { Installation, ProfileContext, ServeArgs, ServeOptions } from './serve.ts'
 export { createProcessShutdown, PROCESS_SHUTDOWN_TIMEOUT_MS } from './shutdown.ts'
 export type { ProcessShutdown } from './shutdown.ts'

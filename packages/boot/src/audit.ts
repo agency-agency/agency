@@ -1,19 +1,28 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/boot/app-boot/src/index.ts
 // Ported: inactiveEntries, auditStartupEntries and their diagnostics; required ids come from the bundles, an absent one fails.
+// This repository's: the configuration-error mark (exit 78) and the `starting` outcome of a startup cut short.
 import type { Context } from '@deepseek-ai/cordis'
 import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
 
 // Fiber states (cordis fiber.ts). FiberState is a `declare const enum`, not a runtime export of 4.1.0 (trap T1).
 const FIBER_PENDING = 0
+const FIBER_LOADING = 1
 const FIBER_ACTIVE = 2
 const FIBER_FAILED = 3
 const FIBER_DISPOSED = 4
-const FIBER_UNLOADING = 5
+
+/**
+ * The mark of a start that failed on its configuration: `agency serve` exits 78 (EX_CONFIG) when a required row rejects
+ * with an error that carries it, and the unit does not restart on 78. A plugin that cannot import this package marks its
+ * error class with the same registered symbol, as Cordis marks its `ValidationError`.
+ */
+export const CONFIG_ERROR: unique symbol = Symbol.for('agency.configError')
 
 /** Why one enabled row is not active. */
 export type InactiveOutcome =
   | { kind: 'failed'; error: unknown; phase?: string }
   | { kind: 'pending'; missing: string[] }
+  | { kind: 'starting' }
   | { kind: 'absent' }
 
 /** One row the audit reports. */
@@ -58,18 +67,6 @@ async function observeRejectionCheckpoint(reasons: readonly unknown[]): Promise<
   }
 }
 
-/**
- * The reason a fiber's start failed, while it is already unloading. A failed start unloads at once, but the unload waits for
- * the dependents of whatever the row provided, and Cordis gives the reason through `await()` only when it ends: with a
- * sibling stuck in a long wait, that is not before the wait is over. The fiber keeps the reason on `_error` meanwhile.
- * @returns the reason, or `undefined` when the fiber is not unloading after a failed start.
- */
-export function failedStart(fiber: Entry['fiber']): { error: unknown } | undefined {
-  if (fiber?.state !== FIBER_UNLOADING) return undefined
-  const error = (fiber as unknown as { _error?: unknown })._error
-  return error === undefined ? undefined : { error }
-}
-
 /** The error importing an entry's module raises now (Node returns it from its cache for a module that failed). */
 async function importFailure(entry: Entry): Promise<unknown> {
   try {
@@ -90,13 +87,19 @@ export interface AuditOptions {
   required: readonly string[]
   /** The root Include: it must be active, or the root config or a layer could not be applied. */
   bootstrap?: Entry | undefined
+  /**
+   * False when the audit ends a startup that a failed required row cut short: a row still importing or loading is
+   * `starting`, not failed. Defaults to true, the settled tree.
+   */
+  settled?: boolean
 }
 
 /**
  * Read every Loader entry once the tree has settled. Failed fibers are awaited to recover their rejection reason;
  * a row whose import failed (no fiber, or the disposed fiber of an earlier activation) reports the error a fresh
  * import raises; a pending row names the services it waits for. A throwing `disabled: !!js` expression is a
- * failure, not a disabled row (DSH failure matrix).
+ * failure, not a disabled row (DSH failure matrix). With `settled: false`, a row that has not finished starting
+ * is reported as `starting`.
  */
 export async function auditEntries(ctx: Context, options: AuditOptions): Promise<AuditResult> {
   const inactive: InactiveEntry[] = []
@@ -104,6 +107,7 @@ export async function auditEntries(ctx: Context, options: AuditOptions): Promise
   const disabledRequired: string[] = []
   const rejectionReasons: unknown[] = []
   const required = new Set(options.required)
+  const settled = options.settled ?? true
   const present = new Set<string>()
   const add = (failure: InactiveEntry): void => {
     inactive.push(failure)
@@ -125,6 +129,10 @@ export async function auditEntries(ctx: Context, options: AuditOptions): Promise
     const fiber = entry.fiber
     if (fiber === undefined || fiber.state === FIBER_DISPOSED) {
       const error = await importFailure(entry)
+      if (error === undefined && fiber === undefined && !settled) {
+        add({ ...identify(entry), outcome: { kind: 'starting' } })
+        continue
+      }
       add({
         ...identify(entry),
         outcome: error === undefined
@@ -145,15 +153,11 @@ export async function auditEntries(ctx: Context, options: AuditOptions): Promise
       }
       continue
     }
-    const unloading = failedStart(fiber)
-    if (unloading !== undefined) {
-      rejectionReasons.push(unloading.error)
-      add({ ...identify(entry), outcome: { kind: 'failed', error: unloading.error } })
-      continue
-    }
     if (state === FIBER_PENDING) {
       const missing = Object.keys(fiber.inject).filter(service => fiber.ctx.get(service) === undefined)
       add({ ...identify(entry), outcome: { kind: 'pending', missing } })
+    } else if (state === FIBER_LOADING && !settled) {
+      add({ ...identify(entry), outcome: { kind: 'starting' } })
     } else {
       add({ ...identify(entry), outcome: { kind: 'failed', error: `fiber state ${String(state)}` } })
     }
@@ -165,27 +169,13 @@ export async function auditEntries(ctx: Context, options: AuditOptions): Promise
   return { inactive, fatal, disabledRequired }
 }
 
-/**
- * The exit code `agency serve` ends a failed startup with. A required row that rejects with an error carrying a numeric
- * `exitCode` (itself, in its `cause` chain or in an `AggregateError`) asks for that code: the orchestrator row's
- * `FloorConfigError` is 78, which the unit does not restart. Any other failure exits 1.
- */
-export function startExitCode(result: AuditResult): number {
-  const seen = new Set<unknown>()
-  const find = (value: unknown): number | undefined => {
-    if (!(value instanceof Error) || seen.has(value)) return undefined
-    seen.add(value)
-    const code = (value as { exitCode?: unknown }).exitCode
-    if (typeof code === 'number' && Number.isInteger(code) && code > 1 && code < 256) return code
-    for (const inner of value instanceof AggregateError ? value.errors : []) { const found = find(inner); if (found !== undefined) return found }
-    return find(value.cause)
-  }
-  for (const failure of result.fatal) {
-    if (failure.outcome.kind !== 'failed') continue
-    const code = find(failure.outcome.error)
-    if (code !== undefined) return code
-  }
-  return 1
+/** Whether a required row's start failed on its configuration: it rejected with an error marked {@link CONFIG_ERROR}. */
+export function failedOnConfig(result: AuditResult): boolean {
+  return [...result.fatal].some(({ outcome }) => outcome.kind === 'failed' && isConfigError(outcome.error))
+}
+
+function isConfigError(error: unknown): boolean {
+  return error instanceof Error && (error as { [CONFIG_ERROR]?: unknown })[CONFIG_ERROR] === true
 }
 
 /** Render plugin stacks, nested causes and aggregate members once per error. */
@@ -213,6 +203,8 @@ function outcomeDetail(outcome: InactiveOutcome, stacks: boolean): string {
       return `${outcome.phase === undefined ? '' : `${outcome.phase}: `}${formatActivationError(outcome.error, stacks)}`
     case 'pending':
       return `pending (waiting for ${outcome.missing.length === 1 ? 'service' : 'services'}: ${outcome.missing.join(', ') || 'unknown'})`
+    case 'starting':
+      return 'still starting when startup ended'
     case 'absent':
       return 'required, but no layer inserts this row'
   }

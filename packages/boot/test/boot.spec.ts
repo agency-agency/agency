@@ -332,7 +332,7 @@ describe('agency serve (spawned)', () => {
     expect(err).not.toMatch(READY)
   }, 30_000)
 
-  it('exits with the exitCode the failed required row\'s error names (78 for a bad config), and 1 when that row is not required', async () => {
+  it('exits 78 when a required row rejects with the floor\'s FloorConfigError, and only warns when that row is optional', async () => {
     const bundle = (required: string[]) => ({
       name: 'a',
       required,
@@ -351,11 +351,12 @@ describe('agency serve (spawned)', () => {
     const optional = fixture({ bundles: [bundle(['probe'])] })
     const kept = run(['serve', '--profile', optional.profile], optional)
     await kept.waitFor(READY)
+    expect(kept.stderr()).toContain('agency: warning: row configured')
     kept.child.kill('SIGINT')
     expect((await kept.exit).code).toBe(130)
   }, 30_000)
 
-  it('ends startup as soon as a required row fails, without waiting for a slower sibling to settle', async () => {
+  it('ends startup soon after a required row fails, naming a slower required row as still starting, without waiting for it', async () => {
     const fx = fixture({
       bundles: [{
         name: 'a',
@@ -365,10 +366,6 @@ describe('agency serve (spawned)', () => {
       name: ${plugin('slow.ts')}
     - id: failing
       name: ${plugin('failing-service.ts')}
-    - id: needs
-      name: ${plugin('needs-failing.ts')}
-    - id: waits
-      name: ${plugin('needs-slow.ts')}
 `,
       }],
     })
@@ -376,10 +373,11 @@ describe('agency serve (spawned)', () => {
     const r = run(['serve', '--profile', fx.profile], fx)
     const { code } = await r.exit
     expect(code).toBe(1)
-    // Not the slow row's 25 s: the launcher's own bound on the disposal (5 s) is the longest it can take.
+    // Not the slow row's 25 s. Its apply holds the disposal too, so the launcher's 5 s disposal bound ends the process.
     expect(Date.now() - started).toBeLessThan(10_000)
     expect(r.stderr()).toContain('agency: start_failed: 2 required rows did not activate')
     expect(r.stderr()).toContain('fixture service init failed on purpose')
+    expect(r.stderr()).toMatch(/ slow \(required\) \([^)]*slow\.ts\)\n {4}still starting when startup ended\n/)
   }, 30_000)
 
   it('warns about every inactive optional row (failed import, failed apply, pending service) and keeps serving; SIGINT exits 130', async () => {

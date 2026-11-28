@@ -1,8 +1,8 @@
 /**
  * The `orchestrator` plugin (`src/index.ts`) on a bare Cordis Context with the `store` plugin, the timer and a stand-in
  * `hc` service and a stand-in `commandsSocket`: it reads floor.jsonc into the Machine, provides the composition as `ctx.orchestrator`,
- * stops it with its fiber, stays inert with `engine: false`, and exits 78 on a broken or missing host config or a row naming a
- * retired key.
+ * stops it with its fiber, stays inert with `engine: false`, and rejects with a `FloorConfigError` (which `agency serve` ends
+ * with 78) on a broken or missing host config or a row naming a retired key, never exiting itself.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -94,9 +94,8 @@ it('refuses a profile whose orchestrator row still names the admission key, and 
       const error = await Promise.resolve(ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine, passSeconds: 2, admission } as never)).catch((rejected: unknown) => rejected)
       expect(logged).toEqual([['start_failed: %s',
         expect.stringMatching(/^the orchestrator row names admission, which it no longer takes: no agent and no person gates admission: .*remove the key from the profile$/)]])
-      // The refusal is a configuration error (EX_CONFIG, 78): the launcher maps it, the unit does not restart.
+      // A configuration error: the launcher ends the start with 78, which the unit does not restart (boot.spec.ts).
       expect(error).toBeInstanceOf(FloorConfigError)
-      expect(error).toMatchObject({ exitCode: 78 })
       // Nothing started: no composition, no service.
       expect(ctx.get('orchestrator')).toBeUndefined()
       await close()
@@ -139,7 +138,7 @@ it('stays inert with engine false: no composition and no orchestrator service', 
   await close()
 })
 
-it('logs start_failed and rejects with a config error that names exit code 78, on a broken or missing floor.jsonc, and never exits itself', async () => {
+it('logs start_failed and rejects with a FloorConfigError on a broken or missing floor.jsonc, and never exits itself', async () => {
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
   try {
     for (const [path, message] of [
@@ -150,9 +149,8 @@ it('logs start_failed and rejects with a config error that names exit code 78, o
       const logged: unknown[][] = []
       ctx.logger.exporter({ export: entry => { if (entry.type === 'error' && entry.args[0] === 'start_failed: %s') logged.push(entry.args) } })
       const error = await Promise.resolve(ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2 })).catch((rejected: unknown) => rejected)
-      // The launcher's audit maps `exitCode` to the process exit: 78 is EX_CONFIG, which the unit does not restart.
       expect(error).toBeInstanceOf(FloorConfigError)
-      expect(error).toMatchObject({ exitCode: 78, message: expect.stringContaining(message) })
+      expect(error).toMatchObject({ message: expect.stringContaining(message) })
       expect(logged).toEqual([['start_failed: %s', expect.stringContaining(message)]])
       expect(ctx.get('orchestrator')).toBeUndefined()
       await close()

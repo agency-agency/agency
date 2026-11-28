@@ -96,8 +96,9 @@ How the pins were chosen, checked on npm on 25 Nov 2026:
 - Never import `FiberState`; it is a const enum and is absent at runtime.
 - A failed start logs `start_failed` and rejects (throws); a plugin never calls `process.exit`. The launcher's audit then
   exits when the failed row is one its bundles require (`agency.bundle.required`) and warns when it is not, as for a
-  Source row. The exit is 1, unless the error carries a numeric `exitCode`: a bad `floor.jsonc` is a `FloorConfigError`
-  with `exitCode` 78, and the unit does not restart on 78.
+  Source row. The exit is 1, or 78 when the error carries the launcher's configuration-error mark
+  (`Symbol.for('agency.configError')`, `CONFIG_ERROR` in `@factory-floor/boot`), as `FloorConfigError` does for a bad
+  `floor.jsonc`; the unit does not restart on 78.
 - A deployment-varying value is a `Config` field or a `floor.jsonc` key, never a literal.
 - Add no work markers and no vestigial code.
 - The services on `Context` are `store`, `hc`, `orchestrator`, `control`, `webServer` and `chat` (the chat plugin,
