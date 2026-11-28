@@ -1,7 +1,7 @@
 // The stdio MCP bridge, `agency mcp`: a harness in a worker's terminal starts it as its `orchestrator` MCP server, and
 // it carries the harness's tool calls to the floor's control socket. It says `hello` once per connection with the
 // terminal it runs in and the launch token, so the floor, not the caller, decides which tool set it gets and which
-// Ticket those tools act on (plan P2 §2.7, S4 §7.4). It holds no tool of its own beyond `whoami`, which a caller with no
+// Ticket those tools act on. It holds no tool of its own beyond `whoami`, which a caller with no
 // tools gets in their place and which explains why. When the floor goes away the bridge reconnects with backoff and
 // tells the harness when its tool list changed; a call whose answer was lost is reported as possibly carried out, never
 // repeated.
@@ -220,8 +220,7 @@ export class Bridge {
     const link = await this.ensure()
     if (name === WHOAMI) return this.whoami(link)
     if (link.state !== 'up') {
-      return text(link.state === 'down'
-        ? `The floor is unavailable at ${this.options.socket} (${describe(link.error)}). Nothing was sent; the bridge reconnects, try again shortly.`
+      return text(link.state === 'down' ? this.unsent(link.error)
         : `The floor refused this terminal (${describe(link.error)}); it has no orchestrator tools.`, true)
     }
     try {
@@ -233,8 +232,15 @@ export class Bridge {
         return text(`No answer from the floor about ${name} (${failed.message}): it may have carried it out. `
           + 'Read the current state with orchestrator_read before calling it again.', true)
       }
+      // The connection had closed before the call was written, and the bridge had not seen it go yet: it has since let that
+      // link go. An `unavailable` the floor answered comes over a link that is still the current one, and keeps its words.
+      if (failed.kind === 'unavailable' && this.link !== link) return text(this.unsent(failed), true)
       return text(`The floor refused ${name}: ${describe(failed)}`, true)
     }
+  }
+
+  private unsent(error: ControlError): string {
+    return `The floor is unavailable at ${this.options.socket} (${describe(error)}). Nothing was sent; the bridge reconnects, try again shortly.`
   }
 
   private whoami(link: Link): CallToolResult {
