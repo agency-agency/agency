@@ -8,12 +8,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { AgencyError } from '@agency/error'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { CommandError } from '@agency/commands'
-import * as plugin from '../src/index.ts'
+import CommandsSocket, { type Config } from '../src/index.ts'
 import { ControlClient, ControlError } from '@agency/rpc'
 
 interface Fixture {
   ctx: Context
-  socket: plugin.CommandsSocket
+  socket: CommandsSocket
   fiber: { dispose(): Promise<void> }
 }
 
@@ -33,12 +33,12 @@ function makeDirectory(): string {
   return directory
 }
 
-async function plugIn(socketPath: string, config: Partial<plugin.Config> = {}): Promise<Fixture> {
+async function plugIn(socketPath: string, config: Partial<Config> = {}): Promise<Fixture> {
   const directory = dirname(socketPath)
   if (!directories.includes(directory)) directories.push(directory)
   const ctx = new Context()
   new Commands(ctx)
-  const fiber = ctx.plugin(plugin, { path: socketPath, ...config })
+  const fiber = ctx.plugin(CommandsSocket, { path: socketPath, ...config })
   await fiber
   const fixture: Fixture = { ctx, socket: ctx.commandsSocket, fiber }
   fibers.push(fixture)
@@ -54,6 +54,36 @@ async function refused(client: ControlClient, method: string, params?: unknown):
   }
   return error
 }
+
+it('serves the default socket of the profile the launcher runs, else of floor, and an explicit profile or path over both', async () => {
+  const runtime = makeDirectory()
+  vi.stubEnv('AGENCY_FLOOR_SOCKET', '')
+  vi.stubEnv('XDG_RUNTIME_DIR', runtime)
+  try {
+    const bare = new Context()
+    new Commands(bare)
+    const unlaunched = bare.plugin(CommandsSocket)
+    await unlaunched
+    expect(bare.commandsSocket.path).toBe(join(runtime, 'agency-floor', 'floor.sock'))
+    await unlaunched.dispose()
+
+    const launched = new Context()
+    launched.provide('profileContext', { name: 'night', dir: '', home: '', rootPath: '', patchPath: '', overlayPaths: [], bundles: [], required: [] } as never)
+    new Commands(launched)
+    const fiber = launched.plugin(CommandsSocket)
+    await fiber
+    expect(launched.commandsSocket.path).toBe(join(runtime, 'agency-floor', 'night.sock'))
+    await fiber.dispose()
+
+    const named = new Context()
+    named.provide('profileContext', { name: 'night' } as never)
+    new Commands(named)
+    const explicit = named.plugin(CommandsSocket, { profile: 'day' })
+    await explicit
+    expect(named.commandsSocket.path).toBe(join(runtime, 'agency-floor', 'day.sock'))
+    await explicit.dispose()
+  } finally { vi.unstubAllEnvs() }
+})
 
 it('answers commands.schema', async () => {
   const { socket } = await plugIn(join(makeDirectory(), 'commands.sock'))

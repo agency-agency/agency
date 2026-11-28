@@ -1,9 +1,9 @@
 // From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/control/src/plugin.ts
-// Changed: Lifted into commands-socket: serve ctx.commands over a local Unix control socket via @agency/rpc's createControlServer, with hello identity resolvers, an optional roles filter, CommandError converted into ControlError (its data and uncertain flag kept), an unexpected failure logged, and the socket closed (and its file removed) on dispose. A `hello` answers what the resolver's caller carries as `hello` (a worker's Ticket, Assignment and recipe), and `listen` serves the same table on a second path with its own resolvers (the floor's worker-only socket).
+// Changed: Lifted into commands-socket: serve ctx.commands over a local Unix control socket via @agency/rpc's createControlServer, with hello identity resolvers, an optional roles filter, CommandError converted into ControlError (its data and uncertain flag kept), an unexpected failure logged, and the socket closed (and its file removed) on dispose; now the `CommandsSocket` Service class. A `hello` answers what the resolver's caller carries as `hello` (a worker's Ticket, Assignment and recipe), and `listen` serves the same table on a second path with its own resolvers (the floor's worker-only socket).
 
 import { createControlServer, ControlError, controlSocketPath, type ControlServer } from '@agency/rpc'
 import { CommandError, type Caller } from '@agency/commands'
-import type { Context } from '@deepseek-ai/cordis'
+import { Service, type Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 
 /**
@@ -30,24 +30,12 @@ export interface Listener {
   close(): Promise<void>
 }
 
-/** `ctx.commandsSocket`: the command table, served over a local Unix control socket. */
-export interface CommandsSocket {
-  /** The path the server listens on. */
-  readonly path: string
-  /** Register an identity resolver for `hello`; the disposer removes only this resolver. */
-  identify(resolver: Resolver): () => void
-  /** Serve the same table on a second path, with its own resolvers; it closes with the plugin, or with `close`. */
-  listen(options: ListenOptions): Promise<Listener>
-}
-
 declare module '@deepseek-ai/cordis' {
   interface Context {
+    /** The command table, served over a local Unix control socket (`@agency/commands-socket`). */
     commandsSocket: CommandsSocket
   }
 }
-
-export const name = 'commands-socket'
-export const inject = ['commands']
 
 export interface Config {
   /**
@@ -63,7 +51,7 @@ export interface Config {
 }
 
 /** Every field has a default, or is optional. */
-export const Config: Schema<Config> = Schema.object({
+const config: Schema<Config> = Schema.object({
   path: Schema.string().description('The socket path; default $AGENCY_FLOOR_SOCKET, else $XDG_RUNTIME_DIR/agency-floor/<profile>.sock.'),
   profile: Schema.string().description('The profile whose default socket this is; default the profile agency serve runs, else floor.'),
   roles: Schema.array(Schema.string()).description('When set, a hello passes only if the caller role is listed (or * is).'),
@@ -71,9 +59,18 @@ export const Config: Schema<Config> = Schema.object({
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** The profile `agency serve` runs (the boot launcher's `profileContext`), else `floor`. */
+/**
+ * The part of the launcher's `ctx.profileContext` (boot's `ProfileContext`) this package reads. The launcher provides it
+ * to every row; a Context built without the launcher has none, and Cordis 4.1.0 has no optional `inject`, so it is read
+ * where it is used, through this type, rather than declared as an `inject` that would hold the plugin back.
+ */
+interface ServedProfile {
+  readonly name?: string
+}
+
+/** The profile `agency serve` runs, else `floor`. */
 function servedProfile(ctx: Context): string {
-  return (ctx.get('profileContext' as never) as { name?: string } | undefined)?.name ?? 'floor'
+  return (ctx as Context & { get(name: 'profileContext'): ServedProfile | undefined }).get('profileContext')?.name ?? 'floor'
 }
 
 interface ServeOptions {
@@ -140,31 +137,50 @@ function serve(ctx: Context, options: ServeOptions): Promise<ControlServer> {
   })
 }
 
-export async function apply(ctx: Context, config: Config): Promise<void> {
-  const path = config.path ?? controlSocketPath({ profile: config.profile ?? servedProfile(ctx) })
-  const resolvers: Resolver[] = []
+/**
+ * The command table served on a local Unix control socket, and the identity resolvers and further sockets that go with it.
+ * It listens when the plugin starts and stops (the socket file removed) when it is disposed.
+ */
+export class CommandsSocket extends Service {
+  static inject = ['commands']
+  static Config = config
 
-  function identify(resolver: Resolver): () => void {
-    resolvers.push(resolver)
+  /** The path the server listens on. */
+  readonly path: string
+  private readonly resolvers: Resolver[] = []
+  // Every server this plugin opened: the socket of the table and each `listen`.
+  private readonly servers = new Set<ControlServer>()
+  /** The plugin's own Context: a caller reaches this service with its own, and the table is served as the plugin. */
+  private readonly host: Context
+
+  constructor(ctx: Context, private readonly config: Config) {
+    super(ctx, 'commandsSocket')
+    this.host = ctx
+    this.path = config.path ?? controlSocketPath({ profile: config.profile ?? servedProfile(ctx) })
+  }
+
+  /** Opens the socket of the table; the returned disposer waits for a server being opened and closes them all. */
+  async [Service.init](): Promise<() => Promise<void>> {
+    this.servers.add(await serve(this.host, { path: this.path, roles: this.config.roles, resolvers: () => this.resolvers, implicitPerson: true }))
+    return async () => { await Promise.all([...this.servers].map(server => server.close())) }
+  }
+
+  /** Register an identity resolver for `hello`; the disposer removes only this resolver. */
+  identify(resolver: Resolver): () => void {
+    this.resolvers.push(resolver)
     return () => {
-      const index = resolvers.indexOf(resolver)
-      if (index !== -1) resolvers.splice(index, 1)
+      const index = this.resolvers.indexOf(resolver)
+      if (index !== -1) this.resolvers.splice(index, 1)
     }
   }
 
-  // Every server this plugin opened: the socket of the table and each `listen`. Disposal waits for one being opened and
-  // closes them all.
-  const servers = new Set<ControlServer>()
-  await ctx.effect(async () => {
-    servers.add(await serve(ctx, { path, roles: config.roles, resolvers: () => resolvers, implicitPerson: true }))
-    return async () => { await Promise.all([...servers].map(server => server.close())) }
-  }, 'commands-socket')
-
-  async function listen(options: ListenOptions): Promise<Listener> {
-    const own = await serve(ctx, { path: options.path, roles: options.roles, resolvers: () => options.identify, implicitPerson: false })
-    servers.add(own)
-    return { path: own.path, close: async () => { servers.delete(own); await own.close() } }
+  /** Serve the same table on a second path, with its own resolvers; it closes with the plugin, or with `close`. */
+  async listen(options: ListenOptions): Promise<Listener> {
+    const own = await serve(this.host, { path: options.path, roles: options.roles, resolvers: () => options.identify, implicitPerson: false })
+    this.servers.add(own)
+    return { path: own.path, close: async () => { this.servers.delete(own); await own.close() } }
   }
-
-  ctx.provide('commandsSocket', { path, identify, listen })
 }
+
+// Service packages default-export their service class and nothing else plugin-shaped (docs/conventions.md).
+export default CommandsSocket

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '@agency/commands'
-import * as commandsSocket from '@agency/commands-socket'
+import CommandsSocket from '@agency/commands-socket'
 import type { Ticket } from '@factory-floor/core'
 import { KV, type HcBinding, type WorkerBinding } from '@factory-floor/store'
 import { FakeHc, reportingAgent } from '@factory-floor/hc/fake'
@@ -33,7 +33,7 @@ export const MASTER = 'm-control-test'
 async function startControl(options: ControlOptions & { path: string }) {
   const ctx = new Context()
   new Commands(ctx)
-  const fiber = ctx.plugin(commandsSocket, { path: options.path })
+  const fiber = ctx.plugin(CommandsSocket, { path: options.path })
   await fiber
   const { path: _path, ...rest } = options
   const control = await installControl(ctx, rest)

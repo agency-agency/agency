@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '@agency/commands'
-import * as commandsSocket from '@agency/commands-socket'
+import CommandsSocket from '@agency/commands-socket'
 import { ControlClient, ControlError } from '@agency/rpc'
 import { UserError } from '@factory-floor/core'
 import { hcError } from '@factory-floor/hc'
@@ -50,7 +50,7 @@ describe('a floor error on the table', () => {
     cleanup.push(() => { rmSync(directory, { recursive: true, force: true }) })
     const ctx = new Context()
     new Commands(ctx)
-    const fiber = ctx.plugin(commandsSocket, { path: join(directory, 'floor.sock') })
+    const fiber = ctx.plugin(CommandsSocket, { path: join(directory, 'floor.sock') })
     await fiber
     cleanup.push(() => fiber.dispose())
     cleanup.push(ctx.commands.mapError(mapFloorError))

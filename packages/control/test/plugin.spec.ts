@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '@agency/commands'
-import * as commandsSocket from '@agency/commands-socket'
+import CommandsSocket from '@agency/commands-socket'
 import * as plugin from '../src/plugin.ts'
 import { ControlClient, ControlError } from '@agency/rpc'
 import { controlFloor, type ControlFixture } from './floor.ts'
@@ -32,7 +32,7 @@ it('ends a stream it serves when it is disposed, and keeps the core\'s socket an
   const socket = join(directory, 'floor.sock')
   const ctx = new Context()
   new Commands(ctx)
-  const socketFiber = ctx.plugin(commandsSocket, { path: socket })
+  const socketFiber = ctx.plugin(CommandsSocket, { path: socket })
   await socketFiber.await()
   await ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('orchestrator', floor); child.provide('hc', hc) } }).await()
   const fiber = ctx.plugin(plugin, { watchPollMs: 50 })
@@ -61,7 +61,7 @@ it('fails its own start without ending the process: boot audits the failed row a
   const ctx = new Context()
   new Commands(ctx)
   try {
-    const socketFiber = ctx.plugin(commandsSocket, { path: join(directory, 'floor.sock') })
+    const socketFiber = ctx.plugin(CommandsSocket, { path: join(directory, 'floor.sock') })
     await socketFiber.await()
     await ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('orchestrator', floor); child.provide('hc', hc) } }).await()
     // A row of the same name is already on the table: the floor's rows cannot all be added.
@@ -81,7 +81,7 @@ it('listens while plugged in, takes methods from other plugins, and removes its 
   const socket = join(directory, 'run', 'floor.sock')
   const ctx = new Context()
   new Commands(ctx)
-  const socketFiber = ctx.plugin(commandsSocket, { path: socket })
+  const socketFiber = ctx.plugin(CommandsSocket, { path: socket })
   await socketFiber.await()
   await ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('orchestrator', floor); child.provide('hc', hc) } }).await()
   const fiber = ctx.plugin(plugin, {})
