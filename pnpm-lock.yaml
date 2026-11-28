@@ -463,6 +463,9 @@ importers:
 
   packages/agency/storage-json:
     dependencies:
+      '@agency/atomic-write':
+        specifier: workspace:*
+        version: link:../atomic-write
       '@agency/storage':
         specifier: workspace:*
         version: link:../storage

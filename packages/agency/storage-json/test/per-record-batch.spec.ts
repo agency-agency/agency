@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/storage/storage-json/tests/per-record-batch.spec.ts
-// Changed: relocated from tests/ to test/.
+// Changed: relocated from tests/ to test/; the fsyncDirectory mock now wraps @agency/atomic-write, where that function lives.
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -27,8 +27,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   }
 })
 
-vi.mock('../src/atomic.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/atomic.ts')>()
+vi.mock('@agency/atomic-write', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agency/atomic-write')>()
   return {
     ...actual,
     fsyncDirectory: async (path: string): Promise<void> => {

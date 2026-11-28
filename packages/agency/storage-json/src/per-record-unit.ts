@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/storage/storage-json/src/per-record-unit.ts
-// Changed: dsh-storage -> @agency/storage; dsh-storage-json -> @agency/storage-json.
+// Changed: dsh-storage -> @agency/storage; dsh-storage-json -> @agency/storage-json; writes go through @agency/atomic-write (durable) in place of the removed local writeAtomic.
 /**
  * One opened JSON unit in `per-record` layout: the unit is a directory at
  * `dir`, holding one document per record under `<dir>/<table>/<key>.json`
@@ -34,7 +34,7 @@ import { dirname, join } from 'node:path'
 import type { Dirent } from 'node:fs'
 import { StorageError } from '@agency/storage'
 import type { KvUnit, KvUnitDescriptor } from '@agency/storage'
-import { fsyncDirectory, writeAtomic } from './atomic.ts'
+import { fsyncDirectory, writeFileAtomic } from '@agency/atomic-write'
 import { parseRecord, serializeRecord } from './format.ts'
 import type { UnitState } from './format.ts'
 
@@ -154,7 +154,7 @@ async function bootstrapLegacyUnit(descriptor: KvUnitDescriptor, dir: string, st
     for (const [key, value] of Object.entries(records)) {
       const path = join(dir, table, `${key}.json`)
       await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-      await writeAtomic(path, serializeRecord(descriptor.version, value))
+      await writeFileAtomic(path, serializeRecord(descriptor.version, value), { mode: 0o600, durable: true })
       target.set(key, value)
     }
   }
@@ -354,7 +354,7 @@ export class PerRecordJsonUnit implements KvUnit {
   private async writeDocument(path: string, value: unknown): Promise<void> {
     const text = serializeRecord(this.descriptor.version, value)
     await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-    await writeAtomic(path, text)
+    await writeFileAtomic(path, text, { mode: 0o600, durable: true })
   }
 
   /** Track one durable write so close() drains it. */
