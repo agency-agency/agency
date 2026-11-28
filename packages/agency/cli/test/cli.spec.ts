@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ControlError, createControlServer } from '@agency/rpc'
 import type { CommandDescriptor, ParamSpec } from '@agency/commands'
 import { findCommand, argvToParams, UsageError } from '../src/args.ts'
 import { render } from '../src/render.ts'
-import { runCli, type CliIo } from '../src/run.ts'
+import { runCli, splitGlobals, type CliIo } from '../src/run.ts'
 
 function cmd(name: string, params: Record<string, ParamSpec> = {}, stream = false): CommandDescriptor {
   return { name, summary: `summary of ${name}`, params, roles: ['person'], stream }
@@ -166,6 +166,15 @@ describe('render', () => {
   })
 })
 
+describe('splitGlobals: the one splitter of the agency program, which the floor\'s verbs share', () => {
+  it('takes the global flags from anywhere and hands back the rest, with the tokens the verb parser needs', () => {
+    expect(splitGlobals(['--json', 'ticket', 'ls', '--socket', '/s.sock', '--open', '--profile=work'])).toEqual({
+      json: true, socket: '/s.sock', profile: 'work', help: false, version: false, rest: ['ticket', 'ls', '--open'],
+      globals: ['--json', '--socket', '/s.sock', '--profile=work'] })
+    expect(splitGlobals(['ps', '-h', '-V'])).toMatchObject({ help: true, version: true, rest: ['ps'], globals: [], profile: 'floor' })
+  })
+})
+
 describe('runCli', () => {
   const options = { binName: 'agency', version: '1.0.0' }
 
@@ -175,6 +184,49 @@ describe('runCli', () => {
     expect(code).toBe(0)
     expect(out.join('')).toBe('agency 1.0.0\n')
     expect(err.join('')).toBe('')
+  })
+
+  /** A socket as the floor's worker-only one is: it takes only a `hello` that names a terminal with its launch token. */
+  async function withWorkerSocket(body: (path: string, hellos: unknown[]) => Promise<void>): Promise<void> {
+    const dir = await mkdtemp(join(tmpdir(), 'cli-spec-XXXXXX'))
+    const path = join(dir, 'core.worker.sock')
+    const hellos: unknown[] = []
+    const server = await createControlServer({
+      path,
+      onHello: params => {
+        hellos.push(params)
+        const hello = params as { terminal?: string; token?: string }
+        if (hello.terminal !== 't7' || hello.token !== 'secret') throw new ControlError('forbidden', 'a hello without its terminal and launch token is refused here')
+        return { identity: { role: 'worker' }, result: { role: 'worker' } }
+      },
+      dispatch: method => {
+        if (method === 'commands.schema') return { version: 1, commands: [cmd('report')] }
+        return { done: true }
+      },
+    })
+    try { await body(path, hellos) } finally { await server.close() }
+  }
+
+  it('says its worker hello first on a worker-only socket, from its terminal and its token file', async () => {
+    await withWorkerSocket(async (path, hellos) => {
+      const tokenFile = join(path, '..', 'token')
+      await writeFile(tokenFile, 'secret\n')
+      const { io, out, err } = mockIo()
+      const code = await runCli(['report', '--socket', path], { ...io, env: { HC_TERMINAL_ID: 't7', AGENCY_FLOOR_TOKEN_FILE: tokenFile } }, options)
+      expect({ code, err: err.join('') }).toEqual({ code: 0, err: '' })
+      expect(hellos).toEqual([{ terminal: 't7', token: 'secret' }])
+      expect(out.join('')).toContain('done')
+    })
+  })
+
+  it('says what a worker-only socket answers a caller outside any worker, instead of that the core is not running', async () => {
+    await withWorkerSocket(async path => {
+      const { io, err } = mockIo()
+      const code = await runCli(['report', '--socket', path], io, options)
+      expect(code).toBe(13)
+      expect(err.join('')).toContain('forbidden: ')
+      expect(err.join('')).not.toContain('not running')
+    })
   })
 
   it('prints help and returns 0 when the core is running', async () => {

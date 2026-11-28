@@ -11,8 +11,8 @@
 // blocked 9, conflict 10, forbidden 13, anything else 1.
 import { spawnSync } from 'node:child_process'
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util'
-import { ControlClient, ControlError, ENV, EXIT_CODES, controlSocketPath, exitCode, readToken, tokenFileOf, type Env } from '@agency/rpc'
-import { watchProcessReader } from '@agency/cli'
+import { ControlClient, ControlError, EXIT_CODES, controlSocketPath, exitCode, workerHello, type Env } from '@agency/rpc'
+import { splitGlobals, watchProcessReader } from '@agency/cli'
 
 /** Everything a verb touches outside the floor, so a spec can run the CLI in-process. */
 export interface CliIo {
@@ -113,27 +113,8 @@ export const COMMON: Readonly<Record<string, OptionSpec>> = {
 /** The default time one call may take before it fails `uncertain` (ms). */
 export const CALL_TIMEOUT_MS = 60_000
 
-const pick = (env: Env, name: string): string | undefined => {
-  const value = env[name]
-  return value === undefined || value === '' ? undefined : value
-}
-
 /** Who the CLI says it is: a worker's terminal with its token, or nobody (the person). */
-async function helloOf(io: CliIo, verb: Verb): Promise<{ terminal: string; token?: string } | undefined> {
-  const terminal = pick(io.env, ENV.terminal) ?? pick(io.env, ENV.worker)
-  const tokenFile = tokenFileOf(io.env)
-  if (verb.identity === 'worker' && terminal === undefined) {
-    throw new ControlError('forbidden', `agency ${verb.name} runs inside a worker's terminal: ${ENV.terminal} is not set`,
-      { hint: 'a worker reports on the Ticket the floor launched it for; a person decides with agency eval and agency ticket' })
-  }
-  if (terminal === undefined || (tokenFile === undefined && verb.identity !== 'worker')) return undefined
-  if (tokenFile === undefined) return { terminal }
-  try {
-    return { terminal, token: await readToken(tokenFile) }
-  } catch (error) {
-    throw new ControlError('forbidden', `cannot read the launch token ${ENV.tokenFile}=${tokenFile}: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
+const helloOf = (io: CliIo, verb: Verb) => workerHello(io.env, verb.identity === 'worker' ? { required: true, what: `agency ${verb.name}` } : {})
 
 /** The floor's control connection, opened on the first call. */
 class FloorLink {
@@ -187,19 +168,6 @@ function parseConfig(verb: Verb): ParseArgsOptionsConfig {
   return config
 }
 
-/** The leading `--json`, `--socket <p>`, `--profile <n>` before the verb, moved after it. */
-export function splitGlobals(argv: readonly string[]): { globals: string[]; rest: string[] } {
-  const globals: string[] = []
-  let i = 0
-  for (; i < argv.length; i++) {
-    const arg = argv[i]!
-    if (arg === '--json' || arg.startsWith('--socket=') || arg.startsWith('--profile=')) globals.push(arg)
-    else if ((arg === '--socket' || arg === '--profile') && argv[i + 1] !== undefined) globals.push(arg, argv[++i]!)
-    else break
-  }
-  return { globals, rest: argv.slice(i) }
-}
-
 /** The verb `words` name: one word, or a group and its verb (`ticket close`). */
 export function findVerb(verbs: readonly Verb[], words: readonly string[]): { verb: Verb; used: number } | undefined {
   const two = words.length >= 2 ? verbs.find(verb => verb.name === `${words[0]} ${words[1]}`) : undefined
@@ -231,7 +199,7 @@ function errorLine(prefix: string, error: ControlError, json: boolean): string {
  * @returns its exit code.
  */
 export async function runVerbs(argv: readonly string[], io: CliIo, verbs: readonly Verb[], usage: Usage): Promise<number> {
-  const { globals, rest } = splitGlobals(argv)
+  const { globals, rest, help, version } = splitGlobals(argv)
   const found = findVerb(verbs, rest)
   let json = globals.includes('--json')
   if (!found) {
@@ -249,7 +217,8 @@ export async function runVerbs(argv: readonly string[], io: CliIo, verbs: readon
     } catch (error) {
       throw new UsageError(error instanceof Error ? error.message : String(error))
     }
-    if (parsed.values.help === true) {
+    if (version) throw new UsageError('--version is for `agency --version`')
+    if (help) {
       io.out(`${usage.verb(verb)}\n`)
       return 0
     }

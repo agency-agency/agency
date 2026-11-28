@@ -22,7 +22,7 @@ import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { key, latestAssignment, liveTicket, runningAssignment, waitsForPerson, type AssessmentOutcome, type Assignment,
   type EngineForExecutor, type Ticket, type TicketInput, type WorkerReport } from '@factory-floor/core'
-import { issueToken, revokeToken, workerEnv } from '@factory-floor/control'
+import { issueToken, revokeToken, workerEnv } from '@agency/rpc'
 import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, HcPortError, HcStatusMismatch, HcUnavailable,
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
 import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'

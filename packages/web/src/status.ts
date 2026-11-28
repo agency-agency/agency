@@ -1,10 +1,10 @@
 // The status line the panel opens with and `/healthz` answers from: paused, hc, the brain, the workers and what needs the person,
 // each read from the runtime as `agency status` reads it (control `status`), so the two never disagree on a fact.
+import type { HeldLaunch } from '@factory-floor/floor/executor/port'
 import type { WorkerState } from '@factory-floor/floor/runtime-types'
 import type { WebDeps } from './floor.ts'
 
-/** One launch waiting for hc, with why. */
-export interface HeldLaunch { assignment: string; ticket: string; reason: string }
+export type { HeldLaunch }
 
 export interface StatusLine {
   floor: { id: string; version: string }

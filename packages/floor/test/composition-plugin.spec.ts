@@ -1,6 +1,6 @@
 /**
  * The `orchestrator` plugin (`src/index.ts`) on a bare Cordis Context with the `store` plugin, the timer and a stand-in
- * `hc` service: it reads floor.jsonc into the Machine, provides the composition as `ctx.orchestrator`, stops it with its
+ * `hc` service and a stand-in `commandsSocket`: it reads floor.jsonc into the Machine, provides the composition as `ctx.orchestrator`, stops it with its
  * fiber, stays inert with `engine: false`, and exits 1 on a broken or missing host config.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -27,14 +27,16 @@ const CONFIG = `{
 let directory: string
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'floor-plugin-'))
-  // The workers' control socket path is computed, never bound, here.
-  vi.stubEnv('AGENCY_FLOOR_SOCKET', join(directory, 'control.sock'))
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(directory, { recursive: true, force: true }) })
 
-/** A Context with the timer, the store on a temp state directory and an `hc` service that follows no core; `close` lets the store go. */
-async function base(): Promise<{ ctx: Context; close: () => Promise<void> }> {
+/**
+ * A Context with the timer, the store on a temp state directory, an `hc` service that follows no core and the `commandsSocket`
+ * service as a path that is computed, never bound; `close` lets the store go.
+ */
+async function base(socket = join(directory, 'control.sock')): Promise<{ ctx: Context; close: () => Promise<void> }> {
   const ctx = new Context()
+  await ctx.plugin({ name: 'commands-socket-stand-in', apply: (child: Context) => { child.provide('commandsSocket', { path: socket } as never) } })
   await ctx.plugin(Timer)
   const opened = ctx.plugin(store, { stateDir: join(directory, 'state'), lockWaitMs: 0 })
   await opened
@@ -64,6 +66,18 @@ it('provides the floor as ctx.orchestrator with the Machine from floor.jsonc, an
   await fiber.dispose()
   expect(floor!.closing()).toBe(true)
   expect(ctx.get('orchestrator')).toBeUndefined()
+  await close()
+})
+
+it('hands its workers the worker-only socket beside the one the commands-socket row serves, wherever that row put it', async () => {
+  const served = join(directory, 'elsewhere', 'floor.sock')
+  const { ctx, close } = await base(served)
+  const lines: string[] = []
+  ctx.logger.exporter({ export: message => { if (message.type === 'info') lines.push(message.args.map(String).join(' ')) } })
+  const fiber = ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine: true, passSeconds: 2, admission: 'rules' })
+  await fiber
+  expect(lines.join('\n')).toContain(join(directory, 'elsewhere', 'floor.worker.sock'))
+  await fiber.dispose()
   await close()
 })
 
