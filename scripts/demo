@@ -16,6 +16,16 @@
 #       --as-live runs the steps exactly as on a floor the demo did not start (the live run's path, steps 9 and 10
 #       included), then stops the private floor anyway. --keep leaves the test root (/var/tmp/ff-demo-*) in place.
 #
+#   scripts/demo --walk [--transcript FILE] [--keep]
+#       The walk-through by hand, for a person: the six things of the factory floor, tried without touching anything of
+#       yours. It runs itself inside ~/.local/bin/runtime-test, starts a private herdr-core and a private floor there (the
+#       joined agency: one program on one socket, the folder ~/agency an agency of the floor's own, a stub `gh` for the
+#       pull-request step), prints the six steps with the exact commands, and then opens an interactive shell in the SAME
+#       sandbox. In that shell a bare `agency` talks to the demo floor and to no other: its HOME is the floor's temporary
+#       home, and the sandbox's /run/user holds no live socket. Leave the shell (exit, Ctrl-D) and the floor and the core
+#       stop; the demo checks that the live runtime was not touched. It takes no --socket: it refuses one, as it refuses to
+#       run where a floor already listens. `demo-steps` in the shell prints the six steps again.
+#
 #   --transcript FILE  every command with its answer, and the PASS lines, also go to FILE (with --private, the private
 #                      floor's own log goes beside it as <FILE without .txt>-floor.log). Without it they go to a
 #                      temporary file whose tail is printed when a step fails.
@@ -50,6 +60,7 @@ private=0
 inner=0
 keep=0
 as_live=0
+walk=0
 root=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -58,11 +69,14 @@ while [ "$#" -gt 0 ]; do
     --private) private=1; shift ;;
     --keep) keep=1; shift ;;
     --as-live) as_live=1; shift ;;
+    --walk) walk=1; private=1; shift ;;
     --inner) inner=1; private=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,35p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,44p' "$self"; exit 0 ;;
     *) echo "demo: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
+if [ "$walk" = 1 ] && [ -n "$socket" ]; then echo 'demo: --walk starts a floor of its own and never takes a socket: it will not be pointed at a live floor' >&2; exit 2; fi
+if [ "$walk" = 1 ] && [ "$as_live" = 1 ]; then echo 'demo: --as-live goes with --private, not --walk' >&2; exit 2; fi
 if [ "$private" = 1 ] && [ -n "$socket" ]; then echo 'demo: --socket drives an existing floor; --private starts its own' >&2; exit 2; fi
 if [ "$private" = 0 ] && [ -z "$socket" ]; then echo 'demo: name the floor: --socket PATH (an existing floor) or --private (a floor of its own); try --help' >&2; exit 2; fi
 if [ "$private" = 0 ] && { [ "$keep" = 1 ] || [ "$as_live" = 1 ]; }; then echo 'demo: --keep and --as-live go with --private' >&2; exit 2; fi
@@ -98,6 +112,7 @@ if [ "$private" = 1 ] && [ "$inner" = 0 ]; then
   args=(--inner "$root")
   if [ -n "$transcript" ]; then args+=(--transcript "$transcript"); fi
   if [ "$as_live" = 1 ]; then args+=(--as-live); fi
+  if [ "$walk" = 1 ]; then args+=(--walk); fi
   set +e
   "$wrapper" -- "$self" "${args[@]}"
   code=$?
@@ -193,6 +208,7 @@ paused_by_demo=0
 finish() {
   local code=$?
   set +e
+  if [ "$walk" = 1 ] && [ -f "$root/floor.pid" ] && [ -n "$floor_pid" ]; then floor_pid=$(cat "$root/floor.pid"); fi
   if [ "$code" != 0 ] && [ "$failed" = 0 ] && [ "$step_no" != 0 ]; then say_line "FAIL $step_no $step_name: a command exited $code (the log has it)"; fi
   if [ "$paused_by_demo" = 1 ]; then agq resume --reason 'scripts/demo ended' >/dev/null; fi
   if [ -n "$floor_pid" ] && kill -0 "$floor_pid" 2>/dev/null; then
@@ -244,7 +260,7 @@ TOML
   note "\$ herdr-core server start   (HC_SOCKET=$hcdir/run/hc.sock, a cleared environment) -> hc $(jq -r .version <<<"$started"), core $(jq -r .core.id <<<"$started")"
   # write_config [EXTRA_RECIPE_JSON]: the private floor.jsonc, with the testkit fake worker as recipe `fake`.
   write_config() {
-    local extra=${1:-}
+    local extra=${1:-$walk_extra}
     cat >"$config" <<JSON
 // floor.jsonc of scripts/demo --private: the testkit fake worker as recipe fake.
 {
@@ -266,6 +282,55 @@ TOML
 }
 JSON
   }
+  # --walk: what the walk-through's floor has beyond the ten steps' floor (the demo's own pieces, written before the floor starts):
+  # a joined agency folder of the floor's own (~/agency, an agency of the private home), the GitHub Source on a made-up repository
+  # with a stub `gh` (no network), and a recipe `pr` whose worker names pull request 7 in its ready report.
+  walk_extra=''
+  if [ "$walk" = 1 ]; then
+    [ ! -e "$XDG_RUNTIME_DIR/agency-floor" ] || { echo "demo: $XDG_RUNTIME_DIR/agency-floor exists: a floor already listens here; the walk starts only where none does" >&2; exit 1; }
+    gh="$floor/gh"
+    inbox="$floor/inbox/scheduled"
+    mkdir -p "$gh" "$inbox" "$floor/home/agency/.agency/intent"
+    cat >"$gh/gh" <<'SH'
+#!/bin/sh
+# The stub gh of the walk-through: no network. It answers the account, pull request 7 from pull.json (a 404 while that file is
+# empty), no notifications, no checks and no comments; `demo-pr` writes pull.json. Every call is logged to calls.log.
+dir=$(dirname "$0")
+echo "$*" >>"$dir/calls.log"
+[ "$1" = api ] || { echo "gh stub: only api calls: $*" >&2; exit 1; }
+case "$2" in
+  user) echo '{"login":"agent-bot"}' ;;
+  repos/demo/repo/pulls/7)
+    if [ -s "$dir/pull.json" ]; then cat "$dir/pull.json"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
+  repos/demo/repo/notifications*) printf 'HTTP/2.0 200 OK\r\nX-Poll-Interval: 60\r\n\r\n[]\n' ;;
+  *check-runs*) echo '[{"check_runs":[]}]' ;;
+  *) case " $* " in *" --slurp "*) echo '[[]]' ;; *) echo '{}' ;; esac ;;
+esac
+SH
+    chmod 0755 "$gh/gh"
+    cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
+# scripts/demo --walk: the intent Source polls fast, and the GitHub Source reads a made-up repository through the stub gh.
+- id: source-intent
+  disabled: false
+  config:
+    pollSeconds: 2
+- id: source-github
+  disabled: false
+  config:
+    repository: demo/repo
+    cli: $gh/gh
+YAML
+    walk_extra=",
+    \"pr\": {
+      \"harness\": \"fake\",
+      \"argv\": [\"$node\", \"$repo/packages/testkit/src/fake-worker.mjs\", \"{brief}\"],
+      \"reportsStatus\": true,
+      \"env\": { \"AGENCY_BIN\": \"$repo/bin/agency\", \"AGENCY_NODE\": \"$node\", \"FAKE_WORKER_STEP_MS\": \"200\",
+        \"FAKE_WORKER_REPORT\": \"[\\\"report\\\",\\\"{state}\\\",\\\"{summary}\\\",\\\"--pr\\\",\\\"7\\\"]\" },
+      \"use_when\": \"scripts/demo --walk step 3: a worker that names pull request 7 in its ready report.\",
+      \"caveat\": \"Does no work.\"
+    }"
+  fi
   write_config
   note "host: $config (recipe fake = node packages/testkit/src/fake-worker.mjs {brief})"
   added=$(env -i "${person_env[@]}" AGENCY_FLOOR_HOME="$floor/work" "$repo/bin/agency" plugin --profile floor add @factory-floor/bundle-chat 2>&1) \
@@ -278,6 +343,7 @@ JSON
       FACTORY_FLOOR_HOST=127.0.0.1 FACTORY_FLOOR_PORT=0 HC_SOCKET="$hcdir/run/hc.sock" \
       "$repo/bin/agency-service" >>"$floor_log" 2>&1 &
     floor_pid=$!
+    if [ "$walk" = 1 ]; then echo "$floor_pid" >"$root/floor.pid"; disown "$floor_pid"; fi
     note "\$ bin/agency-service &   (FACTORY_FLOOR_{STATE,CONFIG,WORK}_DIR under $floor, FACTORY_FLOOR_PORT=0, the private core's HC_SOCKET): pid $floor_pid"
     floor_ready() { agq status --json >"$work/status.json" && jq -e '.hc.connected == true' "$work/status.json" >/dev/null; }
     until_true "agency status with hc connected" 60 floor_ready
@@ -295,8 +361,172 @@ JSON
     [ "$code" = 0 ] || fail "the floor exited $code on SIGTERM"
     [ ! -e "$XDG_RUNTIME_DIR/agency-floor/floor.sock" ] || fail "the control socket is still there after the floor exited"
   }
+  # walk_session: the helpers, the six steps and an interactive shell in this very sandbox; returns when the person leaves it.
+  walk_session() {
+    local bin="$root/bin" shell_env
+    mkdir -p "$bin"
+    # What the helpers (and the shell) need to know, as one file they read.
+    {
+      printf 'DEMO_ROOT=%q\n' "$root"
+      printf 'DEMO_REPO=%q\n' "$repo"
+      printf 'DEMO_FLOOR=%q\n' "$floor"
+      printf 'DEMO_GH=%q\n' "$gh"
+      printf 'DEMO_INBOX=%q\n' "$inbox"
+      printf 'DEMO_PATH=%q\n' "$PATH"
+      printf 'DEMO_HC_SOCKET=%q\n' "$hcdir/run/hc.sock"
+    } >"$root/demo.env"
+    # A bare `agency` is bin/agency: the CLI's default socket is $XDG_RUNTIME_DIR/agency-floor/floor.sock, and AGENCY_FLOOR_SOCKET
+    # names the same private path, so nothing but this floor is ever reached.
+    cat >"$bin/agency" <<'SH'
+#!/bin/sh
+exec "$DEMO_REPO/bin/agency" "$@"
+SH
+    cat >"$bin/demo-floor" <<'SH'
+#!/bin/sh
+# demo-floor restart: SIGKILL the demo floor and start it again on the same state, as a crash and a restart would.
+set -eu
+[ "${1:-}" = restart ] || { echo 'usage: demo-floor restart' >&2; exit 2; }
+. "$DEMO_ROOT/demo.env"
+old=$(cat "$DEMO_ROOT/floor.pid")
+kill -KILL "$old" 2>/dev/null || true
+while kill -0 "$old" 2>/dev/null; do sleep 0.1; done
+echo "demo-floor: the floor (pid $old) is killed"
+env -i PATH="$DEMO_PATH" HOME="$DEMO_FLOOR/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" FF_DEMO_ROOT="$DEMO_ROOT" \
+  FACTORY_FLOOR_STATE_DIR="$DEMO_FLOOR/state" FACTORY_FLOOR_CONFIG_DIR="$DEMO_FLOOR/config" FACTORY_FLOOR_WORK_DIR="$DEMO_FLOOR/work" \
+  FACTORY_FLOOR_HOST=127.0.0.1 FACTORY_FLOOR_PORT=0 HC_SOCKET="$DEMO_HC_SOCKET" \
+  setsid "$DEMO_REPO/bin/agency-service" >>"$DEMO_ROOT/floor.log" 2>&1 </dev/null &
+echo $! >"$DEMO_ROOT/floor.pid"
+until agency status --json 2>/dev/null | jq -e '.hc.connected == true' >/dev/null 2>&1; do
+  kill -0 "$(cat "$DEMO_ROOT/floor.pid")" 2>/dev/null || { echo 'demo-floor: the floor did not start; see floor.log in the demo root' >&2; exit 1; }
+  sleep 0.3
+done
+echo "demo-floor: the floor is back (pid $(cat "$DEMO_ROOT/floor.pid")), on the same state"
+SH
+    cat >"$bin/demo-pr" <<'SH'
+#!/bin/sh
+# demo-pr open TICKET | merge: the stand-in for GitHub's side of the pull-request step (the stub gh reads what it writes).
+set -eu
+pull() { # STATE MERGED REF
+  jq -n --arg state "$1" --argjson merged "$2" --arg ref "$3" --arg at "$(date -u +%FT%TZ)" '{
+    number: 7, title: "Demo pull request", state: $state, merged: $merged, html_url: "https://example.invalid/demo/repo/pull/7",
+    created_at: $at, user: {login: "agent-bot", type: "User"}, body: "",
+    head: {sha: "abc123", ref: $ref, repo: {full_name: "demo/repo"}}
+  } + (if $merged then {merged_at: $at} else {} end)'
+}
+case "${1:-}" in
+  open)
+    ticket=${2:?usage: demo-pr open TICKET}
+    name=$(agency ticket show "$ticket" --json | jq -r '.ticket.execution.name // empty')
+    [ -n "$name" ] || { echo "demo-pr: Ticket $ticket has no branch name yet: wait until its worker runs (agency ticket show $ticket)" >&2; exit 1; }
+    pull open false "agent/$name" >"$DEMO_GH/pull.json"
+    echo "demo-pr: pull request 7 is open, by the floor's account, on branch agent/$name" ;;
+  merge)
+    [ -s "$DEMO_GH/pull.json" ] || { echo 'demo-pr: no pull request 7 yet: demo-pr open TICKET first' >&2; exit 1; }
+    pull closed true "$(jq -r .head.ref "$DEMO_GH/pull.json")" >"$DEMO_GH/pull.json.new"
+    mv "$DEMO_GH/pull.json.new" "$DEMO_GH/pull.json"
+    echo 'demo-pr: pull request 7 is merged; the floor reads it on its next poll of the repository (within about a minute)' ;;
+  *) echo 'usage: demo-pr open TICKET | demo-pr merge' >&2; exit 2 ;;
+esac
+SH
+    cat >"$bin/demo-schedule" <<'SH'
+#!/bin/sh
+# demo-schedule [TEXT]: drop one scheduled occurrence record into the inbox the floor's scheduled Source reads, as the
+# heartbeat would. The record asks for the fake recipe, in the floor's own folder.
+set -eu
+text=${1:-write one line for the scheduled record}
+now=$(date -u +%FT%TZ)
+stamp=$(date +%s)
+revision=$(printf '%s' "$stamp$text" | sha256sum | cut -c1-12)
+mkdir -p "$DEMO_INBOX"
+file="$DEMO_INBOX/master--demo-line--$stamp.json"
+jq -n --arg now "$now" --arg text "$text" --arg revision "$revision" --arg cwd "$DEMO_FLOOR/cwd" '{
+  v: 1, kind: "schedule", namespace: "master", item: "demo-line", name: "Demo line", cwd: $cwd, due: $now, at: $now,
+  missed: 0, revision: $revision, text: $text, recipe: "fake", by: "demo-schedule"}' >"$file.tmp"
+mv "$file.tmp" "$file"
+echo "demo-schedule: dropped $file"
+SH
+    cat >"$bin/demo-steps" <<'SH'
+#!/bin/sh
+cat "$DEMO_ROOT/steps.txt"
+SH
+    chmod 0755 "$bin"/*
+    sed "s#@REPO@#$repo#g" >"$root/steps.txt" <<'TXT'
+The six things, to type here. Every command below talks to a private floor on a private herdr-core: it is the only floor this
+shell can reach, and nothing of yours is touched. Ids differ on every run; `agency ticket ls` shows them.
+
+1. One program, one socket
+     agency status
+     agency commands ls
+     agency tree
+     agency recipe check
+     agency ticket ls
+
+2. A typed request and a file in an Intent folder: each a Ticket, admitted by rule, no decision command
+     agency say "write one hello line" --recipe fake
+     mkdir -p ~/agency/.agency/intent
+     printf '# Say hello\n\nWrite one hello line.\n\n## Done means\n\nOne hello line is written.\n' > ~/agency/.agency/intent/hello.md
+     agency ticket ls          (two new Tickets within a few seconds; both complete on their own)
+     agency ps --all           (the Intent's worker started in ~/agency; hc labels it floor.agency=agency)
+
+3. A worker names its pull request and the Ticket follows it (a stub gh and a made-up repository stand in for GitHub;
+   a real Claude Code worker is tests/e2e/claude-worker.sh, which needs your own account, so it is not here)
+     agency say "open the pull request. FAKE:hold until released" --recipe pr
+     agency ticket ls          (the new Ticket's id: TICKET)
+     demo-pr open TICKET       (pull request 7 now exists on GitHub's side, on the Ticket's branch)
+     agency send WORKER go --if working     (WORKER is its name in `agency ps`; it reports ready --pr 7)
+     agency ticket show TICKET (follows github:7 and is still open)
+     demo-pr merge             (the floor reads the merge on its next poll, within about a minute)
+     agency ticket show TICKET (ended: merged)
+
+4. A workflow whose nodes become Tickets
+     agency workflow start @REPO@/tests/e2e/fixture-3.workflow.js --recipe fake
+     agency workflow ls        (then: agency workflow status RUN, agency workflow trace RUN)
+
+5. A scheduled record admitted by rule
+     demo-schedule "write the nightly line"
+     agency ticket ls          (the scheduled Source reads its inbox every few seconds)
+
+6. The floor restarted with a worker running: the same worker adopted, no Ticket lost or doubled
+     agency say "hold this line. FAKE:hold until released" --recipe fake
+     agency ps                 (the worker is working)
+     demo-floor restart        (SIGKILL, then the floor again on the same state)
+     agency ps                 (the same worker; agency ticket ls shows the Ticket once)
+     agency send WORKER go --if working
+
+demo-steps prints this page again. Leave the shell (exit, or Ctrl-D): the floor and the core stop.
+TXT
+    cat >"$root/bashrc" <<'RC'
+# A system-wide bashrc may rewrite PATH (NixOS does): the shell's own is put back, with the demo's commands first.
+PATH=$DEMO_SHELL_PATH
+PS1='(demo floor) \w \$ '
+[ -t 0 ] || set -v
+RC
+    shell_env=(PATH="$bin:$PATH" DEMO_SHELL_PATH="$bin:$PATH" HOME="$floor/home" LANG=C.UTF-8 TERM="${TERM:-dumb}" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+      AGENCY_FLOOR_SOCKET="$XDG_RUNTIME_DIR/agency-floor/floor.sock" "$MARK=$root"
+      DEMO_ROOT="$root" DEMO_REPO="$repo" DEMO_FLOOR="$floor" DEMO_GH="$gh" DEMO_INBOX="$inbox" DEMO_PATH="$PATH" DEMO_HC_SOCKET="$hcdir/run/hc.sock")
+    say_line "demo: the floor is up on a private herdr-core (core $(jq -r .core.id <<<"$started")); control socket $XDG_RUNTIME_DIR/agency-floor/floor.sock inside this sandbox"
+    say_line "demo: a bare agency in the shell below reaches this floor and no other; HOME there is $floor/home"
+    say_line ""
+    cat "$root/steps.txt"
+    say_line ""
+    local shell_code=0
+    ( cd "$floor/home" && env -i "${shell_env[@]}" bash --noprofile --rcfile "$root/bashrc" -i ) || shell_code=$?
+    say_line ""
+    say_line "demo: left the shell (exit $shell_code): stopping the floor and the core"
+    # The floor may be a child of no one now (demo-floor restart started it): SIGTERM it and watch it go.
+    floor_pid=$(cat "$root/floor.pid")
+    kill -TERM "$floor_pid" 2>/dev/null || true
+    for _ in $(seq 100); do kill -0 "$floor_pid" 2>/dev/null || break; sleep 0.2; done
+    ! kill -0 "$floor_pid" 2>/dev/null || fail "the floor (pid $floor_pid) did not stop on SIGTERM"
+    floor_pid=''
+    [ ! -e "$XDG_RUNTIME_DIR/agency-floor/floor.sock" ] || fail "the control socket is still there after the floor stopped"
+    hc server stop >/dev/null
+    note "\$ herdr-core server stop"
+    say_line "demo: the floor exited 0 and removed its socket; the core is stopped; the host's runtime was not touched (the demo checks it as it exits)"
+  }
   start_floor
   sock=(--socket "$XDG_RUNTIME_DIR/agency-floor/floor.sock")
+  if [ "$walk" = 1 ]; then walk_session; exit 0; fi
 else
   sock=(--socket "$socket")
   note "demo: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?'), floor at $socket"
