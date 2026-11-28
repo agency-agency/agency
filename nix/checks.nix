@@ -74,8 +74,8 @@ let
 
   # The unit contract dotfiles home/factory-floor.nix declares (D13) and tests/factory-floor asserts.
   expectedEnvironment = [
-    "FACTORY_FLOOR_CHECKOUT=${home}/mecattaf/factory-floor"
-    "FACTORY_FLOOR_ENTRY=${home}/mecattaf/factory-floor/bin/agency-service"
+    "FACTORY_FLOOR_CHECKOUT=${home}/agency/agency-agency/agency"
+    "FACTORY_FLOOR_ENTRY=${home}/agency/agency-agency/agency/bin/agency-service"
     "FACTORY_FLOOR_STATE_DIR=${home}/.agency/state/master/factory-floor"
     "FACTORY_FLOOR_WORK_DIR=${home}/.local/state/factory-floor"
     "FACTORY_FLOOR_CONFIG_DIR=${home}/.config/agency/factory-floor"
@@ -98,11 +98,16 @@ assert
   && builtins.elem "HC_TERMINAL_ID" svc.UnsetEnvironment;
 assert svc.ExecStart == "${launcherOf checkout}/bin/factory-floor-service";
 assert
-  (unitOf checkout).Unit.ConditionPathExists == "${home}/mecattaf/factory-floor/bin/agency-service";
+  (unitOf checkout).Unit.ConditionPathExists
+  == "${home}/agency/agency-agency/agency/bin/agency-service";
 assert (unitOf checkout).Unit.X-SwitchMethod == "keep-old";
 assert (unitOf checkout).Unit.Wants == [ "hc-core.service" ];
 assert ((unitOf checkout).Install or { }) == { };
 assert checkout.home.packages == [ ];
+# Nothing the module defaults names the retired repository.
+assert
+  (unitOf checkout).Unit.Documentation
+  == [ "https://github.com/agency-agency/agency/blob/main/packages/service/README.md" ];
 # Store mode: the entry and the condition are the package's agency-service; the CLI is installed.
 assert (unitOf store).Unit.ConditionPathExists == storeEntry;
 assert builtins.elem "FACTORY_FLOOR_ENTRY=${storeEntry}" (unitOf store).Service.Environment;
