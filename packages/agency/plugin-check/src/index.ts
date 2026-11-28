@@ -218,9 +218,14 @@ function checkName(entry: EntryFacts, files: readonly FileFacts[]): CheckResult 
   return result('name', findings)
 }
 
+/** A function plugin exports `Config` (the house form); a service declares one when its constructor takes a config. */
 function checkConfig(entry: EntryFacts): CheckResult {
   const at = { file: entry.file }
-  if (entry.config === 'absent') return result('config', [finding('config', 'config-missing', 'the plugin declares no `Config`', at)])
+  if (entry.config === 'not-taken') return result('config', [], 'the service takes no config: its constructor has no config parameter')
+  if (entry.config === 'absent') {
+    const message = entry.shape === 'service' ? 'the constructor takes a config, but the service declares no static `Config`' : 'the plugin declares no `Config`'
+    return result('config', [finding('config', 'config-missing', message, at)])
+  }
   if (entry.config === 'untyped') return result('config', [finding('config', 'config-untyped', '`Config` is not built from, or annotated with, an imported schema such as Schema.object(…)', at)])
   return result('config', [])
 }

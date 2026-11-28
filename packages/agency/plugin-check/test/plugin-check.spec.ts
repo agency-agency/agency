@@ -108,6 +108,7 @@ const NEGATIVE: Record<string, Negative> = {
   'service-key-missing': { check: 'name', reason: 'service-key-missing', files: withEntry(edit(SERVICE_PLUGIN, "super(ctx, 'fixtureStore')", 'super(ctx, undefined as never)')) },
   'service-key-undeclared': { check: 'name', reason: 'service-key-undeclared', files: withEntry(edit(SERVICE_PLUGIN, 'fixtureStore: FixtureStore', 'other: FixtureStore')) },
   'config-missing': { check: 'config', reason: 'config-missing', files: withEntry(edit(FUNCTION_PLUGIN, 'export const Config: Schema<Config> = Schema.object({})\n', '')) },
+  'config-missing: a service whose constructor takes a config': { check: 'config', reason: 'config-missing', files: withEntry(edit(SERVICE_PLUGIN, '  static Config = config\n', '')) },
   'config-untyped': { check: 'config', reason: 'config-untyped', files: withEntry(edit(FUNCTION_PLUGIN, 'Schema<Config> = Schema.object({})', '= {}')) },
   'config-untyped: a global type': { check: 'config', reason: 'config-untyped', files: withEntry(edit(FUNCTION_PLUGIN, 'Schema<Config> = Schema.object({})', 'Record<string, never> = {}')) },
   'inject-undeclared': { check: 'wiring', reason: 'inject-undeclared', files: withEntry(edit(FUNCTION_PLUGIN, 'export const inject: string[] = []\n', '')) },
@@ -172,6 +173,12 @@ describe('a well-formed plugin', () => {
     const report = await check(withEntry(SERVICE_PLUGIN))
     expect(report.checks.filter(c => c.status === 'fail')).toEqual([])
     expect(report.shape).toBe('service')
+  })
+
+  it('passes a service whose constructor takes no config and that declares none, as most DSH services are', async () => {
+    const report = await check(withEntry(edit(edit(SERVICE_PLUGIN, '  static Config = config\n', ''), 'constructor(ctx: Context, config: Config) {', 'constructor(ctx: Context) {')))
+    expect(report.checks.filter(c => c.status === 'fail')).toEqual([])
+    expect(statusOf(report, 'config')).toMatchObject({ status: 'pass', note: expect.stringContaining('takes no config') })
   })
 
   it('loads and disposes a function plugin when asked to activate', async () => {
