@@ -11,6 +11,8 @@ export const LABEL = {
   worker: 'floor.worker',
   /** `worker` or `brain`. */
   role: 'floor.role',
+  /** The agency the worker's Ticket came from, by its id (`master` for the home directory's). */
+  agency: 'floor.agency',
   /** A workflow run id, for a node's Ticket. */
   run: 'floor.run',
   /** The node id within that run. */
@@ -31,6 +33,7 @@ export interface FloorLabelValues {
   recipe?: string
   worker?: string
   role?: FloorRole
+  agency?: string
   run?: string
   node?: string
 }

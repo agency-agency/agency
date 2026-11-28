@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { threadKey, UserError } from '@factory-floor/core'
 import { floorHost, newDirectory, type FloorHost } from '../fixture.ts'
 import { directKind, say } from '../../src/sources/direct.ts'
-import { IntentReader, intentDir, intentDirs, intentKind, readIntents } from '../../src/sources/intent.ts'
+import { IntentReader, intentDir, intentKind, readIntents } from '../../src/sources/intent.ts'
+import { agenciesAt, readRoots } from '../intent-agencies.ts'
 
 let hosts: FloorHost[] = [], directories: string[] = []
 afterEach(async () => {
@@ -86,9 +87,9 @@ describe('intent Source', () => {
     return { root, dir }
   }
   const reader = (h: FloorHost, root: string) => {
-    h.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
+    h.sources.register(intentKind(readRoots([root])))
     const logger = { info: vi.fn<(format: string, ...args: unknown[]) => void>(), warn: vi.fn<(format: string, ...args: unknown[]) => void>() }
-    return { logger, reader: new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), intentDirs({ agencies: [root] }), logger) }
+    return { logger, reader: new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), readRoots([root]), logger) }
   }
 
   it('reads only the slug-named regular files, read-only, and changes no modification time under the directory', async () => {
@@ -108,7 +109,7 @@ describe('intent Source', () => {
     const [candidate] = h.offered()
     const trigger = candidate!.triggers[0]!
     expect(candidate!.strength).toBe('explicit')
-    expect(trigger.id).toMatch(new RegExp(`^intent:${intentDirs({ agencies: [root] })[0]!.agency}:hello@[0-9a-f]{12}$`))
+    expect(trigger.id).toMatch(new RegExp(`^intent:${agenciesAt([root])[0]!.agency}:hello@[0-9a-f]{12}$`))
     expect(trigger.text).toContain(join(dir, 'hello.md'))
     expect(trigger.text).toContain('Write hello.txt with one line.')
     expect(h.store.threads.get(threadKey(trigger.threads[0]!))!.meta.label).toBe('Intent · Say hello')
@@ -134,7 +135,7 @@ describe('intent Source', () => {
 
     unlinkSync(join(dir, 'hello.md'))
     expect(await intents.poll()).toBe(0)
-    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('is gone'), `${intentDirs({ agencies: [root] })[0]!.agency}:hello`)
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('is gone'), `${agenciesAt([root])[0]!.agency}:hello`)
     expect(h.store.tickets.get(ticket.id)!.ended).toBeUndefined()
   })
 

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Estate } from '@factory-floor/floor/estate'
 import { intentDir, intentKind } from '@factory-floor/floor/sources/intent'
+import { readRoots } from '../../floor/test/intent-agencies.ts'
 import { newDirectory } from '../../floor/test/fixture.ts'
 import { ControlError } from '../src/index.ts'
 import { controlFloor, type ControlFixture } from './floor.ts'
@@ -42,17 +43,17 @@ describe('estate', () => {
     expect(byName.fake).toMatchObject({ running: 1 })
     expect(byName.claude).toMatchObject({ running: 0 })
     expect(byName.fake).not.toHaveProperty('cap')
-    expect(answer.intents).toMatchObject({ source: 'off', directory: intentDir({ agencyRoot: process.env.HOME }), worked: 0 })
+    expect(answer.intents).toMatchObject({ source: 'off', agencies: [{ agency: 'master', directory: intentDir({ agencyRoot: process.env.HOME }) }], worked: 0 })
     expect(answer.intents.open.map(row => [row.slug, row.state])).toEqual([['tidy-docs', 'unread']])
   })
 
   it('reads the installed intent Source\'s directory, takes no params, and is the person\'s and the brain\'s only', async () => {
     const f = (fx = await controlFloor())
     const root = agency('say-hello')
-    f.h.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
+    f.h.sources.register(intentKind(readRoots([root])))
     const person = await f.connect()
     const answer = await person.call<Estate>('estate')
-    expect(answer.intents).toMatchObject({ source: 'on', directory: intentDir({ agencyRoot: root }) })
+    expect(answer.intents).toMatchObject({ source: 'on', agencies: [{ directory: intentDir({ agencyRoot: root }) }] })
     expect(answer.intents.open.map(row => row.slug)).toEqual(['say-hello'])
     const bogus = await person.call('estate', { all: true }).then(() => undefined, (error: unknown) => error)
     expect(bogus).toBeInstanceOf(ControlError)
@@ -69,10 +70,20 @@ describe('estate', () => {
     expect((refused as ControlError).kind).toBe('forbidden')
   })
 
+  it('lists the Intents of every agency the intent Source reads, each under its agency, not only the first\'s', async () => {
+    const f = (fx = await controlFloor())
+    const design = agency('new-logo'), humanities = agency('essay')
+    f.h.sources.register(intentKind(readRoots([design, humanities])))
+    const person = await f.connect()
+    const answer = await person.call<Estate>('estate')
+    expect(answer.intents.agencies.map(item => item.directory)).toEqual([intentDir({ agencyRoot: design }), intentDir({ agencyRoot: humanities })])
+    expect(answer.intents.open.map(row => [row.agency, row.slug]).sort()).toEqual(answer.intents.agencies.map(item => [item.agency, item.directory.includes(design) ? 'new-logo' : 'essay']).sort())
+  })
+
   it('gives the brain the same answer as orchestrator_estate over tools.call; a worker has no such tool', async () => {
     const f = (fx = await controlFloor())
     const root = agency('ship-notes')
-    f.h.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
+    f.h.sources.register(intentKind(readRoots([root])))
     const ticket = await f.ticket()
     const w = await f.worker(ticket)
     const b = await f.brain()

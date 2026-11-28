@@ -17,6 +17,7 @@ import { directKind, say, sayTrigger } from '../src/sources/direct.ts'
 import { intentKind, intentTrigger, type IntentFile } from '../src/sources/intent.ts'
 import { admitByRule } from '../src/sources/rule-admission.ts'
 import { scheduledKind, scheduledTrigger, type OccurrenceRecord } from '../src/sources/scheduled.ts'
+import { readRoots } from './intent-agencies.ts'
 import { ALICE, SOURCE, message, newDirectory, testMachine } from './fixture.ts'
 import { AGENT, followFake } from './hc-harness.ts'
 
@@ -99,7 +100,7 @@ describe('the composition admits by rule', () => {
     cleanup.push(async () => { await floor.stop(); store.close(); rmSync(directory, { recursive: true, force: true }) })
     await floor.ready
     floor.sources.register(directKind())
-    floor.sources.register(intentKind({ agencies: [directory], pollSeconds: 30 }))
+    floor.sources.register(intentKind(readRoots([directory])))
     floor.sources.register(scheduledKind({ inbox: '', doneMaxAgeDays: 0, doneMaxCount: 0 }))
     const settle = async () => { for (let i = 0; i < 6; i++) { await hc.flush(); await floor.idle() } }
     const ticketOf = (trigger: Trigger) => {

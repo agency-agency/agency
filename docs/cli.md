@@ -186,14 +186,15 @@ Control method: `view`.
 ### `agency ps`
 
 ```
-agency ps [--all]
+agency ps [--all] [--agency <id>]
 ```
 
-The floor's workers: each binding joined with its hc terminal.
+The floor's workers, with their agency: each binding joined with its hc terminal.
 
 Control method: `ps`.
 
 - `--all`: Include the ended workers.
+- `--agency <id>`: Only the workers of this agency.
 
 ### `agency relay`
 
@@ -348,14 +349,15 @@ The JSON form passes the outcome as it is (`{"kind":"accept","title":…,"scope"
 ### `agency ticket ls`
 
 ```
-agency ticket ls [--open] [--limit <n>]
+agency ticket ls [--open] [--agency <id>] [--limit <n>]
 ```
 
-Tickets, newest first.
+Tickets with their agency, newest first.
 
 Control method: `ticket.ls`.
 
 - `--open`: Open Tickets only.
+- `--agency <id>`: Only the Tickets of this agency.
 - `--limit <n>`: At most this many (default 100).
 
 ### `agency ticket show`

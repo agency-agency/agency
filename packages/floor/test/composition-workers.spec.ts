@@ -13,6 +13,7 @@ import { KV, type HcBinding, type Store } from '@factory-floor/store'
 import { decisionNeedsMe, needsMe, ticketNeedsMe, WOULD_ACCEPT_MS } from '../src/app/needs-me.ts'
 import { floorEstate, type Estate } from '../src/estate.ts'
 import { intentDir, intentKind } from '../src/sources/intent.ts'
+import { readRoots } from './intent-agencies.ts'
 import { runView } from '../src/views-sql.ts'
 import { DIRECT_SETTINGS, said, testClock, testFloor } from './composition-fixture.ts'
 import { BRAIN_TOOLS, WORKER_TOOLS } from './tools-host.ts'
@@ -197,7 +198,7 @@ describe('workers and needs-me', () => {
     const root = join(floor.directory, 'agency')
     mkdirSync(intentDir({ agencyRoot: root }), { recursive: true })
     writeFileSync(join(intentDir({ agencyRoot: root }), 'tidy-docs.md'), '# Tidy the docs\n\n## Done means\n\nThe docs are tidy.\n')
-    f.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
+    f.sources.register(intentKind(readRoots([root])))
     const { ticketId, assignmentId } = await running(floor, '9')
     bind(floor.store, assignmentId)
     const signal = new AbortController().signal
@@ -209,7 +210,7 @@ describe('workers and needs-me', () => {
     // The stand-in executor reports no workers, so the work in process is the floor's running worker, and no number caps it.
     expect(estate.floor).toEqual({ running: 1 })
     expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', running: 1, use_when: 'tests' }])
-    expect(estate.intents).toMatchObject({ source: 'on', directory: intentDir({ agencyRoot: root }), worked: 0, skipped: 0 })
+    expect(estate.intents).toMatchObject({ source: 'on', agencies: [{ directory: intentDir({ agencyRoot: root }) }], worked: 0, skipped: 0 })
     expect(estate.intents.open.map(row => [row.slug, row.state, row.title])).toEqual([['tidy-docs', 'unread', 'Tidy the docs']])
     // It takes no arguments, and it is the brain's only: a worker and a person are refused.
     expect(await f.tools.call({ role: 'brain', worker: 'brain' }, 'orchestrator_estate', { all: true }, signal)).toMatchObject({ isError: true })

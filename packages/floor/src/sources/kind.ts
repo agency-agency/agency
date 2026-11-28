@@ -73,6 +73,8 @@ export interface TriggerContext {
   readonly messageId: string
   read(commands: Commands, part: ContextPartName, cursor?: string): Promise<ContextPart>
 }
+/** One agency a Source reads: its id, its root and the directory of its that the Source reads. */
+export interface SourceAgency { agency: string; agencyRoot: string; dir: string }
 /** Pluggable source kind descriptor registered with SourceRegistry. */
 export interface SourceKind<C extends Record<string, unknown> = Record<string, unknown>> {
   /** Stable ID; a default instance with the same ID exists when none is stored. */
@@ -81,6 +83,8 @@ export interface SourceKind<C extends Record<string, unknown> = Record<string, u
   description: Localized
   /** Read-only status facts derived from `machine`, keyed by field key. */
   facts?(machine: Machine): Record<string, Localized | string>
+  /** The agencies the kind reads from now, for the estate; kinds that read no agency's folder have none. */
+  agencies?(): Promise<readonly SourceAgency[]>
   /** Validates stored and submitted configuration and fills defaults. */
   schema: z.ZodType<C>
   fields: FieldSpec[]

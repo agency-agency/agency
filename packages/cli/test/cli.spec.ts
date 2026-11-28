@@ -36,15 +36,17 @@ const ESTATE = {
     { recipe: 'claude', harness: 'claude', running: 0, use_when: 'real work' },
     { recipe: 'fake', harness: 'fake', running: 3, use_when: 'tests' },
   ],
-  intents: { source: 'off', directory: '/home/tom/.agency/intent', worked: 1, skipped: 0, open: [
-    { slug: 'tidy-docs', title: 'Tidy the docs', path: '/home/tom/.agency/intent/tidy-docs.md', modified: '2026-11-20T10:00:00.000Z',
+  intents: { source: 'on', worked: 1, skipped: 0,
+    agencies: [{ agency: 'master', directory: '/home/tom/.agency/intent', worked: 1, skipped: 0 }, { agency: 'design', directory: '/home/tom/design/.agency/intent', worked: 0, skipped: 0 }],
+    open: [
+    { agency: 'master', slug: 'tidy-docs', title: 'Tidy the docs', path: '/home/tom/.agency/intent/tidy-docs.md', modified: '2026-11-20T10:00:00.000Z',
       version: 'abcdef012345', thread: 'intent:tidy-docs', state: 'unread' },
-    { slug: 'say-hello', path: '/home/tom/.agency/intent/say-hello.md', modified: '2026-11-21T10:00:00.000Z', version: '0123456789ab',
+    { agency: 'design', slug: 'say-hello', path: '/home/tom/.agency/intent/say-hello.md', modified: '2026-11-21T10:00:00.000Z', version: '0123456789ab',
       thread: 'intent:say-hello', state: 'ended', decision: { kind: 'accept', at: '2026-11-21T11:00:00.000Z' },
       last: { ticket: 't9', title: 'Say hello', outcome: 'completed', at: '2026-11-21T12:00:00.000Z' } },
   ] },
 }
-const LIVE = { worker: 'fl-hello-t1-a1', role: 'worker', address: 'term-1', core: 'core-1', recipe: 'fake', harness: 'fake', cwd: '/w',
+const LIVE = { worker: 'fl-hello-t1-a1', role: 'worker', agency: 'design', address: 'term-1', core: 'core-1', recipe: 'fake', harness: 'fake', cwd: '/w',
   ticket: 't1', assignment: 'a1', state: 'running', hc: { state: 'live', status: 'working', turn: 2 } }
 const GONE = { ...LIVE, worker: 'fl-old-t0-a1', address: 'term-0', ticket: 't0', assignment: 'a0', hc: null }
 const CANDIDATE = { evalId: 'e1', thread: 'direct:x', strength: 'explicit', policyVersion: 'p1', startedAt: '2026-11-26T01:00:00Z',
@@ -69,7 +71,7 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   'eval.ls': () => [CANDIDATE],
   'eval.read': () => CANDIDATE,
   'eval.decide': () => ({ id: 'd1', evalId: 'e1', kind: 'accept', ticketId: 't1', reason: [] }),
-  'ticket.ls': () => [{ id: 't1', title: 'hello', stage: 'working', assignment: { id: 'a1', state: 'running' }, updatedAt: '2026-11-26T01:01:00Z' }],
+  'ticket.ls': () => [{ id: 't1', title: 'hello', agency: 'design', stage: 'working', assignment: { id: 'a1', state: 'running' }, updatedAt: '2026-11-26T01:01:00Z' }],
   'ticket.show': () => ({ ticket: { id: 't1', title: 'hello', assignments: [{ id: 'a1', state: 'running', report: { state: 'progress', summary: 'half' } }] },
     binding: { name: LIVE.worker, address: 'term-1', state: 'running', recipe: 'fake' }, events: [{ seq: 1, at: '2026-11-26T01:00:00Z', type: 'ticket.opened', data: {} }] }),
   'ticket.note': () => ({ ticket: 't1', undelivered: 1 }),
@@ -164,6 +166,7 @@ const REQUESTS: [string[], string, unknown][] = [
   [['view', 'needs-me', '--limit', '5'], 'view', { name: 'needs-me', limit: 5 }],
   [['view', 'recent', '--sql'], 'view', { name: 'recent', sql: true }],
   [['ps', '--all'], 'ps', { all: true }],
+  [['ps', '--agency', 'design'], 'ps', { agency: 'design' }],
   [['read', 'fl-w', '--lines', '20'], 'worker.read', { worker: 'fl-w', lines: 20 }],
   [['send', 'fl-w', 'go', 'on', '--if', 'idle', '--wait', '--timeout', '30'], 'worker.send', { worker: 'fl-w', text: 'go on', wait: true, if: 'idle', timeout: 30 }],
   [['adopt', 'abc', '--as', 'helper'], 'worker.adopt', { terminal: 'abc', as: 'helper' }],
@@ -181,6 +184,7 @@ const REQUESTS: [string[], string, unknown][] = [
     { evalId: 'e1', outcome: { kind: 'accept', title: 'x', scope: 'y', reason: 'z' } }],
   [['eval', 'decide', 'e1', '{"kind":"ignore","reason":"n"}'], 'eval.decide', { evalId: 'e1', outcome: { kind: 'ignore', reason: 'n' } }],
   [['ticket', 'ls', '--open', '--limit', '7'], 'ticket.ls', { open: true, limit: 7 }],
+  [['ticket', 'ls', '--agency', 'design'], 'ticket.ls', { agency: 'design' }],
   [['ticket', 'show', 't1'], 'ticket.show', { id: 't1' }],
   [['ticket', 'note', 't1', 'the', 'key', 'is', 'blue'], 'ticket.note', { id: 't1', text: 'the key is blue' }],
   [['ticket', 'retry', 't1', '--recipe', 'claude'], 'ticket.retry', { id: 't1', recipe: 'claude' }],
@@ -254,21 +258,23 @@ describe('human output', () => {
     const { out, code } = await agency(['status', '--estate'])
     expect(code).toBe(0)
     expect(out).toMatch(/^floor +3 in process$/m)
-    expect(out).toMatch(/^intents +\/home\/tom\/\.agency\/intent \(source off, read for this view only\): 2 with no live Ticket, 1 worked on$/m)
+    expect(out).toMatch(/^intents +source on: 2 with no live Ticket, 1 worked on$/m)
+    expect(out).toMatch(/^ +master +\/home\/tom\/\.agency\/intent$/m)
+    expect(out).toMatch(/^ +design +\/home\/tom\/design\/\.agency\/intent$/m)
     expect(out).toMatch(/^RECIPE +HARNESS +RUNNING +USE WHEN$/m)
     expect(out).toMatch(/^claude +claude +0 +real work$/m)
     expect(out).toMatch(/^fake +fake +3 +tests$/m)
-    expect(out).toMatch(/^tidy-docs +unread +2026-11-20T10:00:00\.000Z +Tidy the docs$/m)
-    expect(out).toMatch(/^say-hello +ended completed \(t9\) +2026-11-21T10:00:00\.000Z +-$/m)
+    expect(out).toMatch(/^master +tidy-docs +unread +2026-11-20T10:00:00\.000Z +Tidy the docs$/m)
+    expect(out).toMatch(/^design +say-hello +ended completed \(t9\) +2026-11-21T10:00:00\.000Z +-$/m)
     expect(out.split('\n').every(line => line === line.trimEnd())).toBe(true)
   })
 
   it('ps is an aligned table; a worker hc no longer shows reads gone', async () => {
     const { out } = await agency(['ps'])
     const lines = out.trimEnd().split('\n')
-    expect(lines[0]).toMatch(/^WORKER\s+ROLE\s+STATE\s+HC\s+TICKET\s+RECIPE\s+ADDRESS$/)
-    expect(lines[1]).toMatch(/^fl-hello-t1-a1\s+worker\s+running\s+working\s+t1\s+fake\s+term-1$/)
-    expect(lines[2]).toMatch(/^fl-old-t0-a1\s+worker\s+running\s+gone\s+t0\s+fake\s+term-0$/)
+    expect(lines[0]).toMatch(/^WORKER\s+AGENCY\s+ROLE\s+STATE\s+HC\s+TICKET\s+RECIPE\s+ADDRESS$/)
+    expect(lines[1]).toMatch(/^fl-hello-t1-a1\s+design\s+worker\s+running\s+working\s+t1\s+fake\s+term-1$/)
+    expect(lines[2]).toMatch(/^fl-old-t0-a1\s+design\s+worker\s+running\s+gone\s+t0\s+fake\s+term-0$/)
     expect(lines.every(line => line === line.trimEnd())).toBe(true)
   })
 

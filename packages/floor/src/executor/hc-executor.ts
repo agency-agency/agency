@@ -26,6 +26,7 @@ import { issueToken, revokeToken, workerEnv } from '@factory-floor/control'
 import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, HcPortError, HcStatusMismatch, HcUnavailable,
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
 import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
+import { ticketAgency, triggerAgency } from '../agency.ts'
 import type { BrainInbox } from '../app/brain-inbox.ts'
 import { reportRelay } from '../app/notices.ts'
 import { executionRoot } from '../app/execution-environment.ts'
@@ -76,7 +77,7 @@ const WATCHED: ReadonlySet<HcEvent['type']> = new Set(['status', 'turn', 'finish
 const REFUSED_KINDS = new Set(['invalid_params', 'invalid_template', 'config', 'machine_unknown'])
 /** Extra labels a Trigger may ask for: the floor's own namespace, never a key the floor sets itself. */
 const EXTRA_LABEL = /^floor\.[a-z0-9._-]+$/
-const OWN_LABELS = new Set<string>([LABEL.id, LABEL.ticket, LABEL.assignment, LABEL.recipe, LABEL.worker, LABEL.role])
+const OWN_LABELS = new Set<string>([LABEL.id, LABEL.ticket, LABEL.assignment, LABEL.recipe, LABEL.worker, LABEL.role, LABEL.agency])
 /** Ends a step reaches by itself, which its output tail reports (`step.ts`). */
 const STEP_ENDS: ReadonlySet<HcVerdict> = new Set<HcVerdict>(['completed', 'task-failed', 'killed'])
 
@@ -200,7 +201,7 @@ export class HcExecutor implements ExecutorPort {
   /** The Ticket's execution attributes, with the directory its worker runs in (see `directoryOf`). */
   prepare(ticket: Ticket, outcome: Extract<AssessmentOutcome, { kind: 'accept' }>): Ticket {
     const execution = ticketExecution(ticket, outcome, this.host.settings(), this.host.machine.stateDir)
-    return { ...ticket, execution: { ...execution, directory: this.namedDirectory(ticket) ?? execution.directory } }
+    return { ...ticket, agency: triggerAgency(sourceTrigger(this.host, ticket)), execution: { ...execution, directory: this.namedDirectory(ticket) ?? execution.directory } }
   }
   start(ticket: Ticket, assignment: Assignment): void {
     this.host.effects.enqueue('launch', assignment.id, { ticketId: ticket.id, assignmentId: assignment.id })
@@ -527,7 +528,7 @@ export class HcExecutor implements ExecutorPort {
     for (const [label, value] of Object.entries(extra && typeof extra === 'object' ? extra : {})) {
       if (EXTRA_LABEL.test(label) && !OWN_LABELS.has(label) && typeof value === 'string' && value !== '' && value.length <= 256 && !value.includes('\n')) labels[label] = value
     }
-    Object.assign(labels, floorLabels({ masterId: this.host.masterId, ticket: ticket.id, assignment: assignment.id, recipe: recipeName, worker, role: 'worker' }))
+    Object.assign(labels, floorLabels({ masterId: this.host.masterId, ticket: ticket.id, assignment: assignment.id, recipe: recipeName, worker, role: 'worker', agency: ticketAgency(ticket) }))
     const request: HcRunRequest = { argv, cwd, env, labels, name: worker, outlive_parent: true, no_parent: true, no_notify: true }
     const binding: HcBinding = { executor: 'hc', core, name: worker, ticket: ticket.id, recipe: recipeName, harness: recipe.harness, cwd,
       frozen: snapshotOf(recipe, argv, env), state: 'launching', launchedAt: this.iso(), inputIds, tokenSha256: token.sha256, ...step ? { step } : {} }

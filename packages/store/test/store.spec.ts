@@ -272,3 +272,25 @@ it('reads `%` and `_` in a key prefix and a search query as written, not as patt
   expect([store.read.search('50%').map(item => item.id), store.read.search('a_b').map(item => item.id)]).toEqual([['p'], ['r']])
   store.close()
 })
+
+it('opens a database written before Tickets had an agency, reads its Tickets as they were, and keeps the agency of those saved since', () => {
+  const path = join(directory, 'orchestrator.sqlite')
+  const older = new Store(path)
+  // The row the code before the field wrote: a Ticket with no `agency` key.
+  const before = ticket('before', 'open', [{ state: 'running' }])
+  expect(before).not.toHaveProperty('agency')
+  older.tickets.save(before)
+  older.close()
+
+  const store = new Store(path)
+  expect(store.tickets.get('before')).toEqual(before)
+  expect(store.tickets.get('before')!.agency).toBeUndefined()
+  expect(ids(store.tickets.open())).toEqual(['before'])
+  store.tickets.save({ ...ticket('after', 'open', [{ state: 'pending' }]), agency: 'design' })
+  store.tickets.save({ ...store.tickets.get('before')!, updatedAt: 'later' })
+  expect(store.tickets.get('after')!.agency).toBe('design')
+  expect(store.tickets.get('before')).toMatchObject({ updatedAt: 'later' })
+  expect(store.tickets.get('before')!.agency).toBeUndefined()
+  expect(ids(store.tickets.active())).toEqual(['after', 'before'])
+  store.close()
+})

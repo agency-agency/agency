@@ -4,8 +4,9 @@ import { mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } f
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { estate, estateRecipes } from '../src/estate.ts'
-import { IntentReader, intentDirs, intentKind, NOT_SCOPED } from '../src/sources/intent.ts'
+import { IntentReader, intentKind, NOT_SCOPED } from '../src/sources/intent.ts'
 import { floorHost, newDirectory, type FloorHost } from './fixture.ts'
+import { agenciesAt, readRoots } from './intent-agencies.ts'
 
 let hosts: FloorHost[] = [], directories: string[] = []
 afterEach(async () => {
@@ -52,7 +53,7 @@ describe('estate: intents', () => {
   it('lists the open Intents no live Ticket works on, oldest first, with where each stands, and changes nothing', async () => {
     const directory = newDirectory(); directories.push(directory)
     const root = newDirectory(); directories.push(root)
-    const { dir, agency } = intentDirs({ agencies: [root] })[0]!
+    const agencies = agenciesAt([root]), { dir, agency } = agencies[0]!
     mkdirSync(join(dir, 'resolved'), { recursive: true })
     const done = '\n## Done means\n\nChecked by its owner.\n'
     const intent = (slug: string, text: string) => writeFileSync(join(dir, `${slug}.md`), text + done)
@@ -65,9 +66,9 @@ describe('estate: intents', () => {
     writeFileSync(join(dir, 'Not A Slug.md'), 'skipped\n')
 
     const h = floorHost(directory); hosts.push(h)
-    h.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
+    h.sources.register(intentKind(readRoots([root])))
     const logger = { info: vi.fn<(format: string, ...args: unknown[]) => void>(), warn: vi.fn<(format: string, ...args: unknown[]) => void>() }
-    expect(await new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), intentDirs({ agencies: [root] }), logger).poll()).toBe(4)
+    expect(await new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), readRoots([root]), logger).poll()).toBe(4)
     const trigger = (slug: string) => h.offered().find(candidate => candidate.thread.key === `intent:${agency}:${slug}`)!.triggers[0]!.id
     const gamma = h.accept(trigger('gamma'), { name: 'gamma' })
     const delta = h.accept(trigger('delta'), { name: 'delta', title: 'Do delta' })
@@ -83,15 +84,15 @@ describe('estate: intents', () => {
 
     const before = mtimes(dir)
     const answer = await estate({ recipes: h.machine.recipes, wip: [], paused: false, store: h.store,
-      intents: { directory: dir, agency, source: 'on' }, now: () => new Date('2026-11-26T03:00:00Z') })
+      intents: { source: 'on', agencies }, now: () => new Date('2026-11-26T03:00:00Z') })
     expect(mtimes(dir)).toEqual(before)
 
     expect(answer.at).toBe('2026-11-26T03:00:00.000Z')
-    expect(answer.intents).toMatchObject({ source: 'on', directory: dir, worked: 1, skipped: 1 })
+    expect(answer.intents).toMatchObject({ source: 'on', agencies: [{ agency, directory: dir, worked: 1, skipped: 1 }], worked: 1, skipped: 1 })
     expect(answer.intents.open.map(row => [row.slug, row.state])).toEqual([['alpha', 'unread'], ['beta', 'evaluating'], ['delta', 'ended'], ['eps', 'ignore'],
       ['zeta', 'unscoped']])
     const [alpha, beta, ended, eps, zeta] = answer.intents.open
-    expect(alpha).toMatchObject({ title: 'Alpha', path: join(dir, 'alpha.md'), modified: '2026-11-01T10:00:00.000Z', thread: `intent:${agency}:alpha` })
+    expect(alpha).toMatchObject({ agency, title: 'Alpha', path: join(dir, 'alpha.md'), modified: '2026-11-01T10:00:00.000Z', thread: `intent:${agency}:alpha` })
     expect(alpha!.version).toMatch(/^[0-9a-f]{12}$/)
     expect(beta!.decision).toBeUndefined()
     expect(ended).toMatchObject({ decision: { kind: 'accept' }, last: { ticket: delta.id, title: 'Do delta', outcome: 'completed' } })
@@ -105,7 +106,7 @@ describe('estate: intents', () => {
     const directory = newDirectory(); directories.push(directory)
     const h = floorHost(directory); hosts.push(h)
     const answer = await estate({ recipes: h.machine.recipes, wip: [], paused: true, store: h.store,
-      intents: { directory: join(directory, 'none', '.agency', 'intent'), agency: 'master', source: 'off' } })
+      intents: { source: 'off', agencies: agenciesAt([join(directory, 'none')]) } })
     expect(answer).toMatchObject({ paused: true, intents: { source: 'off', open: [], worked: 0, skipped: 0 } })
   })
 })

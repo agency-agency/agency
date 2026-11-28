@@ -3,15 +3,16 @@
  * beside the open Intents that no live Ticket works on. It is a read: nothing here writes the store, starts a worker or
  * touches the intent directory, whose files are opened read-only by `readIntents`. No number limits how many workers
  * run, so a recipe has no idle capacity to report, only its work in process. An open Intent is a file in the intent
- * directory (not `README.md`, not `resolved/`): it stays open until its owner resolves it, so one whose Ticket completed is
+ * directory of any of the agencies the intent Source reads (not `README.md`, not `resolved/`): it stays open until its owner resolves it, so one whose Ticket completed is
  * still listed, with that Ticket as `last`.
  */
+import { MASTER } from '@agency/agencies'
 import { liveTicket, threadKey, type DecisionKind, type Ticket } from '@factory-floor/core'
 import type { Store } from '@factory-floor/store'
 import type { ExecutorPort, WipCount } from './executor/port.ts'
 import type { Machine, Recipe } from './machine.ts'
 import type { Workers } from './runtime-types.ts'
-import { intentDir, intentThread, intentTitle, readIntents, SOURCE as INTENT, type IntentFile } from './sources/intent.ts'
+import { intentDir, intentThread, intentTitle, readIntents, SOURCE as INTENT, type IntentAgency, type IntentFile } from './sources/intent.ts'
 import type { SourceRegistry } from './sources/registry.ts'
 
 /** One recipe in the estate: what runs under it now. */
@@ -36,6 +37,8 @@ export type EstateIntentState = 'unscoped' | 'unread' | 'evaluating' | 'ended' |
 
 /** One open Intent with no live Ticket. */
 export interface EstateIntent {
+  /** The agency whose Intent directory holds the file: its id. */
+  agency: string
   slug: string
   /** The file's first heading, when it has one. */
   title?: string
@@ -54,6 +57,9 @@ export interface EstateIntent {
   last?: { ticket: string; title: string; outcome: string; at: string }
 }
 
+/** One agency the estate read. */
+export interface EstateAgency { agency: string; directory: string; worked: number; skipped: number; error?: string }
+
 export interface Estate {
   at: string
   /** While paused, launches wait for `resume`. */
@@ -63,18 +69,17 @@ export interface Estate {
   recipes: EstateRecipe[]
   intents: {
     /**
-     * `on`: the intent Source is installed and this is the directory of the first agency it reads; `off`: it is not installed,
-     * or names no agency, and this is the master agency's directory, read for this view only.
+     * `on`: the intent Source is installed and `agencies` are the ones it reads (every agency the core finds, or those its row
+     * narrows to); `off`: it is not installed, and `agencies` is the master agency's, read for this view only.
      */
     source: 'on' | 'off'
-    directory: string
-    /** The agency whose Intent directory this is: its id. */
-    agency: string
-    /** Oldest file first. */
+    /** Each agency read, with its Intent directory, what a live Ticket works on there and what is skipped; `error` when its directory could not be read. */
+    agencies: EstateAgency[]
+    /** Every agency's open Intents together, oldest file first. */
     open: EstateIntent[]
-    /** Open Intents a live Ticket works on: counted, not listed. */
+    /** Open Intents a live Ticket works on, in every agency: counted, not listed. */
     worked: number
-    /** Names in the directory that are not read as Intents (not a slug, a link, another user's file). */
+    /** Names in the directories that are not read as Intents (not a slug, a link, another user's file). */
     skipped: number
   }
 }
@@ -86,7 +91,7 @@ export interface EstateInput {
   wip: readonly WipCount[]
   paused: boolean
   store: Pick<Store, 'threads' | 'tickets' | 'triggers' | 'decisions'>
-  intents: { directory: string; agency: string; source: 'on' | 'off' }
+  intents: { source: 'on' | 'off'; agencies: readonly IntentAgency[] }
   now?: () => Date
 }
 
@@ -116,21 +121,32 @@ function standing(file: IntentFile, store: EstateInput['store'], open: readonly 
       : ended && (!newest || ended.at >= newest.at) ? 'ended'
         : newest ? newest.kind : 'taken'
   const title = intentTitle(file.text)
-  return { slug: file.slug, ...title ? { title } : {}, path: file.path, modified: file.modified, version, thread, state,
+  return { agency: file.agency, slug: file.slug, ...title ? { title } : {}, path: file.path, modified: file.modified, version, thread, state,
     ...state === 'unscoped' ? { unscoped: file.unscoped } : {}, ...newest ? { decision: { kind: newest.kind, at: newest.at } } : {}, ...ended ? { last: ended } : {} }
 }
 
-/** The estate now: reads the intent directory once, read-only, and the store; writes nothing. */
+/** The estate now: reads the intent directory of each agency once, read-only, and the store; writes nothing. */
 export async function estate(input: EstateInput): Promise<Estate> {
   const { floor, recipes } = estateRecipes(input)
-  const round = await readIntents(input.intents.directory, input.intents.agency)
   const open = input.store.tickets.open()
-  const rows = round.files.map(file => standing(file, input.store, open))
-  const listed = rows.filter((row): row is EstateIntent => row !== undefined)
-    .sort((a, b) => a.modified.localeCompare(b.modified) || a.slug.localeCompare(b.slug))
+  const listed: EstateIntent[] = []
+  const agencies: EstateAgency[] = []
+  for (const { agency, agencyRoot, dir } of input.intents.agencies) {
+    // One agency's directory that cannot be read does not hide the others.
+    let round: Awaited<ReturnType<typeof readIntents>>
+    try { round = await readIntents(dir, agency, agencyRoot) } catch (error) {
+      agencies.push({ agency, directory: dir, worked: 0, skipped: 0, error: String(error) })
+      continue
+    }
+    const rows = round.files.map(file => standing(file, input.store, open))
+    listed.push(...rows.filter((row): row is EstateIntent => row !== undefined))
+    agencies.push({ agency, directory: dir, worked: rows.length - rows.filter(row => row !== undefined).length, skipped: round.skipped.length })
+  }
+  listed.sort((a, b) => a.modified.localeCompare(b.modified) || a.agency.localeCompare(b.agency) || a.slug.localeCompare(b.slug))
   return {
     at: (input.now?.() ?? new Date()).toISOString(), paused: input.paused, floor, recipes,
-    intents: { ...input.intents, open: listed, worked: rows.length - listed.length, skipped: round.skipped.length },
+    intents: { source: input.intents.source, agencies, open: listed, worked: agencies.reduce((sum, item) => sum + item.worked, 0),
+      skipped: agencies.reduce((sum, item) => sum + item.skipped, 0) },
   }
 }
 
@@ -149,13 +165,13 @@ export interface EstateFloor {
 }
 
 /**
- * Where the Intents are: the directory of the first agency the installed intent Source reads, else the master agency's
- * `~/.agency/intent`, read for this view only while the Source is off or names no agency.
+ * Where the Intents are: the agencies the installed intent Source reads, else the master agency's `~/.agency/intent`, read for
+ * this view only while the Source is off.
  */
-export function estateIntents(floor: Pick<EstateFloor, 'machine' | 'sources'>): EstateInput['intents'] {
-  const facts = floor.sources.kind(INTENT)?.facts?.(floor.machine)
-  return typeof facts?.directory === 'string' && facts.directory
-    ? { directory: facts.directory, agency: String(facts.agency), source: 'on' } : { directory: intentDir({ agencyRoot: '' }), agency: 'master', source: 'off' }
+export async function estateIntents(floor: Pick<EstateFloor, 'sources'>): Promise<EstateInput['intents']> {
+  const kind = floor.sources.kind(INTENT)
+  return kind?.agencies ? { source: 'on', agencies: await kind.agencies() }
+    : { source: 'off', agencies: [{ agency: MASTER, agencyRoot: '', dir: intentDir({ agencyRoot: '' }) }] }
 }
 
 /** Work in process by recipe: the executor's own count when it reports it, else the floor's running workers. */
@@ -172,5 +188,5 @@ function wipOf(floor: Pick<EstateFloor, 'workers'>, reported: WipCount[] | undef
 export async function floorEstate(floor: EstateFloor): Promise<Estate> {
   const reported = floor.executor.workers?.()
   return estate({ recipes: floor.machine.recipes, wip: wipOf(floor, reported?.wip), paused: floor.paused(),
-    store: floor.store, intents: estateIntents(floor) })
+    store: floor.store, intents: await estateIntents(floor) })
 }

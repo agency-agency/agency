@@ -9,6 +9,12 @@ import type {} from './service.ts'
 export const name = 'agencies-commands'
 export const inject = ['agencies', 'commands'] as const
 
+/**
+ * Who may read the agencies: the person and the brain, which look at the person's home. A worker has no business there, so both
+ * rows refuse it (the table's own role gate answers `forbidden`).
+ */
+const AGENCY_ROLES = ['person', 'brain']
+
 export interface Config {}
 
 export const Config: Schema<Config> = Schema.object({})
@@ -18,7 +24,7 @@ export function apply(ctx: Context): void {
     ctx.commands.register({
       name: 'agencies.ls',
       summary: 'List discovered agencies.',
-      roles: ['*'],
+      roles: AGENCY_ROLES,
       handler: async () => {
         const agencies = await ctx.agencies.list()
         return {
@@ -33,7 +39,7 @@ export function apply(ctx: Context): void {
     ctx.commands.register({
       name: 'agencies.show',
       summary: 'Show details of an agency.',
-      roles: ['*'],
+      roles: AGENCY_ROLES,
       params: {
         id: { type: 'string', required: true, positional: true, description: 'Agency id to look up.' },
       },

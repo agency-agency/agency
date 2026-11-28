@@ -8,6 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { checkSync } from 'proper-lockfile'
 import { WorkflowEngine } from '@factory-floor/workflow-engine'
 import * as direct from '../../src/sources/direct.ts'
+import Agencies from '@agency/agencies/service'
 import * as intent from '../../src/sources/intent.ts'
 import * as scheduled from '../../src/sources/scheduled.ts'
 import * as workflow from '../../src/sources/workflow.ts'
@@ -23,7 +24,7 @@ afterEach(async () => {
 it('exports name, inject, Config and apply, and no default', () => {
   for (const plugin of [direct, intent, scheduled, workflow]) {
     expect(plugin).not.toHaveProperty('default')
-    expect(plugin.inject).toEqual(plugin === workflow ? ['orchestrator', 'workflowEngine'] : ['orchestrator'])
+    expect(plugin.inject).toEqual(plugin === workflow ? ['orchestrator', 'workflowEngine'] : plugin === intent ? ['orchestrator', 'agencies'] : ['orchestrator'])
     expect(typeof plugin.apply).toBe('function')
     expect(plugin.Config).toBeDefined()
   }
@@ -39,7 +40,9 @@ it('registers each kind on the orchestrator while plugged in, and lets it go on 
   const ctx = new Context()
   ctx.plugin({ name: 'orchestrator-stand-in', apply: (child: Context) => { child.provide('orchestrator', { ...h, ready: Promise.resolve() }) } })
   ctx.plugin(WorkflowEngine)
-  const fibers = [ctx.plugin(direct), ctx.plugin(intent, { agencies: [root], pollSeconds: 2 }), ctx.plugin(scheduled, { inbox: join(directory, 'inbox', 'scheduled') }),
+  // The agencies service the intent Source reads: the core's, here finding the one agency under the temporary directory.
+  ctx.plugin(Agencies, { home: directory })
+  const fibers = [ctx.plugin(direct), ctx.plugin(intent, { pollSeconds: 2 }), ctx.plugin(scheduled, { inbox: join(directory, 'inbox', 'scheduled') }),
     ctx.plugin(workflow, { pollMs: 500 })]
   for (const fiber of fibers) await fiber
   expect(['direct', 'intent', 'scheduled', 'workflow'].map(kind => !!h.sources.kind(kind))).toEqual([true, true, true, true])
