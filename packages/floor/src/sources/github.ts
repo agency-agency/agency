@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/github.ts
-// Changed: the configuration is the plugin row's (repository, gh command, poll and observe switches), not a stored Deployment; the account is the gh login; reads go through `Github`; the form fields become facts, the Chinese hints and the account/commit-email variables dropped; no setup gate; the kind's `claim` binds a worker's reported pull request (in place of the donor executor's direct `claimPull`); plugin name `source-github` and imports re-pointed.
+// Changed: the configuration is the plugin row's (repository, gh command, poll and observe switches), not a stored Deployment; the account is the gh login; reads go through `Github`; the form fields become facts, the Chinese hints and the account/commit-email variables dropped; no setup gate; the kind's `claim` binds a worker's reported pull request (in place of the donor executor's direct `claimPull`) and refuses one it cannot read by a control error kind (`ClaimRefused`); plugin name `source-github` and imports re-pointed.
 /** GitHub source kind definition, notification and repository polling loops, and Cordis plugin entry. */
 import type { Context } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
@@ -15,7 +15,7 @@ import { githubLink, sendGithub } from './github-channel.ts'
 import type { GithubComment, PullRef } from './github-trigger.ts'
 import { claimPull, observePull, pullsOf, readPull, type Pull } from './github-pull.ts'
 import { health, sourceContext, type Health, type SourceContext } from './host.ts'
-import type { SourceKind } from './kind.ts'
+import { ClaimRefused, type SourceKind } from './kind.ts'
 import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
 import { cursorAt, pause, POLL_HORIZON_MS, pollThreads as pollEach } from './poll.ts'
 
@@ -115,15 +115,27 @@ export const githubKind = (config: GithubConfig, context?: () => SourceContext):
 /**
  * The claim of a report's pull request: the pull request and the account are read first (the network), and the returned check
  * binds an open pull request inside the report's transaction, as `claimPull` does.
+ * @throws ClaimRefused `not_found` when GitHub has no pull request of that number in the repository, `unavailable` when either
+ * read fails otherwise; an aborted read is rethrown as it is.
  */
 function claimer(config: GithubConfig, context: () => SourceContext): NonNullable<SourceKind['claim']> {
   // The gh login, read once for every claim of this configuration.
   const who = {}
+  const unread = (what: string, error: unknown): Error => {
+    if (error instanceof Error && error.name === 'AbortError') return error
+    const why = error instanceof Error ? error.message : String(error)
+    return new ClaimRefused('unavailable', `GitHub could not be read for ${what} (${why}): nothing was recorded; report again`)
+  }
   return async (number, signal) => {
     const source = context()
     const github = new Github(source.commands, config.repository, config.cli, who).withSignal(signal)
-    const pull = await readPull(github, number)
-    const account = await github.account()
+    const pull = await readPull(github, number).catch((error: unknown) => {
+      if (error instanceof CliError && error.code === 404) {
+        throw new ClaimRefused('not_found', `GitHub has no pull request ${number} in ${config.repository}: report the number of the pull request this ticket's work opened, or report without pr_number`)
+      }
+      throw unread(`pull request ${number}`, error)
+    })
+    const account = await github.account().catch((error: unknown) => { throw unread('the floor\'s account', error) })
     return ticketId => claimPull(source, account, ticketId, pull)
   }
 }
