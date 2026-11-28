@@ -58,7 +58,7 @@ Layout:
     `test/*.spec.ts`.
   - Count specs with `cat test/*.spec.ts | grep -c -E '^\s*(it|test)[.a-zA-Z]*\('`.
 - `test/*.rt.spec.ts`: anything that starts an hc core, binds a socket under `/run/user` or boots the service. It
-  runs only through `./check-runtime`, or inside `tools/hc-sandbox.sh`, which wraps `~/.local/bin/runtime-test`.
+  runs only through `./check-runtime`, or under `runtime-test` with a private core (`packages/chat/e2e/README.md` shows how).
 - `fixtures/`: synthetic, or Ovis's MIT fixtures. Never real transcript text.
 
 Code style (from `tsconfig.base.json`):
@@ -172,5 +172,5 @@ How a service uses it (C7):
     `--settings` file.
 - Never blind-retry a send. A timeout or a lost connection after the write is `uncertain`.
 - Never `terminal.read` with `lines > 0` on an alternate screen. Chat reads transcripts, not screens.
-- Anything that talks to an hc core runs inside `tools/hc-sandbox.sh`, never against the live core.
+- Anything that talks to an hc core runs inside `runtime-test` with a private core, never against a running one.
 - No chat code binds port 3082. The dev port is 3182 on `127.0.0.1`.
