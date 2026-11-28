@@ -151,7 +151,7 @@ The 9 raw-only methods have no facet: the floor reaches them through `ctx.hc.cal
 
 Level 1 unit specs (`test/*.spec.ts`, vitest) run with no core at all:
 
-- `FakeHc` (`packages/hc/src/fake.ts`): an in-memory `HcPort` that keeps hc's rules — addresses never reused on one core, names only among live terminals, `blocked` checked before `if` (and `if` holds even under `force`), `turn` rising each time the status leaves `working`, `seq` rising per event and restarting with each core process. Specs drive the programs inside through `FakeTerminal` and script failures, core restarts, a dropped connection and a stalled subscriber (`missed`).
+- `FakeHc` (`packages/hc/src/fake.ts`, over `fake-types.ts`, `fake-program.ts`, `fake-streams.ts` and `fake-waiters.ts`): an in-memory `HcPort` that keeps hc's rules — addresses never reused on one core, names only among live terminals, `blocked` checked before `if` (and `if` holds even under `force`), `turn` rising each time the status leaves `working`, `seq` rising per event and restarting with each core process. Specs drive the programs inside through `FakeTerminal` and script failures, core restarts, a dropped connection and a stalled subscriber (`missed`).
 - `FakeHcCaller` (`packages/hc/src/fake-caller.ts`): an in-memory `HcCaller` answering doc, file, exec, machine, terminal, server and `rpc.discover` calls; everything else is `unavailable`.
 - `scripted` (`packages/hc/test/scripted.ts`): an `HcCaller` that records every call and answers from a script, for the facets' parameter surface.
 
