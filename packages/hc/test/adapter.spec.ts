@@ -1,40 +1,13 @@
 // createHcPort against a scripted stand-in for HcConnection: what each port method asks hc, how hc's records become
 // the port's, how hc-client errors become the port's typed errors, and how the port's own subscribe reads a stream.
-import { type ChannelHandlers, HcError, HcReplyError, type HelloInfo } from '@factory-floor/hc-client'
+import { HcError, HcReplyError } from '@factory-floor/hc-client'
 import { describe, expect, it } from 'vitest'
-import { createHcPort, type HcCaller, portError } from '../src/adapter.ts'
+import { createHcPort, portError } from '../src/adapter.ts'
 import { HcBlocked, HcNoCore, HcNotFound, HcPortError, type HcStreamItem, HcUncertain, HcUnavailable } from '../src/port.ts'
-
-const HELLO: HelloInfo = { version: '0.1.22', core: { id: 'c1', name: 'nas' }, methods: ['hello'], features: ['framed'], keeps_running_after_logout: true }
+import { scripted } from './scripted.ts'
 
 /** A bare Terminal as hc may send it: optional fields left out. */
 const RAW = { address: 't1', argv: ['sh'], cwd: '/tmp', state: 'live', labels: { 'floor.id': 'm1' }, cols: 80, rows: 24, created_ms: 1, screen: 'exact' }
-
-interface Scripted {
-  calls: { method: string; params: Record<string, unknown> | undefined }[]
-  answer: (method: string, params: Record<string, unknown> | undefined) => unknown
-  stream?: { handlers: ChannelHandlers; closed: number }
-}
-
-function scripted(answer: Scripted['answer']): { connection: HcCaller; script: Scripted } {
-  const script: Scripted = { calls: [], answer }
-  const connection = {
-    call: async (method: string, params?: Record<string, unknown>) => {
-      script.calls.push({ method, params })
-      const value = script.answer(method, params)
-      if (value instanceof Error) throw value
-      return value
-    },
-    hello: async () => HELLO,
-    open: async (method: string, params: Record<string, unknown>, handlers: ChannelHandlers) => {
-      script.calls.push({ method, params })
-      const stream = { handlers, closed: 0 }
-      script.stream = stream
-      return { result: script.answer(method, params), channel: { close: async () => { stream.closed++ } } }
-    },
-  } as unknown as HcCaller
-  return { connection, script }
-}
 
 const line = (message: unknown) => new TextEncoder().encode(`${JSON.stringify(message)}\n`)
 const tick = () => new Promise((resolve) => setImmediate(resolve))
@@ -163,6 +136,17 @@ describe('createHcPort subscribe', () => {
     script.stream!.handlers.onData(line({ jsonrpc: '2.0', method: 'heartbeat', params: { seq: 1 } }))
     script.stream!.handlers.onClose(null)
     expect(later).toEqual([])
+    expect(script.stream!.closed).toBe(1)
+  })
+
+  it('ends with a closed item on a missed that brings no snapshot, never an empty one', async () => {
+    const items: HcStreamItem[] = []
+    const { connection, script } = scripted(() => ({ seq: 0, terminals: [RAW], channel: 1 }))
+    await createHcPort(connection).subscribe({}, (item) => items.push(item))
+    await tick()
+    script.stream!.handlers.onData(line({ jsonrpc: '2.0', method: 'missed', params: { seq: 4 } }))
+    script.stream!.handlers.onData(line({ jsonrpc: '2.0', method: 'event', params: { seq: 5, type: 'removed', terminal: 't1', data: {} } }))
+    expect(items).toEqual([{ type: 'closed', why: 'hc sent a missed without its snapshot' }])
     expect(script.stream!.closed).toBe(1)
   })
 

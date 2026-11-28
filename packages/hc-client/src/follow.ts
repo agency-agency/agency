@@ -115,7 +115,13 @@ export function followEvents(hc: HcConnection, on: FollowHandlers, options: Foll
         return
       }
       close = channel.close
-      hello = await hc.hello()
+      try {
+        hello = await hc.hello()
+      } catch (error) {
+        // hello fails once the line has ended: a gap, so the follower subscribes again and the rejection is heard
+        gap(error instanceof HcError ? error.kind : 'closed')
+        return
+      }
       if (!current() || gapped) return
       table = new EventLines(result)
       following = true

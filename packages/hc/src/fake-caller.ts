@@ -59,6 +59,8 @@ export class FakeHcCaller implements HcCaller {
   private readonly files = new Map<string, Uint8Array>()
   private readonly machines: MachineView[]
   private readonly terminals = new Map<string, Terminal>()
+  /** what `terminal.read` gives for each terminal (a record's `screen` is hc's word for how exact that read is) */
+  private readonly screens = new Map<string, string>()
   private readonly execHandlers: Array<{
     match: string | ((params: Record<string, unknown>) => boolean)
     result: ExecResult | ((params: Record<string, unknown>) => ExecResult)
@@ -102,7 +104,7 @@ export class FakeHcCaller implements HcCaller {
       cwd: partial.cwd ?? '/',
       labels: { ...(partial.labels ?? {}) },
       rows: partial.rows ?? 24,
-      screen: partial.screen ?? '',
+      screen: partial.screen ?? 'exact',
       state: partial.state ?? 'live',
       turn: partial.turn ?? 0,
       ...(partial.name !== undefined ? { name: partial.name } : {}),
@@ -130,7 +132,7 @@ export class FakeHcCaller implements HcCaller {
   setScreen(terminal: string, text: string): void {
     const found = this.findTerminal(terminal)
     if (!found) throw new HcReplyError('not_found', `no terminal ${terminal}`)
-    found.screen = text
+    this.screens.set(found.address, text)
   }
 
   /** Deliver a `doc` event to every open `events.subscribe` channel as one JSON-RPC line. */
@@ -447,7 +449,7 @@ export class FakeHcCaller implements HcCaller {
 
   private terminalRead(params: Record<string, unknown>): { text: string; complete: boolean; how: string; why: string | null } {
     const terminal = this.requireTerminal(params.terminal)
-    return { text: terminal.screen ?? '', complete: true, how: 'history', why: null }
+    return { text: this.screens.get(terminal.address) ?? '', complete: true, how: 'history', why: null }
   }
 
   // ---- internals --------------------------------------------------------------------

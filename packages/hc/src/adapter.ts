@@ -224,8 +224,9 @@ export function createHcPort(connection: HcCaller, options: HcPortOptions = {}):
       if (seq === null) return
       if (message['method'] === 'heartbeat') push({ type: 'heartbeat', seq })
       else if (message['method'] === 'missed') {
-        const terminals = Array.isArray(params['terminals']) ? params['terminals'].filter(isRecord) : []
-        push({ type: 'missed', seq, terminals: terminals.map((t) => terminalOf(t as unknown as Terminal)) })
+        // an empty list here would tell the subscriber every terminal is gone: without its snapshot the stream is over
+        if (!Array.isArray(params['terminals'])) push({ type: 'closed', why: 'hc sent a missed without its snapshot' })
+        else push({ type: 'missed', seq, terminals: params['terminals'].filter(isRecord).map((t) => terminalOf(t as unknown as Terminal)) })
       } else if (message['method'] === 'event' && typeof params['type'] === 'string') {
         push(eventOf({
           seq,

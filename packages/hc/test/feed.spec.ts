@@ -14,12 +14,15 @@ class ScriptedCore {
   stream: ChannelHandlers | null = null
   opens = 0
   closes = 0
+  /** while set, a subscribe waits for it before hc answers */
+  hold: Promise<void> | null = null
   constructor(id = 'core-1', version = '0.1.22') {
     this.core = { hello: hello(id, version), seq: 0, terminals: [] }
   }
   readonly connection = {
     open: async (_method: string, _params: unknown, handlers: ChannelHandlers) => {
       this.opens++
+      if (this.hold) await this.hold
       if (!this.core) throw new HcError('no_core', 'nothing listens at /tmp/x.sock')
       this.stream = handlers
       return { result: { seq: this.core.seq, terminals: this.core.terminals, channel: 1 }, channel: { close: async () => {} } }
@@ -157,6 +160,36 @@ describe('HcFeed', () => {
     await until('the new core', () => feed.state.connected)
     expect(feed.gate()).toBeUndefined()
     expect(feed.state).toMatchObject({ coreChanged: true, core: { id: 'new' } })
+  })
+
+  it('keeps refusing calls while it looks at a refused core again, until a compatible snapshot is in', async () => {
+    const core = new ScriptedCore('old', '0.1.21')
+    const { feed } = feedOn(core, { recheckMs: 20 })
+    await until('the refusal', () => feed.gate() !== undefined)
+    const opens = core.opens
+    const answer = Promise.withResolvers<void>()
+    core.hold = answer.promise
+    await until('the second look', () => core.opens > opens)
+    expect(feed.gate()).toMatchObject({ kind: 'incompatible' })
+    core.core = { hello: hello('new', '0.1.22'), seq: 0, terminals: [] }
+    core.hold = null
+    answer.resolve()
+    await until('the compatible core', () => feed.state.connected)
+    expect(feed.gate()).toBeUndefined()
+  })
+
+  it('tells a missed that brings its own snapshot as hc/missed why missed, and stays connected', async () => {
+    const core = new ScriptedCore()
+    core.core!.terminals = [raw('t1')]
+    const { feed, told } = feedOn(core)
+    await until('the snapshot', () => feed.state.connected)
+    core.stream!.onData(new TextEncoder().encode(`${JSON.stringify({ jsonrpc: '2.0', method: 'missed', params: { seq: 9, terminals: [raw('t2')] } })}\n`))
+    expect(told.filter((t) => t[0] === 'missed').map((t) => t[1])).toEqual([
+      expect.objectContaining({ why: 'start' }),
+      expect.objectContaining({ why: 'missed', seq: 9, coreChanged: false, terminals: [expect.objectContaining({ address: 't2' })] }),
+    ])
+    expect(told.filter((t) => t[0] === 'connection')).toHaveLength(1)
+    expect(feed.terminals().map((t) => t.address)).toEqual(['t2'])
   })
 
   it('hands each consumer a snapshot, then events, lost on a gap and a fresh snapshot after; a throwing one hurts nobody', async () => {

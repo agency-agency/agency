@@ -74,12 +74,20 @@ export function createHcDocs(connection: HcCaller, options?: FacetOptions): HcDo
   async function watch(names: readonly string[], on: (event: HcDocWatchEvent) => void): Promise<HcDocWatch> {
     const refused = options?.gate?.()
     if (refused) throw refused
-    let closed = false
+    let ended = false
+    let channel: { close(): Promise<void> } | undefined
+    /** The watch is over: `closed` is told once, nothing follows it, and the channel is closed (a no-op on one hc closed). */
+    const end = (why: string) => {
+      if (ended) return
+      ended = true
+      void channel?.close().catch(() => {})
+      on({ type: 'closed', why })
+    }
     let opened: Awaited<ReturnType<typeof openEventStream>>
     try {
       opened = await openEventStream(connection, {
         event: (event, seq) => {
-          if (event.type !== 'doc') return
+          if (ended || event.type !== 'doc') return
           const data = event.data
           if (data === undefined || typeof data['name'] !== 'string' || typeof data['version'] !== 'number') return
           on({
@@ -90,33 +98,24 @@ export function createHcDocs(connection: HcCaller, options?: FacetOptions): HcDo
             ...(event.machine !== undefined ? { machine: event.machine } : {}),
           })
         },
+        // a bare resync is the stream closing or a line that is not JSON: either way nothing after it can be trusted
         resync: (missed) => {
-          if (missed !== undefined) {
-            on({ type: 'missed', seq: missed.seq })
-          } else {
-            if (!closed) {
-              closed = true
-              on({ type: 'closed', why: 'the event stream closed' })
-            }
-          }
+          if (ended) return
+          if (missed !== undefined) on({ type: 'missed', seq: missed.seq })
+          else end('the event stream closed')
         },
-        tooLong: () => {
-          if (!closed) {
-            closed = true
-            void opened?.channel.close().catch(() => {})
-            on({ type: 'closed', why: 'event line too long' })
-          }
-        },
+        tooLong: () => end('event line too long'),
       }, { docs: [...names] })
     } catch (error) {
       throw portError(error, 'events.subscribe')
     }
-    // a line too long can arrive with hc's answer, before the channel is in hand: close it now
-    if (closed) void opened.channel.close().catch(() => {})
+    channel = opened.channel
+    // the stream can end with hc's answer, before the channel is in hand: close it now
+    if (ended) void channel.close().catch(() => {})
     return {
       close: async () => {
-        if (closed) return
-        closed = true
+        if (ended) return
+        ended = true
         await opened.channel.close()
       },
     }

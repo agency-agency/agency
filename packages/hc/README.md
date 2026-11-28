@@ -23,13 +23,13 @@ The floor's view of herdr-core (`hc` 0.1.22): one connection to the core's unix 
 | `timeoutMs` | Every call's least wait (default `10_000`; hc-client's per-method timeouts are longer where hc waits longer). |
 | `silenceMs` | No event and no heartbeat for this long: the stream is dead (default `45_000`; hc's heartbeat is every 15 s). |
 | `backoffMinMs`, `backoffMaxMs` | Reconnect backoff (defaults `250`, `5_000`). |
-| `recheckMs` | After refusing an incompatible core, how long before looking again (default `30_000`). |
+| `recheckMs` | After refusing an incompatible core, how long before looking again (default `30_000`). Calls stay refused until a compatible snapshot is in. |
 
 **Members**:
 
 - `port: HcPort` — the port over the connection, with hc caller `callerName`; `portAs(caller)` gives another caller's port.
 - `portAs(caller: string | undefined): HcPort` — one port per caller; its calls carry that caller (`floor:<master id>` per actor).
-- `call<M>(method, params?, options?): Promise<...>` — any hc method over `connection.call`; errors are `HcError { kind, uncertain, hint }`.
+- `call<M>(method, params?, options?): Promise<...>` — any hc method over `connection.call`; errors are `HcError { kind, uncertain, hint }`. While the floor refuses an incompatible core, every call is refused unsent as `HcError` `incompatible`, as the port and the facets are.
 - `subscribe(on: HcFeedHandlers): () => void` — one consumer of the shared stream: `snapshot` once a core is followed and after every gap, `event` in between, `lost` when the stream goes; ends with the plugin that subscribed.
 - `terminals(): HcTerminal[]` — the terminals as the shared stream has them, empty while no core is followed.
 - `terminal(address: string): HcTerminal | undefined` — one terminal by address or name.
@@ -58,6 +58,8 @@ Named typed methods for the rest of hc's schema, each over the same connection, 
 - `attach(terminal, opts, handlers): Promise<HcAttachment>` — `terminal.attach` as a typed channel; detaches when the plugin that opened it unloads (`hc.attach`; `facets/attach.ts`).
 - `stream(filter, on): Promise<HcSubscription>` — `events.subscribe` with all four filters (`labels`, `terminal`, `children_of`, `docs`) on a channel of its own (`hc.stream`; `facets/stream.ts`).
 - `runProgram(port: HcPort, spec: ProgramSpec): Promise<ProgramOutcome>` — `packages/hc/src/program.ts`: one program as a labelled terminal, to its end, in DSH's job words (`completed` / `failed` / `killed`), over `port`.
+
+A handler given to `subscribe`, `stream`, `docs.watch` or `attach` that throws is logged (`an hc listener failed`) and never reaches the shared connection, where it would end the line for every consumer.
 
 ## Events
 
