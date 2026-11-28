@@ -5,14 +5,14 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Context } from '@deepseek-ai/cordis'
 import { checkSync } from 'proper-lockfile'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 import { LOCK_STALE_MS } from '../src/lock.ts'
 import * as plugin from '../src/plugin.ts'
 import { SCHEMA, Store } from '../src/store.ts'
 
 let directory: string
 beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'floor-store-plugin-')) })
-afterEach(() => { vi.restoreAllMocks(); rmSync(directory, { recursive: true, force: true }) })
+afterEach(() => { rmSync(directory, { recursive: true, force: true }) })
 
 it('provides the store in a private, locked state directory, and closes it and frees the lock on dispose', async () => {
   const stateDir = join(directory, 'state')

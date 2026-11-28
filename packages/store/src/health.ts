@@ -1,7 +1,7 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/infra/health.ts
-// Changed: the Health shape is declared here (the donor imported it from sources/host.ts); a health code is a string, or the floor's own codes through the type parameter; the doc
-// comment names this floor's claimants in place of the donor's Sessions and DshExecutor; the code type is a parameter, so the floor's
-// board is typed by its own codes (K3).
+// Changed: the Health shape is declared here (the donor imported it from sources/host.ts); the doc comment names this floor's
+// claimants in place of the donor's Sessions and DshExecutor; the code is any string unless the owner passes its own codes as the type
+// parameter, as the floor's composition does (K3).
 /** Component health registry displayed in the overview and source status panels. */
 /** A component's health; `code` names a template the panel localizes, filled from `values`. */
 export type Health<Code extends string = string> =

@@ -36,12 +36,8 @@ export const Config: Schema<Config> = Schema.object({
     .description('How long to wait for the lock a killed floor left behind to go stale before giving up.'),
 })
 
-/** A start that fails rejects: Cordis logs the error and the plugin is not active. */
+/** A start that fails rejects, and the plugin is not active. */
 export async function apply(ctx: Context, { stateDir, lockWaitMs }: Config): Promise<void> {
-  await open(ctx, stateDir, lockWaitMs)
-}
-
-async function open(ctx: Context, stateDir: string, lockWaitMs: number): Promise<void> {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
   // A floor killed before its shutdown leaves the lock until it goes stale; wait for that within `lockWaitMs`.
   const waiting = new AbortController()

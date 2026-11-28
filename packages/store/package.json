@@ -2,7 +2,7 @@
   "name": "@factory-floor/store",
   "version": "0.1.0",
   "private": true,
-  "description": "The floor store: SQLite schema floor-1, the event log, effects, kv, lock, paths, health, and the store plugin.",
+  "description": "The floor store: SQLite schema floor-1, the event log, effects, kv, lock, health, and the store plugin.",
   "license": "MIT",
   "type": "module",
   "exports": {
