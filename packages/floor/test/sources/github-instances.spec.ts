@@ -299,7 +299,7 @@ describe('the plugin rows', () => {
     const h = floorHost(directory)
     const ctx = new Context()
     ctx.plugin({ name: 'orchestrator-stand-in', apply: (child: Context) => { child.provide('orchestrator', { ...h }) } })
-    const fibers = []
+    const fibers: ReturnType<Context['plugin']>[] = []
     for (const row of rows) fibers.push(ctx.plugin(github, row))
     await Promise.all(fibers)
     return { h, fibers, stop: async () => { for (const fiber of fibers) await fiber.dispose(); await h.stop(); rmSync(directory, { recursive: true, force: true }) } }
