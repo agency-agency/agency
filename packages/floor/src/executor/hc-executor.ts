@@ -495,7 +495,7 @@ export class HcExecutor implements ExecutorPort {
    * have, its binding is written before anything is typed, and the brief is typed into it with a guarded send. A worker that
    * cannot take it now (a dialog, a turn under way, hc gone) is given back and the launch waits; one whose send got no answer
    * is bound, and the Ticket says a person should read its screen, as for an Input (`deliverQueued`).
-   * @returns whether the Assignment is bound to a standing worker; false launches a new terminal as before.
+   * @returns whether the Assignment is bound to a standing worker; when false, the launch starts a terminal of its own.
    */
   private async lend(ticket: Ticket, assignment: Assignment, { name: recipeName, recipe }: { name: string; recipe: Recipe }, core: string): Promise<boolean> {
     if (isStep(recipe)) return false

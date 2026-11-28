@@ -11,7 +11,7 @@
  *   end, and the stop is recorded on the Ticket with its reason.
  *
  * Nothing here looks at a count of workers, and nothing starts a replacement: a fenced terminal's Assignment is settled by its
- * own binding (adopted, cut and relaunched) exactly as before.
+ * own binding (adopted, or cut and relaunched).
  */
 import { LABEL, type HcTerminal } from '@factory-floor/hc'
 import type { HcBinding, WorkerBinding } from '@factory-floor/store'

@@ -21,10 +21,7 @@ import { resolve } from 'node:path'
 import { floorLabels, LABEL, type HcPort, type HcTerminal } from '@factory-floor/hc'
 import { KV, type HcBinding, type Store, type WorkerBinding } from '@factory-floor/store'
 import type { Machine, StandingWorker } from '../machine.ts'
-import { standingToken, stillBound } from './standing.ts'
-
-/** The prefix of every label the floor sets: giving a terminal back removes each one that is not the standing worker's own. */
-const FLOOR_PREFIX = 'floor.'
+import { FLOOR_PREFIX, standingToken, stillBound } from './standing.ts'
 
 export interface LoanHost {
   readonly store: Pick<Store, 'get' | 'set' | 'keys'>

@@ -30,6 +30,8 @@ export type UpMode = 'plan' | 'existing' | 'fresh'
 export type Restore = WorkerBinding['restore']
 /** The label a person's own terminal carries (`owner=tom`): the floor adopts one only when forced. */
 export const OWNER_LABEL = 'owner'
+/** The prefix of every label the floor sets (`floor.id`, `floor.worker`, ...): releasing a terminal removes each one. */
+export const FLOOR_PREFIX = 'floor.'
 /** The recipe name a standing binding records when an adopted terminal names none. */
 export const ADOPTED_RECIPE = 'adopted'
 
@@ -241,7 +243,7 @@ export class Standing {
       if (binding.adopted) {
         if (ours && terminal) {
           // Every floor label goes, the Assignment's of a loan included.
-          await hc.label(binding.address, Object.fromEntries(Object.keys(terminal.labels).filter(label => label.startsWith('floor.')).map(label => [label, ''])))
+          await hc.label(binding.address, Object.fromEntries(Object.keys(terminal.labels).filter(label => label.startsWith(FLOOR_PREFIX)).map(label => [label, ''])))
           action = 'released'
         }
         store.delete(key)
