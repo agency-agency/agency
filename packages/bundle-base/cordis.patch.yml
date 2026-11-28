@@ -16,7 +16,8 @@
 # The GitHub Source is off: a profile turns it on with `- id: source-github` / `disabled: false` and a repository in its
 # row's config (`repository: owner/name`); it uses the gh of whoever runs the floor.
 # To follow more than one repository, a profile lists the same Source again under a row id of its own, with a `name` in
-# each copy's config (a copy has its own health line, keys, Threads and variables; one row may stay unnamed):
+# that copy's config. Each copy has its own health line, store keys, Triggers, Threads and AGENCY_GITHUB_<NAME>_* variables.
+# Keep the first row unnamed: the unnamed copy holds the cursors and followed pull requests of a floor that had one row.
 #   - id: source-github-docs
 #     name: '@factory-floor/floor/sources/github'
 #     config: { repository: owner/docs, name: docs }

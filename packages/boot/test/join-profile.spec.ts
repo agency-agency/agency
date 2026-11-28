@@ -55,7 +55,7 @@ describe('the default profile', () => {
     expect(row('source-github')).toMatchObject({ name: '@factory-floor/floor/sources/github', disabled: true })
   })
 
-  it('lists the GitHub Source twice, each row under an id of its own with a name of its own, and keeps the bundle\'s row off', () => {
+  it('lets a profile list the GitHub Source twice: the bundle\'s row turned on and named, and a second row under an id and a name of its own', () => {
     const { profile } = composed()
     const patch = [{ id: 'source-github', disabled: false, config: { repository: 'acme/widgets', name: 'widgets' } },
       { insert: [{ id: 'source-github-docs', name: '@factory-floor/floor/sources/github', config: { repository: 'acme/docs', name: 'docs' } }] }]
