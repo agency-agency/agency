@@ -30,8 +30,8 @@ function stubGh(pulls: Record<number, unknown>): string[] {
   return reads
 }
 /** A floor with the GitHub Source on and one accepted Ticket per name; every Ticket works on the branch `agent/shared`. */
-function start(...ids: string[]) {
-  host = githubHost({})
+function start(ids: string[], config: Parameters<typeof githubHost>[0] = {}) {
+  host = githubHost(config)
   host.store.saveSettings(SETTINGS)
   const made = ids.map(id => {
     host!.receive(message(id, `@floor please do ${id}`))
@@ -48,7 +48,7 @@ const report = (t: ToolsFixture, ticket: Parameters<typeof workerOf>[0], args: R
 
 describe('a report that names its pull request', () => {
   it('follows the pull request, stays open on it, and ends merged when it merges', async () => {
-    const { h, t, tickets: [mine] } = start('a')
+    const { h, t, tickets: [mine] } = start(['a'])
     stubGh({ 7: agentsPull(7, 'agent/shared') })
     const answer = await report(t, mine!, { pr_number: 7 })
     expect(answer.isError).toBeUndefined()
@@ -64,21 +64,24 @@ describe('a report that names its pull request', () => {
   })
 
   it('refuses a pull request another open Ticket already follows, and records neither claim nor report', async () => {
-    const { h, t, tickets: [first, second] } = start('a', 'b')
+    const { h, t, tickets: [first, second] } = start(['a', 'b'])
     stubGh({ 7: agentsPull(7, 'agent/shared') })
     expect((await report(t, first!, { pr_number: 7 })).isError).toBeUndefined()
+    const relay = vi.spyOn(h.brain, 'relay')
     const refused = await report(t, second!, { pr_number: 7 })
     expect(refused.isError).toBe(true)
     expect(refused.content[0]!.text).toBe('PR already belongs to another active ticket')
     const other = h.store.tickets.get(second!.id)!
     expect(other.follows).toBeUndefined()
     expect(other.assignments.at(-1)!.report).toBeUndefined()
+    expect(relay).not.toHaveBeenCalled()
     expect(h.store.tickets.get(first!.id)!.follows).toEqual([{ thread: 'github:7', own: true }])
   })
 
-  it('records neither the claim nor the report when the report itself is refused', async () => {
-    const { h, t, tickets: [mine] } = start('a')
+  it('records neither the claim, the report nor its relay when the report itself is refused', async () => {
+    const { h, t, tickets: [mine] } = start(['a'])
     stubGh({ 7: agentsPull(7, 'agent/shared') })
+    const relay = vi.spyOn(h.brain, 'relay')
     // A ready report cannot carry a question for a person: the Engine refuses it after the claim ran, and the transaction undoes both.
     const refused = await report(t, mine!, { pr_number: 7, human_action: 'Ship it?' })
     expect(refused.isError).toBe(true)
@@ -86,10 +89,21 @@ describe('a report that names its pull request', () => {
     expect(after.follows).toBeUndefined()
     expect(after.attention).toBeUndefined()
     expect(after.assignments.at(-1)!.report).toBeUndefined()
+    expect(h.store.threads.get('github:7')).toBeUndefined()
+    expect(relay).not.toHaveBeenCalled()
+  })
+
+  it('does not follow a pull request that already merged, refuses nothing, and ends the Ticket completed', async () => {
+    const { h, t, tickets: [mine] } = start(['a'])
+    stubGh({ 9: { ...agentsPull(9, 'agent/shared'), state: 'closed', merged: true, merged_at: '2026-11-27T00:00:00Z' } })
+    // Only an open pull request is bound (`claimPull`), so this ready report is the last word, as with no pr_number at all.
+    expect((await report(t, mine!, { pr_number: 9 })).isError).toBeUndefined()
+    expect(h.store.tickets.get(mine!.id)).toMatchObject({ ended: { outcome: 'completed' } })
+    expect(h.store.tickets.get(mine!.id)!.follows).toBeUndefined()
   })
 
   it('refuses a pull request that is not the Ticket\'s own, with the rule it broke', async () => {
-    const { h, t, tickets: [mine] } = start('a')
+    const { h, t, tickets: [mine] } = start(['a'])
     stubGh({ 8: agentsPull(8, 'agent/another-ticket') })
     const refused = await report(t, mine!, { pr_number: 8 })
     expect(refused.isError).toBe(true)
@@ -98,7 +112,7 @@ describe('a report that names its pull request', () => {
   })
 
   it('ends completed as before with no pr_number, and reads nothing from GitHub', async () => {
-    const { h, t, tickets: [mine] } = start('a')
+    const { h, t, tickets: [mine] } = start(['a'])
     const reads = stubGh({})
     expect((await report(t, mine!, {})).isError).toBeUndefined()
     expect(h.store.tickets.get(mine!.id)!.ended).toMatchObject({ outcome: 'completed' })
@@ -106,19 +120,28 @@ describe('a report that names its pull request', () => {
   })
 
   it('refuses a pull request number while the GitHub Source is off, and a plain ready report still completes', async () => {
-    const { h, t, tickets: [mine, plain] } = start('a', 'b')
+    const { h, t, tickets: [mine, plain] } = start(['a', 'b'])
     h.store.saveSettings({ ...SETTINGS, sources: { github: { enabled: false, config: {} } } })
     const reads = stubGh({ 7: agentsPull(7, 'agent/shared') })
     const refused = await report(t, mine!, { pr_number: 7 })
     expect(refused.isError).toBe(true)
     expect(refused.content[0]!.text).toMatch(/No Source reads pull requests/)
+    expect(h.store.tickets.get(mine!.id)!.assignments.at(-1)!.report).toBeUndefined()
     expect((await report(t, plain!, {})).isError).toBeUndefined()
     expect(h.store.tickets.get(plain!.id)!.ended).toMatchObject({ outcome: 'completed' })
     expect(reads).toEqual([])
   })
 
+  it('refuses a pull request number while the GitHub Source names no repository', async () => {
+    const { h, t, tickets: [mine] } = start(['a'], { repository: '' })
+    const reads = stubGh({ 7: agentsPull(7, 'agent/shared') })
+    expect((await report(t, mine!, { pr_number: 7 })).content[0]!.text).toMatch(/No Source reads pull requests/)
+    expect(h.store.tickets.get(mine!.id)!.ended).toBeUndefined()
+    expect(reads).toEqual([])
+  })
+
   it('refuses a report whose Assignment a retry replaced while the pull request was being read', async () => {
-    const { h, t, tickets: [mine] } = start('a')
+    const { h, t, tickets: [mine] } = start(['a'])
     const worker = workerOf(mine!)
     vi.spyOn(Commands.prototype, 'run').mockImplementation(async (_program, args) => {
       if (args[1] === 'user') return JSON.stringify({ login: AGENT })
@@ -129,6 +152,10 @@ describe('a report that names its pull request', () => {
     const answer = await t.tools.call(worker, 'orchestrator_report', { state: 'ready', summary: 'Late.', pr_number: 7 }, signal)
     expect(answer.isError).toBe(true)
     expect(answer.content[0]!.text).toMatch(/no longer the current one/)
-    expect(h.store.tickets.get(mine!.id)!.follows).toBeUndefined()
+    const after = h.store.tickets.get(mine!.id)!
+    expect(after.follows).toBeUndefined()
+    // The successor the retry made carries no report of its predecessor's worker.
+    expect(after.assignments).toHaveLength(2)
+    expect(after.assignments.at(-1)!.report).toBeUndefined()
   })
 })

@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/github.ts
-// Changed: the configuration is the plugin row's (repository, gh command, poll and observe switches), not a stored Deployment; the account is the gh login; reads go through `Github`; the form fields become facts, the Chinese hints and the account/commit-email variables dropped; no setup gate; plugin name `source-github` and imports re-pointed.
+// Changed: the configuration is the plugin row's (repository, gh command, poll and observe switches), not a stored Deployment; the account is the gh login; reads go through `Github`; the form fields become facts, the Chinese hints and the account/commit-email variables dropped; no setup gate; the kind's `claim` binds a worker's reported pull request (in place of the donor executor's direct `claimPull`); plugin name `source-github` and imports re-pointed.
 /** GitHub source kind definition, notification and repository polling loops, and Cordis plugin entry. */
 import type { Context } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
@@ -117,11 +117,12 @@ export const githubKind = (config: GithubConfig, context?: () => SourceContext):
  * binds an open pull request inside the report's transaction, as `claimPull` does.
  */
 function claimer(config: GithubConfig, context: () => SourceContext): NonNullable<SourceKind['claim']> {
+  // The gh login, read once for every claim of this configuration.
   const who = {}
   return async (number, signal) => {
     const source = context()
     const github = new Github(source.commands, config.repository, config.cli, who).withSignal(signal)
-    const pull = await readPull(github, number, signal)
+    const pull = await readPull(github, number)
     const account = await github.account()
     return ticketId => claimPull(source, account, ticketId, pull)
   }
@@ -134,8 +135,7 @@ export const inject = SOURCE_INJECT
  * @throws through `knownKeys` (which exits the floor) when the row names a key this plugin does not use.
  */
 export function apply(ctx: Context, config: GithubConfig): void {
-  let claiming: SourceContext | undefined
-  const kind: SourceKind<Record<string, never>> = githubKind(knownKeys(ctx, name, config, Config.dict), () => claiming ??= sourceContext(orchestratorOf(ctx), kind))
+  const kind: SourceKind<Record<string, never>> = githubKind(knownKeys(ctx, name, config, Config.dict), () => sourceContext(orchestratorOf(ctx), kind))
   ctx.effect(() => orchestratorOf(ctx).sources.register(kind), 'github: source kind')
   ctx.effect(() => {
     const source = sourceContext(orchestratorOf(ctx), kind)

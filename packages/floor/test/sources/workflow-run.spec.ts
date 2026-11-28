@@ -315,6 +315,26 @@ return await parallel([() => agent('Same work.', { label: 'twin' }), () => agent
     expect(h.received().slice(2)).toEqual([['b1', 'stored'], ['b1', 'filtered']])
     expect(h.run(run)).toMatchObject({ state: 'completed', result: { a1: 'DONE', a2: 'DONE', b1: null } })
   })
+  it('a node whose worker reported ready on the pull request its Ticket follows answers once a person merges it', async () => {
+    const { host: h, directory } = start()
+    await h.started
+    const { run_id: run } = h.runs.startRun({ script: FIXTURE, cwd: directory, args: { tag: 't' } })
+    await running(h, 'a1')
+    const a1 = h.ticketOf('a1')!
+    h.engine.bindThread(a1.id, { source: 'github', id: '5' }, true)
+    await h.report('a1', 'DONE')
+    await h.report('a2', 'DONE')
+    // The ready report leaves a1 open on its pull request, so b1, which reads a1's answer, waits for the merge.
+    await h.settle()
+    expect(h.store.tickets.get(a1.id)!.ended).toBeUndefined()
+    expect(raised(h).some(trigger => trigger.meta.label === 'b1')).toBe(false)
+    h.engine.threadClosed({ source: 'github', id: '5' }, 'merged', new Date().toISOString())
+    expect(h.store.tickets.get(a1.id)!.ended).toMatchObject({ outcome: 'merged' })
+    await until(() => raised(h).some(trigger => trigger.meta.label === 'b1'))
+    await h.report('b1', B1)
+    await until(() => h.run(run)?.state !== 'running')
+    expect(h.run(run)).toMatchObject({ state: 'completed', result: RESULT })
+  })
 })
 describe('the parts of a node', () => {
   const call = { cid: `c1:${'ab'.repeat(32)}#1`, occurrence: 1, attempt: 1, prompt: 'Work.', opts: {} }
@@ -330,6 +350,13 @@ describe('the parts of a node', () => {
     expect(settle(ticket({ state: 'blocked', summary: 'needs a key' }), false)).toEqual({ error: `${NODE_FAILURE}blocked: needs a key`, agentId: 'ticket-1' })
     expect(settle(ticket({ state: 'failed', summary: 'x'.repeat(800) }), false)!.error).toBe(`${NODE_FAILURE}failed: ${'x'.repeat(500)}`)
     expect(settle(ticket({ state: 'progress', summary: 'half way' }, { outcome: 'completed' }), false)).toEqual({ error: `${NODE_FAILURE}completed: half way`, agentId: 'ticket-1' })
+  })
+  it('settle answers a ready report on a Ticket that ended merged, and fails one whose pull request closed unmerged', () => {
+    const ticket = (state: string, outcome: string) =>
+      ({ id: 'ticket-1', assignments: [{ report: { state, summary: 'Opened PR 5.' } }], ended: { outcome } }) as never
+    expect(settle(ticket('ready', 'merged'), false)).toEqual({ text: 'Opened PR 5.', agentId: 'ticket-1' })
+    expect(settle(ticket('ready', 'closed'), false)).toEqual({ error: `${NODE_FAILURE}closed: Opened PR 5.`, agentId: 'ticket-1' })
+    expect(settle(ticket('failed', 'merged'), false)).toEqual({ error: `${NODE_FAILURE}merged: Opened PR 5.`, agentId: 'ticket-1' })
   })
   it('TicketWaiter answers a node whose Ticket already ended at once, and once stopped answers nothing, asked before or after the stop', async () => {
     let ticket: unknown = done

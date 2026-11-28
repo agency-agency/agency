@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-backend.ts
-// Changed: imports re-pointed (`isNoAnswer` from executor/summary.ts); node Tickets are admitted by the run, not the brain (doc lines); the waiter can drop one run's nodes; a settled node carries its workers' usage (N4).
+// Changed: imports re-pointed (`isNoAnswer` from executor/summary.ts); node Tickets are admitted by the run, not the brain (doc lines); the waiter can drop one run's nodes; a settled node carries its workers' usage (N4); a Ticket that ended merged after a ready report answers as a completed one does (F).
 /** The interpreter's Backend over the Engine: a call becomes a Trigger, and its answer is the result of the Ticket accepted from it. */
 import { latestAssignment, threadKey, type Decision, type Ticket } from '@factory-floor/core'
 import { KV } from '@factory-floor/store'
@@ -22,9 +22,10 @@ export function parseJsonReply(text: string): { object?: unknown; text?: string 
 }
 /**
  * What a node's Ticket answers once it settled, or undefined while it has not: the summary of its `ready` report, verbatim,
- * once it ended completed, or merged (the pull request it followed merged after the worker reported ready); no answer when that summary only says the unit exited 0, which the interpreter, as for any empty
- * answer, tries again while attempts remain and otherwise journals as the node's null; or a failure once the Ticket ended
- * otherwise or its worker reported failed or blocked.
+ * once it ended completed or merged (its worker reported ready, then the pull request it followed merged); no answer when
+ * that summary only says the unit exited 0, which the interpreter, as for any empty answer, tries again while attempts remain
+ * and otherwise journals as the node's null; or a failure once the Ticket ended otherwise (a pull request closed unmerged
+ * included) or its worker reported failed or blocked.
  */
 export function settle(ticket: Ticket | undefined, structured: boolean): AgentOutcome | undefined {
   if (!ticket) return undefined

@@ -60,6 +60,21 @@ describe('the plugin', () => {
     await p.stop()
     expect(p.h.sources.kind('github')).toBeUndefined()
   })
+  it('offers a report\'s pull-request claim through the plugged-in kind only while a repository is named', async () => {
+    vi.spyOn(Commands.prototype, 'run').mockImplementation(async (_program, args) => {
+      if (args[1] === 'user') return JSON.stringify({ login: AGENT })
+      if (args[1] === 'repos/acme/widgets/pulls/7') return JSON.stringify(openPull(7))
+      throw NO_GH
+    })
+    const off = await plugged({})
+    expect(off.h.sources.claim()).toBeUndefined()
+    await off.stop()
+    const on = await plugged({ repository: 'acme/widgets' })
+    const check = await on.h.sources.claim()!(7)
+    // The check reads the floor's Tickets through the plugin's own Source context.
+    expect(check('no-such-ticket')).toBe('Ticket ended because its PR was closed')
+    await on.stop()
+  })
   it('reports Off while its instance is switched off, and runs no gh command', async () => {
     const run = vi.spyOn(Commands.prototype, 'run').mockRejectedValue(NO_GH)
     const p = await plugged({ repository: 'acme/widgets' }, { settings: { sources: { github: { enabled: false, config: {} } } } })

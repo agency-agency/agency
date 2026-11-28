@@ -205,9 +205,30 @@ describe('hc executor: verdicts on the running Assignment', () => {
     expect(latestAssignment(f.get(t.id))!.report).toMatchObject({ state: 'ready', summary: 'Opened PR 5.' })
     expect(f.get(t.id).ended).toBeUndefined()
     expect(f.relays.some(text => text.includes('exited without a report'))).toBe(false)
-    // The merge the Source observes ends the Ticket with the worker's own report.
+    // A person's message meanwhile reaches no worker: the Ticket shows the failed delivery, and a retry starts a new worker.
+    f.engine.note(t.id, 'one more thing')
+    await f.settle()
+    expect(f.get(t.id).delivery?.error).toMatch(/has ended \(completed\)/)
+    // The merge the Source observes ends the Ticket with the worker's own report, and the ended worker's terminal goes.
     f.engine.threadClosed({ source: 'github', id: '5' }, 'merged', new Date(f.clock.now + 1000).toISOString())
     expect(f.get(t.id).ended).toMatchObject({ outcome: 'merged' })
+    await f.settle()
+    expect(f.binding(t.id)!.removedAt).toBeDefined()
+  })
+
+  it('fails a ready report on a Ticket that follows its open PR when an Input reached the worker after it, and it then exits', async () => {
+    const f = floor()
+    const t = await f.ticket('9b')
+    f.engine.bindThread(t.id, { source: 'github', id: '6' }, true)
+    await f.report(t.id, 'ready', 'Opened PR 6.')
+    f.clock.now += 1000
+    f.engine.note(t.id, 'also fix the typo')
+    await f.settle()
+    expect(latestAssignment(f.get(t.id))!.deliveredAt).toBeDefined()
+    f.hc.terminal(f.binding(t.id)!.address!).exit(0)
+    await f.settle()
+    expect(latestAssignment(f.get(t.id))!.report).toMatchObject({ state: 'failed', summary: `Worker ${f.binding(t.id)!.name} exited without a report.` })
+    expect(f.get(t.id).ended).toBeUndefined()
   })
 
   it('fails an Assignment whose worker someone else killed', async () => {

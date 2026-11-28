@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/registry.ts
-// Changed: channel links take no deployment input and thread context has no images; lists the kinds' brain tools (`tools()`); imports re-pointed.
+// Changed: channel links take no deployment input and thread context has no images; lists the kinds' brain tools (`tools()`); `claim()` finds the enabled kind a report's pull request is claimed through; imports re-pointed.
 /** Registry of installed Source kinds, their configured instances, and the Engine's SourceScope implementation. */
 import type { ChannelRef, OutboundMessage, ScopeResult, SourceScope, Ticket, Trigger } from '@factory-floor/core'
 import type { Commands } from '../infra/commands.ts'
