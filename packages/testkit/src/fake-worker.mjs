@@ -8,8 +8,9 @@
 //   FAKE:blocked         ask a question, wait for one stdin line, then report ready
 //   FAKE:hold            stay working until one stdin line arrives, then report ready (a test that must see the worker
 //                        working releases it: the worker leaves working on the test's word, never on a clock)
-//   FAKE:inbox           wait for the floor's doorbell line (a message waits), read the inbox with `agency inbox read` and print it as
-//                        `INBOX READ <text>`, wait for one more stdin line, acknowledge with `agency inbox ack`, then report ready
+//   FAKE:inbox           wait for the floor's doorbell line (a message waits) and print `INBOX RUNG`; on the stdin line `read`,
+//                        read the inbox with `agency inbox read` and print it as `INBOX READ <text>`; on the line `ack`,
+//                        acknowledge with `agency inbox ack`, then report ready (a drill sees each state in between)
 //   FAKE:crash           write to stderr and exit 1
 //   FAKE:summary=<text>  use <text> as the report summary (up to the end of its line)
 // A brief that holds JSON (the floor's brief, in argv or in its file) is read as its string values, each starting a line.
@@ -235,25 +236,27 @@ async function main() {
     if (report('ready', summary)) osc('state=done')
     await stayAlive()
   } else if (marker === 'inbox') {
-    process.stdout.write('INBOX waiting for the doorbell\n')
     const bin = process.env.AGENCY_BIN ?? 'agency'
-    for (;;) {
-      const line = await nextLine()
-      if (line === undefined) return
-      if (!/message from the agency floor waits/.test(line)) continue
-      osc('state=working')
-      const read = spawnSync(bin, ['inbox', 'read'], { encoding: 'utf8' })
-      if (read.status !== 0) { process.stderr.write(`fake-worker: inbox read failed (${read.status}): ${read.stderr}\n`); osc('state=error'); return }
-      process.stdout.write(`INBOX READ ${read.stdout.replace(/\s+/g, ' ').trim()}\n`)
-      osc('state=done')
-      break
+    /** Waits for a stdin line that passes `test`; false when stdin ended first. */
+    const awaitLine = async (test) => { for (;;) { const line = await nextLine(); if (line === undefined) return false; if (test(line)) return true } }
+    /** Runs `agency inbox <verb>` and prints its answer on one line as `INBOX <label> <answer>`; false when it failed. */
+    const inbox = (verb, label) => {
+      const ran = spawnSync(bin, ['inbox', verb], { encoding: 'utf8' })
+      if (ran.status !== 0) { process.stderr.write(`fake-worker: inbox ${verb} failed (${ran.status}): ${ran.stderr}\n`); osc('state=error'); return false }
+      process.stdout.write(`INBOX ${label} ${ran.stdout.replace(/\s+/g, ' ').trim()}\n`)
+      return true
     }
-    const go = await nextLine()
-    if (go === undefined) return
+    process.stdout.write('INBOX waiting for the doorbell\n')
+    if (!await awaitLine(line => /message from the agency floor waits/.test(line))) return
+    process.stdout.write('INBOX RUNG\n')
+    osc('state=done')
+    if (!await awaitLine(line => line.trim() === 'read')) return
     osc('state=working')
-    const ack = spawnSync(bin, ['inbox', 'ack'], { encoding: 'utf8' })
-    if (ack.status !== 0) { process.stderr.write(`fake-worker: inbox ack failed (${ack.status}): ${ack.stderr}\n`); osc('state=error'); return }
-    process.stdout.write(`INBOX ACK ${ack.stdout.trim()}\n`)
+    if (!inbox('read', 'READ')) return
+    osc('state=done')
+    if (!await awaitLine(line => line.trim() === 'ack')) return
+    osc('state=working')
+    if (!inbox('ack', 'ACK')) return
     if (report('ready', summary)) osc('state=done')
     await stayAlive()
   } else if (marker === 'fail') {
