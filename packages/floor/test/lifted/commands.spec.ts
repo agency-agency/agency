@@ -25,6 +25,11 @@ it('runs every command with its environment over the process environment, where 
   } finally { delete process.env.FLOOR_PERSONAL_PROBE }
 })
 
+it('never lets gh prompt: GH_PROMPT_DISABLED is set on every command, whatever the environment says', async () => {
+  expect(await new Commands({}, new AbortController().signal).run('env', [])).toContain('GH_PROMPT_DISABLED=1')
+  expect(await new Commands({ GH_PROMPT_DISABLED: '0' }, new AbortController().signal).run('env', [])).toContain('GH_PROMPT_DISABLED=1')
+})
+
 it('reports a CLI\'s JSON failure with its code, after any progress lines, and without command arguments', () => {
   const membership = commandError({ stderr: '[page 1] fetching...\n' + JSON.stringify({ error: { code: 232011, message: 'operator is not in the chat' } }) })
   expect(membership).toMatchObject({ message: 'operator is not in the chat (232011)', code: 232011 })

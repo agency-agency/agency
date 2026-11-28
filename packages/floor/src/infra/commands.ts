@@ -58,10 +58,11 @@ export class Commands {
    */
   constructor(private readonly environment: Record<string, string | undefined>, private readonly signal: AbortSignal) {}
   withSignal(signal?: AbortSignal): Commands { return signal ? new Commands(this.environment, AbortSignal.any([this.signal, signal])) : this }
+  /** Runs `program`; `gh` never prompts (`GH_PROMPT_DISABLED`), as no one answers it. */
   async run(program: string, args: string[], cwd?: string): Promise<string> {
     try {
       const { stdout } = await exec(program, args, { cwd, signal: this.signal, timeout: TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024,
-        env: { ...process.env, ...this.environment } })
+        env: { ...process.env, ...this.environment, GH_PROMPT_DISABLED: '1' } })
       return stdout
     } catch (error) { throw commandError(error, program) }
   }

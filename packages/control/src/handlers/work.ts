@@ -8,13 +8,10 @@ import { parse, type ControlHandler, type HandlerCall } from './router.ts'
 type SourceTool = ReturnType<ControlFloor['sources']['tools']>[number]
 
 const ToolCallSchema = z.object({ name: z.string().min(1), arguments: z.unknown().optional() }).strict()
-/**
- * A report's params; the tool's own schema checks them. A `ticket` is ignored: a worker reports on its own Ticket only.
- * `pr_number` is accepted from older workers and ignored: the floor has no code-host Source.
- */
+/** A report's params; the tool's own schema checks them. A `ticket` is ignored: a worker reports on its own Ticket only. */
 const ReportSchema = z.object({
   state: z.string(), summary: z.string(), human_action: z.string().nullish(), question_for_trigger_id: z.string().optional(),
-  reply_to_trigger_id: z.string().optional(), pr_number: z.number().int().optional(), ticket: z.string().optional(),
+  reply_to_trigger_id: z.string().optional(), pr_number: z.number().int().nullish(), ticket: z.string().optional(),
 }).strict()
 const RunSchema = z.object({ run: z.string().min(1) }).strict()
 
@@ -45,7 +42,7 @@ export function workHandlers(deps: HandlerDeps): Record<string, ControlHandler> 
     ...workflow,
     report: async (params, call) => {
       if (call.identity.role !== 'worker') throw new ControlError('forbidden', 'only a worker reports, on its own Ticket')
-      const { pr_number: _pr, ticket: _ticket, ...args } = parse(ReportSchema, params)
+      const { ticket: _ticket, ...args } = parse(ReportSchema, params)
       const tool = floor.tools.toolsFor(call.identity).find(item => item.name === 'orchestrator_report')
       if (!tool) {
         const { none } = floor.tools.list(call.identity)

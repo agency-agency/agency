@@ -57,8 +57,10 @@ Code: `packages/boot/src/serve.ts`, `packages/store/src/lock.ts`, `packages/stor
 4. A **Ticket** is one unit of authorized work. Each attempt at it is an **Assignment** (`pending`, then `running`,
    then `ended`), and each Assignment runs as one worker.
 5. The worker sends **reports** on its own Ticket: `progress`, `waiting`, `ready`, `blocked`, `failed` or `dropped`.
-   `ready` ends the Ticket `completed` (once any followed Thread is done), and `dropped` ends it too. `blocked` and
-   `failed` hold automatic input back until a person answers (section 5).
+   `ready` ends the Ticket `completed`, and `dropped` ends it too. A ready report that names the work's pull request
+   (`agency report ready … --pr <n>`, with the GitHub Source on) makes the Ticket follow it instead: a person's merge
+   ends it `merged`, a close without one `closed`. `blocked` and `failed` hold automatic input back until a person
+   answers (section 5).
 6. A person can end a Ticket at any time with a closure reason (section 5). A message to an open Ticket
    (`agency say --to <ticket>`, `agency ticket note`) is typed into its worker as an Input.
 
@@ -95,7 +97,8 @@ workers.
 There are two retry budgets, and they never mix:
 - The **agent budget** covers the task itself. A worker that exits (with any code) or is killed by someone else
   before it reports gets a `failed` report, such as "Worker … exited without a report". A person decides on a retry
-  (`agency ticket retry [--recipe]`).
+  (`agency ticket retry [--recipe]`). A worker that exits after its ready report, while its Ticket follows the pull
+  request, has handed off: the report stands until the pull request merges or closes.
 - The **infrastructure budget** covers the host. A worker that is cut (core restart, holder lost), lost or never
   started is relaunched on its own after `resumeDelaySeconds`. Five such failures in a row are absorbed. The sixth
   (`infraAttempts` + 1) records a `failed` report.

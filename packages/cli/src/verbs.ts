@@ -114,8 +114,18 @@ function ticketLsText(rows: TicketRow[]): string {
 interface TicketShow { ticket: Record<string, unknown> & { id: string; title: string }; binding?: Record<string, unknown>
   events: { seq: number; at: string; type: string }[] }
 
+/** What a Ticket follows, as `github:42 (open)` or `github:42 (merged)`, and which of those it opened itself (its claimed pull requests). */
+function followsOf(ticket: TicketShow['ticket']): { claimed?: string; follows?: string } {
+  const follows = Array.isArray(ticket.follows) ? ticket.follows.filter(isRecord) : []
+  const shown = (items: Record<string, unknown>[]) => items.map(item =>
+    `${cell(item.thread)} (${isRecord(item.closed) ? cell(item.closed.outcome) : 'open'})`).join(', ')
+  const own = follows.filter(item => item.own === true)
+  return { ...own.length ? { claimed: shown(own) } : {}, ...follows.length ? { follows: shown(follows) } : {} }
+}
+
 function ticketShowText(shown: TicketShow): string {
   const { ticket, binding } = shown
+  const { claimed, follows } = followsOf(ticket)
   const assignments = Array.isArray(ticket.assignments) ? ticket.assignments.filter(isRecord) : []
   const last = assignments.at(-1)
   const report = last && isRecord(last.report) ? last.report : undefined
@@ -123,6 +133,7 @@ function ticketShowText(shown: TicketShow): string {
     ['attention', isRecord(ticket.attention) ? cell(ticket.attention.question) : undefined],
     ['assignment', last ? `${cell(last.id)} ${cell(last.state)} (${assignments.length} in all)` : undefined],
     ['report', report ? `${cell(report.state)}: ${cell(report.summary)}` : undefined],
+    ['claimed', claimed], ['follows', follows],
     ['worker', binding ? `${cell(binding.name)} ${cell(binding.address)} ${cell(binding.state)}` : undefined],
     ['recipe', binding ? cell(binding.recipe) : undefined]])
   if (!shown.events.length) return head
@@ -367,16 +378,20 @@ export const VERBS: readonly Verb[] = [
     params: call => ({ id: call.positionals[0], ...call.positionals.length > 1 ? { text: words(call.positionals, 1) } : {} }),
     human: r => `resolved ${r.ticket}: ${r.resolved}`, summary: 'Clear a Ticket\'s open question; an answer is told to its worker.' }),
   rpc<{ ticket: string; state: string }>({ name: 'report', group: TICKETS, identity: 'worker',
-    synopsis: '<state> <summary>... [--human-action <text>] [--question-for <trigger>] [--reply-to <trigger>]', args: [2, Infinity], method: 'report',
+    synopsis: '<state> <summary>... [--pr <number>] [--human-action <text>] [--question-for <trigger>] [--reply-to <trigger>]', args: [2, Infinity], method: 'report',
     options: { 'human-action': { type: 'string', value: '<text>', help: 'What a person must do (required with blocked).' },
       'question-for': { type: 'string', value: '<trigger>', help: 'The Trigger whose asker the question is for.' },
-      'reply-to': { type: 'string', value: '<trigger>', help: 'The Trigger this report answers.' } },
+      'reply-to': { type: 'string', value: '<trigger>', help: 'The Trigger this report answers.' },
+      pr: { type: 'string', value: '<number>', help: 'The pull request of this work: the Ticket follows it and ends when it merges.' } },
     params: call => {
+      const pr = text(call.values, 'pr')
+      if (pr !== undefined && !/^[1-9]\d*$/.test(pr)) throw new UsageError('--pr takes a pull request number')
       const human = text(call.values, 'human-action')
       const question = text(call.values, 'question-for')
       const reply = text(call.values, 'reply-to')
       return { state: call.positionals[0], summary: words(call.positionals, 1), ...human === undefined ? {} : { human_action: human },
-        ...question === undefined ? {} : { question_for_trigger_id: question }, ...reply === undefined ? {} : { reply_to_trigger_id: reply } }
+        ...question === undefined ? {} : { question_for_trigger_id: question }, ...reply === undefined ? {} : { reply_to_trigger_id: reply },
+        ...pr === undefined ? {} : { pr_number: Number(pr) } }
     },
     human: r => `reported ${r.state} on ticket ${r.ticket}`,
     summary: 'A worker reports on its own Ticket: progress, ready, blocked, failed or dropped.',

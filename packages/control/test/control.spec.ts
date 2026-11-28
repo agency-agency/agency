@@ -87,6 +87,18 @@ describe('role gates', () => {
     expect((await failure(worker.call('no.such'))).kind).toBe('not_found')
   })
 
+  it('passes a report\'s pull request to the floor, which refuses it unavailable while no Source reads pull requests', async () => {
+    const f = await setup()
+    const ticket = await f.ticket()
+    const w = await f.worker(ticket)
+    const worker = await f.connect({ terminal: w.address, token: w.token })
+    const refused = await failure(worker.call('report', { state: 'ready', summary: 'Opened PR 7.', pr_number: 7 }))
+    expect([refused.kind, refused.message]).toEqual(['unavailable', 'No Source reads pull requests on this floor: report without pr_number'])
+    // Nothing was recorded: the ready report did not end the Ticket as one without a pull request would.
+    expect(f.h.store.tickets.get(ticket.id)!.ended).toBeUndefined()
+    expect(f.h.store.tickets.get(ticket.id)!.assignments.at(-1)!.report).toBeUndefined()
+  })
+
   it('serves every built-in method of the table except those other parts register', async () => {
     const f = await setup()
     const registered = new Set(f.control.methods().map(item => item.method))

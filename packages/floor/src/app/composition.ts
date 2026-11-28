@@ -221,7 +221,7 @@ export class FloorComposition implements FloorRuntime {
     const prompts = this.prompts
     const resources: ResourceHost = { store, sources, prompts,
       promptVersion: reader => this.promptVersion(reader), mayRead: (reader, revision) => this.mayRead(reader, revision) }
-    this.tools = floorTools({ engine, store, resources, sendReplies: () => this.sendReplies() })
+    this.tools = floorTools({ engine, store, resources, sources, sendReplies: () => this.sendReplies() })
     this.ready = this.initialize()
   }
 

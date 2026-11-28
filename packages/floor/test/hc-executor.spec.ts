@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { latestAssignment } from '@factory-floor/core'
+import { canRetry, latestAssignment } from '@factory-floor/core'
 import { LABEL } from '@factory-floor/hc'
 import { reportingAgent } from '@factory-floor/hc/fake'
 import { KV } from '@factory-floor/store'
@@ -191,6 +191,45 @@ describe('hc executor: verdicts on the running Assignment', () => {
     expect(f.binding(b.id)!.ended).toMatchObject({ verdict: 'task-failed', exitCode: 3 })
     expect(latestAssignment(f.get(b.id))!.report!.state).toBe('failed')
     expect(f.store.get(KV.hc.infra(a.id))).toBeUndefined()
+  })
+
+  it('keeps a ready report on a Ticket that follows its open PR when the worker then exits: no failure, the Ticket stays open', async () => {
+    const f = floor()
+    const t = await f.ticket('9')
+    f.engine.bindThread(t.id, { source: 'github', id: '5' }, true)
+    await f.report(t.id, 'ready', 'Opened PR 5.')
+    expect(f.get(t.id).ended).toBeUndefined()
+    f.hc.terminal(f.binding(t.id)!.address!).exit(0)
+    await f.settle()
+    expect(f.binding(t.id)!.ended?.verdict).toBe('completed')
+    expect(latestAssignment(f.get(t.id))!.report).toMatchObject({ state: 'ready', summary: 'Opened PR 5.' })
+    expect(f.get(t.id).ended).toBeUndefined()
+    expect(f.get(t.id).assignments.some(item => item.report?.summary.includes('exited without a report'))).toBe(false)
+    // A person's message meanwhile reaches no worker: the Ticket shows the failed delivery, and a retry starts a new worker.
+    f.engine.note(t.id, 'one more thing')
+    await f.settle()
+    expect(f.get(t.id).delivery?.error).toMatch(/has ended \(completed\)/)
+    expect(canRetry(f.get(t.id))).toBe(true)
+    // The merge the Source observes ends the Ticket with the worker's own report, and the ended worker's terminal goes.
+    f.engine.threadClosed({ source: 'github', id: '5' }, 'merged', new Date(f.clock.now + 1000).toISOString())
+    expect(f.get(t.id).ended).toMatchObject({ outcome: 'merged' })
+    await f.settle()
+    expect(f.binding(t.id)!.removedAt).toBeDefined()
+  })
+
+  it('fails a ready report on a Ticket that follows its open PR when an Input reached the worker after it, and it then exits', async () => {
+    const f = floor()
+    const t = await f.ticket('9b')
+    f.engine.bindThread(t.id, { source: 'github', id: '6' }, true)
+    await f.report(t.id, 'ready', 'Opened PR 6.')
+    f.clock.now += 1000
+    f.engine.note(t.id, 'also fix the typo')
+    await f.settle()
+    expect(latestAssignment(f.get(t.id))!.deliveredAt).toBeDefined()
+    f.hc.terminal(f.binding(t.id)!.address!).exit(0)
+    await f.settle()
+    expect(latestAssignment(f.get(t.id))!.report).toMatchObject({ state: 'failed', summary: `Worker ${f.binding(t.id)!.name} exited without a report.` })
+    expect(f.get(t.id).ended).toBeUndefined()
   })
 
   it('fails an Assignment whose worker someone else killed', async () => {

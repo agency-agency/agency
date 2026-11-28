@@ -23,7 +23,7 @@ export function workerOf(ticket: Ticket, worker = `fl-${ticket.id.slice(0, 12)}-
 export function toolsHost(h: FloorHost) {
   const prompts = new Prompts(h.store, () => h.machine.promptMaxChars, () => [])
   const resources: ResourceHost = { store: h.store, sources: h.sources, prompts, promptVersion: () => prompts.current(), mayRead: () => true }
-  const host: ToolsHost = { engine: h.engine, store: h.store, resources, sendReplies: async () => {} }
+  const host: ToolsHost = { engine: h.engine, store: h.store, resources, sources: h.sources, sendReplies: async () => {} }
   return { host, tools: floorTools(host), stop: () => {} }
 }
 export type ToolsFixture = ReturnType<typeof toolsHost>

@@ -150,6 +150,12 @@ const current = (ticket: Ticket, assignmentId: string): boolean => {
   return liveTicket(ticket) && latest?.id === assignmentId && latest.state === 'running'
     && ticket.assignments.filter(assignment => assignment.state === 'running').length === 1
 }
+/** Whether the Assignment's worker handed off its result: its last report is `ready`, and no Input reached it after that report. */
+const handedOff = (ticket: Ticket, assignmentId: string): boolean => {
+  const assignment = ticket.assignments.find(item => item.id === assignmentId)
+  const report = assignment?.report
+  return report?.state === 'ready' && !(assignment?.deliveredAt && assignment.deliveredAt >= report.at)
+}
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export class HcExecutor implements ExecutorPort {
@@ -822,7 +828,11 @@ export class HcExecutor implements ExecutorPort {
       }
       // A worker that ran to a verdict of its own resets the infrastructure budget.
       store.delete(INFRA(ticketId))
-      if (settlement.kind === 'report') this.report(ticketId, { state: 'failed', summary: settlement.summary })
+      if (settlement.kind !== 'report') return
+      // A ready report that left the Ticket open waits on a Thread it follows, such as its pull request: the worker's exit after
+      // it is no failure, and the Thread's merge or close ends the Ticket. An Input delivered after the report was new work.
+      if (handedOff(ticket, assignmentId)) return
+      this.report(ticketId, { state: 'failed', summary: settlement.summary })
     })
     // The boot line counts a bound worker as adopted before anyone looked at it; this says when it turned out gone.
     if (interrupted) this.host.log.info('ticket %s: %s; its Assignment runs again on the infrastructure budget', ticketId, interrupted)

@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/kind.ts
-// Changed: `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed; an optional `agencies` hook for the estate.
+// Changed: `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed; an optional `agencies` hook for the estate; an optional `claim` lets a worker's report bind an item of the kind, such as its pull request.
 /** SourceKind plugin contract: configuration schema, UI form fields, policy integration, channel adapter, and thread context reader. */
 import type { z } from 'zod'
 import type { OutboundMessage, ScopeResult, Ticket, Trigger } from '@factory-floor/core'
@@ -108,9 +108,20 @@ export interface SourceKind<C extends Record<string, unknown> = Record<string, u
   environment?: { variables: readonly VariableSpec[]; values(input: EnvironmentInput<C>): Record<string, string> }
   /** Tools the kind adds while it is registered, which the control socket's methods of that kind call; each name starts with `orchestrator_<kind>_`. */
   tools?: readonly SourceTool[]
+  /**
+   * Lets a worker's report name an item of this kind, such as its pull request, that its Ticket then follows. Called before the
+   * report's transaction, it reads the item over the network and returns the check that transaction runs. Present only while
+   * the kind can read (a GitHub Source with no repository has none).
+   */
+  claim?(number: number, signal?: AbortSignal): Promise<ClaimCheck>
   /** Hears that a Ticket ended, once the transaction that ended it commits; an end that a rollback undid is never heard. */
   ticketEnded?(ticket: Ticket): void
 }
+/**
+ * The claim of a read item, run inside the report's transaction: it binds the Ticket to the item (an item that is no longer
+ * open is not bound) and returns undefined, or returns why the item is not the Ticket's to claim.
+ */
+export type ClaimCheck = (ticketId: string) => string | undefined
 /** A tool of a Source kind: its arguments are parsed with `schema` before `execute` runs. */
 export interface SourceTool { name: string; description: string; schema: z.ZodType; execute(args: unknown, signal: AbortSignal): Promise<unknown> }
 /** Types a kind's tool by its schema, as the host's own tools are typed. */

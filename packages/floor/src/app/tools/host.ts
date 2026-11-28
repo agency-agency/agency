@@ -4,9 +4,8 @@
  * without a worker ever naming its Ticket.
  */
 import { z } from 'zod'
-import { latestAssignment, runningAssignment, type Ticket } from '@factory-floor/core'
 import type { CallerIdentity, FloorTools } from '../../runtime-types.ts'
-import { executorTools, type ExecutorToolsHost } from './executor.ts'
+import { executorTools, staleAssignment, type ExecutorToolsHost } from './executor.ts'
 import type { Tool } from './tool.ts'
 
 /** What the worker tool set needs, as the composition holds it. */
@@ -24,18 +23,6 @@ interface Toolset { tools: Tool[]; none?: string }
 
 const PERSON = 'A person has no orchestrator tools; the agency verbs do the same work over the control socket.'
 
-/**
- * Why a worker's Assignment may not act for its Ticket, or nothing when it may. The Engine applies a report to the Ticket's
- * running or latest Assignment, so only the worker of that Assignment holds the Ticket's tools: a worker whose Assignment a
- * retry or a handoff replaced has none, and cannot report over its successor.
- */
-function staleAssignment(ticket: Ticket, assignment: string): string | undefined {
-  const current = runningAssignment(ticket) ?? latestAssignment(ticket)
-  if (current?.id === assignment) return undefined
-  return `Assignment ${assignment} is no longer the current one of ticket ${ticket.id}`
-    + `${current ? ` (${current.id} is)` : ''}; this worker has no tools. Stop working and end the turn.`
-}
-
 function toolset(host: ToolsHost, caller: CallerIdentity): Toolset {
   switch (caller.role) {
     case 'person': return { tools: [], none: PERSON }
@@ -43,7 +30,7 @@ function toolset(host: ToolsHost, caller: CallerIdentity): Toolset {
       const ticket = host.store.tickets.get(caller.ticket)
       if (!ticket) return { tools: [], none: `Ticket ${caller.ticket} is unknown to this floor; this worker has no tools.` }
       const stale = staleAssignment(ticket, caller.assignment)
-      return stale ? { tools: [], none: stale } : { tools: executorTools(host, ticket) }
+      return stale ? { tools: [], none: stale } : { tools: executorTools(host, ticket, caller.assignment) }
     }
   }
 }

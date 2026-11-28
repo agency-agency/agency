@@ -1,21 +1,46 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/tools/executor.ts
-// Changed: no PR claim on a report (no code-host Source); a blocked report needs `human_action`; a worker's report and followed threads queue nothing for a brain; imports re-pointed.
+// Changed: the PR claim goes through the Source kind that reads pull requests (`claim`), not a GitHub deployment, is refused while none is on, and checks the Assignment again after its read (`staleAssignment`, the check the tool host makes before it issues the tools); refusals carry a control error kind (`ReportRefused`); a blocked report needs `human_action`; a worker's report and followed threads queue nothing for a brain; imports re-pointed.
 /** Worker tools for reading ticket context, acknowledging requests, managing threads, handing back out-of-scope triggers, and reporting status. */
 import { z } from 'zod'
-import { liveTicket, type EngineForExecutor, type Ticket } from '@factory-floor/core'
+import { latestAssignment, liveTicket, runningAssignment, type EngineForExecutor, type Ticket } from '@factory-floor/core'
 import { IM_WORDS } from '@factory-floor/store'
 import { readResource, type ResourceHost } from '../resources.ts'
 import type { Store } from '@factory-floor/store'
+import type { ClaimCheck } from '../../sources/kind.ts'
+import type { SourceRegistry } from '../../sources/registry.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 
 export interface ExecutorToolsHost {
   readonly engine: Pick<EngineForExecutor, 'report' | 'reply' | 'markUnrelated' | 'handback' | 'followForContext'>
   readonly store: Pick<Store, 'tickets' | 'replyStatus' | 'atomic'>
   readonly resources: ResourceHost
+  /** The Source kinds, one of which may read the pull request a report names. */
+  readonly sources: Pick<SourceRegistry, 'claim'>
   sendReplies(): Promise<void>
 }
 
-export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
+/** A report refused before anything is recorded, by the control protocol's error kind, which the worker's `agency report` exits by. */
+export class ReportRefused extends Error {
+  constructor(readonly kind: 'conflict' | 'forbidden' | 'unavailable', message: string) { super(message) }
+}
+
+/**
+ * Why a worker's Assignment may not act for its Ticket, or nothing when it may. The Engine applies a report to the Ticket's
+ * running or latest Assignment, so only the worker of that Assignment holds the Ticket's tools: a worker whose Assignment a
+ * retry or a handoff replaced has none, and cannot report over its successor.
+ */
+export function staleAssignment(ticket: Ticket, assignment: string): string | undefined {
+  const current = runningAssignment(ticket) ?? latestAssignment(ticket)
+  if (current?.id === assignment) return undefined
+  return `Assignment ${assignment} is no longer the current one of ticket ${ticket.id}`
+    + `${current ? ` (${current.id} is)` : ''}; this worker has no tools. Stop working and end the turn.`
+}
+
+/**
+ * The worker tools of `ticket`, issued to its current Assignment `assignment`. A report that names a pull request reads it
+ * over the network first, so it checks `assignment` again before it records anything.
+ */
+export function executorTools(host: ExecutorToolsHost, ticket: Ticket, assignment: string): Tool[] {
   const ticketId = ticket.id
   return [
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',
@@ -73,14 +98,30 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
         summary: z.string().min(1),
         human_action: z.string().trim().min(1).max(1000).nullish().describe('One concrete question for a person, also with state=progress; omit to keep the pending one, null to clear it.'),
         question_for_trigger_id: z.string().optional().describe('With human_action: the human message that raised the question, which is asked where that person wrote.'),
+        pr_number: z.number().int().positive().nullish().describe('The pull request of this ticket\'s work: its source PR, or one by the floor\'s account from a branch whose last path segment is AGENCY_TICKET_NAME. The ticket then follows it and ends when it merges; omit when the work has no pull request.'),
         reply_to_trigger_id: z.string().optional().describe('The explicit human question this report answers; never for ordinary progress.'),
       }).strict().refine(args => args.state !== 'blocked' || !!args.human_action,
         { message: 'A blocked report names what a person must do (human_action)', path: ['human_action'] }),
-      execute: async args => {
-        const current = host.store.tickets.get(ticketId)
-        if (!current || !liveTicket(current)) throw new Error('Ticket ended; do not resume it')
-        // Record the report in one transaction so an invalid report leaves no partial state.
+      execute: async (args, signal) => {
+        const live = (): Ticket => {
+          const current = host.store.tickets.get(ticketId)
+          if (!current || !liveTicket(current)) throw new ReportRefused('conflict', 'Ticket ended (its PR was closed or its work finished); do not resume it')
+          return current
+        }
+        live()
+        let claim: ClaimCheck | undefined
+        if (args.pr_number != null) {
+          const claiming = host.sources.claim()
+          if (!claiming) throw new ReportRefused('unavailable', 'No Source reads pull requests on this floor: report without pr_number')
+          claim = await claiming(args.pr_number, signal)
+          // A retry or a handoff may have replaced this Assignment during the read; the Engine would record the report on its successor.
+          const stale = staleAssignment(live(), assignment)
+          if (stale) throw new ReportRefused('forbidden', stale)
+        }
+        // Claim the PR and record the report in one transaction, so a refused claim or an invalid report leaves no partial state.
         return host.store.atomic(() => {
+          const refused = claim?.(ticketId)
+          if (refused) throw new ReportRefused('conflict', refused)
           const report = { state: args.state, summary: args.summary, ...(args.human_action !== undefined ? { question: args.human_action } : {}),
             ...(args.question_for_trigger_id ? { askedBy: args.question_for_trigger_id } : {}),
             ...(args.reply_to_trigger_id ? { answers: args.reply_to_trigger_id } : {}) }

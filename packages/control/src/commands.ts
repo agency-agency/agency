@@ -36,7 +36,7 @@ export const PARAMS: Readonly<Record<string, Record<string, ParamSpec>>> = {
   report: {
     state: str('ready, blocked, failed or working.', { positional: true }), summary: str('What happened.', { positional: true }),
     human_action: json('What a person must do, as a string (required with blocked); null clears the pending one.'), question_for_trigger_id: str('The Trigger whose asker the question is for.'),
-    reply_to_trigger_id: str('The Trigger this report answers.'), pr_number: num('Accepted from older workers and ignored.'), ticket: str('Ignored: a worker reports on its own Ticket only.'),
+    reply_to_trigger_id: str('The Trigger this report answers.'), pr_number: num('The pull request of this Ticket\'s work, which the Ticket then follows.'), ticket: str('Ignored: a worker reports on its own Ticket only.'),
   },
   'workflow.start': {
     script: str('The script path.', { positional: true }), cwd: str('The absolute directory every node works in.'), args: json('The value the script reads as args.'),
