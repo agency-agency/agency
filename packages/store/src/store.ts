@@ -1,7 +1,8 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/store.ts
 // Changed: no migration; an existing file is read read-only first and anything but schema floor-1 is refused before any
 // write; the event table is added; settings are parsed with the schema the floor registers (useSettings); no re-export of core's
-// `key`, `threadKey` and `ChannelRef`, which nothing imported from here.
+// `key`, `threadKey` and `ChannelRef`, which nothing imported from here; a new database's tables are STRICT, and a failed rollback
+// leaves the store refusing every later transaction.
 /** SQLite persistence for domain aggregates, key-value state, settings history, the channel outbox and the event log. */
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { chmodSync, existsSync, mkdirSync } from 'node:fs'
