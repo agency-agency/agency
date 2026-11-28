@@ -239,7 +239,7 @@ describe('profile composition', () => {
     const nodeModules = join(repo, 'packages', 'cli', 'node_modules')
     expect(ensureProfile(dir, { nodeModules })).toBe(true)
     expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).agency.profile.bundles)
-      .toEqual(['@agency/bundle-core', '@factory-floor/bundle-base'])
+      .toEqual(['@agency/bundle-core', '@factory-floor/bundle-base', '@factory-floor/bundle-chat'])
     expect(readlinkSync(join(dir, 'node_modules'))).toBe(nodeModules)
     writeFileSync(join(dir, 'cordis.yml'), '- id: baked\n  name: x\n')
     expect(ensureProfile(dir, { nodeModules, bundles: [] })).toBe(false)

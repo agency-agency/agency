@@ -322,6 +322,8 @@ YAML
     || { echo "demo: agency plugin add @factory-floor/bundle-chat failed: $added" >&2; exit 1; }
   note "\$ AGENCY_FLOOR_HOME=$floor/work agency plugin --profile floor add @factory-floor/bundle-chat"
   note "$(printf '%s\n' "$added" | sed 's/^/  /')"
+  # The page is bundle-chat's `chat-web` row, off by default (T7b); step 6 reads it, so this profile turns it on.
+  printf '%s\n' '- id: chat-web' '  disabled: false' >>"$floor/work/profiles/floor/cordis.patch.yml"
   start_floor() {
     env -i PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$MARK=$root" \
       FACTORY_FLOOR_STATE_DIR="$floor/state" FACTORY_FLOOR_CONFIG_DIR="$floor/config" FACTORY_FLOOR_WORK_DIR="$floor/work" \
