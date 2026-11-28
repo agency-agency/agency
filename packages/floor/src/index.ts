@@ -112,7 +112,7 @@ async function start(ctx: Context, config: Config): Promise<void> {
   const floor = new FloorComposition({
     store: ctx.store, machine, log: ctx.logger, idleNudgeMax: tunables.idleNudgeMax, config: { path: config.configPath, raw },
     executor: host => new HcExecutor(host, {
-      hc: hc.portAs(caller(host.masterId)), tunables, controlSocket, follow: handlers => hc.subscribe(handlers),
+      hc: hc.portAs(caller(host.masterId)), worktrees: hc.worktrees, tunables, controlSocket, follow: handlers => hc.subscribe(handlers),
       // The `{mcpConfig}` placeholder: one stdio server, `agency mcp`, with the worker's own AGENCY_* in its environment,
       // since a harness need not hand its environment to an MCP server. It goes with the launch token.
       mcpConfig: ({ worker, ticket, assignment, tokenFile }) =>

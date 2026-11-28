@@ -44,6 +44,7 @@ export const RecipeSchema: z.ZodType<Recipe, unknown> = z.object({
   model: z.string().trim().min(1).optional(),
   effort: z.string().trim().min(1).optional(),
   keep: z.boolean().optional(),
+  worktree: z.boolean().optional(),
   reportsStatus: z.boolean().default(false),
   step: z.boolean().optional(),
   tailLines: z.number().int().min(1).max(2000).optional(),
