@@ -23,7 +23,7 @@ The floor's view of herdr-core (`hc` 0.1.22): one connection to the core's unix 
 | `timeoutMs` | Every call's least wait (default `10_000`; hc-client's per-method timeouts are longer where hc waits longer). |
 | `silenceMs` | No event and no heartbeat for this long: the stream is dead (default `45_000`; hc's heartbeat is every 15 s). |
 | `backoffMinMs`, `backoffMaxMs` | Reconnect backoff (defaults `250`, `5_000`). |
-| `recheckMs` | After refusing an incompatible core, how long before looking again (default `30_000`). |
+| `recheckMs` | After refusing an incompatible core, how long before looking again (default `30_000`). Calls stay refused until a compatible snapshot is in. |
 
 **Members**:
 

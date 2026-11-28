@@ -201,13 +201,15 @@ export class HcFeed {
       this.refuse(hello, error instanceof Error ? error.message : String(error))
       return
     }
+    this.refused = null
     const core: HcCore = { id: hello.core.id, name: hello.core.name, version: hello.version }
     const coreChanged = this.lastCore !== null && this.lastCore.id !== core.id
     this.lastCore = core
     this.table.clear()
     for (const t of terminals) this.table.set(t.address, terminalOf(t))
     this.seq = seq
-    const why = this.gapWhy ?? 'start'
+    // no gap told before it: the first snapshot, or a `missed` that brought its own while the stream went on
+    const why = this.gapWhy ?? (this.current.connected ? 'missed' : 'start')
     this.gapWhy = null
     if (!this.current.connected) {
       this.tell({ connected: true, core, coreChanged, why: null })
@@ -274,7 +276,10 @@ export class HcFeed {
     }
   }
 
-  /** A core the floor cannot serve: stop following it, refuse every call, look again later (a new core may come). */
+  /**
+   * A core the floor cannot serve: stop following it, refuse every call, look again later (a new core may come). The
+   * refusal holds until a later snapshot passes the gate: a call made while the floor looks again is still refused.
+   */
   private refuse(hello: HelloInfo, why: string): void {
     this.refused = why
     this.follower?.stop()
@@ -292,7 +297,6 @@ export class HcFeed {
     this.recheck = setTimeout(() => {
       this.recheck = null
       if (!this.running) return
-      this.refused = null
       this.follow()
     }, this.options.recheckMs ?? 30_000)
   }
