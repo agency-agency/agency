@@ -17,8 +17,9 @@ Each item is an `it.fails` case in this directory, named after its Ovis case.
    an old effort into a Codex context that no longer reports one"). reader-codex emits `String(p.effort)`, so a missing
    effort arrives as the string `'undefined'`, which `settingString` reads as no value: the earlier effort stays.
    Ovis shows null. Fix in either package (emit null, or let a setting of null or `'undefined'` clear the value).
-4. **The Claude 1M context window is not inferred** (`conversation-metadata.spec.ts`, "... knows the 1M window once
-   past 200k"). Known from C1's receipt; the ring has no window for Claude.
+4. **Fixed in T7b: a Claude request past 200k means the 1M window, kept after (Ovis `contextOf`).** ~~The Claude 1M
+   context window is not inferred~~ (`conversation-metadata.spec.ts`, "... knows the 1M window once past 200k"). Known
+   from C1's receipt; the ring has no window for Claude.
 5. **Not a test, a note for C7:** Ovis #4089 found an NFS inode past 2^63 that one stat call gives unsigned and another
    signed. The Projector's history id is `historyBase` + generation, so if the service builds `'<dev>:<ino>'` from a
    `Number` stat in one place and a `bigint` stat in another, the same file gets two history ids and every cursor

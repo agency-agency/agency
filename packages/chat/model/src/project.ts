@@ -243,6 +243,19 @@ function humanize(kind: string): string {
 
 const END_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop'])
 
+/** Claude's standard context window; a request past it can only have run in the long one. */
+const CLAUDE_STANDARD_WINDOW = 200_000
+const CLAUDE_LONG_WINDOW = 1_000_000
+
+/**
+ * The window of a Claude model, which records none: the long one once a request went past the standard one, and kept
+ * after (a compaction shrinks the use, not the window); else unknown (Ovis conversation-metadata.ts `contextOf`).
+ */
+function claudeWindow(model: string | null | undefined, used: number, before: { window: number | null } | null | undefined): number | null {
+  const long = model?.startsWith('claude') === true && (used > CLAUDE_STANDARD_WINDOW || before?.window === CLAUDE_LONG_WINDOW)
+  return long ? CLAUDE_LONG_WINDOW : null
+}
+
 function settingString(v: JsonValue): string | null {
   if (typeof v !== 'string') return null
   const t = v.trim()
@@ -341,7 +354,7 @@ export function foldEvent(s: FoldState, ev: JournalEvent): void {
       if (typeof d.model === 'string' && d.model !== '' && !d.model.startsWith('<')) s.metadata.model = d.model
       if (d.usage) {
         const used = usedTokens(d.usage)
-        if (used > 0) s.metadata.context = { used, window: s.window }
+        if (used > 0) s.metadata.context = { used, window: s.window ?? claudeWindow(s.metadata.model, used, s.metadata.context) }
       }
       const parts: ConversationPart[] = []
       const callIds: (string | null)[] = []
