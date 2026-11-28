@@ -19,8 +19,9 @@ export const name = 'standing'
 export const inject = ['orchestrator', 'hc', 'control']
 /** What a standing worker that takes Tickets reads besides it. */
 export const TAKES_NOTE = ' The floor may type a Ticket\'s brief into this terminal, one at a time; work it as any worker would and finish it with '
-  + '`agency report <state> <summary>`, which the floor accepts only for the Ticket it typed. This terminal was started before that Ticket, so '
-  + 'its environment lacks the Ticket\'s variables (AGENCY_TICKET_NAME and the rest): use the values the brief lists. Between Tickets you are a helper again.'
+  + 'your report: the `orchestrator_report` tool, or `agency report <state> <summary>` where you do not have it. The floor accepts it '
+  + 'only for the Ticket it typed. This terminal was started before that Ticket, so its environment lacks the Ticket\'s variables '
+  + '(AGENCY_TICKET_NAME and the rest): use the values the brief lists. Between Tickets you are a helper again.'
 
 export interface Config {}
 export const Config: Schema<Config> = Schema.object({})

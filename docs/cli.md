@@ -285,7 +285,7 @@ Deny the permission prompt a worker is blocked on: hc presses Escape. Only a per
 
 Control method: `approval.answer`.
 
-`agency status` and `agency view needs-me` show what each blocked worker asks; `agency read <worker>` shows its screen.
+`agency status` and `agency view needs-me` show what each blocked worker asks; `agency read <worker>` shows its screen. Claude Code also ends its turn on Escape ("Interrupted · What should Claude do instead?"): the worker waits idle, so `agency send` it what to do next.
 
 ### `agency adopt`
 

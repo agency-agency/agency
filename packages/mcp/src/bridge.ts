@@ -1,12 +1,13 @@
 // The stdio MCP bridge, `agency mcp`: a harness in a worker's terminal starts it as its `orchestrator` MCP server, and
 // it carries the harness's tool calls to the floor's control socket. It says `hello` once per connection with the
 // terminal it runs in and the launch token, so the floor, not the caller, decides which tool set it gets and which
-// Ticket those tools act on. It holds no tool of its own beyond `whoami`, which a caller with no
-// tools gets in their place and which explains why. When the floor goes away the bridge reconnects with backoff and
-// tells the harness when its tool list changed; a call whose answer was lost is reported as possibly carried out, never
-// repeated.
+// Ticket those tools act on. It follows the token file: when it holds a new token (a standing worker lent to a Ticket, or
+// given back) the bridge connects again and says hello with that one. It holds no tool of its own beyond `whoami`, which a
+// caller with no tools gets in their place and which explains why. When the floor goes away the bridge reconnects with
+// backoff and tells the harness when its tool list changed; a call whose answer was lost is reported as possibly carried
+// out, never repeated.
 
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, unwatchFile, watchFile } from 'node:fs'
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -26,6 +27,12 @@ export interface BridgeOptions {
   terminal?: string
   /** The launch token file (`AGENCY_FLOOR_TOKEN_FILE`). */
   tokenFile?: string
+  /**
+   * How often the token file is looked at, ms. Default 1 s. The floor refuses a standing helper's hello and writes a new token
+   * when it lends the terminal to a Ticket: the bridge says hello with it then, and the harness hears its tools changed
+   * before it calls one.
+   */
+  tokenPollMs?: number
   /** This build's version, which the harness sees as the server's. */
   version: string
   /** Per tool call. Default 120 s: a reply or a workflow start may wait on the floor. */
@@ -53,7 +60,7 @@ interface Listing { tools: Tool[]; none?: string }
 
 /** Where the bridge stands with the floor. */
 type Link =
-  | { state: 'up'; client: ControlClient; hello: Record<string, unknown>; listing: Listing }
+  | { state: 'up'; client: ControlClient; hello: Record<string, unknown>; listing: Listing; token?: string }
   | { state: 'refused'; error: ControlError }
   | { state: 'down'; error: ControlError }
 
@@ -118,6 +125,8 @@ export class Bridge {
   private closed = false
   /** Tool calls the floor has not answered yet, which `close` waits for. */
   private readonly inFlight = new Set<Promise<unknown>>()
+  /** The token file changed on disk: take the link its token gives now. */
+  private readonly tokenMoved = (): void => { void this.ensure() }
 
   constructor(private readonly options: BridgeOptions) {
     this.link = { state: 'down', error: new ControlError('unavailable', 'not connected to the floor yet') }
@@ -130,6 +139,8 @@ export class Bridge {
   /** Serve MCP on `transport` and connect to the floor. */
   async start(transport: Transport): Promise<void> {
     await this.server.connect(transport)
+    const { tokenFile, tokenPollMs } = this.options
+    if (tokenFile !== undefined) watchFile(tokenFile, { interval: tokenPollMs ?? 1000, persistent: false }, this.tokenMoved)
     void this.ensure()
   }
 
@@ -141,6 +152,7 @@ export class Bridge {
     if (this.closed) return
     this.closed = true
     clearTimeout(this.timer)
+    if (this.options.tokenFile !== undefined) unwatchFile(this.options.tokenFile, this.tokenMoved)
     if (this.inFlight.size > 0) {
       let timer: NodeJS.Timeout | undefined
       const waited = new Promise<void>(resolve => { timer = setTimeout(resolve, this.options.closeWaitMs ?? 10_000) })
@@ -159,11 +171,33 @@ export class Bridge {
     return call
   }
 
-  /** The current floor link, connecting when there is none. */
-  private ensure(): Promise<Link> {
-    if (this.link.state === 'up' || this.closed) return Promise.resolve(this.link)
+  /**
+   * The current floor link, connecting when there is none. A link whose launch token file now holds another token is let go
+   * first: the floor issues a standing worker's token again for each Ticket it lends the terminal to, and a hello is
+   * the only time the floor reads who a bridge is, so a bridge that kept its link would call as the Ticket before. Each
+   * call looks, so none goes out under the token before; the file's watch (`tokenMoved`) looks between calls.
+   */
+  private async ensure(): Promise<Link> {
+    if (this.closed) return this.link
+    const link = this.link
+    if (link.state === 'up') {
+      const reissued = await this.reissued(link)
+      // Calls run in parallel: one that read the file while another let this link go takes the link that stands now.
+      if (this.link !== link) return this.ensure()
+      if (!reissued) return link
+      this.link = { state: 'down', error: new ControlError('unavailable', 'the launch token was issued again') }
+      link.client.close()
+      this.options.log?.('the launch token was issued again: saying hello again')
+    }
     this.connecting ??= this.connect().finally(() => { this.connecting = undefined })
     return this.connecting
+  }
+
+  /** Whether the launch token file holds another token than the one `link` said hello with; an unreadable file keeps the link. */
+  private async reissued(link: Extract<Link, { state: 'up' }>): Promise<boolean> {
+    const { tokenFile } = this.options
+    if (tokenFile === undefined || link.token === undefined) return false
+    try { return await readToken(tokenFile) !== link.token } catch { return false }
   }
 
   private async connect(): Promise<Link> {
@@ -207,7 +241,7 @@ export class Bridge {
       tools = { tools: [], none: describe(refused) }
     }
     void client.closed.then(why => { this.lost(client, why) })
-    return this.settle({ state: 'up', client, hello, listing: tools })
+    return this.settle({ state: 'up', client, hello, listing: tools, ...token !== undefined ? { token } : {} })
   }
 
   /** Record `link`, plan the next attempt when it is not up, and tell the harness when its tools changed. */
