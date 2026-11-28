@@ -49,6 +49,15 @@ describe('workers and needs-me', () => {
       ticket: ticketId, assignment: assignmentId, harness: 'claude' })])
   })
 
+  it('shows what a blocked worker asks, from hc\'s own status, only while it is blocked', async () => {
+    floor = await testFloor({ settings: DIRECT_SETTINGS })
+    const { ticketId, assignmentId } = await running(floor, '1')
+    bind(floor.store, assignmentId, { lastStatus: 'blocked', lastAsk: { kind: 'permission', msg: 'Bash: git push' } })
+    expect(floor.floor.needsMe()).toEqual([expect.objectContaining({ id: ticketId, why: ['blocked'], ask: { kind: 'permission', msg: 'Bash: git push' } })])
+    bind(floor.store, assignmentId, { lastStatus: 'working', lastAsk: { kind: 'permission', msg: 'stale' } })
+    expect(floor.floor.needsMe()).toEqual([])
+  })
+
   it('joins bindings with the live hc terminal, and trusts no address of another core', async () => {
     const hc = new FakeHc()
     const peek = (address: string) => { try { return hc.peek(address) } catch { return undefined } }

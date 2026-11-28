@@ -76,6 +76,8 @@ export interface HcBinding {
   configDir?: string
   lastTurn?: number
   lastStatus?: string
+  /** What the terminal's `blocked` status asked, as hc reported it (`kind` permission, question or auth, and its `msg`); set only while it is blocked. */
+  lastAsk?: { kind?: string; msg?: string }
   idleSince?: string
   nudges?: number
   usage?: TokenUsage

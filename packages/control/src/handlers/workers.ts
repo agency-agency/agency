@@ -1,5 +1,6 @@
-// The floor's workers through hc (`worker.read`, a guarded `worker.send`) and its recipes (`recipe.*`). The floor reads and
-// types only into terminals it runs: a worker of its own bindings, on the core hc follows, carrying its own `floor.id` label.
+// The floor's workers through hc (`worker.read`, a guarded `worker.send`, a person's `approval.answer`) and its recipes
+// (`recipe.*`). The floor reads and types only into terminals it runs: a worker of its own bindings, on the core hc follows,
+// carrying its own `floor.id` label.
 // `recipe.reload` reads floor.jsonc again (`FloorRuntime.reloadRecipes`); a file it refuses leaves the recipes as they were.
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
@@ -18,6 +19,19 @@ const SendSchema = z.object({
   worker: z.string().min(1), text: z.string().min(1).max(64 * 1024), wait: z.boolean().optional(), if: z.enum(['idle', 'working']).optional(),
   force: z.boolean().optional(), timeout: z.number().int().min(1).max(3600).optional(),
 }).strict()
+const AnswerSchema = z.object({ worker: z.string().min(1), decision: z.enum(['approve', 'deny']) }).strict()
+type Decision = z.infer<typeof AnswerSchema>['decision']
+/**
+ * The keys that answer a harness's permission dialog. In Claude Code's numbered dialogs the digit is the choice itself, and
+ * choice 1 is "Yes" (this once), so approving presses `1` and nothing after it: a key after the digit would land in whatever
+ * Claude draws next, such as the next queued prompt. Escape is its No. A harness not listed has no known answer.
+ */
+const ANSWER_KEYS: Readonly<Record<string, Readonly<Record<Decision, readonly string[]>>>> = { claude: { approve: ['1'], deny: ['esc'] } }
+/**
+ * A screen whose dialog numbers its choices (`❯ 1. Yes`). A dialog that does not, such as Claude's folder-trust dialog (its
+ * cursor starts on "No, exit"), ignores a digit, so approving refuses it rather than pressing into it.
+ */
+const NUMBERED_CHOICE = /^\s*(?:[❯›>]\s*)?1\.\s+\S/m
 const NameSchema = z.object({ name: z.string().min(1) }).strict()
 const CheckSchema = z.object({ name: z.string().min(1).optional() }).strict()
 const EmptySchema = z.object({}).strict()
@@ -52,8 +66,8 @@ function programProblem(program: string, path: string | undefined): string | und
 
 export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler> {
   const { floor, hc } = deps
-  /** The floor's live worker `name` and its terminal, as hc shows it now. */
-  const terminalOf = (name: string): { worker: string; address: string; terminal: HcTerminal } => {
+  /** The floor's live worker `name`, its harness and its terminal, as hc shows it now. */
+  const terminalOf = (name: string): { worker: string; address: string; harness: string; terminal: HcTerminal } => {
     const view = floor.workers.get(name)
     if (!view) throw new ControlError('not_found', `no worker ${name} on this floor`, { hint: 'ps lists them' })
     if (!hc.state.connected || hc.state.core?.id !== view.core) {
@@ -64,7 +78,7 @@ export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler
     if (terminal.labels[LABEL.id] !== floor.masterId) {
       throw new ControlError('forbidden', `terminal ${view.address} does not carry this floor's ${LABEL.id} label; the floor types only into its own`)
     }
-    return { worker: view.worker, address: view.address, terminal }
+    return { worker: view.worker, address: view.address, harness: view.harness, terminal }
   }
   const recipeOf = (name: string): Recipe => {
     const recipe = Object.hasOwn(floor.machine.recipes, name) ? floor.machine.recipes[name] : undefined
@@ -84,6 +98,26 @@ export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler
       const sent = await hc.port.send(found.address, text, { ...when ? { if: when } : {}, ...force ? { force } : {}, ...wait ? { wait } : {},
         ...timeout ? { timeout } : {} })
       return { worker: found.worker, address: found.address, ...sent }
+    },
+    // A person's answer to a permission dialog, pressed through hc. It refuses unless the terminal shows `blocked` with kind
+    // `permission` now, and an approval unless the screen numbers the dialog's choices; no worker role may call it (the table).
+    'approval.answer': async params => {
+      const { worker, decision } = parse(AnswerSchema, params)
+      const found = terminalOf(worker)
+      if (found.terminal.state !== 'live') throw new ControlError('conflict', `worker ${found.worker} has finished`)
+      const status = found.terminal.status
+      if (status?.state !== 'blocked' || status.kind !== 'permission') {
+        throw new ControlError('conflict', `worker ${found.worker} is not waiting on a permission prompt`, {
+          hint: status?.state === 'blocked' ? `it is blocked on a ${status.kind ?? 'dialog'}: worker.read shows it; answer it in its terminal or with worker.send --force` : 'worker.read shows its screen' })
+      }
+      const keys = Object.hasOwn(ANSWER_KEYS, found.harness) ? ANSWER_KEYS[found.harness]![decision] : undefined
+      if (!keys) throw new ControlError('unavailable', `no known keys answer a ${found.harness || 'this'} harness's permission prompt`, { hint: 'answer it in its terminal' })
+      if (decision === 'approve' && !NUMBERED_CHOICE.test(await hc.port.read(found.address))) {
+        throw new ControlError('conflict', `worker ${found.worker}'s prompt numbers no choices, so a digit would not answer it`, {
+          hint: 'worker.read shows it; answer it in its terminal (Claude\'s folder-trust dialog: down, then Enter)' })
+      }
+      const sent = await hc.input.keys(found.address, keys)
+      return { worker: found.worker, address: found.address, decision, keys, turn: sent.turn, ...status.msg ? { asked: status.msg } : {} }
     },
     'recipe.ls': () => Object.entries(floor.machine.recipes).map(([name, recipe]) => ({ name, harness: recipe.harness,
       ...recipe.model ? { model: recipe.model } : {}, ...recipe.effort ? { effort: recipe.effort } : {},

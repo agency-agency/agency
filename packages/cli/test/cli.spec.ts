@@ -26,10 +26,11 @@ const STATUS: StatusResult = {
   paused: false,
   health: [{ name: 'hc', state: 'ready', detail: 'following core-1' }, { name: 'github', state: 'error', detail: '3 consecutive failed polls' }],
   sources: [{ id: 'intent', state: 'ready', detail: '2 Intents read' }, { id: 'github', state: 'error', detail: '3 consecutive failed polls' }, { id: 'direct', state: 'unreported', detail: '' }],
-  counts: { open: 2, running: 1, needsMe: 1 },
+  counts: { open: 2, running: 1, needsMe: 2 },
   workers: { running: 3, held: [{ assignment: 'a-held', ticket: 't3', reason: 'hc is not reachable: the core is down' }] },
   hc: { connected: true, core: 'core-1', version: '0.1.22', why: null },
-  needsMe: [{ kind: 'ticket', id: 't2', title: 'Rename the build job', why: ['attention'], question: 'Which branch?' }],
+  needsMe: [{ kind: 'ticket', id: 't2', title: 'Rename the build job', why: ['attention'], question: 'Which branch?' },
+    { kind: 'ticket', id: 't4', title: 'Push the fix', why: ['blocked'], ask: { kind: 'permission', msg: 'Bash: git push' } }],
   web: { port: 3182 },
 }
 const ESTATE = {
@@ -76,6 +77,7 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   ps: () => [LIVE, GONE],
   'worker.read': () => ({ worker: LIVE.worker, address: LIVE.address, text: 'line one\nline two' }),
   'worker.send': () => ({ worker: LIVE.worker, address: LIVE.address, sent: true }),
+  'approval.answer': params => ({ worker: LIVE.worker, address: LIVE.address, decision: (params as { decision: string }).decision, keys: ['1'], asked: 'Bash: git push' }),
   'worker.adopt': () => ({ worker: 'helper', address: 'abc' }),
   'ticket.ls': () => [{ id: 't1', title: 'hello', agency: 'design', stage: 'working', assignment: { id: 'a1', state: 'running' }, updatedAt: '2026-11-26T01:01:00Z' }],
   'ticket.show': () => ({ ticket: { id: 't1', title: 'hello', assignments: [{ id: 'a1', state: 'running', report: { state: 'progress', summary: 'half' } }] },
@@ -181,6 +183,8 @@ const REQUESTS: [string[], string, unknown][] = [
   [['ps', '--agency', 'design'], 'ps', { agency: 'design' }],
   [['read', 'fl-w', '--lines', '20'], 'worker.read', { worker: 'fl-w', lines: 20 }],
   [['send', 'fl-w', 'go', 'on', '--if', 'idle', '--wait', '--timeout', '30'], 'worker.send', { worker: 'fl-w', text: 'go on', wait: true, if: 'idle', timeout: 30 }],
+  [['approve', 'fl-w'], 'approval.answer', { worker: 'fl-w', decision: 'approve' }],
+  [['deny', 'fl-w'], 'approval.answer', { worker: 'fl-w', decision: 'deny' }],
   [['adopt', 'abc', '--as', 'helper'], 'worker.adopt', { terminal: 'abc', as: 'helper' }],
   [['adopt', 'abc', '--as', 'helper', '--role', 'worker', '--recipe', 'claude', '--force'], 'worker.adopt',
     { terminal: 'abc', as: 'helper', role: 'worker', recipe: 'claude', force: true }],
@@ -258,6 +262,11 @@ describe('human output', () => {
     expect(out).toContain('worker fl-old-t0-a1 still runs under the removed recipe gone; a relaunch of it is refused')
   })
 
+  it('approve and deny print the worker and what its prompt asked', async () => {
+    expect((await agency(['approve', 'fl-w'])).out).toBe(`approved ${LIVE.worker}: Bash: git push\n`)
+    expect((await agency(['deny', 'fl-w'])).out).toBe(`denied ${LIVE.worker}: Bash: git push\n`)
+  })
+
   it('status prints a held launch with why it waits', async () => {
     const { out } = await agency(['status'])
     expect(out).toMatch(/^held +a-held \(ticket t3\) held: hc is not reachable: the core is down$/m)
@@ -280,6 +289,7 @@ describe('human output', () => {
       'held       a-held (ticket t3) held: hc is not reachable: the core is down',
       'needs you',
       '           ticket t2 Rename the build job: attention (Which branch?)',
+      '           ticket t4 Push the fix: blocked [permission: Bash: git push]',
       'problem    github error: 3 consecutive failed polls',
       ''].join('\n'))
     expect(out).not.toMatch(/brain/i)

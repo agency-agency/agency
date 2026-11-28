@@ -24,7 +24,7 @@ function sourcesOf(deps: HandlerDeps): SourceStatus[] {
 /** What needs the person now, one line each: the Ticket or Decision, why, and the open question when there is one. */
 function needsPerson(deps: HandlerDeps): NeedsPerson[] {
   return deps.floor.needsMe().map(item => item.kind === 'ticket'
-    ? { kind: 'ticket', id: item.id, title: item.title, why: item.why, ...item.question !== undefined ? { question: item.question } : {} }
+    ? { kind: 'ticket', id: item.id, title: item.title, why: item.why, ...item.question !== undefined ? { question: item.question } : {}, ...item.ask ? { ask: item.ask } : {} }
     : { kind: 'decision', id: item.id, ...item.title !== undefined ? { title: item.title } : {}, why: item.why })
 }
 

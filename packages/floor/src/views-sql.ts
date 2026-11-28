@@ -50,6 +50,7 @@ const SQL: Record<ViewName, { description: string; sql: string }> = {
   t.value ->> '$.assignments[#-1].report.state' AS report, t.value ->> '$.attention.question' AS question,
   b.value ->> '$.name' AS worker,
   CASE WHEN b.value ->> '$.state' = 'running' THEN b.value ->> '$.lastStatus' END AS status,
+  CASE WHEN b.value ->> '$.state' = 'running' AND b.value ->> '$.lastStatus' = 'blocked' THEN b.value ->> '$.lastAsk.msg' END AS ask,
   CASE WHEN b.value ->> '$.state' = 'running' THEN b.value ->> '$.nudges' END AS nudges,
   t.value ->> '$.updatedAt' AS at
 FROM ticket t ${BINDING}

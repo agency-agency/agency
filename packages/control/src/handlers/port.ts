@@ -20,6 +20,8 @@ export interface ControlHc {
   readonly port: HcPort
   readonly state: { readonly connected: boolean; readonly core: { readonly id: string; readonly version: string } | null; readonly why: string | null }
   terminal(address: string): HcTerminal | undefined
+  /** Named keys pressed in a terminal (`terminal.keys`): how a person's answer to a dialog reaches it. */
+  readonly input: { keys(terminal: string, keys: readonly string[]): Promise<{ turn: number }> }
 }
 
 /** Everything a handler is built with. */

@@ -69,6 +69,7 @@ The floor's rows on the core's table, with the roles that may call each (a worke
 | `recipe.reload` | person | Read the recipes from floor.jsonc again. |
 | `worker.read` | person | The screen of one of the floor's workers. |
 | `worker.send` | person | A guarded send to one of the floor's workers: a blocked program refuses it. |
+| `approval.answer` | person | Answer the permission prompt a worker's terminal is blocked on, approve (once) or deny, with keys pressed through hc. |
 | `worker.adopt` | person | Bind an existing hc terminal as a standing worker. |
 | `worker.discover` | person | hc terminals the floor has not bound. |
 | `worker.handover` | person | Hand a standing worker over to a successor. |
@@ -257,6 +258,30 @@ Control method: `worker.send`.
 - `--if idle|working`: Send only while the worker shows this status.
 - `--force`: Send although the worker's program is blocked on a question.
 - `--timeout <s>`: How long --wait waits, in seconds.
+
+### `agency approve`
+
+```
+agency approve <worker>
+```
+
+Approve, this once, the permission prompt a worker is blocked on: hc presses the prompt's choice 1 (Yes). Only a person can.
+
+Control method: `approval.answer`.
+
+`agency status` and `agency view needs-me` show what each blocked worker asks; `agency read <worker>` shows its screen. A prompt whose screen numbers no choices, such as Claude's folder-trust dialog, is refused: answer it with `agency attach`.
+
+### `agency deny`
+
+```
+agency deny <worker>
+```
+
+Deny the permission prompt a worker is blocked on: hc presses Escape. Only a person can.
+
+Control method: `approval.answer`.
+
+`agency status` and `agency view needs-me` show what each blocked worker asks; `agency read <worker>` shows its screen.
 
 ### `agency adopt`
 
