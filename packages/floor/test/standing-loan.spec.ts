@@ -114,7 +114,7 @@ describe('recovery: every terminal the floor finds', () => {
     const ticket = await f.ticket('1')
     const assignment = latestAssignment(f.get(ticket.id))!
     const bound = f.binding(ticket.id)!
-    const stray = await f.hc.run({ argv: ['fake-agent'], cwd: f.directory, env: {}, name: 'stray-twin',
+    const stray = await f.hc.run({ argv: ['fake-agent'], cwd: f.directory, env: {}, name: 'stray-twin', outlive_parent: true, no_parent: true, no_notify: true,
       labels: { ...f.hc.peek(bound.address!).labels, [LABEL.worker]: 'stray-twin' } })
     const { directory, hc, clock } = f
     await f.stop(); floors = []
@@ -161,7 +161,7 @@ describe('recovery: every terminal the floor finds', () => {
 describe('agency up: a second terminal that carries a standing worker\'s labels', () => {
   it('is named by --plan and stopped, with its reason recorded, by up', async () => {
     const { f, standing, bound } = await withStanding()
-    const twin = await f.hc.run({ argv: ['fake-agent'], cwd: f.directory, env: {}, name: 'helper-twin',
+    const twin = await f.hc.run({ argv: ['fake-agent'], cwd: f.directory, env: {}, name: 'helper-twin', outlive_parent: true, no_parent: true, no_notify: true,
       labels: { [LABEL.id]: MASTER, [LABEL.worker]: 'helper', [LABEL.role]: 'worker' } })
     const [planned] = await standing.up('plan')
     expect(planned).toMatchObject({ restore: 'resumed', action: 'planned' })
