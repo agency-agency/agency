@@ -368,9 +368,6 @@ importers:
 
   packages/agency/storage:
     dependencies:
-      '@agency/error':
-        specifier: workspace:*
-        version: link:../error
       '@deepseek-ai/cordis':
         specifier: 'catalog:'
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
@@ -387,9 +384,6 @@ importers:
 
   packages/agency/storage-domain:
     dependencies:
-      '@agency/error':
-        specifier: workspace:*
-        version: link:../error
       '@agency/storage':
         specifier: workspace:*
         version: link:../storage
@@ -415,9 +409,6 @@ importers:
 
   packages/agency/storage-json:
     dependencies:
-      '@agency/error':
-        specifier: workspace:*
-        version: link:../error
       '@agency/storage':
         specifier: workspace:*
         version: link:../storage
@@ -440,9 +431,6 @@ importers:
 
   packages/agency/storage-sqlite:
     dependencies:
-      '@agency/error':
-        specifier: workspace:*
-        version: link:../error
       '@agency/storage':
         specifier: workspace:*
         version: link:../storage

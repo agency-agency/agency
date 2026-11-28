@@ -15,8 +15,7 @@
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/schemastery": "catalog:",
-    "@agency/storage": "workspace:*",
-    "@agency/error": "workspace:*"
+    "@agency/storage": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",
