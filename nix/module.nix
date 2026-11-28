@@ -254,7 +254,8 @@ in
       description = ''
         The profile's bundles (package.json `agency.profile.bundles`), in order. Set, the launcher rewrites
         `<workDir>/profiles/floor/package.json` from the store before every start, so this list owns it. null leaves
-        the file to `agency serve`, which writes bundle-core and bundle-base (no web bundle) on first use and then keeps it.
+        the file to `agency serve`, which writes bundle-core, bundle-base and bundle-chat (no web bundle) on first use and then
+        keeps it.
       '';
     };
 

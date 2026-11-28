@@ -58,8 +58,9 @@ The core and the floor are one program with one socket and one profile.
    the core and the floor alike.
    - A profile is a folder whose `package.json` names the bundles:
      `"agency": { "profile": { "bundles": ["@agency/bundle-core"] } }` is the core alone (see
-     `packages/agency/bundle-core/test/fixtures/profile`). A new profile lists `@agency/bundle-core` and
-     `@factory-floor/bundle-base`, the floor, and no web bundle (boot's `DEFAULT_BUNDLES`).
+     `packages/agency/bundle-core/test/fixtures/profile`). A new profile lists `@agency/bundle-core`,
+     `@factory-floor/bundle-base` (the floor) and `@factory-floor/bundle-chat` (the chat service, its page row off), and
+     no web bundle (boot's `DEFAULT_BUNDLES`).
    - A bare name means `<home>/profiles/<name>`.
 2. `@agency/bundle-core` composes these rows, in order: `logger`, `timer`, `commands`, `commands-socket`,
    `storage`, `storage-json` (files under `<home>/storages`), `agencies`, `agencies-commands`, `inventory`. The floor's
