@@ -120,11 +120,15 @@ function usageText(usage: RunStatus['usage'] | undefined): string | undefined {
   return usage.unmeasured_nodes ? `${measured}; ${nodes(usage.unmeasured_nodes)} not measured` : measured
 }
 
+/** The scheduled occurrence that started a run, as `scheduled outcomes` names it; undefined for a run a person or another Source started. */
+const occurrenceText = (ref: RunStatus['occurrence']): string | undefined =>
+  ref && `${ref.occurrence} (item ${ref.item} of agency ${ref.agency}, due ${ref.due})`
+
 /** `workflow ls` and `workflow status` with no run: one row a run, the newest first as the floor sends them. */
 function runsText(answer: { runs: RunStatus[] }): string {
   if (!answer.runs.length) return 'no workflow runs'
-  return table(['RUN', 'NAME', 'STATE', 'NODES', 'STARTED', 'ERROR'], answer.runs.map(run => [run.run_id, cell(run.name), runState(run),
-    String(run.nodes.length), run.started_at, cell(run.error && oneLine(run.error, 60))]))
+  return table(['RUN', 'NAME', 'STATE', 'NODES', 'STARTED', 'OCCURRENCE', 'ERROR'], answer.runs.map(run => [run.run_id, cell(run.name), runState(run),
+    String(run.nodes.length), run.started_at, cell(run.occurrence?.occurrence), cell(run.error && oneLine(run.error, 60))]))
 }
 
 /** `workflow status <run>`: the run's fields, then a row a node. */
@@ -134,6 +138,7 @@ function runText(answer: { runs: RunStatus[] }): string {
     const head = fields([['run', run.run_id], ['name', run.name], ['state', runState(run)], ['folder', run.cwd], ['started', run.started_at],
       ['ended', run.ended_at], ['error', run.error && oneLine(run.error, 100)],
       ['held', hold && `by ${hold.by} at ${hold.at}${hold.after ? ` after ${hold.after}` : ''}${hold.reason ? `: ${oneLine(hold.reason, 80)}` : ''}`],
+      ['occurrence', occurrenceText(run.occurrence)],
       ['budget', run.budget === undefined ? undefined : `${run.budget} output tokens`], ['tokens', usageText(run.usage)]])
     const nodes = run.nodes.length ? table(['NODE', 'LABEL', 'STATE', 'TICKET', 'WHY'], run.nodes.map(node => [node.node, cell(node.label ?? node.phase),
       node.state, cell(node.ticket_id), cell(node.reason && oneLine(node.reason, 60))])) : 'no nodes yet'
