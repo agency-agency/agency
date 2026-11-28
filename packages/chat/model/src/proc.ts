@@ -2,8 +2,7 @@
 // Changed: processStartTicks (omp-process.ts), with processStartedAt and processAlive from Ovis server/process-start.ts,
 // Linux only, plus plain /proc readers for argv, environ and descriptors. The job lookup (Ovis server/foreground-job.ts)
 // is @factory-floor/hc-client's, with its `sameGroup` option (X1, orchestrator resolution 14): import it from there.
-// Moved here from reader-dsh (T7b) so the Codex reader needs no other reader: one procfs utility, in the shared model.
-// Read-only procfs probes for the readers. Nothing here writes, signals or spawns.
+// Read-only procfs probes, one copy shared by every reader. Nothing here writes, signals or spawns.
 import { readFileSync } from 'node:fs'
 import { readdir, readFile, readlink } from 'node:fs/promises'
 

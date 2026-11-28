@@ -129,7 +129,7 @@ interface Launch {
   key: string;
   worker: string;
   adapter: ApprovalAdapter;
-  /** The nonces of the sealed requests this launch took, oldest first: a request line sent again is refused (T7b). */
+  /** The nonces of the sealed requests this launch took, oldest first: a request line sent again is refused. */
   taken: Set<string>;
 }
 

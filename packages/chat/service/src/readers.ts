@@ -1,6 +1,5 @@
-// The readers a ChatService registers by default: Claude Code first, Codex second (plan P3 C2, C3). Those are the two
-// harnesses the floor launches; the dsh and opencode readers stay packages of their own (chat-invariants runs them) and
-// join this list when the floor launches those harnesses (T7b).
+// The readers a ChatService registers by default: Claude Code first, Codex second (plan P3 C2, C3), the two harnesses the
+// floor launches. The dsh and opencode readers are packages of their own (chat-invariants runs them), not loaded here.
 import type { HarnessReader } from '@factory-floor/chat-model/reader'
 import { claudeReader } from '@factory-floor/chat-reader-claude'
 import { codexReader } from '@factory-floor/chat-reader-codex'

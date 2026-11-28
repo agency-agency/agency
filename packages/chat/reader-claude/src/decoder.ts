@@ -690,7 +690,7 @@ export class ClaudeJsonlDecoder implements JournalDecoder<ClaudeDecoderState> {
       ...(typeof r.content === 'string' && r.content.length > 0 ? { textKey: textKey(unwrapPastes(r.content)) } : {}),
     }, `@${src.offset}:inbox/op`, src)
     // Ovis: a background task's completion can arrive only in its enqueue. A row that names another session than this
-    // stream's (a fork or a resume copies them in) is not this session's end (T7b; Ovis claude-command-history).
+    // stream's (a fork or a resume copies them in) is not this session's end (Ovis claude-command-history).
     if (op === 'enqueue' && !this.foreign(r)) this.taskNotice(r, src, r.content)
     this.kind(`queue-operation.${String(r.operation)}`, 'mapped')
   }

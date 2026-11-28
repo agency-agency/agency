@@ -22,7 +22,7 @@ describe('recorded conversation model settings', () => {
 
   it('does not carry an old effort into a Codex context that no longer reports one', () => {
     // reader-codex states a missing effort as the string 'undefined' (String(p.effort)); the projection reads that as
-    // "none" and clears the effort a context named before (T7b; it was an it.fails)
+    // "none" and clears the effort a context named before
     const j = new J()
     expect(meta([set(j, 'model', 'first'), set(j, 'reasoning_effort', 'high'), set(j, 'model', 'second'), set(j, 'reasoning_effort', 'undefined')]))
       .toMatchObject({ model: 'second', reasoning_effort: null })

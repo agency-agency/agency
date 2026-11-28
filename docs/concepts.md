@@ -271,7 +271,7 @@ separate row `chat-web` of that bundle, off by default: a profile that wants it 
 
 | Part | What it does |
 |---|---|
-| reader | One per harness. Claude Code and Codex are wired; the dsh, opencode, pi and grok readers are packages that the service does not load yet. It finds the worker's transcript and decodes it into one journal of turns. It never writes a transcript. |
+| reader | One per harness. The service loads Claude Code and Codex; the dsh, opencode, pi, grok and agy readers are packages it does not load. It finds the worker's transcript and decodes it into one journal of turns. It never writes a transcript. |
 | status | Comes only from OSC 7501 through hc events. A program that never reported is `unknown`. |
 | turn and seen | hc counts each finished turn. A card shows `done` while its turn is newer than the shared `herdr.seen` label. Marking it seen turns it `idle`. |
 | send queue | One `terminal.send` per press. A send that may have arrived is `uncertain` and is never retried. After a block, a disconnect or an interrupt, queued text goes back to the person. |
