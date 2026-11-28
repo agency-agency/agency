@@ -148,7 +148,7 @@ fixture="$repo/tests/e2e/fixture-3.workflow.js"
 
 hcdir="$root/hc"
 floor="$root/floor"
-mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home,cwd,agency/.agency/intent}
+mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home,cwd,home/agency/.agency/intent}
 # The default profile has no web bundle: this run reads the panel, so its profile lists the web bundle itself.
 printf '%s\n' '{"private":true,"type":"module","agency":{"profile":{"bundles":["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-web"]}}}' >"$floor/work/profiles/floor/package.json"
 chmod 0700 "$hcdir/run" "$floor/state" "$floor/home"
@@ -264,19 +264,19 @@ cat >"$floor/config/floor.jsonc" <<JSON
 }
 JSON
 cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
-# The proof's layer over bundle-base and bundle-web: the intent Source reads the test's own agency root, and the
+# The proof's layer over bundle-base and bundle-web: the intent Source reads every agency the core finds under the test's own
+# home (one, `agency`), polling fast, and the
 # orchestrator's queue admission gives the steps below candidates for \`agency eval decide\` (the default admits by rule).
 - id: source-intent
   disabled: false
   config:
-    agencies: [$floor/agency]
     pollSeconds: 2
 - id: orchestrator
   config:
     configPath: $floor/config/floor.jsonc
     admission: queue
 YAML
-cat >"$floor/agency/.agency/intent/hello.md" <<'MD'
+cat >"$floor/home/agency/.agency/intent/hello.md" <<'MD'
 # Say hello
 
 Write one hello line, and nothing else.
@@ -287,8 +287,8 @@ FAKE:hold until the proof has seen this worker working
 One hello line is written.
 MD
 note "host: $floor/config/floor.jsonc (recipe fake = node $fake_worker {brief}; recipe fake-brain = node $fake_brain, the standing brain; AGENCY_BIN=$repo/bin/agency)"
-note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, agencies [$floor/agency], every 2 s; orchestrator admission queue)"
-note "intent: $floor/agency/.agency/intent/hello.md"
+note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, reads the agencies the core finds under $floor/home, every 2 s; orchestrator admission queue)"
+note "intent: $floor/home/agency/.agency/intent/hello.md"
 env -i PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$MARK=$root" \
   FACTORY_FLOOR_STATE_DIR="$floor/state" FACTORY_FLOOR_CONFIG_DIR="$floor/config" FACTORY_FLOOR_WORK_DIR="$floor/work" \
   FACTORY_FLOOR_HOST=127.0.0.1 FACTORY_FLOOR_PORT=0 HC_SOCKET="$hcdir/run/hc.sock" \

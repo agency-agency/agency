@@ -274,7 +274,7 @@ export const VERBS: readonly Verb[] = [
     name: 'status', group: FLOOR, synopsis: '[--estate]', args: [0, 0], method: 'status',
     options: { estate: { type: 'boolean', help: 'Show the estate instead: the work in process of each recipe beside the open Intents no live Ticket works on.' } },
     summary: 'Pause state, hc, the brain, the web port, Ticket counts, workers running and launches held, health.',
-    notes: ['`--estate` calls the method `estate` (person and brain). Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file in the intent Source\'s directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.'],
+    notes: ['`--estate` calls the method `estate` (person and brain). Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file of each agency the intent Source reads (the master agency\'s `~/.agency/intent` alone while the Source is off) that no live Ticket works on, with its agency and where it stands. It writes nothing.'],
     run: async call => {
       const estate = flag(call.values, 'estate')
       const result = await call.call(estate ? 'estate' : 'status')

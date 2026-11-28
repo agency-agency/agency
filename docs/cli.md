@@ -90,7 +90,7 @@ Pause state, hc, the brain, the web port, Ticket counts, workers running and lau
 
 Control method: `status`.
 
-`--estate` calls the method `estate` (person and brain). Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file in the intent Source's directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.
+`--estate` calls the method `estate` (person and brain). Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file of each agency the intent Source reads (the master agency's `~/.agency/intent` alone while the Source is off) that no live Ticket works on, with its agency and where it stands. It writes nothing.
 
 - `--estate`: Show the estate instead: the work in process of each recipe beside the open Intents no live Ticket works on.
 
