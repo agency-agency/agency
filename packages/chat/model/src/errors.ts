@@ -1,14 +1,9 @@
-// Errors a ChatApi may throw, and how the HTTP surface maps them to a status (moved from chat-web in T7b). ChatService (C7) can throw these classes
-// or any Error that carries the same `code` (or an hc error's `kind`): the mapping reads the code, not the class.
+// The errors a ChatApi throws, and the HTTP status and public word of each: the page's server answers with them and the
+// command table's chat rows map them to its kinds. ChatService can throw these classes or any Error that carries the
+// same `code` (or an hc error's `kind`): the mapping reads the code, not the class.
 
 /** The paging cursor names a history the transcript no longer has (a rewrite, a clear, a rotation): 409. */
-export class HistoryChangedError extends Error {
-  readonly code = 'history_changed'
-  override readonly name = 'HistoryChangedError'
-  constructor(message = 'the conversation history changed') {
-    super(message)
-  }
-}
+export { HistoryChangedError } from './paging.ts'
 
 /** No worker by that name or address: 404. */
 export class UnknownWorkerError extends Error {
