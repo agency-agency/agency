@@ -16,10 +16,11 @@ import { z } from 'zod'
 import { key, threadKey, type ThreadRef, type Trigger } from '@factory-floor/core'
 import { family, LOCK_STALE_MS, lockReleased } from '@factory-floor/store'
 import type { Machine } from '../machine.ts'
-import { health, sourceContext, type SourceContext } from './host.ts'
+import { health, sourceContext, type Health, type SourceContext } from './host.ts'
 import type { SourceKind } from './kind.ts'
 import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
 import { pause } from './poll.ts'
+import type { SourceRegistry } from './registry.ts'
 import type { WorkflowStart } from './workflow-tools.ts'
 
 export const SOURCE = 'scheduled'
@@ -70,9 +71,9 @@ export const OccurrenceRecordSchema = z.object({
   /** A typed workflow request instead of `text`: the occurrence starts that run, and no worker is handed a prompt for it. */
   workflow: WorkflowRequestSchema.optional(),
   /** Names the worker recipe the work runs under; absent means the Executor's default recipe. */
-  recipe: z.string().regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/).optional(),
+  recipe: Recipe.optional(),
   /** The former name of `recipe`, which producers still write; `recipe` wins when both are named. */
-  pair: z.string().regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/).optional(),
+  pair: Recipe.optional(),
   by: z.string().min(1).max(64),
   at: Instant,
 }).strict().superRefine((record, ctx) => {
@@ -176,13 +177,30 @@ export function scheduledTrigger(record: OccurrenceRecord, occurrence: string, e
 /** What one round read, for the Source's health. */
 export interface InboxTally {
   read: number; superseded: number; invalid: number; unreadable: number; lastInvalid?: string
-  /** Workflow runs this round started, and the workflow occurrences it could not start (their records wait for the next round); set only once a workflow occurrence is read. */
-  started?: number; unstarted?: number; lastUnstarted?: string
+  /**
+   * Workflow runs the round started (`lastStarted`: the record and its run), and the workflow occurrences whose run it could
+   * not start (`lastUnstarted`: the record and why), whose records wait in the inbox for the next round.
+   */
+  started: number; unstarted: number; lastStarted?: string; lastUnstarted?: string
 }
+/** What the Source read since it started; `unreadable` and `unstarted` are its last round's, in `InboxTally`. */
+type InboxTotal = Pick<InboxTally, 'read' | 'superseded' | 'invalid' | 'started' | 'lastInvalid' | 'lastStarted'>
 /** The run an occurrence started, by its Trigger id: what makes a replay start nothing, even when its script has changed since. */
-export const STARTED = family<{ run: string; at: string }>('scheduled-run:')
-/** Starts a workflow run as `orchestrator_workflow_start` does, answering its run id and whether it was new. */
-export type StartWorkflow = (request: WorkflowStart) => Promise<{ run_id: string; state: string }>
+export const OCCURRENCE_RUN = family<{ run: string; at: string }>('scheduled-run:')
+/** What the Source reads of `orchestrator_workflow_start`'s answer: the run's id, and whether this call started it. */
+const StartedSchema = z.object({ run_id: z.string().min(1), state: z.enum(['started', 'already-started']) })
+/** Starts a workflow run as `orchestrator_workflow_start` does; throws when it is refused or cannot be made. */
+export type StartWorkflow = (request: WorkflowStart) => Promise<z.infer<typeof StartedSchema>>
+const NO_WORKFLOW_SOURCE = 'the workflow Source is not running on this floor'
+/**
+ * Starts runs through the workflow Source's own tool, `orchestrator_workflow_start`, which `agency workflow start` calls too,
+ * so a run starts one way. The tool is looked up at each start: the workflow Source may come and go while this one reads.
+ */
+export const workflowStarter = (sources: Pick<SourceRegistry, 'tools'>, signal: AbortSignal): StartWorkflow => async request => {
+  const tool = sources.tools().find(item => item.name === 'orchestrator_workflow_start')
+  if (!tool) throw new Error(NO_WORKFLOW_SOURCE)
+  return StartedSchema.parse(await tool.execute(tool.schema.parse(request), signal))
+}
 interface Entry { name: string; file: string; record: OccurrenceRecord }
 const code = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | undefined)?.code
 /** One line naming what makes a record invalid. */
@@ -242,15 +260,17 @@ async function readRecord(file: string, tally: InboxTally): Promise<OccurrenceRe
  * record's count. `read` counts the live and manual records received, `superseded` the older ones. A throw from `receive`
  * ends the round and leaves its record, and the ones after it, for the next. A superseded record moves only after its item's
  * live record is committed, so a round cut between the two, by a throw, an abort or a crash, reads both again and the live
- * record's `missed` still counts the superseded ones. Every file call is a promise, so a round of many records does not hold
- * up the control socket and the web app the process also serves.
+ * record's `missed` still counts the superseded ones. A live record that carries a workflow request is committed only once
+ * `startWorkflow` started its run; without one, it waits. Every file call is a promise, so a round of many records does not
+ * hold up the control socket and the web app the process also serves.
  */
-export async function readInbox(ctx: Pick<SourceContext, 'receive' | 'threads' | 'triggers' | 'state'>, inbox: string, signal?: AbortSignal,
-  startWorkflow?: StartWorkflow): Promise<InboxTally> {
+export async function readInbox(ctx: Pick<SourceContext, 'receive' | 'threads' | 'triggers' | 'state'>, inbox: string,
+  options: { signal?: AbortSignal; startWorkflow?: StartWorkflow } = {}): Promise<InboxTally> {
+  const { signal, startWorkflow } = options
   const done = join(inbox, '.done'), bad = join(inbox, '.bad')
   await mkdir(done, { recursive: true, mode: 0o700 })
   await mkdir(bad, { recursive: true, mode: 0o700 })
-  const tally: InboxTally = { read: 0, superseded: 0, invalid: 0, unreadable: 0 }
+  const tally: InboxTally = { read: 0, superseded: 0, invalid: 0, unreadable: 0, started: 0, unstarted: 0 }
   const entries: Entry[] = []
   for (const name of (await readdir(inbox)).filter(name => name.endsWith('.json') && !name.startsWith('.')).sort()) {
     const file = join(inbox, name)
@@ -297,19 +317,18 @@ export async function readInbox(ctx: Pick<SourceContext, 'receive' | 'threads' |
   /**
    * Starts the run a workflow occurrence asks for, once: the Trigger id (an occurrence's identity) keys the run, and the run is
    * noted in the Source's state, so a replay of the record starts nothing. False when the run could not be started, as when the
-   * workflow Source is off or its script cannot be read: the record then waits in the inbox for the next round, and the tally says why.
+   * workflow Source is off or the script cannot be read: the record then waits in the inbox for the next round, and the tally says why.
    */
   const launch = async (entry: Entry, trigger: Trigger): Promise<boolean> => {
     const { workflow, cwd } = entry.record
-    if (!workflow || ctx.state.get(STARTED(trigger.id))) return true
-    tally.started ??= 0; tally.unstarted ??= 0
+    if (!workflow || ctx.state.get(OCCURRENCE_RUN(trigger.id))) return true
     try {
-      if (!startWorkflow) throw new Error('the workflow Source is not running on this floor')
+      if (!startWorkflow) throw new Error(NO_WORKFLOW_SOURCE)
       const recipe = workflow.recipe ?? recipeOf(entry.record)
       const run = await startWorkflow({ script: workflow.script, cwd, ...workflow.args !== undefined && { args: workflow.args },
         ...recipe && { recipe }, trigger_id: trigger.id })
-      ctx.state.set(STARTED(trigger.id), { run: run.run_id, at: new Date().toISOString() })
-      if (run.state === 'started') tally.started += 1
+      ctx.state.set(OCCURRENCE_RUN(trigger.id), { run: run.run_id, at: new Date().toISOString() })
+      if (run.state === 'started') { tally.started += 1; tally.lastStarted = `${entry.name} as ${run.run_id}` }
       return true
     } catch (error) {
       tally.unstarted += 1
@@ -317,7 +336,12 @@ export async function readInbox(ctx: Pick<SourceContext, 'receive' | 'threads' |
       return false
     }
   }
-  // An older record counts as missed only when it is kept as superseded: one a crash left after it was stored as live ran.
+  // An older record counts as missed only when it did not run: stored as superseded, or a workflow occurrence stored as live
+  // whose run never started. One a crash left after it was stored as live, as a Ticket or a started run, ran.
+  const ran = (id: string): boolean => {
+    const stored = ctx.triggers.get(id)
+    return stored?.meta.superseded !== true && (stored?.meta.workflow === undefined || ctx.state.get(OCCURRENCE_RUN(id)) !== undefined)
+  }
   const missed = new Map<string, number>()
   // The superseded records of each item, left in place until the item's live record is committed.
   const waiting = new Map<string, string[]>()
@@ -325,7 +349,7 @@ export async function readInbox(ctx: Pick<SourceContext, 'receive' | 'threads' |
     const trigger = kept(scheduledTrigger(entry.record, entry.name.slice(0, -5), { missed: entry.record.missed, superseded: true }), entry.record)
     if (await take(entry, trigger) === undefined) return tally
     tally.superseded += 1
-    if (ctx.triggers.get(trigger.id)?.meta.superseded === true) missed.set(itemOf(entry.record), (missed.get(itemOf(entry.record)) ?? 0) + 1 + entry.record.missed)
+    if (!ran(trigger.id)) missed.set(itemOf(entry.record), (missed.get(itemOf(entry.record)) ?? 0) + 1 + entry.record.missed)
     waiting.set(itemOf(entry.record), [...waiting.get(itemOf(entry.record)) ?? [], entry.file])
   }
   for (const entry of live) {
@@ -385,12 +409,17 @@ export function pruneDone(inbox: string, retention: Pick<ScheduledConfig, 'doneM
   return removed
 }
 
-/** The ready health of the Source: what it read since it started, and what it could not read in its last round. */
-function readyDetail(total: Omit<InboxTally, 'unreadable'>, unreadable: number, unstarted = 0, lastUnstarted?: string): string {
-  return `Read ${total.read}; superseded ${total.superseded}; invalid ${total.invalid}${total.lastInvalid ? `, last: ${total.lastInvalid}` : ''}`
-    + (total.started ? `; runs started ${total.started}` : '')
-    + (unreadable ? `; unreadable ${unreadable}` : '')
-    + (unstarted ? `; workflow not started ${unstarted}, last: ${lastUnstarted}` : '')
+/**
+ * The health of the Source after a round: what it read since it started, and what it could not read or start in its last
+ * round. A workflow occurrence whose run could not start makes it an error, which needs a person: its script, or the
+ * workflow Source, is missing.
+ */
+function roundHealth(total: InboxTotal, round: InboxTally, at: string): Health {
+  const detail = `Read ${total.read}; superseded ${total.superseded}; invalid ${total.invalid}${total.lastInvalid ? `, last: ${total.lastInvalid}` : ''}`
+    + (total.started ? `; runs started ${total.started}, last: ${total.lastStarted}` : '')
+    + (round.unreadable ? `; unreadable ${round.unreadable}` : '')
+    + (round.unstarted ? `; workflow not started ${round.unstarted}, last: ${round.lastUnstarted}` : '')
+  return { state: round.unstarted ? 'error' : 'ready', at, detail }
 }
 /**
  * Creates the inbox (0700) and takes its proper-lockfile lock, so one process reads it; throws while another holds it, and
@@ -408,7 +437,7 @@ async function watch(ctx: SourceContext, config: ScheduledConfig, signal: AbortS
   await ctx.ready
   if (signal.aborted) return
   const inbox = inboxOf(config, ctx.machine)
-  const total: Omit<InboxTally, 'unreadable'> = { read: 0, superseded: 0, invalid: 0 }
+  const total: InboxTotal = { read: 0, superseded: 0, invalid: 0, started: 0 }
   while (!signal.aborted) {
     // A process killed before its shutdown leaves the inbox lock until it goes stale, possibly later than the state directory's: wait for
     // that within the entry's `lockWaitMs`. A process that still holds it then is a second reader: `lockInbox` throws, and the Source
@@ -430,7 +459,7 @@ async function watch(ctx: SourceContext, config: ScheduledConfig, signal: AbortS
   }
 }
 /** Reads the inbox every `pollSeconds` until `stop`, adding what each round read to `total`. */
-async function rounds(ctx: SourceContext, config: ScheduledConfig, inbox: string, stop: AbortSignal, total: Omit<InboxTally, 'unreadable'>,
+async function rounds(ctx: SourceContext, config: ScheduledConfig, inbox: string, stop: AbortSignal, total: InboxTotal,
   startWorkflow: StartWorkflow): Promise<void> {
   let failures = 0
   while (!stop.aborted) {
@@ -439,14 +468,14 @@ async function rounds(ctx: SourceContext, config: ScheduledConfig, inbox: string
     else {
       const at = new Date().toISOString()
       try {
-        const round = await readInbox(ctx, inbox, stop, startWorkflow)
+        const round = await readInbox(ctx, inbox, { signal: stop, startWorkflow })
         // Retention runs after the round, and only while this process still holds the inbox.
         if (!stop.aborted) pruneDone(inbox, config)
         failures = 0
-        total.read += round.read; total.superseded += round.superseded; total.invalid += round.invalid
+        total.read += round.read; total.superseded += round.superseded; total.invalid += round.invalid; total.started += round.started
         if (round.lastInvalid) total.lastInvalid = round.lastInvalid
-        if (round.started) total.started = (total.started ?? 0) + round.started
-        if (!stop.aborted) ctx.report(SOURCE, { state: 'ready', at, detail: readyDetail(total, round.unreadable, round.unstarted, round.lastUnstarted) })
+        if (round.lastStarted) total.lastStarted = round.lastStarted
+        if (!stop.aborted) ctx.report(SOURCE, roundHealth(total, round, at))
       } catch (error) {
         // A local directory that cannot be read needs a person at once; a record left by a failed receive is read again next round.
         failures += 1
@@ -512,14 +541,8 @@ export function apply(ctx: Context, config: ScheduledConfig): void {
     const floor = orchestratorOf(ctx)
     const source = sourceContext(floor, kind)
     const controller = new AbortController()
-    // The start goes through the workflow Source's own tool, as `agency workflow start` does, so there is one way a run starts.
-    const startWorkflow: StartWorkflow = async request => {
-      const tool = floor.sources.tools().find(item => item.name === 'orchestrator_workflow_start')
-      if (!tool) throw new Error('the workflow Source is not running on this floor')
-      return await tool.execute(tool.schema.parse(request), controller.signal) as { run_id: string; state: string }
-    }
     // An unhandled rejection would end the floor, so a failure escaping the loop is reported as source health instead.
-    const running = watch(source, config, controller.signal, startWorkflow)
+    const running = watch(source, config, controller.signal, workflowStarter(floor.sources, controller.signal))
       .catch((error: unknown) => { source.report(SOURCE, { state: 'error', detail: String(error) }) })
     return async () => { controller.abort(); await running }
   }, 'scheduled: inbox watch')

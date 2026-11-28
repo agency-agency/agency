@@ -17,6 +17,7 @@ import { SourceRegistry } from '../../src/sources/registry.ts'
 import * as scheduled from '../../src/sources/scheduled.ts'
 import { Config, OccurrenceRecordSchema, inboxOf, occurrenceThread, pruneDone, readInbox, scheduledKind, scheduledTrigger, type OccurrenceRecord, type ScheduledConfig }
   from '../../src/sources/scheduled.ts'
+import { workflowKind } from '../../src/sources/workflow.ts'
 import { testMachine } from '../fixture.ts'
 
 const directories: string[] = []
@@ -97,7 +98,7 @@ describe('scheduled Source', () => {
     const h = host()
     const value = record(h.work)
     drop(h.inbox, `${NAME}.json`, value)
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 1, superseded: 0, invalid: 0, unreadable: 0 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 1, superseded: 0, invalid: 0, unreadable: 0, started: 0, unstarted: 0 })
     expect(await h.receive.mock.results[0]!.value).toBe('stored')
     const trigger = h.store.triggers.get(idOf(value))!
     expect(trigger).toMatchObject({ id: idOf(value), source: 'scheduled', threads: [{ source: 'scheduled', id: NAME }],
@@ -139,7 +140,7 @@ describe('scheduled Source', () => {
     drop(h.inbox, 'run-a.json', manual(h.work, RUN_A)); drop(h.inbox, 'run-b.json', manual(h.work, RUN_B))
     const controller = new AbortController()
     const receive = async (trigger: Trigger) => { const result = await h.ctx.receive(trigger); controller.abort(); return result }
-    expect(await readInbox({ threads: h.ctx.threads, triggers: h.ctx.triggers, state: h.ctx.state, receive }, h.inbox, controller.signal)).toMatchObject({ read: 1 })
+    expect(await readInbox({ threads: h.ctx.threads, triggers: h.ctx.triggers, state: h.ctx.state, receive }, h.inbox, { signal: controller.signal })).toMatchObject({ read: 1 })
     expect(h.receive).toHaveBeenCalledTimes(1)
     expect(h.done()).toEqual(['run-a.json'])
     expect(h.waiting()).toEqual(['run-b.json'])
@@ -151,7 +152,7 @@ describe('scheduled Source', () => {
     // An earlier occurrence in the other namespace is that namespace's own miss, not one of ours.
     const earlier = record(h.work, { namespace: 'team/gadgets', due: '2026-11-12T01:00:00.000Z' })
     drop(h.inbox, 'a.json', ours); drop(h.inbox, 'b.json', theirs); drop(h.inbox, 'c.json', earlier)
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 1, invalid: 0, unreadable: 0 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 1, invalid: 0, unreadable: 0, started: 0, unstarted: 0 })
     // The superseded record is received first, and is stored as filtered.
     expect(await Promise.all(h.receive.mock.results.map(result => result.value))).toEqual(['filtered', 'stored', 'stored'])
     expect(idOf(ours)).not.toBe(idOf(theirs))
@@ -165,7 +166,7 @@ describe('scheduled Source', () => {
     const h = host()
     const ours = record(h.work), theirs = record(h.work, { namespace: 'team/gadgets', due: '2026-11-12T03:00:00.000Z' })
     drop(h.inbox, 'a.json', ours); drop(h.inbox, 'b.json', theirs)
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 0, invalid: 0, unreadable: 0 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 0, invalid: 0, unreadable: 0, started: 0, unstarted: 0 })
     for (const value of [ours, theirs]) {
       expect(h.store.triggers.get(idOf(value))?.meta).toMatchObject({ namespace: value.namespace, missed: 0 })
       expect(h.store.triggers.disposition(idOf(value))?.filtered).toBeUndefined()
@@ -213,13 +214,13 @@ describe('scheduled Source', () => {
     const later = record(h.work, { namespace: 'agency-b', due: '2026-11-12T03:00:00.000Z' })
     // The same item, working directory and due in two namespaces are two occurrences.
     drop(h.inbox, 'a.json', a); drop(h.inbox, 'b.json', b)
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 0, invalid: 0, unreadable: 0 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 0, invalid: 0, unreadable: 0, started: 0, unstarted: 0 })
     expect(idOf(a)).not.toBe(idOf(b))
     expect(await Promise.all(h.receive.mock.results.map(result => result.value))).toEqual(['stored', 'stored'])
     expect([idOf(a), idOf(b)].map(id => h.store.triggers.get(id)?.threads)).toEqual([[occurrenceThread('a')], [occurrenceThread('b')]])
     // A later due in one namespace leaves the other namespace's record live.
     drop(h.inbox, 'c.json', record(h.work, { namespace: 'agency-a', due: '2026-11-12T01:00:00.000Z' })); drop(h.inbox, 'd.json', later)
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 0, invalid: 0, unreadable: 0 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 0, invalid: 0, unreadable: 0, started: 0, unstarted: 0 })
     expect(h.store.triggers.get(idOf(later))?.meta).toMatchObject({ namespace: 'agency-b', missed: 0 })
   })
 
@@ -282,7 +283,7 @@ describe('scheduled Source', () => {
     // A manual run due before the live record, and another item, stand on their own.
     drop(h.inbox, 'd.json', manual(h.work, RUN_A, { due: '2026-11-11T23:00:00.000Z' }))
     drop(h.inbox, 'e.json', record(h.work, { item: 'weekly-report', due: '2026-11-11T00:00:00.000Z' }))
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 4, superseded: 2, invalid: 0, unreadable: 0 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 4, superseded: 2, invalid: 0, unreadable: 0, started: 0, unstarted: 0 })
     // The superseded records are received first, then the rest by name, by code unit: 'c-copy.json' comes before 'c.json'.
     const order = h.receive.mock.calls.map(([trigger]) => trigger.meta.occurrence)
     expect(order).toEqual(['a', 'b', 'c-copy', 'c', 'd', 'e'])
@@ -311,7 +312,7 @@ describe('scheduled Source', () => {
     mkdirSync(other)
     drop(h.inbox, 'a.json', record(h.work, { due: '2026-11-12T01:00:00.000Z' }))
     drop(h.inbox, 'b.json', record(other, { due: '2026-11-12T02:00:00.000Z' }))
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 0, invalid: 0, unreadable: 0 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 0, invalid: 0, unreadable: 0, started: 0, unstarted: 0 })
     expect(h.store.triggers.get(idOf(record(h.work, { due: '2026-11-12T01:00:00.000Z' })))?.meta).toMatchObject({ cwd: h.work, missed: 0 })
   })
 
@@ -347,7 +348,7 @@ describe('scheduled Source', () => {
     // weekly-report: 01 was kept as superseded, then the crash came before its move and before 02 was received.
     drop(h.inbox, 'b1.json', at('01', 'weekly-report')); drop(h.inbox, 'b2.json', at('02', 'weekly-report'))
     expect(await h.receive(scheduledTrigger(at('01', 'weekly-report'), 'b1', { missed: 0, superseded: true }))).toBe('filtered')
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 2, invalid: 0, unreadable: 0 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 2, superseded: 2, invalid: 0, unreadable: 0, started: 0, unstarted: 0 })
     expect(h.store.triggers.get(idOf(at('03')))!.text).toContain('no earlier due occurrence was missed')
     expect(h.store.triggers.get(idOf(at('02', 'weekly-report')))!.meta).toMatchObject({ missed: 1 })
     // The occurrence that ran keeps its label; the superseded one has no Thread.
@@ -369,7 +370,7 @@ describe('scheduled Source', () => {
     })
     await expect(readInbox(h.ctx, h.inbox)).rejects.toThrow('database is locked')
     expect(h.waiting()).toEqual(['a.json', 'b.json', 'c.json'])
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 1, superseded: 2, invalid: 0, unreadable: 0 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 1, superseded: 2, invalid: 0, unreadable: 0, started: 0, unstarted: 0 })
     expect(h.store.triggers.get(idOf(at('02')))?.meta).toMatchObject({ missed: 2 })
     expect(h.done()).toEqual(['a.json', 'b.json', 'c.json'])
   })
@@ -381,9 +382,9 @@ describe('scheduled Source', () => {
     const controller = new AbortController()
     // The stop comes right after the superseded record is received, before the live one.
     const receive = async (trigger: Trigger) => { const result = await h.ctx.receive(trigger); controller.abort(); return result }
-    expect(await readInbox({ threads: h.ctx.threads, triggers: h.ctx.triggers, state: h.ctx.state, receive }, h.inbox, controller.signal)).toMatchObject({ read: 0, superseded: 1 })
+    expect(await readInbox({ threads: h.ctx.threads, triggers: h.ctx.triggers, state: h.ctx.state, receive }, h.inbox, { signal: controller.signal })).toMatchObject({ read: 0, superseded: 1 })
     expect(h.waiting()).toEqual(['a.json', 'b.json'])
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 1, superseded: 1, invalid: 0, unreadable: 0 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 1, superseded: 1, invalid: 0, unreadable: 0, started: 0, unstarted: 0 })
     expect(h.store.triggers.get(idOf(at('01')))?.meta).toMatchObject({ missed: 1 })
     expect(h.done()).toEqual(['a.json', 'b.json'])
   })
@@ -416,7 +417,7 @@ describe('scheduled Source', () => {
     drop(h.inbox, 'd-cwd.json', record(join(h.work, 'missing')))
     drop(h.inbox, 'e-run.json', { ...record(h.work), kind: 'manual' })
     drop(h.inbox, 'f-good.json', record(h.work))
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 1, superseded: 0, invalid: 5, unreadable: 0, lastInvalid: 'e-run.json' })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 1, superseded: 0, invalid: 5, unreadable: 0, started: 0, unstarted: 0, lastInvalid: 'e-run.json' })
     expect(h.done()).toEqual(['f-good.json'])
     expect(h.waiting()).toEqual([])
     const bad = join(h.inbox, '.bad')
@@ -446,7 +447,7 @@ describe('scheduled Source', () => {
     symlinkSync(join(h.inbox, 'nowhere'), join(h.inbox, 'withdrawn.json'))
     // A directory named like a record cannot be read; it is counted and left for a person.
     mkdirSync(join(h.inbox, 'folder.json'))
-    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 0, superseded: 0, invalid: 0, unreadable: 1 })
+    expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 0, superseded: 0, invalid: 0, unreadable: 1, started: 0, unstarted: 0 })
     expect(h.receive).not.toHaveBeenCalled()
     expect(readdirSync(h.inbox).sort()).toEqual(['.bad', '.done', '.partial.json', 'a.json.tmp', 'folder.json', 'notes.txt', 'withdrawn.json'])
     expect(h.done()).toEqual([])
@@ -470,7 +471,7 @@ describe('scheduled Source', () => {
     drop(h.inbox, 'b.json', record(join(locked, 'sub')))
     chmodSync(locked, 0)
     try {
-      expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 0, superseded: 0, invalid: 0, unreadable: 1 })
+      expect(await readInbox(h.ctx, h.inbox)).toEqual({ read: 0, superseded: 0, invalid: 0, unreadable: 1, started: 0, unstarted: 0 })
       expect(h.waiting()).toEqual(['b.json'])
     } finally { chmodSync(locked, 0o700) }
     expect(await readInbox(h.ctx, h.inbox)).toMatchObject({ read: 1, invalid: 0 })
@@ -506,7 +507,7 @@ describe('scheduled Source', () => {
     const round = readInbox(h.ctx, h.inbox)
     // What the round has left in place by the time it first yields; checked after it ends, so a failure leaves no round running.
     const before = h.waiting()
-    expect(await round).toEqual({ read: 20, superseded: 0, invalid: 1, unreadable: 0, lastInvalid: 'x-bad.json' })
+    expect(await round).toEqual({ read: 20, superseded: 0, invalid: 1, unreadable: 0, started: 0, unstarted: 0, lastInvalid: 'x-bad.json' })
     running = false
     // Nothing is read, quarantined or moved before the round first yields.
     expect(before).toHaveLength(21)
@@ -871,14 +872,15 @@ describe('scheduled Source: typed workflow requests', () => {
     const { text: _text, ...rest } = record(cwd)
     return { ...rest, workflow: WORKFLOW, ...fields }
   }
-  const starter = () => vi.fn(async (_request: unknown) => ({ run_id: 'wf-aaaaaaaaaaaa', state: 'started' }))
+  const starter = () => vi.fn(async (_request: unknown) => ({ run_id: 'wf-aaaaaaaaaaaa', state: 'started' as const }))
 
   it('starts one run for a workflow occurrence, keyed by its Trigger, and makes no Ticket and no worker of it', async () => {
     const h = host()
     const start = starter()
     const value = request(h.work)
     drop(h.inbox, `${NAME}.json`, value)
-    expect(await readInbox(h.ctx, h.inbox, undefined, start)).toEqual({ read: 1, superseded: 0, invalid: 0, unreadable: 0, started: 1, unstarted: 0 })
+    expect(await readInbox(h.ctx, h.inbox, { startWorkflow: start })).toEqual({ read: 1, superseded: 0, invalid: 0, unreadable: 0,
+      started: 1, unstarted: 0, lastStarted: `${NAME}.json as wf-aaaaaaaaaaaa` })
     expect(start).toHaveBeenCalledTimes(1)
     expect(start).toHaveBeenCalledWith({ script: 'flows/nightly.workflow.js', cwd: h.work, args: { tag: 'nightly' }, recipe: 'shell', trigger_id: idOf(value) })
     expect(h.done()).toEqual([`${NAME}.json`])
@@ -887,7 +889,7 @@ describe('scheduled Source: typed workflow requests', () => {
     expect(h.store.triggers.get(idOf(value))!.text).toContain('Workflow request: flows/nightly.workflow.js with arguments {"tag":"nightly"} under recipe shell.')
     expect(h.store.tickets.list()).toEqual([])
     expect(h.assessor.request).not.toHaveBeenCalled()
-    expect(h.store.get(scheduled.STARTED(idOf(value)))).toMatchObject({ run: 'wf-aaaaaaaaaaaa' })
+    expect(h.store.get(scheduled.OCCURRENCE_RUN(idOf(value)))).toMatchObject({ run: 'wf-aaaaaaaaaaaa' })
   })
 
   it('starts none when the same occurrence is replayed after a restart, under its own name or another', async () => {
@@ -895,11 +897,11 @@ describe('scheduled Source: typed workflow requests', () => {
     const first = starter()
     const value = request(h.work)
     drop(h.inbox, `${NAME}.json`, value)
-    await readInbox(h.ctx, h.inbox, undefined, first)
+    await readInbox(h.ctx, h.inbox, { startWorkflow: first })
     // A restart is a new reader over the same Store; the heartbeat, or a restored backup, drops the bytes again.
     const second = starter()
     drop(h.inbox, `${NAME}.json`, value); drop(h.inbox, 'again.json', { ...value, at: '2026-11-12T05:00:00.000Z' })
-    const tally = await readInbox(h.ctx, h.inbox, undefined, second)
+    const tally = await readInbox(h.ctx, h.inbox, { startWorkflow: second })
     expect(tally).toMatchObject({ read: 2 })
     expect(second).not.toHaveBeenCalled()
     expect(first).toHaveBeenCalledTimes(1)
@@ -911,13 +913,13 @@ describe('scheduled Source: typed workflow requests', () => {
     const value = request(h.work)
     drop(h.inbox, `${NAME}.json`, value)
     const failing = vi.fn(async () => { throw new Error('the workflow Source is not running on this floor') })
-    const tally = await readInbox(h.ctx, h.inbox, undefined, failing)
+    const tally = await readInbox(h.ctx, h.inbox, { startWorkflow: failing })
     expect(tally).toMatchObject({ read: 0, started: 0, unstarted: 1, lastUnstarted: `${NAME}.json: the workflow Source is not running on this floor` })
     expect(h.waiting()).toEqual([`${NAME}.json`])
     // With no starter at all, as when the plugin has none, it waits the same way.
     expect(await readInbox(h.ctx, h.inbox)).toMatchObject({ unstarted: 1 })
     const start = starter()
-    expect(await readInbox(h.ctx, h.inbox, undefined, start)).toMatchObject({ read: 1, started: 1 })
+    expect(await readInbox(h.ctx, h.inbox, { startWorkflow: start })).toMatchObject({ read: 1, started: 1 })
     expect(start).toHaveBeenCalledTimes(1)
     expect(h.waiting()).toEqual([])
   })
@@ -927,17 +929,34 @@ describe('scheduled Source: typed workflow requests', () => {
     const start = starter()
     const at = (hour: string) => request(h.work, { due: `2026-11-12T${hour}:00:00.000Z` })
     drop(h.inbox, 'a.json', at('00')); drop(h.inbox, 'b.json', at('01'))
-    expect(await readInbox(h.ctx, h.inbox, undefined, start)).toMatchObject({ read: 1, superseded: 1, started: 1 })
+    expect(await readInbox(h.ctx, h.inbox, { startWorkflow: start })).toMatchObject({ read: 1, superseded: 1, started: 1 })
     expect(start).toHaveBeenCalledTimes(1)
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ trigger_id: idOf(at('01')) }))
     expect(h.store.triggers.get(idOf(at('01')))?.meta).toMatchObject({ missed: 1 })
+  })
+
+  it('counts an older occurrence whose run never started as missed by the occurrence that starts', async () => {
+    const h = host()
+    const at = (hour: string) => request(h.work, { due: `2026-11-12T${hour}:00:00.000Z` })
+    // The workflow Source is off when the first occurrence is due: its record waits, stored as a live occurrence.
+    drop(h.inbox, 'a.json', at('00'))
+    expect(await readInbox(h.ctx, h.inbox)).toMatchObject({ read: 0, unstarted: 1 })
+    // The next one is due before the workflow Source is back: only it starts, and it says the first did not run.
+    drop(h.inbox, 'b.json', at('01'))
+    const start = starter()
+    expect(await readInbox(h.ctx, h.inbox, { startWorkflow: start })).toMatchObject({ read: 1, superseded: 1, started: 1, unstarted: 0 })
+    expect(start).toHaveBeenCalledOnce()
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ trigger_id: idOf(at('01')) }))
+    expect(h.store.triggers.get(idOf(at('01')))?.meta).toMatchObject({ missed: 1 })
+    expect(h.store.triggers.get(idOf(at('01')))!.text).toContain('1 earlier due occurrence(s) did not run')
+    expect(h.done()).toEqual(['a.json', 'b.json'])
   })
 
   it('takes the record\'s own recipe for the nodes when the request names none', async () => {
     const h = host()
     const start = starter()
     drop(h.inbox, 'a.json', request(h.work, { workflow: { script: 'flows/nightly.workflow.js' }, recipe: 'claude' }))
-    await readInbox(h.ctx, h.inbox, undefined, start)
+    await readInbox(h.ctx, h.inbox, { startWorkflow: start })
     expect(start).toHaveBeenCalledWith({ script: 'flows/nightly.workflow.js', cwd: h.work, recipe: 'claude', trigger_id: expect.any(String) })
   })
 
@@ -946,7 +965,7 @@ describe('scheduled Source: typed workflow requests', () => {
     const start = starter()
     drop(h.inbox, 'both.json', { ...request(h.work), text: 'Do it.' })
     drop(h.inbox, 'neither.json', (({ text: _text, ...rest }) => rest)(record(h.work)))
-    expect(await readInbox(h.ctx, h.inbox, undefined, start)).toMatchObject({ read: 0, invalid: 2 })
+    expect(await readInbox(h.ctx, h.inbox, { startWorkflow: start })).toMatchObject({ read: 0, invalid: 2 })
     expect(start).not.toHaveBeenCalled()
     const bad = join(h.inbox, '.bad')
     expect(readFileSync(join(bad, 'both.json.error'), 'utf8')).toBe('workflow: text and workflow are both given: a record asks for one or the other\n')
@@ -961,7 +980,7 @@ describe('scheduled Source: typed workflow requests', () => {
       'extra.json': { script: 'a.workflow.js', cwd: '/tmp' }, 'recipe.json': { script: 'a.workflow.js', recipe: 'Not A Recipe' }, 'missing.json': { args: {} },
     }
     for (const [name, workflow] of Object.entries(bad)) drop(h.inbox, name, request(h.work, { workflow: workflow as never }))
-    expect(await readInbox(h.ctx, h.inbox, undefined, start)).toMatchObject({ read: 0, invalid: 6 })
+    expect(await readInbox(h.ctx, h.inbox, { startWorkflow: start })).toMatchObject({ read: 0, invalid: 6 })
     expect(start).not.toHaveBeenCalled()
     const reason = (name: string) => readFileSync(join(h.inbox, '.bad', `${name}.error`), 'utf8')
     expect(reason('absolute.json')).toContain('workflow.script: script is a path inside the agency')
@@ -972,17 +991,26 @@ describe('scheduled Source: typed workflow requests', () => {
     expect(h.store.tickets.list()).toEqual([])
   })
 
-  it('accepts a workflow occurrence through the plugin entry, starting its run through the workflow Source\'s own tool', async () => {
+  it('starts the run through the workflow Source\'s own tool from the plugin entry, and reports an error while it cannot', async () => {
     const h = host({ registered: false })
-    const execute = vi.fn(async (_args: unknown) => ({ run_id: 'wf-bbbbbbbbbbbb', state: 'started' }))
-    const tool = { name: 'orchestrator_workflow_start', description: '', schema: { parse: (value: unknown) => value }, execute }
-    h.sources.register({ ...scheduledKind(Config({})), kind: 'workflow', health: ['workflow'], tools: [tool as never] })
-    drop(h.inbox, `${NAME}.json`, request(h.work))
-    const stop = mount(h)
-    await vi.waitFor(() => { expect(h.done()).toEqual([`${NAME}.json`]) })
+    const value = request(h.work)
+    drop(h.inbox, `${NAME}.json`, value)
+    // No workflow Source on the floor: the record waits, and the Source's health is a problem a person sees.
+    let stop = mount(h)
+    await vi.waitFor(() => { expect(h.board.all.scheduled).toMatchObject({ state: 'error',
+      detail: `Read 0; superseded 0; invalid 0; workflow not started 1, last: ${NAME}.json: the workflow Source is not running on this floor` }) })
     await stop()
-    expect(execute).toHaveBeenCalledTimes(1)
-    expect(execute.mock.calls[0]![0]).toMatchObject({ script: 'flows/nightly.workflow.js', cwd: h.work })
+    expect(h.waiting()).toEqual([`${NAME}.json`])
+    // The workflow Source on: the request passes its tool's own argument schema and reaches its runs.
+    const startRun = vi.fn((_request: unknown) => ({ run_id: 'wf-bbbbbbbbbbbb', state: 'started', script_sha256: '0'.repeat(64), name: 'nightly' }))
+    h.sources.register(workflowKind({ startRun, status: vi.fn(), abort: vi.fn(), trace: vi.fn(), ticketEnded: vi.fn() } as never))
+    stop = mount(h)
+    await vi.waitFor(() => { expect(h.board.all.scheduled).toMatchObject({ state: 'ready',
+      detail: `Read 1; superseded 0; invalid 0; runs started 1, last: ${NAME}.json as wf-bbbbbbbbbbbb` }) })
+    await stop()
+    expect(h.done()).toEqual([`${NAME}.json`])
+    expect(startRun).toHaveBeenCalledOnce()
+    expect(startRun).toHaveBeenCalledWith({ script: 'flows/nightly.workflow.js', cwd: h.work, args: { tag: 'nightly' }, recipe: 'shell', trigger_id: idOf(value) })
   })
 })
 // Dropped: 'reads nothing and reports setupPending while setup is not configured': the floor has no setup gate.
