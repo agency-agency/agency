@@ -9,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { ControlError, createControlServer, type ControlServer } from '@agency/rpc'
-import { Bridge, type BridgeOptions } from '../src/bridge.ts'
+import { Bridge, INSTRUCTIONS, WHOAMI, type BridgeOptions } from '../src/bridge.ts'
 
 const SLOW = 'slow'
 const HANG = 'hang'
@@ -27,7 +27,7 @@ describe('bridge close', () => {
       path,
       onHello: () => ({ identity: {}, result: { role: 'person' } }),
       dispatch: (method, params) => {
-        if (method === 'tools.list') return { tools: [{ name: SLOW, inputSchema: schema }, { name: HANG, inputSchema: schema }] }
+        if (method === 'tools.list') return { tools: [{ name: SLOW, inputSchema: schema }, { name: HANG, inputSchema: schema }, { name: 'orchestrator_read', inputSchema: schema }] }
         if (method === 'tools.call') {
           const { name } = params as { name: string }
           if (name === HANG) return new Promise(() => {})
@@ -64,5 +64,23 @@ describe('bridge close', () => {
     const started = Date.now()
     await bridge.close()
     expect(Date.now() - started).toBeLessThan(2000)
+  })
+
+  it('tells the harness what the server is for and marks the tools that only read', async () => {
+    const { client } = await setup()
+    expect(client.getInstructions()).toBe(INSTRUCTIONS)
+    const hints = Object.fromEntries((await client.listTools()).tools.map(item => [item.name, item.annotations?.readOnlyHint]))
+    expect(hints).toEqual({ [SLOW]: undefined, [HANG]: undefined, orchestrator_read: true })
+  })
+
+  it('marks whoami as read-only too', async () => {
+    const bridge = new Bridge({ socket: '/nonexistent/floor.sock', version: '0', retryMs: [1000, 1000] })
+    const [clientSide, bridgeSide] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'spec', version: '0' })
+    await bridge.start(bridgeSide)
+    await client.connect(clientSide)
+    cleanup.push(async () => { await client.close(); await bridge.close() })
+    const listed = await client.listTools()
+    expect(listed.tools.map(item => [item.name, item.annotations?.readOnlyHint])).toEqual([[WHOAMI, true]])
   })
 })

@@ -63,7 +63,16 @@ const WHOAMI_TOOL: Tool = {
   name: WHOAMI,
   description: 'Say who the floor takes this terminal to be, and why it has no orchestrator tools.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true },
 }
+
+/** The floor's tools that only read, which a harness may call without asking. The rest change the floor's state. */
+const READ_ONLY = new Set(['orchestrator_read', 'orchestrator_workflow_status', 'orchestrator_workflow_trace'])
+
+/** What a harness is told about this server when it connects. */
+export const INSTRUCTIONS = 'The floor\'s own tools for this worker. Each acts on your own Ticket and the floor decides which you hold: '
+  + `call ${WHOAMI} to see who the floor takes this terminal to be and why a tool list is empty. A call that returns no answer `
+  + 'may still have been carried out: read the current state with orchestrator_read before you repeat it.'
 
 const asControlError = (error: unknown): ControlError =>
   error instanceof ControlError ? error : new ControlError('internal', error instanceof Error ? error.message : String(error))
@@ -81,7 +90,7 @@ function listing(value: unknown): Listing {
   const tools = (Array.isArray(answer.tools) ? answer.tools : []).flatMap((item): Tool[] => {
     if (!isRecord(item) || typeof item.name !== 'string' || !isRecord(item.inputSchema) || item.inputSchema.type !== 'object') return []
     return [{ name: item.name, ...typeof item.description === 'string' ? { description: item.description } : {},
-      inputSchema: item.inputSchema as Tool['inputSchema'] }]
+      inputSchema: item.inputSchema as Tool['inputSchema'], ...READ_ONLY.has(item.name) ? { annotations: { readOnlyHint: true } } : {} }]
   })
   return { tools, ...typeof answer.none === 'string' ? { none: answer.none } : {} }
 }
@@ -109,7 +118,7 @@ export class Bridge {
 
   constructor(private readonly options: BridgeOptions) {
     this.link = { state: 'down', error: new ControlError('unavailable', 'not connected to the floor yet') }
-    this.server = new Server({ name: 'agency-orchestrator', version: options.version }, { capabilities: { tools: { listChanged: true } } })
+    this.server = new Server({ name: 'agency-orchestrator', version: options.version }, { capabilities: { tools: { listChanged: true } }, instructions: INSTRUCTIONS })
     this.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: this.advertised = this.tools(await this.ensure()) }))
     this.server.setRequestHandler(CallToolRequestSchema, async (request, extra) =>
       this.track(this.call(request.params.name, request.params.arguments ?? {}, extra.signal)))
