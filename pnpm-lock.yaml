@@ -128,10 +128,6 @@ importers:
         version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
 
   packages/agency/atomic-write:
-    dependencies:
-      '@agency/error':
-        specifier: workspace:*
-        version: link:../error
     devDependencies:
       '@types/node':
         specifier: 26.1.0
