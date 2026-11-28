@@ -3,18 +3,20 @@
 import { rmSync } from 'node:fs'
 import { FakeHc } from '@factory-floor/hc/fake'
 import { afterEach, expect, it, vi } from 'vitest'
+import { HcPortError } from '@factory-floor/hc'
+import { KV } from '@factory-floor/store'
 import { Standing } from '../src/app/standing.ts'
 import { floorHost, newDirectory, testMachine } from './fixture.ts'
 
 const directory = newDirectory()
 afterEach(() => { rmSync(directory, { recursive: true, force: true }) })
 
-async function standingUp() {
+async function standingUp(names = ['helper']) {
   const host = floorHost(directory)
   const hc = new FakeHc()
   const warn = vi.fn()
   const machine = testMachine(directory, { recipes: { claude: { harness: 'claude', argv: ['claude'], env: {}, passEnv: [], reportsStatus: false, use_when: '', caveat: '' } },
-    defaultRecipe: 'claude', standing: [{ name: 'helper', role: 'worker', recipe: 'claude' }] })
+    defaultRecipe: 'claude', standing: names.map(name => ({ name, role: 'worker' as const, recipe: 'claude' })) })
   const standing = new Standing({ store: host.store, machine, masterId: 'floor-1', hc, socket: `${directory}/c.sock`, brief: () => 'brief',
     launch: (launch, run) => run(launch), log: { info: () => {}, warn } })
   await standing.up('fresh')
@@ -43,4 +45,27 @@ it('says a terminal still ending after its kill, which hc would refuse to remove
   expect(await standing.down('night over')).toEqual([expect.objectContaining({ worker: 'helper', action: 'stopped' })])
   expect(hc.calls.some(call => call.method === 'rm')).toBe(false)
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('stays in hc'), 'helper', expect.any(String), expect.stringContaining('still ending after its kill'))
+})
+
+it('carries the warning of a terminal hc still holds in the worker\'s own row', async () => {
+  const { standing, hc } = await standingUp()
+  const kill = hc.kill.bind(hc)
+  vi.spyOn(hc, 'kill').mockImplementation(async address => ({ ...await kill(address), state: 'live' }))
+  expect(await standing.down('night over')).toEqual([expect.objectContaining({ worker: 'helper', action: 'stopped', warning: expect.stringContaining('still ending after its kill') })])
+})
+
+it('finishes the loop when one kill fails: that worker\'s row says failed and keeps its binding, the others are taken down', async () => {
+  const { standing, hc, warn, host } = await standingUp(['alpha', 'beta'])
+  const kill = hc.kill.bind(hc)
+  let first = true
+  vi.spyOn(hc, 'kill').mockImplementation(async address => {
+    if (first) { first = false; throw new HcPortError('unavailable', 'hc is busy') }
+    return kill(address)
+  })
+  const rows = await standing.down('night over')
+  expect(rows).toHaveLength(2)
+  expect(rows.map(row => row.action).sort()).toEqual(['failed', 'stopped'])
+  expect(rows.find(row => row.action === 'failed')!.warning).toContain('hc is busy')
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not take the standing worker'), expect.any(String), expect.any(String), expect.stringContaining('hc is busy'))
+  expect(host.store.keys(KV.workers.binding)).toHaveLength(2)
 })

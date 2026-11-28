@@ -49,9 +49,11 @@ export interface UpRow {
 export interface DownRow {
   worker: string
   role: 'worker'
-  /** `stopped`: the floor killed the terminal it started. `released`: an adopted terminal lost the floor's labels and runs on. `gone`: nothing ran. */
-  action: 'stopped' | 'released' | 'gone'
+  /** `stopped`: the floor killed the terminal it started. `released`: an adopted terminal lost the floor's labels and runs on. `gone`: nothing ran. `failed`: hc refused the kill or the release (see `warning`); its binding is as it was. */
+  action: 'stopped' | 'released' | 'gone' | 'failed'
   address: string
+  /** What stayed undone: a terminal hc still holds after its kill, or why this worker could not be taken down. */
+  warning?: string
 }
 
 /** What `agency adopt` bound, and what the adopted program needs to reach the floor as that worker. */
@@ -192,33 +194,51 @@ export class Standing {
     for (const key of store.keys(KV.workers.binding)) {
       const binding = store.get(key)
       if (!binding) continue
-      const terminal = core !== null && binding.core === core ? await hc.get(binding.address) : undefined
-      const ours = core !== null && stillBound(binding, terminal, core, masterId)
-      await revokeToken(join(this.host.machine.stateDir, TOKEN_DIR), standingId(binding.worker))
-      const { tokenSha256: _revoked, ...kept } = binding
-      let action: DownRow['action'] = 'gone'
-      if (binding.adopted) {
-        if (ours) {
-          await hc.label(binding.address, { [LABEL.id]: '', [LABEL.worker]: '', [LABEL.role]: '', [LABEL.recipe]: '' })
-          action = 'released'
-        }
-        store.delete(key)
-      } else {
-        if (ours) {
-          // The worker is stopped once killed; a terminal hc still holds after that is said.
-          const left = await removeKilled(hc, await hc.kill(binding.address)).then(
-            cleared => cleared === 'live' ? 'its program was still ending after its kill' : undefined,
-            (error: unknown) => error instanceof Error ? error.message : String(error))
-          if (left) this.host.log.warn('the floor could not remove the stopped standing worker %s (%s), which stays in hc: %s', binding.worker, binding.address, left)
-          action = 'stopped'
-        }
-        store.set(KV.workers.binding(binding.worker), kept)
+      // One worker's failure is its own row: the others are still taken down.
+      try {
+        rows.push(await this.downOne(key, binding, core))
+      } catch (error) {
+        const warning = error instanceof Error ? error.message : String(error)
+        this.host.log.warn('the floor could not take the standing worker %s (%s) down: %s', binding.worker, binding.address, warning)
+        rows.push({ worker: binding.worker, role: binding.role, action: 'failed', address: binding.address, warning })
       }
-      if (ours) this.host.ended?.(viewOf(binding, 'ended'))
-      rows.push({ worker: binding.worker, role: binding.role, action, address: binding.address })
     }
     store.appendEvent({ type: 'standing.down', at: this.isoNow(), data: { reason, workers: rows } })
     return rows
+  }
+
+  /** Takes one standing worker down, as `down` does for each; throws when hc refuses the kill or the release. */
+  private async downOne(key: string, binding: WorkerBinding, core: string | null): Promise<DownRow> {
+    const { store, hc, masterId } = this.host
+    const terminal = core !== null && binding.core === core ? await hc.get(binding.address) : undefined
+    const ours = core !== null && stillBound(binding, terminal, core, masterId)
+    const { tokenSha256: _revoked, ...kept } = binding
+    let action: DownRow['action'] = 'gone'
+    let warning: string | undefined
+    if (binding.adopted) {
+      if (ours) {
+        await hc.label(binding.address, { [LABEL.id]: '', [LABEL.worker]: '', [LABEL.role]: '', [LABEL.recipe]: '' })
+        action = 'released'
+      }
+      store.delete(key)
+    } else {
+      if (ours) {
+        // The worker is stopped once killed; a terminal hc still holds after that is said.
+        const left = await removeKilled(hc, await hc.kill(binding.address)).then(
+          cleared => cleared === 'live' ? 'its program was still ending after its kill' : undefined,
+          (error: unknown) => error instanceof Error ? error.message : String(error))
+        if (left) {
+          warning = left
+          this.host.log.warn('the floor could not remove the stopped standing worker %s (%s), which stays in hc: %s', binding.worker, binding.address, left)
+        }
+        action = 'stopped'
+      }
+      store.set(KV.workers.binding(binding.worker), kept)
+    }
+    // The token goes once hc has let the worker go: a worker still running keeps its way to the floor.
+    await revokeToken(join(this.host.machine.stateDir, TOKEN_DIR), standingId(binding.worker))
+    if (ours) this.host.ended?.(viewOf(binding, 'ended'))
+    return { worker: binding.worker, role: binding.role, action, address: binding.address, ...warning ? { warning } : {} }
   }
 
   /**
