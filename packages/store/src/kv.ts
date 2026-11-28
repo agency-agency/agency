@@ -135,7 +135,7 @@ export const KV = {
     builtIn: family<string, [base: string]>('prompt-built-in:') },
   /** Runtime: the floor's master ID. */
   runtime: { masterId: record<string>('master-id') },
-  /** Sessions: prompt revisions each worker Session has worked under, ordered oldest first; the last entry (`.at(-1)`) is its active revision. */
+  /** Sessions: the prompt revisions each worker's session has worked under, oldest first; the last entry (`.at(-1)`) is its active revision. */
   sessions: { prompts: family<number[], [session: string]>('session-prompts:') },
   /** Per-Source resolved display names mapping a named ID to its display name. */
   sources: { labels: family<Record<string, string>, [source: string]>('source-labels:') },

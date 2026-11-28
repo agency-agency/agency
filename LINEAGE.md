@@ -119,7 +119,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/store/src/lock.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/lock.ts` | verbatim | (F1) |
 | `-` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/paths.ts` | dropped | `packageRoot` and `packagePath`, lifted in F1, had no caller (X3) |
 | `packages/store/src/health.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/health.ts` | near-verbatim | `Health` declared here instead of imported from `sources/host.ts` (F1); the doc comment names this floor's claimants (X3); the code type is a parameter (K3) |
-| `packages/store/src/text.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/text.ts` | verbatim | (F1) |
+| `packages/store/src/text.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/text.ts` | near-verbatim | `checkedImText` and `NOTE_WORDS` dropped, nothing called them (F1, K3) |
 | `packages/store/src/events.ts` | `mvschwarz/openrig` | `0c9c28241` | `daemon/src/db/migrations` (`queue_transitions`) | concept | an append-only log of every change, written with the change; pruned, not archived (F1) |
 | `packages/store/test/store.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/store.spec.ts` | port | migration and views cases dropped; floor-1 marker; stand-in settings schema (F1) |
 | `packages/store/test/effects.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/effects.spec.ts` | near-verbatim | imports (F1) |
