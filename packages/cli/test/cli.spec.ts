@@ -357,6 +357,7 @@ describe('exit codes', () => {
     [['ticket', 'ls', '--limit', '0']], [['read', 'w', '--lines', 'many']], [['send', 'w', 'x', '--if', 'sometimes']], [['up', '--plan', '--fresh']],
     [['workflow', 'start', 'f.js', '--args', '{nope']], [['workflow', 'start', 'f.js', '--budget', '0']], [['workflow', 'start', 'f.js', '--budget', '1e4']],
     [['adopt', 'abc']], [['adopt', 'abc', '--as', 'x', '--role', 'boss']], [['adopt', 'abc', '--as', 'x', '--role', 'brain']],
+    [['ps', '--socket']], [['ps', '--profile']],
   ])('%j is a usage error: exit 2, nothing sent', async argv => {
     const ran = await agency(argv)
     expect(ran.code).toBe(2)
