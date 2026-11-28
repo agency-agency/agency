@@ -60,6 +60,10 @@ describe('the agency of a Ticket and its worker', () => {
     const terminal = hc.peek(binding.address!)
     expect([binding.cwd, terminal.cwd]).toEqual([design, design])
     expect(terminal.labels['floor.agency']).toBe('design')
+    // Its brief (the last argv word, as a recipe with no {brief} gets it) names that folder as where it works.
+    const run = hc.calls.filter(call => call.method === 'run').at(-1)!.args[0] as { argv: string[]; cwd: string }
+    expect(run.cwd).toBe(design)
+    expect(run.argv.at(-1)).toContain(`- Work in ${design}, the directory you were started in.`)
   })
 
   it('gives a request that names no agency to the master agency, in its label and on its Ticket', async () => {
