@@ -9,7 +9,8 @@
  *
  * Every launch goes through the `floor/worker-launch` waterfall like an Assignment's, carries the floor's labels
  * (`floor.role` worker, no Ticket), and gets a launch token and an MCP config under the state dir. A standing helper has no
- * control identity: it reaches nothing on the control socket, and a person or a worker types to it.
+ * control identity: it reaches nothing on the control socket, and a person or a worker types to it. One whose entry says
+ * `takesTickets` is also handed Assignments (`standing-loan.ts`); while it carries one, its token proves that Assignment's worker.
  */
 import { open, rm } from 'node:fs/promises'
 import { constants } from 'node:fs'
@@ -228,8 +229,9 @@ export class Standing {
       const { tokenSha256: _revoked, ...kept } = binding
       let action: DownRow['action'] = 'gone'
       if (binding.adopted) {
-        if (ours) {
-          await hc.label(binding.address, { [LABEL.id]: '', [LABEL.worker]: '', [LABEL.role]: '', [LABEL.recipe]: '' })
+        if (ours && terminal) {
+          // Every floor label goes, the Assignment's of a loan included.
+          await hc.label(binding.address, Object.fromEntries(Object.keys(terminal.labels).filter(label => label.startsWith('floor.')).map(label => [label, ''])))
           action = 'released'
         }
         store.delete(key)

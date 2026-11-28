@@ -1,30 +1,32 @@
 /**
- * Standing workers that take Tickets: a worker a person brought up once (`agency up`, or `agency worker adopt`), by name, that
- * the floor hands a Ticket's Assignment to instead of launching a fresh terminal. An entry opts in with `takesTickets` in
- * `floor.jsonc`; without it a standing worker stays a helper that no Assignment is given.
+ * Standing workers that take Tickets: a worker a person brought up once (`agency up`, or `agency adopt`), by name, that the
+ * floor hands a Ticket's Assignment to instead of launching a fresh terminal. An entry opts in with `takesTickets` in
+ * `floor.jsonc`; without it a standing worker stays a helper that no Assignment is given. It takes only a Ticket that would
+ * run in its own directory: a program started elsewhere cannot work in the Ticket's, so such a Ticket gets its own terminal.
  *
- * A loan changes three things on the standing terminal, and giving it back undoes each:
- * - its labels: the Assignment's (`floor.ticket`, `floor.assignment`, `floor.recipe`, `floor.agency`) are put on, so every
- *   check the executor makes of a worker's terminal (ownership, delivery, watch) holds for it as for a launched one;
+ * A loan changes three things on the standing terminal:
+ * - its labels: the Assignment's labels are put on (as a launched worker's terminal carries them), so every check the
+ *   executor makes of a worker's terminal (ownership, delivery, watch) holds for it as for a launched one;
  * - its launch token: the token file the program was started with (`AGENCY_FLOOR_TOKEN_FILE`) is issued afresh and its hash
  *   goes on the Assignment's binding, so the program's next `hello` is the Assignment's worker, and nothing else;
  * - its brief: the Ticket's brief is typed into the terminal with a guarded send, as a person would type it.
- * Giving back relabels the terminal as the standing worker, issues its own token again and removes the Assignment's hold. The
- * standing worker is never killed by the end of a Ticket.
+ * Giving it back puts the standing worker's own labels back, removes the rest, and issues its own token again. A worker at
+ * rest when its Ticket ends is given back; one still at work on it then is stopped, as any worker is (`HcExecutor.stopWorker`).
  *
  * Which Assignment a standing terminal carries is read from hc and the store, never from memory: a floor that died with a
- * loan open finds the Assignment's labels on the terminal at its next start and gives it back or keeps it (`executor/recovery.ts`).
+ * loan open finds the Assignment's labels on the terminal at its next start and keeps it, gives it back or stops it
+ * (`executor/recovery.ts`).
  */
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { issueToken, revokeToken } from '@agency/rpc'
 import { floorLabels, LABEL, type HcPort, type HcTerminal } from '@factory-floor/hc'
 import { KV, type HcBinding, type Store, type WorkerBinding } from '@factory-floor/store'
 import type { Machine, StandingWorker } from '../machine.ts'
 import { standingId, stillBound } from './standing.ts'
 
-/** The labels a loan puts on a standing terminal and giving it back removes. */
-const LOAN_LABELS = [LABEL.ticket, LABEL.assignment, LABEL.recipe, LABEL.agency, LABEL.run, LABEL.node] as const
 const TOKEN_DIR = 'tokens'
+/** The prefix of every label the floor sets: giving a terminal back removes each one that is not the standing worker's own. */
+const FLOOR_PREFIX = 'floor.'
 
 export interface LoanHost {
   readonly store: Pick<Store, 'get' | 'set' | 'keys'>
@@ -38,6 +40,15 @@ export interface FreeWorker { entry: StandingWorker; binding: WorkerBinding; ter
 
 /** Whether `entry` is one a Ticket may be handed to. */
 export const takesTickets = (entry: StandingWorker): boolean => entry.takesTickets === true
+
+/**
+ * Whether the program in `terminal` is at work: in a turn, or held by a dialog. Such a worker takes no brief, and when the
+ * Ticket it works ends it is stopped, never given back, so the Ticket's turn does not run on after its end.
+ */
+export function atWork(terminal: Pick<HcTerminal, 'status'>): boolean {
+  const word = terminal.status?.state
+  return word === 'working' || word === 'blocked'
+}
 
 /** The standing worker whose terminal is `address` on `core`: the lender of a terminal that carries an Assignment's labels. */
 export function lenderOf(store: Pick<Store, 'get' | 'keys'>, address: string, core: string): WorkerBinding | undefined {
@@ -55,19 +66,24 @@ async function bound(host: LoanHost, entry: StandingWorker, core: string): Promi
   return binding && terminal && stillBound(binding, terminal, core, host.masterId) ? { entry, binding, terminal } : undefined
 }
 
+/** The directory a standing worker's program runs in, as its binding recorded it at launch or adoption. */
+const directoryOf = (found: FreeWorker): string | undefined => found.binding.cwd ?? found.terminal.cwd
+
 /**
- * The first standing worker, by `floor.jsonc` order, that takes Tickets under `recipe`, is bound to a live terminal of this
- * floor on `core`, carries no Assignment, works on nothing and waits on no dialog. `taken` is the caller's own set of the
- * standing workers an Assignment is being given to now: a worker is added to it before this awaits hc, so two launches
- * never choose the same worker. The worker returned stays in `taken` until the caller removes it.
+ * The first standing worker, by `floor.jsonc` order, that takes Tickets under `recipe`, runs in `directory` (the one the
+ * Ticket's worker would start in), is bound to a live terminal of this floor on `core`, carries no Assignment and is not at
+ * work. `taken` is the caller's own set of the standing workers an Assignment is being given to now: a worker is added to it
+ * before this awaits hc, so two launches never choose the same worker. The worker returned stays in `taken` until the caller
+ * removes it.
  */
-export async function freeStandingWorker(host: LoanHost, recipe: string, core: string, taken: Set<string>): Promise<FreeWorker | undefined> {
+export async function freeStandingWorker(host: LoanHost, recipe: string, directory: string, core: string, taken: Set<string>): Promise<FreeWorker | undefined> {
   for (const entry of host.machine.standing ?? []) {
     if (!takesTickets(entry) || entry.recipe !== recipe || taken.has(entry.name)) continue
     taken.add(entry.name)
     const found = await bound(host, entry, core).catch((error: unknown) => { taken.delete(entry.name); throw error })
-    const word = found?.terminal.status?.state
-    if (found && !found.terminal.labels[LABEL.assignment] && word !== 'working' && word !== 'blocked' && !holds(host.store, found.binding)) return found
+    const here = found && directoryOf(found)
+    if (found && here !== undefined && resolve(here) === resolve(directory) && !found.terminal.labels[LABEL.assignment] && !atWork(found.terminal)
+      && !holds(host.store, found.binding)) return found
     taken.delete(entry.name)
   }
   return undefined
@@ -81,12 +97,6 @@ function holds(store: Pick<Store, 'get' | 'keys'>, standing: WorkerBinding): boo
   })
 }
 
-/** The labels of the standing terminal while it carries `assignment`. */
-export function loanLabels(masterId: string, standing: WorkerBinding, labels: { ticket: string; assignment: string; recipe: string; agency?: string }): Record<string, string> {
-  return floorLabels({ masterId, ticket: labels.ticket, assignment: labels.assignment, recipe: labels.recipe, worker: standing.worker, role: 'worker',
-    ...labels.agency ? { agency: labels.agency } : {} })
-}
-
 /** A fresh token for the standing worker, in the file its program was started with: the one before it stops working. */
 export async function reissueToken(stateDir: string, worker: string): Promise<{ file: string; sha256: string }> {
   const dir = join(stateDir, TOKEN_DIR)
@@ -96,12 +106,17 @@ export async function reissueToken(stateDir: string, worker: string): Promise<{ 
 }
 
 /**
- * Gives a standing terminal back: its Assignment labels are removed, and its own token is issued again so the Assignment's
- * token no longer opens anything. Safe to run twice. A terminal that is gone is not an error.
+ * Gives a standing terminal back: the standing worker's own labels are put back and every other floor label (the
+ * Assignment's, and any a Trigger asked for) is removed, and its own token is issued again so the Assignment's token no
+ * longer opens anything. Safe to run twice. A terminal that is gone is not an error: only its token is issued again.
  */
 export async function giveBack(host: LoanHost, standing: WorkerBinding): Promise<void> {
-  const clear = Object.fromEntries(LOAN_LABELS.map(label => [label, '']))
-  await host.hc.label(standing.address, clear)
+  const terminal = await host.hc.get(standing.address)
+  if (terminal?.state === 'live') {
+    const own = floorLabels({ masterId: host.masterId, worker: standing.worker, role: standing.role, recipe: standing.recipe })
+    const lent = Object.keys(terminal.labels).filter(label => label.startsWith(FLOOR_PREFIX) && !Object.hasOwn(own, label))
+    await host.hc.label(standing.address, { ...Object.fromEntries(lent.map(label => [label, ''])), ...own })
+  }
   const token = await reissueToken(host.machine.stateDir, standing.worker)
   const latest = host.store.get(KV.workers.binding(standing.worker)) ?? standing
   host.store.set(KV.workers.binding(standing.worker), { ...latest, tokenSha256: token.sha256 })

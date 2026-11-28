@@ -16,23 +16,30 @@ afterEach(async () => { for (const f of floors) { await f.stop().catch(() => {})
 
 const HELPER = { name: 'helper', role: 'worker' as const, recipe: 'agent' }
 
-/** A floor whose recipe `agent` has a standing worker `helper` up, taking Tickets unless `takes` is false. */
-async function withStanding(options: { takes?: boolean; directory?: string; hc?: HcFloor['hc']; clock?: { now: number } } = {}) {
-  const f = hcFloor({ tunables: { stopGraceSeconds: 0 }, ...options })
+/**
+ * A floor whose recipe `agent` has a standing worker `helper` up, taking Tickets unless `takes` is false. The recipe names
+ * the floor's directory, so its Tickets run where the standing worker runs, unless `ownDirectories` gives each its own.
+ */
+async function withStanding(options: { takes?: boolean; ownDirectories?: boolean } = {}) {
+  const f = hcFloor({ tunables: { stopGraceSeconds: 0 } })
   floors.push(f)
+  if (!options.ownDirectories) f.machine.recipes.agent = { ...AGENT, cwd: f.directory }
   f.machine.standing = [{ ...HELPER, ...options.takes === false ? {} : { takesTickets: true } }]
-  const standing = new Standing({ store: f.store, machine: f.machine, masterId: MASTER, hc: f.hc, socket: join(f.directory, 'control.sock'), brief: () => 'brief',
-    launch: (launch, run) => run(launch), log: { info: () => {}, warn: () => {} } })
+  const standing = standingOf(f)
   await standing.up('fresh')
   const bound = f.store.get(KV.workers.binding('helper'))!
   return { f, standing, bound }
 }
+/** The floor's `up`, `down` and `adopt`, over the floor's own store and hc. */
+const standingOf = (f: HcFloor) => new Standing({ store: f.store, machine: f.machine, masterId: MASTER, hc: f.hc, socket: join(f.directory, 'control.sock'),
+  brief: () => 'brief', launch: (launch, run) => run(launch), log: { info: () => {}, warn: () => {} } })
 const runs = (f: HcFloor) => f.hc.calls.filter(call => call.method === 'run')
 const tokenOf = (f: HcFloor) => join(f.machine.stateDir, 'tokens', `${standingId('helper')}.token`)
 
 describe('a standing worker that takes Tickets', () => {
   it('takes two Tickets in a row in the one terminal, and is its own again between them', async () => {
     const { f, bound } = await withStanding()
+    const own = f.hc.peek(bound.address).labels
     expect(runs(f)).toHaveLength(1)
     const first = await f.ticket('1')
     const one = f.binding(first.id)!
@@ -50,8 +57,8 @@ describe('a standing worker that takes Tickets', () => {
     const ended = f.binding(first.id)!
     expect(ended).toMatchObject({ state: 'ended', kept: true, ended: { verdict: 'stopped' } })
     expect(f.hc.peek(bound.address)).toMatchObject({ state: 'live' })
-    expect(f.hc.peek(bound.address).labels[LABEL.assignment]).toBeUndefined()
-    expect(f.hc.peek(bound.address).labels[LABEL.worker]).toBe('helper')
+    // Exactly the labels it had before the loan: the Assignment's are gone, its own are all there.
+    expect(f.hc.peek(bound.address).labels).toEqual(own)
     expect(f.hc.calls.some(call => call.method === 'kill' || call.method === 'rm')).toBe(false)
     // The token the program holds is the standing worker's again.
     const back = f.store.get(KV.workers.binding('helper'))!
@@ -78,11 +85,67 @@ describe('a standing worker that takes Tickets', () => {
     expect(runs(f)).toHaveLength(2)
   })
 
-  it('is not handed a Ticket unless its entry says takesTickets, nor one under another recipe', async () => {
+  it('is not handed a Ticket unless its entry says takesTickets', async () => {
     const plain = await withStanding({ takes: false })
     const ticket = await plain.f.ticket('1')
     expect(plain.f.binding(ticket.id)!.address).not.toBe(plain.bound.address)
     expect(runs(plain.f)).toHaveLength(2)
+  })
+
+  it('is not handed a Ticket that has a directory of its own: that Ticket gets its own terminal there', async () => {
+    const { f, bound } = await withStanding({ ownDirectories: true })
+    const ticket = await f.ticket('1')
+    const binding = f.binding(ticket.id)!
+    expect(binding.address).not.toBe(bound.address)
+    expect(binding.cwd).toBe(f.get(ticket.id).execution!.directory)
+    expect(f.hc.sends(bound.address)).toHaveLength(0)
+  })
+
+  it('carries the labels a launched worker would, its Trigger\'s included, and loses them all when given back', async () => {
+    const { f, bound } = await withStanding()
+    const own = f.hc.peek(bound.address).labels
+    const ticket = await f.ticket('1', { meta: { labels: { [LABEL.run]: 'run-1', [LABEL.node]: 'n1' } } })
+    expect(f.hc.peek(bound.address).labels).toMatchObject({ [LABEL.run]: 'run-1', [LABEL.node]: 'n1', [LABEL.ticket]: ticket.id, [LABEL.worker]: 'helper' })
+    await f.report(ticket.id, 'ready', 'done')
+    await f.settle()
+    expect(f.hc.peek(bound.address).labels).toEqual(own)
+  })
+
+  it('is stopped like any worker when a person stops its Ticket while it is still at work on it, never given back', async () => {
+    const { f, bound } = await withStanding()
+    const ticket = await f.ticket('1')
+    f.hc.reportStatus(bound.address, 'working')
+    await f.settle()
+    f.engine.stopTicket(ticket.id, 'not needed')
+    await f.settle()
+    expect(f.binding(ticket.id)).toMatchObject({ state: 'ended', ended: { verdict: 'stopped' } })
+    expect(f.binding(ticket.id)!.kept).toBeUndefined()
+    expect(f.hc.calls.some(call => call.method === 'kill' && call.args[0] === bound.address)).toBe(true)
+    // The next Ticket does not go to a terminal that was at work on a stopped one.
+    const next = await f.ticket('2')
+    expect(f.binding(next.id)!.address).not.toBe(bound.address)
+  })
+
+  it('is given back when its own report ends the Ticket, though the rest of that turn goes on', async () => {
+    const { f, bound } = await withStanding()
+    const ticket = await f.ticket('1')
+    f.hc.reportStatus(bound.address, 'working')
+    await f.settle()
+    await f.report(ticket.id, 'ready', 'done')
+    await f.settle()
+    expect(f.binding(ticket.id)).toMatchObject({ state: 'ended', kept: true, ended: { verdict: 'stopped' } })
+    expect(f.hc.peek(bound.address)).toMatchObject({ state: 'live' })
+    expect(f.hc.calls.some(call => call.method === 'kill')).toBe(false)
+  })
+
+  it('stays bound when the send of its brief gets no answer: never typed twice, and the Ticket says to read its screen', async () => {
+    const { f, bound } = await withStanding()
+    f.hc.failNext('send', { kind: 'uncertain' })
+    const ticket = await f.ticket('1')
+    await f.advance(60_000)
+    expect(f.binding(ticket.id)).toMatchObject({ state: 'running', address: bound.address })
+    expect(f.hc.calls.filter(call => call.method === 'send' && call.args[0] === bound.address)).toHaveLength(1)
+    expect(f.get(ticket.id).delivery?.error).toContain('read its screen')
   })
 
   it('gives the terminal back and waits when it cannot take the brief now, then takes it', async () => {
@@ -108,6 +171,26 @@ describe('a standing worker that takes Tickets', () => {
 })
 
 describe('recovery: every terminal the floor finds', () => {
+  it('adopts a standing worker the floor died under while it worked a Ticket, and gives it back once that Ticket ends', async () => {
+    const { f, bound } = await withStanding()
+    const own = f.hc.peek(bound.address).labels
+    const ticket = await f.ticket('1')
+    const { directory, hc, clock } = f
+    await f.stop(); floors = []
+    const g = hcFloor({ directory, hc, clock, tunables: { stopGraceSeconds: 0 } })
+    floors.push(g)
+    g.machine.recipes.agent = { ...AGENT, cwd: directory }
+    g.machine.standing = [{ ...HELPER, takesTickets: true }]
+    await g.settle()
+    expect(g.boot).toContainEqual(expect.objectContaining({ adopted: 1, cut: 0 }))
+    expect(g.binding(ticket.id)).toMatchObject({ state: 'running', address: bound.address })
+    await g.report(ticket.id, 'ready', 'done')
+    await g.settle()
+    expect(g.binding(ticket.id)).toMatchObject({ state: 'ended', kept: true })
+    expect(g.hc.peek(bound.address)).toMatchObject({ state: 'live', labels: own })
+    expect(g.hc.calls.some(call => call.method === 'kill')).toBe(false)
+  })
+
   it('stops a second terminal that carries the labels of a bound Assignment, and says why on the Ticket', async () => {
     const f = hcFloor({ tunables: { stopGraceSeconds: 0 } })
     floors.push(f)
@@ -177,8 +260,25 @@ describe('agency up: a second terminal that carries a standing worker\'s labels'
   })
 })
 
+describe('agency down on a standing worker that holds a Ticket', () => {
+  it('releases an adopted one of every floor label, the Assignment\'s included, and leaves it running', async () => {
+    const f = hcFloor({ tunables: { stopGraceSeconds: 0 } })
+    floors.push(f)
+    f.machine.recipes.agent = { ...AGENT, cwd: f.directory }
+    f.machine.standing = [{ ...HELPER, takesTickets: true }]
+    const mine = await f.hc.run({ argv: ['fake-agent'], cwd: f.directory, env: {}, labels: {}, name: 'mine', outlive_parent: true, no_parent: true, no_notify: true })
+    const standing = standingOf(f)
+    await standing.adopt(mine.address, 'helper')
+    const ticket = await f.ticket('1')
+    expect(f.binding(ticket.id)!.address).toBe(mine.address)
+    expect((await standing.down('over'))[0]).toMatchObject({ worker: 'helper', action: 'released' })
+    expect(Object.keys(f.hc.peek(mine.address).labels).filter(label => label.startsWith('floor.'))).toEqual([])
+    expect(f.hc.peek(mine.address).state).toBe('live')
+  })
+})
+
 describe('judgeStray', () => {
-  const terminal = { address: 't2', labels: { [LABEL.worker]: 'w' } }
+  const terminal = { address: 't2', labels: { [LABEL.worker]: 'w' }, status: null }
   const running = { executor: 'hc', core: 'c', name: 'w', recipe: 'r', frozen: { argv: [], env: [] }, state: 'running', launchedAt: '', inputIds: [], address: 't1' } as never
   it('names each of the four outcomes in words', () => {
     expect(judgeStray({ ...terminal, address: 't1' }, 'a1', { core: 'c', binding: running, standing: undefined }).kind).toBe('adopt')
@@ -186,5 +286,10 @@ describe('judgeStray', () => {
     expect(judgeStray(terminal, 'a1', { core: 'c', binding: running, standing: undefined })).toMatchObject({ kind: 'fence', reason: expect.stringContaining('bound to terminal t1') })
     expect(judgeStray(terminal, 'a1', { core: 'c', binding: undefined, standing: undefined })).toMatchObject({ kind: 'fence', reason: expect.stringContaining('no binding') })
     expect(judgeStray(terminal, 'a1', { core: 'c', binding: undefined, standing: { worker: 'w' } as never }).kind).toBe('release')
+  })
+  it('stops a standing worker still at work on an Assignment no binding owns, rather than give it back mid-turn', () => {
+    const working = { ...terminal, status: { state: 'working' } }
+    expect(judgeStray(working, 'a1', { core: 'c', binding: undefined, standing: { worker: 'w' } as never }))
+      .toMatchObject({ kind: 'fence', reason: expect.stringContaining('still at work') })
   })
 })

@@ -1,6 +1,7 @@
 /**
  * The removal of a terminal the floor has just killed, one way for each caller: the hc executor clearing a worker hc never
- * typed its brief into, and `agency down` stopping a standing worker.
+ * typed its brief into or fencing a stray at its start, and `agency down` and `agency up` stopping a standing worker or a
+ * duplicate of one.
  */
 import { HcNotFound, type HcPort, type HcTerminal } from '@factory-floor/hc'
 

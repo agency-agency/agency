@@ -4,7 +4,8 @@
 #
 #   tests/e2e/drills/standing.sh [--transcript FILE] [--keep]
 #
-#   A. `agency up --fresh` starts the standing worker `helper` (recipe `serve`, which takesTickets). Nothing else runs.
+#   A. `agency up --fresh` starts the standing worker `helper` (recipe `serve`, which takesTickets). Nothing else runs. The
+#      recipe names one directory, so its Tickets run where `helper` runs (a Ticket with a directory of its own gets its own terminal).
 #   B. A Ticket under recipe `serve` runs in that same terminal (same address, same pid, named `helper`), its worker reports
 #      through its own `agency report`, and the Ticket completes. The terminal is not stopped or removed: it is `helper` again.
 #   C. A second Ticket runs in that same terminal too. The core held exactly one terminal throughout.
@@ -15,8 +16,8 @@ set -euo pipefail
 drill_init standing "$@"
 
 drill_floor_json=$(jq -n --arg node "$(readlink -f "$(command -v node)")" --arg worker "$(cd "$(dirname "$(readlink -f "$0")")/../../.." && pwd)/packages/testkit/src/fake-worker.mjs" \
-  --arg agency "$(cd "$(dirname "$(readlink -f "$0")")/../../.." && pwd)/bin/agency" '{
-  recipes: {serve: {harness: "fake", argv: [$node, $worker, "{brief}"], reportsStatus: true,
+  --arg agency "$(cd "$(dirname "$(readlink -f "$0")")/../../.." && pwd)/bin/agency" --arg cwd "$floor/cwd" '{
+  recipes: {serve: {harness: "fake", argv: [$node, $worker, "{brief}"], reportsStatus: true, cwd: $cwd,
     env: {AGENCY_BIN: $agency, AGENCY_NODE: $node, FAKE_WORKER_STEP_MS: "300", FAKE_WORKER_MODE: "serve"},
     use_when: "a drill", caveat: "a standing worker: it reports each Ticket the floor types into it"}},
   standing: [{name: "helper", recipe: "serve", takesTickets: true}]}')
