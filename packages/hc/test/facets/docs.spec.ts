@@ -160,6 +160,23 @@ describe('createHcDocs', () => {
       expect(close).toHaveBeenCalledTimes(1)
     })
 
+    it('a line that is not JSON ends the watch: one closed item, its channel closed, nothing delivered after', async () => {
+      const events: unknown[] = []
+      const { connection, script } = scripted(() => ({ seq: 0, terminals: [] }))
+      const handle = await createHcDocs(connection).watch(['plan'], (event) => events.push(event))
+      const stream = script.stream!
+      stream.handlers.onData(Buffer.from('not json\n'))
+      stream.handlers.onData(Buffer.from(JSON.stringify({
+        method: 'event',
+        params: { type: 'doc', seq: 1, data: { name: 'plan', version: 2 } },
+      }) + '\n'))
+      stream.handlers.onClose(null)
+      expect(events).toEqual([{ type: 'closed', why: 'the event stream closed' }])
+      expect(stream.closed).toBe(1)
+      await handle.close()
+      expect(stream.closed).toBe(1)
+    })
+
     it('close is idempotent when already closed', async () => {
       const { connection, script } = scripted(() => ({ seq: 0, terminals: [] }))
       const docs = createHcDocs(connection)
