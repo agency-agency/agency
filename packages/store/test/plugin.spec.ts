@@ -31,7 +31,7 @@ it('provides the store in a private, locked state directory, and closes it and f
   expect(ctx.get('store')).toBeUndefined()
 })
 
-it('logs start_failed and exits 1 when the state directory holds a database of another schema', async () => {
+it('fails the plugin when the state directory holds a database of another schema', async () => {
   const stateDir = join(directory, 'old')
   const first = new Context().plugin(plugin, { stateDir, lockWaitMs: 0 })
   await first
@@ -39,32 +39,22 @@ it('logs start_failed and exits 1 when the state directory holds a database of a
   const db = new DatabaseSync(join(stateDir, plugin.DATABASE))
   db.prepare("UPDATE kv SET value = '11' WHERE key = 'schema'").run()
   db.close()
-  const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
   const ctx = new Context()
-  const logged: unknown[][] = []
-  ctx.logger.exporter({ export: message => { if (message.type === 'error') logged.push(message.args) } })
-  await ctx.plugin(plugin, { stateDir, lockWaitMs: 0 })
-  expect(exit).toHaveBeenCalledWith(1)
-  expect(logged).toEqual([['start_failed: %s', expect.stringContaining('its schema marker is 11, not "floor-1"')]])
+  await expect(ctx.plugin(plugin, { stateDir, lockWaitMs: 0 })).rejects.toThrow('its schema marker is 11')
   expect(ctx.get('store')).toBeUndefined()
   // The failed start let the lock go.
   expect(checkSync(stateDir)).toBe(false)
 })
 
-it('refuses a second store on a state directory a live store holds: it waits lockWaitMs, logs start_failed and exits 1', async () => {
+it('refuses a second store on a state directory a live store holds: it waits lockWaitMs, fails the plugin', async () => {
   const stateDir = join(directory, 'shared')
   const first = new Context()
   const held = first.plugin(plugin, { stateDir, lockWaitMs: 0 })
   await held
-  const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
   const second = new Context()
-  const logged: unknown[][] = []
-  second.logger.exporter({ export: message => { if (message.type === 'error') logged.push(message.args) } })
   const started = Date.now()
-  await second.plugin(plugin, { stateDir, lockWaitMs: 300 })
+  await expect(second.plugin(plugin, { stateDir, lockWaitMs: 300 })).rejects.toThrow(/already being held/)
   expect(Date.now() - started).toBeGreaterThanOrEqual(250)
-  expect(exit).toHaveBeenCalledWith(1)
-  expect(logged).toEqual([['start_failed: %s', expect.stringMatching(/already being held/)]])
   expect(second.get('store')).toBeUndefined()
   // The first store still holds its directory and works on.
   expect(checkSync(stateDir)).toBe(true)
