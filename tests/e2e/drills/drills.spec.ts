@@ -20,6 +20,7 @@ const DRILLS: [name: string, what: string][] = [
   ['silence', 'a silent worker gets idleNudgeMax reminders, then waits in needs-me'],
   ['scheduled', 'a scheduled occurrence record in the inbox is admitted by rule and runs; replayed after a restart, it starts nothing'],
   ['workflow-merged', "a workflow's nodes are Tickets admitted by its run; a node whose Ticket ends merged succeeds with its report's summary"],
+  ['workflow-hold', 'a run held between nodes stays held across a floor restart, with one node done and none running; resumed, it finishes with each node run once'],
 ]
 
 function run(name: string): Promise<{ code: number | null; err: string }> {
