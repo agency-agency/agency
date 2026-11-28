@@ -1,5 +1,6 @@
 // The `standing` plugin on a bare Cordis Context over the real composition (testFloor) and stand-in `hc` and `control`
-// services: it registers `up`, `down` and `worker.adopt` for a person, and its fiber's end takes them away.
+// services: it registers `up`, `down` and `worker.adopt` for a person, and its fiber's end takes them away. And what a
+// standing worker that takes Tickets is told about ending one.
 import { Context } from '@deepseek-ai/cordis'
 import { FakeHc } from '@factory-floor/hc/fake'
 import { afterEach, expect, it } from 'vitest'
@@ -28,4 +29,11 @@ it('registers the standing methods for a person only, and takes them away when i
   expect(Object.fromEntries(methods)).toEqual({ up: ['person'], down: ['person'], 'worker.adopt': ['person'] })
   await fiber.dispose()
   expect(methods.size).toBe(0)
+})
+
+it('tells a standing worker that takes Tickets to end each with the report tool, and the CLI where it has no tool', () => {
+  // A real Claude Code worker has the floor's MCP tools and, in general, no `agency` on its PATH: the tool comes first, as in the
+  // worker brief (prompts/brief.md).
+  expect(standing.TAKES_NOTE).toContain('the `orchestrator_report` tool')
+  expect(standing.TAKES_NOTE).toContain('`agency report <state> <summary>` where you do not have it')
 })

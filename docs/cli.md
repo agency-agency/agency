@@ -273,7 +273,7 @@ Approve, this once, the permission prompt a worker is blocked on: hc presses the
 
 Control method: `approval.answer`.
 
-`agency status` and `agency view needs-me` show what each blocked worker asks; `agency read <worker>` shows its screen. A prompt whose screen numbers no choices, such as Claude's folder-trust dialog, is also: answer it with `agency attach`.
+`agency status` and `agency view needs-me` show what each blocked worker asks; `agency read <worker>` shows its screen. A prompt whose screen numbers no choices, such as Claude's folder-trust dialog, is refused: answer it with `agency attach`.
 
 ### `agency deny`
 

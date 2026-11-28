@@ -390,7 +390,7 @@ export const VERBS: readonly Verb[] = [
     summary: 'A guarded send to one of the floor\'s workers: a program blocked on a question refuses it (exit 9).' }),
   ...([
     { decision: 'approve', done: 'approved', summary: 'Approve, this once, the permission prompt a worker is blocked on: hc presses the prompt\'s choice 1 (Yes). Only a person can.',
-      also: ' A prompt whose screen numbers no choices, such as Claude\'s folder-trust dialog, is also: answer it with `agency attach`.' },
+      also: ' A prompt whose screen numbers no choices, such as Claude\'s folder-trust dialog, is refused: answer it with `agency attach`.' },
     { decision: 'deny', done: 'denied', summary: 'Deny the permission prompt a worker is blocked on: hc presses Escape. Only a person can.',
       also: ' Claude Code also ends its turn on Escape ("Interrupted · What should Claude do instead?"): the worker waits idle, so `agency send` it what to do next.' },
   ] as const).map(({ decision, done, summary, also }) => rpc<{ worker: string; asked?: string }>({ name: decision, group: WORKERS, synopsis: '<worker>',
