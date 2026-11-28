@@ -36,20 +36,29 @@ export function viewHandlers(deps: HandlerDeps): Record<string, ControlHandler> 
       let last = since ?? Number((store.db.prepare('SELECT IFNULL(MAX(seq), 0) AS seq FROM event').get() as { seq: number }).seq)
       const start = last
       const read = store.db.prepare('SELECT seq, at, type, ticket, thread, run, value FROM event WHERE seq > ? ORDER BY seq LIMIT ?')
+      /** One read of the rows after `last`. A read that fails is reported to `onError` and ends this watch, as the relay feed's does. */
       const poll = () => {
         if (call.signal.aborted) return
-        for (const row of read.all(last, WATCH_BATCH) as unknown as EventRow[]) {
-          const item: EventNotification = { seq: row.seq, at: row.at, type: row.type, ticket: row.ticket, thread: row.thread, run: row.run,
-            data: JSON.parse(row.value) as unknown }
-          if (!call.connection.notify('events.watch', item)) { stop(); return }
-          last = row.seq
+        try {
+          for (const row of read.all(last, WATCH_BATCH) as unknown as EventRow[]) {
+            const item: EventNotification = { seq: row.seq, at: row.at, type: row.type, ticket: row.ticket, thread: row.thread, run: row.run,
+              data: JSON.parse(row.value) as unknown }
+            if (!call.connection.notify('events.watch', item)) { stop(); return }
+            last = row.seq
+          }
+        } catch (error) {
+          deps.onError?.(error, { method: 'events.watch', connection: 0 })
+          stop()
+          call.connection.close()
         }
       }
       const timer = setInterval(poll, deps.watchPollMs)
       const stop = () => { clearInterval(timer) }
       call.signal.addEventListener('abort', stop, { once: true })
-      // The answer goes out first; the rows after `since` follow as notifications.
-      queueMicrotask(poll)
+      // The answer goes out first (an immediate runs after its write, as the relay's first frame does); the rows after `since`
+      // follow as notifications.
+      const first = setImmediate(poll)
+      call.signal.addEventListener('abort', () => { clearImmediate(first) }, { once: true })
       return { since: start }
     },
   }

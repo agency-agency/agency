@@ -18,6 +18,9 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** The JSON-RPC code for a method that does not exist. */
+const METHOD_NOT_FOUND = -32601
+
 const VALID_PARAM_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'boolean', 'json'])
 
 /** Validate and deep-freeze a spec into a CommandDescriptor (no handler). */
@@ -52,6 +55,9 @@ function normalizeSpec(spec: CommandSpec): { descriptor: CommandDescriptor; hand
       if (typeof param.short !== 'string' || param.short.length !== 1 || !/^[a-zA-Z]$/.test(param.short)) {
         throw new CommandError('invalid_params', `command "${spec.name}" param "${key}" short must be a single letter`)
       }
+    }
+    if (param.nullable !== undefined && typeof param.nullable !== 'boolean') {
+      throw new CommandError('invalid_params', `command "${spec.name}" param "${key}" nullable must be a boolean`)
     }
     frozenParams[key] = Object.freeze({ ...param })
   }
@@ -126,8 +132,8 @@ function validateParams(name: string, params: Record<string, unknown>, paramSpec
       throw new CommandError('invalid_params', `command "${name}": missing required parameter "${key}"`)
     }
 
-    // Skip type check if value is undefined (optional and absent)
-    if (value === undefined) continue
+    // Skip type check if value is undefined (optional and absent), or null where the parameter allows it
+    if (value === undefined || (value === null && spec.nullable)) continue
 
     if (spec.many) {
       if (!Array.isArray(value)) {
@@ -161,8 +167,9 @@ export default class Commands extends Service {
   }
 
   /**
-   * Register a command.
-   * @returns idempotent disposer that removes only this exact registration.
+   * Register a command for the lifetime of the calling plugin: its row leaves the table when that plugin is disposed (as
+   * `this.ctx` is the caller's Context when `ctx.commands` is reached from a plugin), and the plugin keeps no disposer.
+   * @returns idempotent disposer that removes only this exact registration, earlier than the plugin's disposal.
    */
   register(spec: CommandSpec): () => void {
     const { descriptor, handler } = normalizeSpec(spec)
@@ -170,30 +177,26 @@ export default class Commands extends Service {
       throw new CommandError('conflict', `command "${descriptor.name}" is already registered`)
     }
     const registration: Registration = { descriptor, handler }
-    this.registrations.set(descriptor.name, registration)
-    let disposed = false
-    return () => {
-      if (disposed) return
-      disposed = true
-      // Only remove if this exact registration is still the current one
-      if (this.registrations.get(descriptor.name) === registration) {
-        this.registrations.delete(descriptor.name)
+    return this.ctx.effect(() => {
+      this.registrations.set(descriptor.name, registration)
+      return () => {
+        // Only remove if this exact registration is still the current one
+        if (this.registrations.get(descriptor.name) === registration) this.registrations.delete(descriptor.name)
       }
-    }
+    }, `commands.register(${descriptor.name})`) as () => void
   }
 
   /**
-   * Register an error mapper. Returns an idempotent disposer.
+   * Register an error mapper for the lifetime of the calling plugin. Returns an idempotent disposer.
    */
   mapError(mapper: (error: unknown) => CommandError | undefined): () => void {
-    this.mappers.push(mapper)
-    let disposed = false
-    return () => {
-      if (disposed) return
-      disposed = true
-      const index = this.mappers.indexOf(mapper)
-      if (index !== -1) this.mappers.splice(index, 1)
-    }
+    return this.ctx.effect(() => {
+      this.mappers.push(mapper)
+      return () => {
+        const index = this.mappers.indexOf(mapper)
+        if (index !== -1) this.mappers.splice(index, 1)
+      }
+    }, 'commands.mapError()') as () => void
   }
 
   /**
@@ -219,7 +222,7 @@ export default class Commands extends Service {
   async dispatch(name: string, params: Record<string, unknown> | undefined, call: CommandCall): Promise<unknown> {
     const registration = this.registrations.get(name)
     if (!registration) {
-      throw new CommandError('not_found', `unknown command "${name}"`)
+      throw new CommandError('not_found', `unknown command "${name}"`, { rpcCode: METHOD_NOT_FOUND, hint: 'commands ls lists the commands your role may call' })
     }
 
     // Role gate

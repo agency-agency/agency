@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { expandHomePath } from '@agency/paths'
 import lockfile from 'proper-lockfile'
 import { MANIFEST_KEY, type PackageJson } from './manifest.ts'
 import {
@@ -84,10 +85,6 @@ function anchorPathSpec(spec: string, cwd: string): string {
   return `${match.groups['prefix'] ?? ''}${resolve(cwd, match.groups['path'])}`
 }
 
-function expandHome(spec: string): string {
-  return spec.startsWith('~/') || spec.startsWith('~\\') ? join(process.env['HOME'] ?? '', spec.slice(2)) : spec
-}
-
 /** A profile's package.json as `agency plugin` reads and rewrites it: every field is kept. */
 type ManifestDoc = PackageJson & { dependencies?: Record<string, string>; [field: string]: unknown }
 
@@ -147,7 +144,7 @@ function ownsModules(dir: string): { owns: boolean; link?: string } {
 /** The bundle entry a spec stands for, when it needs no install: a bundle directory, or a bundle already resolvable. */
 function localBundle(spec: string, location: ProfileLocation, installation: PluginInstallation, cwd: string): { entry: string; matches: (entry: string) => boolean } | undefined {
   if (PATH_SPEC.test(spec)) {
-    const dir = resolve(cwd, expandHome(spec))
+    const dir = resolve(cwd, expandHomePath(spec))
     const manifest = join(dir, 'package.json')
     if (!existsSync(manifest)) throw new PluginRefusal(`${spec}: no package.json at ${manifest}`)
     if (!declaresBundle(manifest)) throw new PluginRefusal(`${spec}: ${manifest} declares no ${MANIFEST_KEY}.bundle.patch; it is not a bundle`)
@@ -250,7 +247,7 @@ function remove(specs: readonly string[], location: ProfileLocation, installatio
   let after = [...before]
   const uninstall: string[] = []
   for (const spec of specs) {
-    const dir = PATH_SPEC.test(spec) ? resolve(io.cwd, expandHome(spec)) : undefined
+    const dir = PATH_SPEC.test(spec) ? resolve(io.cwd, expandHomePath(spec)) : undefined
     const matches = (entry: string): boolean => dir === undefined
       ? entry === spec
       : (entry.startsWith('.') || entry.startsWith('/')) && resolve(location.dir, entry) === dir

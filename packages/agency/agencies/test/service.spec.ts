@@ -214,6 +214,27 @@ describe('agencies-commands plugin', () => {
     expect(result.folders).toEqual(['config', 'journals'])
   })
 
+  it('agencies.show says not_found for an agency whose directory has gone, and unavailable for one it cannot read', async () => {
+    testHome = createTempDir()
+    const gone = join(testHome, 'gone')
+    const locked = join(testHome, 'locked')
+    mkdirSync(locked)
+    const agencies = { list: async () => [], get: async (id: string) => ({ id, root: testHome, dir: id === 'gone' ? gone : locked }) }
+    const ctx = new Context()
+    await ctx.plugin(Commands)
+    ctx.provide('agencies', agencies as never)
+    const fiber = ctx.plugin(agenciesCommands)
+    await fiber
+    const failure = async (id: string) => ctx.commands.dispatch('agencies.show', { id }, makeCall()).catch((error: unknown) => error as CommandError)
+    expect(await failure('gone')).toMatchObject({ kind: 'not_found', message: expect.stringContaining('gone') })
+    chmodSync(locked, 0o000)
+    try {
+      // A process that may read anyway (root) cannot show the failure.
+      if (process.getuid?.() !== 0) expect(await failure('locked')).toMatchObject({ kind: 'unavailable' })
+    } finally { chmodSync(locked, 0o700) }
+    await fiber.dispose()
+  })
+
   it('agencies.show throws CommandError not_found for unknown id', async () => {
     testHome = createTempDir()
     makeAgency(testHome)

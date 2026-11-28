@@ -54,7 +54,7 @@ async function start(overrides: Partial<ControlServerOptions<Identity>> = {}): P
         queueMicrotask(() => call.connection.notify('events.watch', { n: 0 }))
         return { watching: true }
       }
-      throw new ControlError('not_found', `no method ${method}`, { code: -32601 })
+      throw new ControlError('not_found', `no method ${method}`, { rpcCode: -32601 })
     },
     ...overrides,
   })
@@ -142,9 +142,9 @@ describe('control server and client', () => {
     await start()
     const client = await connect()
     const error = (await client.call('fail').catch((e: unknown) => e)) as ControlError
-    expect(error).toMatchObject({ kind: 'blocked', hint: 'answer it first', code: -32000, data: { worker: 'w1' } })
-    await expect(client.call('crash')).rejects.toMatchObject({ kind: 'internal', code: -32603 })
-    await expect(client.call('nope')).rejects.toMatchObject({ kind: 'not_found', code: -32601 })
+    expect(error).toMatchObject({ kind: 'blocked', hint: 'answer it first', rpcCode: -32000, data: { worker: 'w1' } })
+    await expect(client.call('crash')).rejects.toMatchObject({ kind: 'internal', rpcCode: -32603 })
+    await expect(client.call('nope')).rejects.toMatchObject({ kind: 'not_found', rpcCode: -32601 })
   })
 
   it('calls on one connection run side by side and are matched by id', async () => {

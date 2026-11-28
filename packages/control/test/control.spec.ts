@@ -423,6 +423,23 @@ describe('events.watch', () => {
   })
 })
 
+describe('events.watch when a read fails', () => {
+  it('reports the failure to onError and closes that watcher, as the relay feed does, and leaves the other connections', async () => {
+    const f = await setup()
+    const other = await f.connect()
+    // A row whose value is not JSON: the poll that reads it throws.
+    f.h.store.db.prepare('INSERT INTO event (at, type, value) VALUES (?,?,?)').run(new Date().toISOString(), 'test.garbled', '{not json')
+    const broken = await f.connect()
+    const closed = broken.subscribe('events.watch', { since: 0 }, () => {}).then(() => broken.closed)
+    expect(await closed).toBe('the connection closed')
+    expect(f.errors).toHaveLength(1)
+    expect(String(f.errors[0])).toMatch(/JSON/)
+    f.errors.length = 0
+    // A connection with no stream stays open: a call on it still answers.
+    expect(await other.call('status')).toMatchObject({ paused: false })
+  })
+})
+
 describe('the agency of Tickets and workers', () => {
   /** Two accepted Tickets: one of the design agency, one that names no agency (a Ticket written before the field existed). */
   async function twoAgencies(f: ControlFixture) {

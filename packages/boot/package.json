@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@agency/paths": "workspace:*",
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/cordis-plugin-group": "catalog:",
     "@deepseek-ai/cordis-plugin-hmr": "catalog:",

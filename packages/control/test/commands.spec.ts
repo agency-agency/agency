@@ -1,13 +1,13 @@
 // The floor's rows as the core's command table holds them (commands.ts): the parameter table names only methods of the
 // method table, the rows carry each method's roles and stream flag, and a floor error crosses the socket with its kind,
-// hint, data and uncertain flag.
+// hint, data, uncertain flag and JSON-RPC code.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '@agency/commands'
-import * as commandsSocket from '@agency/commands-socket'
+import CommandsSocket from '@agency/commands-socket'
 import { ControlClient, ControlError } from '@agency/rpc'
 import { UserError } from '@factory-floor/core'
 import { hcError } from '@factory-floor/hc'
@@ -45,12 +45,17 @@ describe('a floor error on the table', () => {
     expect(mapFloorError(new TypeError('a bug'))).toBeUndefined()
   })
 
+  it('keeps the JSON-RPC code of a ControlError a handler throws, so the socket answers with the same one', () => {
+    expect(mapFloorError(new ControlError('not_found', 'no such stream', { rpcCode: -32601 }))).toMatchObject({ kind: 'not_found', rpcCode: -32601 })
+    expect(mapFloorError(new ControlError('conflict', 'taken'))).toMatchObject({ kind: 'conflict', rpcCode: -32000 })
+  })
+
   it('reaches a caller over the socket as the floor gave it', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'ctl-rows-'))
     cleanup.push(() => { rmSync(directory, { recursive: true, force: true }) })
     const ctx = new Context()
     new Commands(ctx)
-    const fiber = ctx.plugin(commandsSocket, { path: join(directory, 'floor.sock') })
+    const fiber = ctx.plugin(CommandsSocket, { path: join(directory, 'floor.sock') })
     await fiber
     cleanup.push(() => fiber.dispose())
     cleanup.push(ctx.commands.mapError(mapFloorError))

@@ -211,7 +211,7 @@ class Connection<I> implements ControlConnection<I> {
     if (error instanceof ControlError) return error
     this.options.onError?.(error, { method, connection: this.id })
     const message = error instanceof Error ? error.message : String(error)
-    return new ControlError('internal', `internal error in ${method}: ${message}`, { code: ERROR_CODES.internal })
+    return new ControlError('internal', `internal error in ${method}: ${message}`, { rpcCode: ERROR_CODES.internal })
   }
 
   private write(message: JsonRpcMessage, stream?: string): boolean {
@@ -236,7 +236,7 @@ class Connection<I> implements ControlConnection<I> {
 
   private refuseOversize(): void {
     const error = new ControlError('invalid_params', `line over ${this.maxLineBytes} bytes; closing the connection`, {
-      code: ERROR_CODES.invalidRequest,
+      rpcCode: ERROR_CODES.invalidRequest,
     })
     this.socket.pause()
     this.socket.end(encodeLine({ jsonrpc: JSONRPC, id: null, error: error.toJSON() }), () => this.socket.destroy())

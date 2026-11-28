@@ -13,7 +13,7 @@ export interface Config {}
 export const Config: Schema<Config> = Schema.object({})
 
 export function apply(ctx: Context): void {
-  ctx.effect(() => ctx.commands.register({
+  ctx.commands.register({
     name: 'tree',
     summary: 'Show the Cordis Loader plugin tree.',
     roles: ['person'],
@@ -24,7 +24,7 @@ export function apply(ctx: Context): void {
         rows: entries.map(e => [e.id, e.name, e.enabled, e.phase, e.error ?? '']),
       }
     },
-  }))
+  })
 }
 
 export { readInventory, readInventoryFrom } from './read.ts'

@@ -5,14 +5,15 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import { AgencyError } from '@agency/error'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { CommandError } from '@agency/commands'
-import * as plugin from '../src/index.ts'
+import CommandsSocket, { type Config } from '../src/index.ts'
 import { ControlClient, ControlError } from '@agency/rpc'
 
 interface Fixture {
   ctx: Context
-  socket: plugin.CommandsSocket
+  socket: CommandsSocket
   fiber: { dispose(): Promise<void> }
 }
 
@@ -32,12 +33,12 @@ function makeDirectory(): string {
   return directory
 }
 
-async function plugIn(socketPath: string, config: Partial<plugin.Config> = {}): Promise<Fixture> {
+async function plugIn(socketPath: string, config: Partial<Config> = {}): Promise<Fixture> {
   const directory = dirname(socketPath)
   if (!directories.includes(directory)) directories.push(directory)
   const ctx = new Context()
   new Commands(ctx)
-  const fiber = ctx.plugin(plugin, { path: socketPath, ...config })
+  const fiber = ctx.plugin(CommandsSocket, { path: socketPath, ...config })
   await fiber
   const fixture: Fixture = { ctx, socket: ctx.commandsSocket, fiber }
   fibers.push(fixture)
@@ -53,6 +54,36 @@ async function refused(client: ControlClient, method: string, params?: unknown):
   }
   return error
 }
+
+it('serves the default socket of the profile the launcher runs, else of floor, and an explicit profile or path over both', async () => {
+  const runtime = makeDirectory()
+  vi.stubEnv('AGENCY_FLOOR_SOCKET', '')
+  vi.stubEnv('XDG_RUNTIME_DIR', runtime)
+  try {
+    const bare = new Context()
+    new Commands(bare)
+    const unlaunched = bare.plugin(CommandsSocket)
+    await unlaunched
+    expect(bare.commandsSocket.path).toBe(join(runtime, 'agency-floor', 'floor.sock'))
+    await unlaunched.dispose()
+
+    const launched = new Context()
+    launched.provide('profileContext', { name: 'night', dir: '', home: '', rootPath: '', patchPath: '', overlayPaths: [], bundles: [], required: [] } as never)
+    new Commands(launched)
+    const fiber = launched.plugin(CommandsSocket)
+    await fiber
+    expect(launched.commandsSocket.path).toBe(join(runtime, 'agency-floor', 'night.sock'))
+    await fiber.dispose()
+
+    const named = new Context()
+    named.provide('profileContext', { name: 'night' } as never)
+    new Commands(named)
+    const explicit = named.plugin(CommandsSocket, { profile: 'day' })
+    await explicit
+    expect(named.commandsSocket.path).toBe(join(runtime, 'agency-floor', 'day.sock'))
+    await explicit.dispose()
+  } finally { vi.unstubAllEnvs() }
+})
 
 it('answers commands.schema', async () => {
   const { socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
@@ -81,8 +112,18 @@ it('returns not_found for an unknown command, as JSON-RPC\'s method not found; a
   clients.push(client)
   const error = await refused(client, 'cs.does-not-exist')
   expect(error).toBeInstanceOf(ControlError)
-  expect(error).toMatchObject({ kind: 'not_found', code: -32601, message: 'unknown command "cs.does-not-exist"' })
-  expect(await refused(client, 'cs.lookup')).toMatchObject({ kind: 'not_found', code: -32000, message: 'no such cat' })
+  expect(error).toMatchObject({ kind: 'not_found', rpcCode: -32601, message: 'unknown command "cs.does-not-exist"' })
+  expect(await refused(client, 'cs.lookup')).toMatchObject({ kind: 'not_found', rpcCode: -32000, message: 'no such cat' })
+})
+
+it('carries the JSON-RPC code a CommandError names over the wire, and says it is an AgencyError', async () => {
+  const { ctx, socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
+  ctx.commands.register({ name: 'cs.odd', summary: 'Fails with its own code.', handler: () => { throw new CommandError('conflict', 'taken', { rpcCode: -32010 }) } })
+  const client = await ControlClient.connect(socket.path)
+  clients.push(client)
+  const error = await refused(client, 'cs.odd')
+  expect(error).toBeInstanceOf(AgencyError)
+  expect(error).toMatchObject({ kind: 'conflict', code: 'conflict', rpcCode: -32010 })
 })
 
 it('refuses a caller without the command role', async () => {
@@ -118,6 +159,34 @@ it('identifies via a custom resolver, and removing it restores the default', asy
   const error = await refused(other, 'cs.boss')
   expect(error).toBeInstanceOf(ControlError)
   expect((error as ControlError).kind).toBe('forbidden')
+})
+
+it('drops a plugin\'s resolver and closes its listener when that plugin is disposed, and keeps serving the table', async () => {
+  const directory = makeDirectory()
+  const { ctx, socket } = await plugIn(join(directory, 'commands.sock'))
+  ctx.commands.register({ name: 'cs.boss', summary: 'Workers only.', roles: ['worker'], handler: () => ({ ok: true }) })
+  const workerPath = join(directory, 'commands.worker.sock')
+  const tenant = ctx.plugin({
+    name: 'tenant',
+    inject: ['commandsSocket'],
+    async apply(inner: Context) {
+      inner.commandsSocket.identify(() => ({ role: 'worker' }))
+      await inner.commandsSocket.listen({ path: workerPath, identify: [() => ({ role: 'worker' })] })
+    },
+  })
+  await tenant
+  const before = await ControlClient.connect(socket.path)
+  clients.push(before)
+  expect(await before.call('cs.boss')).toEqual({ ok: true })
+  expect(existsSync(workerPath)).toBe(true)
+
+  await tenant.dispose()
+  // A hello the disposed plugin would have claimed is the person again, and its socket is gone.
+  const after = await ControlClient.connect(socket.path)
+  clients.push(after)
+  expect(await refused(after, 'cs.boss')).toMatchObject({ kind: 'forbidden' })
+  expect(existsSync(workerPath)).toBe(false)
+  expect(existsSync(socket.path)).toBe(true)
 })
 
 it('refuses a disallowed caller on hello when config.roles is set', async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '../src/registry.ts'
+import { AgencyError } from '@agency/error'
 import { CommandError, COMMAND_NAME, type CommandCall, type Caller, type CommandSpec, type ParamSpec } from '../src/types.ts'
 
 function makeCaller(role = 'person'): Caller {
@@ -361,6 +362,54 @@ describe('Commands', () => {
   })
 })
 
+describe("a plugin's commands", () => {
+  it('leave the table with the plugin that registered them, and its error mappers go too', async () => {
+    const ctx = new Context()
+    new Commands(ctx)
+    const plugin = {
+      name: 'tenant',
+      inject: ['commands'],
+      apply(inner: Context) {
+        inner.commands.register(makeSpec({ name: 'tenant.row' }))
+        inner.commands.mapError(() => new CommandError('internal', 'mapped'))
+      },
+    }
+    const fiber = ctx.plugin(plugin)
+    await fiber
+    expect(ctx.commands.has('tenant.row')).toBe(true)
+    await fiber.dispose()
+    expect(ctx.commands.has('tenant.row')).toBe(false)
+    ctx.commands.register(makeSpec({ name: 'boom', handler: () => { throw new Error('plain') } }))
+    await expect(ctx.commands.dispatch('boom', {}, makeCall())).rejects.toThrow('plain')
+  })
+
+  it('may be disposed early, and twice, without disturbing a row registered after it', () => {
+    const ctx = new Context()
+    const commands = new Commands(ctx)
+    const first = commands.register(makeSpec({ name: 'twice' }))
+    first()
+    const second = commands.register(makeSpec({ name: 'twice' }))
+    first()
+    expect(commands.has('twice')).toBe(true)
+    second()
+    expect(commands.has('twice')).toBe(false)
+  })
+})
+
+describe('a nullable parameter', () => {
+  it('takes null where it says so, still refuses null elsewhere, and still type-checks a value', async () => {
+    const commands = new Commands(new Context())
+    commands.register(makeSpec({
+      name: 'maybe',
+      params: { count: { type: 'number', description: 'A count.', nullable: true }, other: { type: 'number', description: 'Not nullable.' } },
+      handler: (params) => params,
+    }))
+    expect(await commands.dispatch('maybe', { count: null }, makeCall())).toEqual({ count: null })
+    await expect(commands.dispatch('maybe', { other: null }, makeCall())).rejects.toThrow(/parameter "other" must be of type number/)
+    await expect(commands.dispatch('maybe', { count: 'x' }, makeCall())).rejects.toThrow(/parameter "count" must be of type number/)
+  })
+})
+
 describe('CommandError', () => {
   it('carries its data and the uncertain flag, which default to none and false', () => {
     const plain = new CommandError('conflict', 'taken')
@@ -368,5 +417,15 @@ describe('CommandError', () => {
     expect(plain.uncertain).toBe(false)
     const full = new CommandError('unavailable', 'no answer', { hint: 'look first', data: { hc: 'uncertain' }, uncertain: true })
     expect(full).toMatchObject({ kind: 'unavailable', hint: 'look first', data: { hc: 'uncertain' }, uncertain: true })
+  })
+})
+
+describe('CommandError', () => {
+  it('is an AgencyError whose code is its kind, and keeps its cause and its wire code', () => {
+    const cause = new Error('root')
+    const error = new CommandError('unavailable', 'later', { rpcCode: -32001, cause })
+    expect(error).toBeInstanceOf(AgencyError)
+    expect(error).toMatchObject({ name: 'CommandError', code: 'unavailable', kind: 'unavailable', rpcCode: -32001, uncertain: false })
+    expect(error.cause).toBe(cause)
   })
 })

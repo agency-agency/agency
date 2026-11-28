@@ -114,7 +114,8 @@ describe('the worker-only socket', () => {
     // The worker methods answer.
     expect(await worker.call('status')).toMatchObject({ paused: false })
     expect(await worker.call<{ tools: { name: string }[] }>('tools.list')).toMatchObject({ tools: expect.arrayContaining([expect.objectContaining({ name: 'orchestrator_report' })]) })
-    expect(await worker.call('report', { state: 'ready', summary: 'Changelog tidied.' })).toMatchObject({ ticket: mine.id, state: 'ready', reported: true })
+    // A client that sends `pr_number: null` for "no pull request" is answered, not refused by the table's type check.
+    expect(await worker.call('report', { state: 'ready', summary: 'Changelog tidied.', pr_number: null })).toMatchObject({ ticket: mine.id, state: 'ready', reported: true })
     expect(f.h.store.tickets.get(mine.id)!.ended?.outcome).toBe('completed')
   })
 
