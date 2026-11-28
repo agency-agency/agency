@@ -15,6 +15,7 @@ import { open, stat, type FileHandle } from 'node:fs/promises'
 
 import { TRANSCRIPT_WINDOW_BYTES, type TurnChange } from '@factory-floor/chat-model/api'
 import type { JournalChange, JournalDecoder, JournalEntry, JournalEvent } from '@factory-floor/chat-model/journal-contract'
+import { isHistoryChanged } from '@factory-floor/chat-model/paging'
 import { Projector } from '@factory-floor/chat-model/projector'
 import type { ConversationResponse } from '@factory-floor/chat-model/protocol'
 import type { HarnessReader, TranscriptRef } from '@factory-floor/chat-model/reader'
@@ -120,6 +121,8 @@ export class TranscriptFollower {
   #decoder: JournalDecoder<unknown> | null = null
   #projector: Projector
   #chain: Promise<unknown> = Promise.resolve()
+  /** The failure last logged while reads keep failing; null once a read succeeds. */
+  #failing: string | null = null
   #timer: ReturnType<typeof setInterval> | undefined
   #watcher: FSWatcher | undefined
   #kicked = false
@@ -212,9 +215,22 @@ export class TranscriptFollower {
 
   // ---- inside -------------------------------------------------------------------------------------------------------
 
+  /**
+   * Runs `fn` after the work before it. A failed read is logged once, not at every poll while it keeps failing, and
+   * the next good read says it reads again; a stale cursor is the caller's error, refused and not logged.
+   */
   #run<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.#chain.then(fn, fn)
-    this.#chain = next.catch((error) => { this.#log(`read failed: ${error instanceof Error ? error.message : String(error)}`) })
+    this.#chain = next.then(() => {
+      if (this.#failing === null) return
+      this.#failing = null
+      this.#log('reads again')
+    }, (error: unknown) => {
+      if (isHistoryChanged(error)) return
+      const why = error instanceof Error ? error.message : String(error)
+      if (why !== this.#failing) this.#log(`read failed: ${why}`)
+      this.#failing = why
+    })
     return next
   }
 
