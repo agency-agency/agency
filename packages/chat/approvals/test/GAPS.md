@@ -1,6 +1,6 @@
 # Gaps found by the hub wire abuse cases (Y18), for the approvals owner (C5)
 
-1. **A replayed sealed request is held again** (`wire-abuse.spec.ts`, "holds a sealed request once: the same line
+1. **Fixed in T7b: each launch remembers the nonces it took (NONCES_MAX) and refuses a line it has seen.** ~~A replayed sealed request is held again~~ (`wire-abuse.spec.ts`, "holds a sealed request once: the same line
    sent again, after the first was released, is refused", an `it.fails`). The hub checks a request's launch, nonce
    shape and seal, but keeps no record of the nonces it has taken. A request line sent again, whole, after the first
    was released (its hook ended), makes a second card with the same command. The decision on it reaches only the

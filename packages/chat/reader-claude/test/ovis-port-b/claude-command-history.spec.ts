@@ -37,15 +37,11 @@ const mixed = notice('accepted')
   + json({ type: 'user', timestamp, message: { content: [{ type: 'tool_result' }] }, toolUseResult: { task_type: 'shell', task_id: 'stopped' } })
   + json({ type: 'user', timestamp, message: { content: [{ type: 'tool_result', is_error: true }] }, toolUseResult: { task_type: 'shell', task_id: 'failed_stop' } })
 
-it.fails('shares accepted notice and successful TaskStop semantics without accepting quoted output', () => {
+it('shares accepted notice and successful TaskStop semantics without accepting quoted output', () => {
   expect(ends(mixed).map((end) => end.level)).toEqual(['completed', 'cancelled'])
 })
 
-it('shares accepted notice and successful TaskStop semantics without accepting quoted output (the accepted notice only)', () => {
-  expect(ends(mixed)).toEqual([{ text: 'Background command accepted finished', level: 'completed' }])
-})
-
-it.fails('takes no end from a row of another session', () => {
+it('takes no end from a row of another session', () => {
   const foreign = { ...JSON.parse(notice('foreign')), sessionId: 'other-session' }
   const own = { ...JSON.parse(notice('own')), sessionId: 'this-session' }
   const events = follow('claude:this-session')(Buffer.from(json(foreign) + json(own) + notice('unnamed')))

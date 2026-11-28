@@ -13,7 +13,7 @@ Each item is an `it.fails` case in this directory, named after its Ovis case.
    `clear()` drops only `context`, and reader-claude restates its settings after a clear on purpose (C2: "the settings
    still hold after a clear"). The two packages agree with each other and disagree with Ovis; decide which is wanted
    and drop the `it.fails` or change `clear()`.
-3. **A Codex context that stops naming an effort keeps the old one** (`conversation-metadata.spec.ts`, "does not carry
+3. **Fixed in T7b.** ~~A Codex context that stops naming an effort keeps the old one~~ (`conversation-metadata.spec.ts`, "does not carry
    an old effort into a Codex context that no longer reports one"). reader-codex emits `String(p.effort)`, so a missing
    effort arrives as the string `'undefined'`, which `settingString` reads as no value: the earlier effort stays.
    Ovis shows null. Fix in either package (emit null, or let a setting of null or `'undefined'` clear the value).

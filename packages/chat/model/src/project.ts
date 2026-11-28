@@ -266,6 +266,8 @@ function applySetting(s: FoldState, key: string, value: JsonValue): void {
     }
     case 'effort': case 'reasoning_effort': case 'reasoningEffort': case 'model_reasoning_effort':
       if (text !== null) m.reasoning_effort = text
+      // a context that states no effort (null, or Codex's `String(undefined)`) clears the one an earlier context named
+      else if (value === null || (typeof value === 'string' && /^(undefined|null)$/.test(value.trim()))) m.reasoning_effort = null
       return
     case 'permission_mode': case 'permissionMode': case 'permission-mode':
       if (text !== null) m.permission_mode = text
