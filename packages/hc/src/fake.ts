@@ -54,7 +54,7 @@ import {
 } from './fake-types.ts'
 import { FakeWaiters, waitResult, waitResultNow } from './fake-waiters.ts'
 
-// the fake's pieces keep the names they had when it was one file
+// `@factory-floor/hc/fake` is the one entry point: specs import every piece of the fake from here
 export { FakeTerminal, reportingAgent, type FakeProgram } from './fake-program.ts'
 export {
   HC_0_1_22_FEATURES,

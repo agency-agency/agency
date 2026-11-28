@@ -40,10 +40,12 @@ export function terminalOf(t: Terminal): HcTerminal {
   }
 }
 
+/** A template launch's `first_message`, with the fields hc may leave out as null. */
 export function firstMessageOf(first: FirstMessage): HcFirstMessage {
   return { sent: first.sent, started: first.started ?? null, turn: first.turn ?? null, reason: first.reason ?? null }
 }
 
+/** hc's WaitResult, with the fields hc may leave out as null. */
 export function waitOf(wait: WaitResult): HcWaitResult {
   return {
     terminal: wait.terminal,
@@ -56,15 +58,18 @@ export function waitOf(wait: WaitResult): HcWaitResult {
   }
 }
 
+/** hc's SendResult, with its `wait` converted when the send waited. */
 export function sendOf(sent: SendResult): HcSendResult {
   // `started` is null (not false) for a program that never reported a status (measured on 0.1.22, F3)
   return { turn: sent.turn, started: sent.started ?? null, status: sent.status ?? null, ...(sent.wait ? { wait: waitOf(sent.wait) } : {}) }
 }
 
+/** One `templates.list` entry; `error` is null for a template that loaded. */
 export function templateOf(template: TemplateInfo): HcTemplate {
   return { name: template.name, description: template.description, command: template.command, error: template.error ?? null }
 }
 
+/** hc's hello answer, with the protocol generation this client speaks. */
 export function helloOf(hello: HelloInfo): HcHello {
   return {
     core: { id: hello.core.id, name: hello.core.name },

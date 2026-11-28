@@ -1,8 +1,7 @@
 import { EVENT_LINE_BYTES, isRecord, openEventStream, type EventsSubscribeParams, type Terminal } from '@factory-floor/hc-client'
 import type { HcCaller } from '../adapter.ts'
 import { eventOf, terminalOf } from '../records.ts'
-import { portError } from '../port.ts'
-import type { HcEventData, HcStreamItem, HcSubscription, HcTerminal } from '../port.ts'
+import { type HcEventData, type HcStreamItem, type HcSubscription, type HcTerminal, portError } from '../port.ts'
 import type { FacetOptions } from './call.ts'
 
 export const HC_NAMED_EVENTS = {
