@@ -2,13 +2,13 @@
 // how its flags become the method's params, and how its answer reads as text. OpenRig's `rig` verb set is the concept
 // (`LINEAGE.md`); no code of it is used.
 import { isAbsolute, resolve } from 'node:path'
+import { cell, fields, oneLine, plain, table } from '@agency/cli'
 import { ControlError } from '@agency/rpc'
 import type { HeldLaunch, HelloResult, RelayWatchResult, StatusResult, ViewAnswer } from '@factory-floor/control'
 import { CLOSURE_REASONS, ClosureError, validateClosure } from '@factory-floor/floor/closure'
 import type { Estate, EstateIntent } from '@factory-floor/floor/estate'
 import { attach, attachTarget, type PsRow } from './attach.ts'
 import { CALL_TIMEOUT_MS, UsageError, count, required, text, type OptionSpec, type Values, type Verb, type VerbCall } from './cli.ts'
-import { cell, fields, oneLine, plain, table } from './format.ts'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const words = (positionals: readonly string[], from: number): string => positionals.slice(from).join(' ')

@@ -12,7 +12,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from '
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ControlClient } from '@factory-floor/control'
+import { ControlClient } from '@agency/rpc'
 import { assertPrivateRuntime, type StartedTestCore, startTestCore } from '@factory-floor/hc-client/testing'
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url))

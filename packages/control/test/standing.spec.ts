@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { KV } from '@factory-floor/store'
 import { Standing } from '../../floor/src/app/standing.ts'
-import { ControlClient, ControlError, readToken } from '../src/index.ts'
+import { ControlClient, ControlError, readToken } from '@agency/rpc'
 import { installStanding } from '../src/handlers/standing.ts'
 import { controlFloor, MASTER, type ControlFixture } from './floor.ts'
 

@@ -17,7 +17,7 @@ import { workerSocketPath } from '@agency/rpc'
 import type {} from '@agency/commands'
 import type {} from '@agency/commands-socket'
 import type { ControlFloor, ControlHc, HandlerDeps } from './handlers/port.ts'
-import type { ControlHandler, RegisterOptions } from './handlers/router.ts'
+import type { ControlHandler, HandlerConnection, RegisterOptions } from './handlers/router.ts'
 import type { ControlRole } from './protocol.ts'
 import { callerOf, commandOf, floorMethods, mapFloorError } from './commands.ts'
 
@@ -74,9 +74,18 @@ export async function installControl(ctx: Context, options: ControlOptions): Pro
   const host = { store: deps.floor.store, masterId: deps.floor.masterId, version: deps.version, core: () => deps.hc.state.core?.id ?? null }
   const disposers: (() => void | Promise<void>)[] = []
   const registered = new Map<string, readonly ControlRole[]>()
+  // A stream outlives its answer, on the core's socket, which outlives these rows: each stream still open ends with them, so
+  // none keeps polling a floor that is going (its Store's statements are finalized once the floor stops).
+  const streams = new Set<HandlerConnection>()
   const register = (method: string, handler: ControlHandler, registration: RegisterOptions): (() => void) => {
     if (method === 'hello') throw new Error('hello belongs to the control socket')
-    const dispose = ctx.commands.register(commandOf(method, handler, registration))
+    const row = commandOf(method, handler, registration)
+    const served: ControlHandler = row.stream ? (params, call) => {
+      streams.add(call.connection)
+      call.signal.addEventListener('abort', () => { streams.delete(call.connection) }, { once: true })
+      return handler(params, call)
+    } : handler
+    const dispose = ctx.commands.register(row.stream ? commandOf(method, served, registration) : row)
     registered.set(method, [...registration.roles])
     return () => { dispose(); registered.delete(method) }
   }
@@ -99,7 +108,11 @@ export async function installControl(ctx: Context, options: ControlOptions): Pro
   return {
     path: ctx.commandsSocket.path, workerPath, register,
     methods: () => [...registered].map(([method, roles]) => ({ method, roles })).sort((a, b) => a.method.localeCompare(b.method)),
-    close: async () => { for (const dispose of disposers.splice(0).reverse()) await dispose() },
+    close: async () => {
+      for (const dispose of disposers.splice(0).reverse()) await dispose()
+      for (const connection of [...streams]) connection.close()
+      streams.clear()
+    },
   }
 }
 

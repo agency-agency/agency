@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Commands from '@agency/commands'
 import * as commandsSocket from '@agency/commands-socket'
 import * as plugin from '../src/plugin.ts'
-import { ControlClient, ControlError } from '../src/index.ts'
+import { ControlClient, ControlError } from '@agency/rpc'
 import { controlFloor, type ControlFixture } from './floor.ts'
 
 let fx: ControlFixture | undefined
@@ -23,6 +23,34 @@ it('exports name, inject, Config and apply, and no default', () => {
   expect(plugin.name).toBe('control')
   expect(plugin.inject).toEqual(['orchestrator', 'hc', 'commands', 'commandsSocket'])
   expect(plugin.Config({})).toEqual({ watchPollMs: 500, relayKeepEndedMinutes: 60 })
+})
+
+it('ends a stream it serves when it is disposed, and keeps the core\'s socket and its other connections', async () => {
+  fx = await controlFloor()
+  const { floor, hc } = fx
+  const directory = mkdtempSync(join(tmpdir(), 'ctlp-')); directories.push(directory)
+  const socket = join(directory, 'floor.sock')
+  const ctx = new Context()
+  new Commands(ctx)
+  const socketFiber = ctx.plugin(commandsSocket, { path: socket })
+  await socketFiber.await()
+  await ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('orchestrator', floor); child.provide('hc', hc) } }).await()
+  const fiber = ctx.plugin(plugin, { watchPollMs: 50 })
+  await fiber.await()
+  const watcher = await ControlClient.connect(socket)
+  const relay = await ControlClient.connect(socket)
+  const other = await ControlClient.connect(socket)
+  try {
+    await watcher.subscribe('events.watch', {}, () => {})
+    await relay.subscribe('events.watch', { frames: 'relay' }, () => {})
+    await fiber.dispose()
+    // Each stream's connection closes with the rows: nothing keeps reading a floor that is going.
+    expect(await watcher.closed).toBe('the connection closed')
+    expect(await relay.closed).toBe('the connection closed')
+    // A connection with no stream stays, on the core's own table.
+    expect(await other.call<{ rows: unknown[] }>('commands.ls')).toHaveProperty('rows')
+  } finally { watcher.close(); relay.close(); other.close() }
+  await socketFiber.dispose()
 })
 
 it('listens while plugged in, takes methods from other plugins, and removes its socket on dispose', async () => {

@@ -6,7 +6,8 @@
 import { lstatSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ControlClient, ControlError, METHODS, WORKER_SOCKET_SUFFIX, controlSocketPath, workerSocketPath } from '../src/index.ts'
+import { METHODS } from '../src/index.ts'
+import { ControlClient, ControlError, WORKER_SOCKET_SUFFIX, controlSocketPath, workerSocketPath } from '@agency/rpc'
 import { controlFloor, MASTER, type ControlFixture } from './floor.ts'
 
 let fx: ControlFixture | undefined

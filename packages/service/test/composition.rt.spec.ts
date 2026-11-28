@@ -14,7 +14,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ControlClient, type StatusResult } from '@factory-floor/control'
+import { type StatusResult } from '@factory-floor/control'
+import { ControlClient } from '@agency/rpc'
 import { assertPrivateRuntime, type StartedTestCore, startTestCore } from '@factory-floor/hc-client/testing'
 import { fakeWorkerPath } from '@factory-floor/testkit'
 

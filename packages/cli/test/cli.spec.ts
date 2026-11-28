@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { ControlError, createControlServer, issueToken, type ControlServer, type HelloResult, type StatusResult } from '@factory-floor/control'
+import { type HelloResult, type StatusResult } from '@factory-floor/control'
+import { ControlError, createControlServer, issueToken, type ControlServer } from '@agency/rpc'
 import { findVerb, runVerbs, type CliIo, type RunResult } from '../src/cli.ts'
 import { cliDocs, startHere, usage } from '../src/help.ts'
 import { VERBS } from '../src/verbs.ts'
@@ -356,6 +357,7 @@ describe('exit codes', () => {
     [['ticket', 'ls', '--limit', '0']], [['read', 'w', '--lines', 'many']], [['send', 'w', 'x', '--if', 'sometimes']], [['up', '--plan', '--fresh']],
     [['workflow', 'start', 'f.js', '--args', '{nope']], [['workflow', 'start', 'f.js', '--budget', '0']], [['workflow', 'start', 'f.js', '--budget', '1e4']],
     [['adopt', 'abc']], [['adopt', 'abc', '--as', 'x', '--role', 'boss']], [['adopt', 'abc', '--as', 'x', '--role', 'brain']],
+    [['ps', '--socket']], [['ps', '--profile']],
   ])('%j is a usage error: exit 2, nothing sent', async argv => {
     const ran = await agency(argv)
     expect(ran.code).toBe(2)

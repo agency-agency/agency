@@ -174,6 +174,12 @@ describe('splitGlobals: the one splitter of the agency program, which the floor\
     expect(splitGlobals(['ps', '-h', '-V'])).toMatchObject({ help: true, version: true, rest: ['ps'], globals: [], profile: 'floor' })
   })
 
+  it('names a --socket or --profile that ends the line without its value, and invents none', () => {
+    expect(splitGlobals(['tree', '--socket'])).toMatchObject({ socket: undefined, missing: '--socket', rest: ['tree'], globals: ['--socket'] })
+    expect(splitGlobals(['tree', '--profile'])).toMatchObject({ profile: 'floor', missing: '--profile', rest: ['tree'], globals: ['--profile'] })
+    expect(splitGlobals(['tree', '--socket', '/s.sock'])).not.toHaveProperty('missing')
+  })
+
   it('takes no flag after `--`: those words are the verb\'s, as written', () => {
     expect(splitGlobals(['say', '--json', '--', '--help', 'is', 'broken', '--json'])).toMatchObject({ json: true, help: false,
       rest: ['say', '--', '--help', 'is', 'broken', '--json'], globals: ['--json'] })
@@ -182,6 +188,18 @@ describe('splitGlobals: the one splitter of the agency program, which the floor\
 
 describe('runCli', () => {
   const options = { binName: 'agency', version: '1.0.0' }
+
+  it('refuses a --socket or --profile without its value as usage, and never falls back to the default floor', async () => {
+    const calls: string[] = []
+    await withServer({ commands: [cmd('tree')], dispatch: method => { calls.push(method); return {} } }, async path => {
+      for (const flag of ['--socket', '--profile']) {
+        const { io, err } = mockIo()
+        expect(await runCli(['tree', flag], { ...io, env: { AGENCY_FLOOR_SOCKET: path } }, options)).toBe(2)
+        expect(err.join('')).toBe(`agency: ${flag} takes a value\n`)
+      }
+    })
+    expect(calls).toEqual([])
+  })
 
   it('prints version and returns 0 without connecting', async () => {
     const { io, out, err } = mockIo()

@@ -29,8 +29,8 @@
     "@deepseek-ai/cordis": "catalog:"
   },
   "devDependencies": {
+    "@agency/rpc": "workspace:*",
     "@deepseek-ai/cordis": "catalog:",
-    "@factory-floor/control": "workspace:*",
     "@factory-floor/hc-client": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",

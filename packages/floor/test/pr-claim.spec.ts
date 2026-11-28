@@ -1,11 +1,11 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/runtime.spec.ts
-// Changed: the atomic claim-and-report case (lines 1348-1365) and the claim refusals of tests/sources.spec.ts (943-969) driven through the worker's report tool on the floor fixture; `gh` is stubbed at `Commands.run`, so nothing reaches the network; cases added for the double claim, the Source off or with no repository, an already merged pull request and a stale Assignment.
+// Changed: the atomic claim-and-report case (lines 1348-1365) and the claim refusals of tests/sources.spec.ts (943-969) driven through the worker's report tool on the floor fixture; `gh` is stubbed at `Commands.run`, so nothing reaches the network; cases added for the double claim, the Source off or with no repository, an already merged pull request, a stale Assignment, and a pull request GitHub does not have or could not be read.
 // A worker's report names its pull request: the claim and the report commit together, and the Ticket follows the pull request to its merge.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Commands } from '../src/infra/commands.ts'
+import { CliError, Commands } from '../src/infra/commands.ts'
 import { observePull, pullOf } from '../src/sources/github-pull.ts'
 import { ALICE, SOURCE, message } from './fixture.ts'
-import { agentsPull, AGENT, endedPull, execution, githubHost, REPOSITORY, type GithubHost } from './sources/github-host.ts'
+import { agentsPull, AGENT, endedPull, execution, githubHost, refused as ghRefused, REPOSITORY, type GithubHost } from './sources/github-host.ts'
 import { toolsHost, workerOf, type ToolsFixture } from './tools-host.ts'
 
 const SETTINGS = { eval: { mode: 'auto' }, policy: { sources: { [SOURCE]: { allowed: [ALICE] } } } }
@@ -24,7 +24,7 @@ function stubGh(pulls: Record<number, unknown>): string[] {
     const path = args[1]!.replace(`repos/${REPOSITORY}/`, '')
     reads.push(path)
     const number = Number(/^pulls\/(\d+)$/.exec(path)?.[1])
-    if (!pulls[number]) throw new Error(`gh: Not Found (HTTP 404)`)
+    if (!pulls[number]) throw ghRefused(404, 'Not Found')
     return JSON.stringify(pulls[number])
   })
   return reads
@@ -45,6 +45,11 @@ function start(ids: string[], config: Parameters<typeof githubHost>[0] = {}) {
 }
 const report = (t: ToolsFixture, ticket: Parameters<typeof workerOf>[0], args: Record<string, unknown>) =>
   t.tools.call(workerOf(ticket), 'orchestrator_report', { state: 'ready', summary: 'Opened the PR.', ...args }, signal)
+/** The report tool's own refusal, as the control socket's `report` method receives it and answers by its kind. */
+async function refusalOf(t: ToolsFixture, ticket: Parameters<typeof workerOf>[0], args: Record<string, unknown>): Promise<unknown> {
+  const tool = t.tools.toolsFor(workerOf(ticket)).find(item => item.name === 'orchestrator_report')!
+  return tool.execute(tool.schema.parse({ state: 'ready', summary: 'Opened the PR.', ...args }), signal).then(() => undefined, (error: unknown) => error)
+}
 
 describe('a report that names its pull request', () => {
   it('follows the pull request, stays open on it, and ends merged when it merges', async () => {
@@ -134,6 +139,36 @@ describe('a report that names its pull request', () => {
     expect((await report(t, mine!, { pr_number: 7 })).content[0]!.text).toMatch(/No Source reads pull requests/)
     expect(h.store.tickets.get(mine!.id)!.ended).toBeUndefined()
     expect(reads).toEqual([])
+  })
+
+  it('refuses a pull request GitHub does not have as not_found, and records neither claim nor report', async () => {
+    const { h, t, tickets: [mine] } = start(['a'])
+    stubGh({ 7: agentsPull(7, 'agent/shared') })
+    const answer = await report(t, mine!, { pr_number: 70 })
+    expect(answer.isError).toBe(true)
+    expect(answer.content[0]!.text).toBe(`GitHub has no pull request 70 in ${REPOSITORY}: report the number of the pull request this ticket's work opened, or report without pr_number`)
+    expect(await refusalOf(t, mine!, { pr_number: 70 })).toMatchObject({ kind: 'not_found' })
+    const after = h.store.tickets.get(mine!.id)!
+    expect(after.follows).toBeUndefined()
+    expect(after.assignments.at(-1)!.report).toBeUndefined()
+  })
+
+  it('refuses a report whose pull request or account could not be read as unavailable, and records nothing', async () => {
+    const { h, t, tickets: [mine] } = start(['a'])
+    // What `Commands.run` throws when gh cannot reach GitHub: no HTTP status, gh's own words.
+    const offline = new CliError('error connecting to api.github.com', undefined, 1)
+    const run = vi.spyOn(Commands.prototype, 'run').mockRejectedValue(offline)
+    const answer = await report(t, mine!, { pr_number: 7 })
+    expect(answer.isError).toBe(true)
+    expect(answer.content[0]!.text).toBe('GitHub could not be read for pull request 7 (error connecting to api.github.com): nothing was recorded; report again')
+    expect(await refusalOf(t, mine!, { pr_number: 7 })).toMatchObject({ kind: 'unavailable' })
+    // The pull request reads, the account does not.
+    run.mockImplementation(async (_program, args) => { if (args[1] === 'user') throw offline; return JSON.stringify(agentsPull(7, 'agent/shared')) })
+    expect(await refusalOf(t, mine!, { pr_number: 7 })).toMatchObject({ kind: 'unavailable',
+      message: 'GitHub could not be read for the floor\'s account (error connecting to api.github.com): nothing was recorded; report again' })
+    const after = h.store.tickets.get(mine!.id)!
+    expect(after.follows).toBeUndefined()
+    expect(after.assignments.at(-1)!.report).toBeUndefined()
   })
 
   it('refuses a report whose Assignment a retry replaced while the pull request was being read', async () => {

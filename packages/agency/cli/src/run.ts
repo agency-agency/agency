@@ -1,5 +1,5 @@
 // From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/cli/src/cli.ts
-// Changed: Schema-driven runCli over @agency/rpc: globals (--json/--socket/--profile/--help/--version), commands.schema discovery, findCommand + argvToParams, client.call or client.subscribe, render output, exit codes 2/3/5/6/13; a worker's hello from its terminal (workerHello), no verb table, no spawn. A streaming command keeps its subscription open and prints each notification as a JSON line until the server closes it or the reader goes away (the stream handler and the reader watch of packages/cli/src/cli.ts relay: the answer, then each item, then the race of the connection closing against the reader leaving).
+// Changed: Schema-driven runCli over @agency/rpc: globals (--json/--socket/--profile/--help/--version), commands.schema discovery, findCommand + argvToParams, client.call or client.subscribe, render output, exit codes 2/3/5/6/13; a worker's hello from its terminal (workerHello), no verb table, no spawn. A streaming command keeps its subscription open and prints each notification as a JSON line until the server closes it or the reader goes away (the stream handler and the reader watch of packages/cli/src/cli.ts relay: the answer, then each item, then the race of the connection closing against the reader leaving). A --socket or --profile that ends the line without its value is a usage error, not the default socket.
 import { fstatSync } from 'node:fs'
 import { controlSocketPath, ControlClient, ControlError, type Env, exitCode, workerHello } from '@agency/rpc'
 import type { CommandDescriptor } from '@agency/commands'
@@ -83,6 +83,8 @@ export interface Globals {
   rest: string[]
   /** The `--json`, `--socket` and `--profile` tokens as written, for a caller that hands them on to its own option parser. */
   globals: string[]
+  /** `--socket` or `--profile` when it ended the line without its value: a usage error, never the default. */
+  missing?: '--socket' | '--profile'
 }
 
 /**
@@ -95,6 +97,7 @@ export function splitGlobals(argv: readonly string[]): Globals {
   let profile = 'floor'
   let help = false
   let version = false
+  let missing: Globals['missing']
   const rest: string[] = [], globals: string[] = []
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
@@ -102,13 +105,19 @@ export function splitGlobals(argv: readonly string[]): Globals {
     if (arg === '--json') { json = true; globals.push(arg); continue }
     if (arg === '--help' || arg === '-h') { help = true; continue }
     if (arg === '--version' || arg === '-V') { version = true; continue }
-    if (arg === '--socket') { socket = argv[++i]; globals.push(arg, ...socket === undefined ? [] : [socket]); continue }
+    if (arg === '--socket' || arg === '--profile') {
+      const value = argv[++i]
+      globals.push(arg, ...value === undefined ? [] : [value])
+      if (value === undefined) missing = arg
+      else if (arg === '--socket') socket = value
+      else profile = value
+      continue
+    }
     if (arg.startsWith('--socket=')) { socket = arg.slice('--socket='.length); globals.push(arg); continue }
-    if (arg === '--profile') { profile = argv[++i]!; globals.push(arg, profile); continue }
     if (arg.startsWith('--profile=')) { profile = arg.slice('--profile='.length); globals.push(arg); continue }
     rest.push(arg)
   }
-  return { json, socket, profile, help, version, rest, globals }
+  return { json, socket, profile, help, version, rest, globals, ...missing ? { missing } : {} }
 }
 
 function helpText(binName: string, commands: readonly CommandDescriptor[]): string {
@@ -156,10 +165,14 @@ async function watch(client: ControlClient, name: string, params: Record<string,
 
 /** Run one command line against a core reached over its control socket. Returns an exit code. */
 export async function runCli(argv: readonly string[], io: CliIo, options: RunCliOptions): Promise<number> {
-  const { json, socket, profile, help, version, rest } = splitGlobals(argv)
+  const { json, socket, profile, help, version, rest, missing } = splitGlobals(argv)
   if (version) {
     io.out(`${options.binName} ${options.version}\n`)
     return 0
+  }
+  if (missing) {
+    io.err(`${options.binName}: ${missing} takes a value\n`)
+    return exitCode('usage')
   }
   let socketPath: string
   try {

@@ -7,7 +7,7 @@ import type { Estate } from '@factory-floor/floor/estate'
 import { intentDir, intentKind } from '@factory-floor/floor/sources/intent'
 import { agenciesAt, readRoots } from '../../floor/test/intent-agencies.ts'
 import { newDirectory } from '../../floor/test/fixture.ts'
-import { ControlError } from '../src/index.ts'
+import { ControlError } from '@agency/rpc'
 import { controlFloor, type ControlFixture } from './floor.ts'
 
 let fx: ControlFixture | undefined

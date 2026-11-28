@@ -64,7 +64,7 @@ export function startHere(guide: string): string {
     '  agency view needs-me           what waits on you; agency view held is what the rules turned away, and why',
     '  agency ps                      the workers; agency attach <worker> --read-only watches one',
     '  agency ticket ls               the Tickets; agency ticket close <id> --reason <why> ends one',
-    '  http://127.0.0.1:<port>/       the panel (port from agency status); /chat/ follows each Claude worker',
+    '  http://127.0.0.1:<port>/       the panel, once the profile lists bundle-web (port from agency status); /chat/ with bundle-chat',
     `  ${guide}`,
     '                                 ten steps, each with what it prints; scripts/demo runs them',
     '  agency --help                  every verb; the floor itself: systemctl --user status factory-floor',
