@@ -164,6 +164,13 @@ needs-me`, `agency status` and the web panel all use it:
 | `blocked` | hc shows the worker blocked on a permission, a question or a login (OSC 7501) |
 | `nudgesExhausted` | The worker sat idle with no report through `idleNudgeMax` reminders (default 2) |
 
+A worker blocked on a **permission** prompt lists what it asks (the `msg` of its 7501 status) beside `blocked`, in `agency
+status` and in the `ask` column of `agency view needs-me`. A person answers from the command line with `agency approve
+<worker>` or `agency deny <worker>` (row `approval.answer`): the floor refuses unless hc shows the terminal blocked on a
+permission now, then presses `1` and Enter (approve) or Escape (deny) through hc's `terminal.keys`. Only the person role
+may call it; no worker or agent answers an approval. Only Claude Code's keys are known; for another harness type the
+answer with `agency send --force`. A `question` or `auth` block is answered with `agency ticket resolve` or `agency send --force`.
+
 The **nudge ladder**: a worker idle (`idle` or `done` on 7501) for `idleNudgeSeconds` with no report gets one
 reminder typed into it to report. After `idleNudgeMax` reminders it is listed in needs-me. No more nudges come, and
 its Ticket stays open.
