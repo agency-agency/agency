@@ -16,6 +16,7 @@ const DRILLS: [name: string, what: string][] = [
   ['restart', 'a killed floor adopts its running worker on the next boot, and relaunches one lost meanwhile'],
   ['clean-restart', 'a floor stopped with a worker mid-work adopts that same worker on the next boot; counted after it, nothing is lost or doubled'],
   ['standing', 'a standing worker brought up once takes two Tickets in a row in the one terminal, and is its own again between them'],
+  ['worktree', 'two Tickets whose recipe asks for a worktree each work in a git checkout of their own on one fixture repository, across a floor restart, and both checkouts are gone when the Tickets end'],
   ['fence', 'a floor killed while a worker runs, with a second terminal carrying the same labels, adopts the bound worker and stops the second with a reason on the Ticket'],
   ['exit', 'a worker that exits before it reports fails its task and waits for a person'],
   ['blocked', 'a blocked worker refuses a guarded send (exit 9) and is never killed'],

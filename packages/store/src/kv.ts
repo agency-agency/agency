@@ -93,6 +93,24 @@ export interface HcBinding {
 }
 /** A promoted step (`<protocol>/steps/<name>`) as one launch ran it: its path and the sha256 (hex) of its bytes. */
 export interface StepRecord { program: string; sha256: string }
+/**
+ * The git checkout of one Ticket: written before it is made, so a floor that dies in between finds what may exist. It outlives its
+ * removal as the record that the checkout is gone, and a launch after a person's message resumed the Ticket makes it again from
+ * its branch; the branch and its commits stay in the repository either way.
+ */
+export interface HcWorktree {
+  /** The repository's own checkout, where `git worktree add` and `remove` run. */
+  repo: string
+  /** The repository's common git directory: the identity a relaunch checks the checkout against. */
+  key: string
+  path: string
+  branch: string
+  createdAt: string
+  /** When the checkout was removed. */
+  removedAt?: string
+  /** Why the checkout was left: uncommitted or untracked files, a detached HEAD, another branch, or its repository is gone. Not tried again unless the Ticket resumes and ends again. */
+  kept?: string
+}
 /** The infrastructure failures (spawn, lost, cut) of one Ticket's workers since its last worker that ran to a verdict of its own. */
 export interface HcInfra { count: number; last: string; at: string }
 /** A standing worker (a named helper) that `agency up` or `agency worker adopt` bound, by worker name. */
@@ -165,7 +183,9 @@ export const KV = {
     /** The infrastructure-failure budget each Ticket has spent, by Ticket ID (rule R3: it never spends the agent budget). */
     infra: family<HcInfra, [ticket: string]>('hc-infra:'),
     /** The recipe a person moved a Ticket to (`ticket.retry --recipe`, `ticket.handoff`), by Ticket ID: its next Assignments run under it. */
-    recipe: family<string, [ticket: string]>('hc-recipe:') },
+    recipe: family<string, [ticket: string]>('hc-recipe:'),
+    /** The git checkout a Ticket's workers run in when its recipe asks for one (`worktree: true`), by Ticket ID. */
+    worktree: family<HcWorktree, [ticket: string]>('hc-worktree:') },
   /** Standing workers: the binding of each worker the floor keeps up, by worker name. */
   workers: { binding: family<WorkerBinding, [worker: string]>('worker-binding:') },
   /**

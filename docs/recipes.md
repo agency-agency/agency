@@ -25,6 +25,7 @@ A recipe name is lowercase words joined by `-`. Unknown keys are refused.
 | `passEnv` | string[] | Names copied from the floor's own environment, added to the top-level `passEnv` |
 | `model`, `effort` | string | Routing metadata: a workflow node's `agent(prompt, {model, effort})` picks a recipe by them. Recorded in the launch snapshot. An argv reads `model` as `{model}`, so the model is written once. |
 | `keep` | boolean | Keep the terminal after its Ticket ended, whatever `executor.removeEnded` says |
+| `worktree` | boolean | Off unless set. The worker starts in a git checkout of its own, on a new branch `agency/<the Ticket's name>`, of the repository its directory (see `cwd`) is in, so two Tickets on one repository never share a checkout. See [A worktree per Ticket](#a-worktree-per-ticket). |
 | `reportsStatus` | boolean | Whether the harness reports its turn state over OSC 7501 (Claude does, as `app claude-code`). It is recorded, and the floor reads hc's status for every worker either way. |
 | `step` | boolean | The program is a promoted protocol step, not a harness (see [Step recipes](#step-recipes)) |
 | `tailLines` | 1-2000 | A step's report carries this many lines of its output (default 40). Only read when `step` is true. |
@@ -268,3 +269,22 @@ Recipes live in the host config. The profile (`$AGENCY_FLOOR_HOME/profiles/<name
 --profile packages/service/examples/profile --dump-config` shows what it composes. A row's `config` in
 `cordis.patch.yml` replaces the bundle's whole config for that row, so restate every key it needs. An unknown key in a
 Source's config fails the start.
+
+## A worktree per Ticket
+
+`worktree: true` on a recipe gives each of its Tickets a git checkout of the repository the Ticket's directory is in (a Trigger's `cwd`,
+else the recipe's `cwd`, else the top-level `cwd`; it must be inside a git repository, or the launch is refused with that said). The
+worker starts in the checkout, and its brief and `AGENCY_TICKET_DIR` name the checkout, not the repository.
+
+- **Where.** `${TMPDIR:-/tmp}/agency-worktrees/<repository>/<the Ticket's name>`, on the branch `agency/<the Ticket's name>` made from
+  the repository's HEAD; never under the home directory. herdr-core 0.1.22 has no worktree method, so the floor asks it to run
+  `git worktree add` through `machine.exec`: the process runs where the core runs, and the floor starts no git of its own.
+- **Reuse.** A retry, or a relaunch after a restart, finds the Ticket's own checkout again (the same repository, the same branch); one
+  at that path of another repository, or on another branch, is refused. A checkout whose folder is gone (a boot that empties the
+  temporary directory) is made again from its branch, and so is one removed when a person's message resumes the ended Ticket.
+- **Removal.** Once the Ticket has ended and every worker of it has, the floor runs `git worktree remove` (never `--force`). A checkout
+  with uncommitted or untracked files, a detached HEAD or another branch checked out is left where it is, with a `worktree.kept` event
+  on the Ticket saying why, and is not tried again unless the Ticket resumes. No other checkout's record is touched. The branch and its
+  commits stay in the repository either way; the floor does not push or bundle them.
+- **Standing workers.** A recipe with `worktree: true` is never handed to a standing worker (`takesTickets`): a standing worker runs
+  where it was started, so every such Ticket gets a terminal of its own.
