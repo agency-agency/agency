@@ -10,10 +10,10 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { ControlError, createControlServer, issueToken, type ControlServer } from '@agency/rpc'
-import { Bridge, WHOAMI, type BridgeOptions } from '../src/bridge.ts'
-import { ALICE, SOURCE, message, restartableHost } from '../../floor/test/fixture.ts'
-import { WORKER_TOOLS, toolsHost, workerOf, type ToolsFixture } from '../../floor/test/tools-host.ts'
-import type { CallerIdentity, FloorTools } from '../../floor/src/runtime-types.ts'
+import { Bridge, WHOAMI, type BridgeOptions } from '@factory-floor/mcp'
+import { ALICE, SOURCE, message, restartableHost } from './fixture.ts'
+import { WORKER_TOOLS, toolsHost, workerOf, type ToolsFixture } from './tools-host.ts'
+import type { CallerIdentity, FloorTools } from '../src/runtime-types.ts'
 
 const SETTINGS = { eval: { mode: 'auto' }, policy: { sources: { [SOURCE]: { allowed: [ALICE] } } } }
 /** A tool the test floor never answers, to lose a call's answer. */

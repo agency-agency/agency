@@ -1213,6 +1213,9 @@ importers:
       '@factory-floor/testkit':
         specifier: workspace:*
         version: link:../testkit
+      '@modelcontextprotocol/sdk':
+        specifier: 'catalog:'
+        version: 1.32.2(supports-color@9.4.0)(zod@4.4.3)
       '@types/proper-lockfile':
         specifier: 'catalog:'
         version: 4.1.4
