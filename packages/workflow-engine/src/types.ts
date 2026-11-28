@@ -86,8 +86,11 @@ export type WorkflowResultInfo = Omit<WorkflowResult, 'value'>
 export interface WorkflowRun {
   readonly id: string
   readonly meta: WorkflowMeta
+  /** Settles once, with the run's outcome; it never rejects. */
   readonly result: Promise<WorkflowResult>
+  /** Asks the provider to stop the run; the result then settles `cancelled`. A settled run ignores it. */
   cancel(reason?: string): void
+  /** Lets the engine forget the run, cancelling it first when it has not settled. The holder calls it on every path. */
   dispose(): void
 }
 
