@@ -3,7 +3,7 @@
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '@agency/commands'
 import * as commandsSocket from '@agency/commands-socket'
@@ -51,6 +51,27 @@ it('ends a stream it serves when it is disposed, and keeps the core\'s socket an
     expect(await other.call<{ rows: unknown[] }>('commands.ls')).toHaveProperty('rows')
   } finally { watcher.close(); relay.close(); other.close() }
   await socketFiber.dispose()
+})
+
+it('fails its own start without ending the process: boot audits the failed row and disposes the tree', async () => {
+  fx = await controlFloor()
+  const { floor, hc } = fx
+  const directory = mkdtempSync(join(tmpdir(), 'ctlp-')); directories.push(directory)
+  const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+  const ctx = new Context()
+  new Commands(ctx)
+  try {
+    const socketFiber = ctx.plugin(commandsSocket, { path: join(directory, 'floor.sock') })
+    await socketFiber.await()
+    await ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('orchestrator', floor); child.provide('hc', hc) } }).await()
+    // A row of the same name is already on the table: the floor's rows cannot all be added.
+    ctx.commands.register({ name: 'status', summary: 'In the way.', handler: () => null })
+    const fiber = ctx.plugin(plugin, { watchPollMs: 50 })
+    await expect(fiber.await()).rejects.toThrow(/status/)
+    expect(exit).not.toHaveBeenCalled()
+    expect(ctx.get('control' as never)).toBeUndefined()
+    await socketFiber.dispose()
+  } finally { exit.mockRestore() }
 })
 
 it('listens while plugged in, takes methods from other plugins, and removes its socket on dispose', async () => {
