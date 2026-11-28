@@ -27,6 +27,12 @@
 #      one honest `agency status` screen, with no brain line;
 #   6. `agency workflow start tests/e2e/fixture-3.workflow.js --recipe fake`: three node Tickets and never a candidate,
 #      the run completed with each node's reply carried into the next wave, and no `tokens` of 0 in its journal;
+#   6b. a scoped file dropped in a second agency's Intent folder (home/design/.agency/intent) while the floor runs becomes a
+#      Ticket by rule, its worker starts in that agency's folder with floor.agency=design; a file outside every Intent folder
+#      makes nothing. Steps 4 and 5b check the same for the Intent of the agency `agency` and for a request of the master agency;
+#   6c. the pull-request path, with a stub gh (no network): a worker's ready report names pull request 7, the Ticket follows it
+#      and stays open, pull 7 turns merged, and the Ticket ends merged. 6d: the plain path, a ready report with no number ends
+#      the Ticket completed (the Ticket of step 5b);
 #   7. the panel, /healthz and /api/floor/overview answer on the port `agency status` reports;
 #   8. SIGTERM ends the floor with 0 and removes its control socket; the core stops; no process of the test tree is left.
 # It exits 0 only when every step held.
@@ -46,7 +52,7 @@ while [ "$#" -gt 0 ]; do
     --transcript) transcript="$2"; shift 2 ;;
     --keep) keep=1; shift ;;
     --inner) inner=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,32p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,38p' "$self"; exit 0 ;;
     *) echo "proof: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -146,7 +152,7 @@ fixture="$repo/tests/e2e/fixture-3.workflow.js"
 
 hcdir="$root/hc"
 floor="$root/floor"
-mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home,cwd,home/agency/.agency/intent}
+mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home,cwd,home/agency/.agency/intent,gh}
 # The default profile has no web bundle: this run reads the panel, so its profile lists the web bundle itself.
 printf '%s\n' '{"private":true,"type":"module","agency":{"profile":{"bundles":["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-web"]}}}' >"$floor/work/profiles/floor/package.json"
 chmod 0700 "$hcdir/run" "$floor/state" "$floor/home"
@@ -248,6 +254,15 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "1500" },
       "use_when": "the end-to-end proof",
       "caveat": "does no work: it reports ready with its summary marker"
+    },
+    "pr": {
+      "harness": "fake",
+      "argv": ["$node", "$fake_worker", "{brief}"],
+      "reportsStatus": true,
+      "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "1500",
+        "FAKE_WORKER_REPORT": "[\"report\",\"{state}\",\"{summary}\",\"--pr\",\"7\"]" },
+      "use_when": "the end-to-end proof's pull-request path",
+      "caveat": "does no work: it reports ready and names pull request 7"
     }
   }
 }
@@ -260,6 +275,13 @@ cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
   disabled: false
   config:
     pollSeconds: 2
+# The GitHub Source, for the pull-request path (step 6c): the repository is made up, and \`gh\` is the stub written below, so
+# nothing reaches the network.
+- id: source-github
+  disabled: false
+  config:
+    repository: proof/repo
+    cli: $floor/gh/gh
 YAML
 cat >"$floor/home/agency/.agency/intent/hello.md" <<'MD'
 # Say hello
@@ -271,6 +293,26 @@ FAKE:hold until the proof has seen this worker working
 
 One hello line is written.
 MD
+# The stub `gh`, for the pull-request path: the floor runs it where it would run gh. It answers the account (`api user`), the
+# pull request 7 from $gh/pull.json (a 404 while that file is empty, as GitHub answers for a pull request that is not there), no
+# notifications, no checks and no comments, and logs every call to $gh/calls.log. The proof decides what pull 7 is by writing the file.
+gh=$floor/gh
+cat >"$gh/gh" <<'SH'
+#!/bin/sh
+dir=$(dirname "$0")
+echo "$*" >>"$dir/calls.log"
+[ "$1" = api ] || { echo "gh stub: only api calls: $*" >&2; exit 1; }
+case "$2" in
+  user) echo '{"login":"agent-bot"}' ;;
+  repos/proof/repo/pulls/7)
+    if [ -s "$dir/pull.json" ]; then cat "$dir/pull.json"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
+  repos/proof/repo/notifications*) printf 'HTTP/2.0 200 OK\r\nX-Poll-Interval: 60\r\n\r\n[]\n' ;;
+  *check-runs*) echo '[{"check_runs":[]}]' ;;
+  *) case " $* " in *" --slurp "*) echo '[[]]' ;; *) echo '{}' ;; esac ;;
+esac
+SH
+chmod 0755 "$gh/gh"
+note "gh stub: $gh/gh (no network; pull 7 answers from $gh/pull.json, every call is logged to $gh/calls.log)"
 note "host: $floor/config/floor.jsonc (recipe fake = node $fake_worker {brief}; AGENCY_BIN=$repo/bin/agency)"
 note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, reads the agencies the core finds under $floor/home, every 2 s; the orchestrator row is the default)"
 note "intent: $floor/home/agency/.agency/intent/hello.md"
@@ -326,6 +368,12 @@ working() { agq ps --json >"$root/ps.json" && jq -e --arg w "$worker" 'any(.[]; 
 ended() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.ticket.ended != null' "$root/show.json" >/dev/null; }
 removed() { hc ls --all >"$root/terminals.json" && jq -e --arg a "$address" 'all(.terminals[]; .address != $a)' "$root/terminals.json" >/dev/null; }
 
+# before_release: a hook assignment_runs calls once the worker is seen and before it is released; a step redefines it.
+before_release() { :; }
+# want_agency and want_cwd: the agency every worker is expected to belong to and the folder (a glob) it is expected to start in.
+# A request that names no agency belongs to the master agency, and its worker starts in an execution directory the floor makes
+# under its state directory (state/work/<ticket name>); an Intent's worker starts in its agency's own folder.
+want_agency=master want_cwd="$floor/state/work/*"
 assignment_runs() {
   until_true "a running Assignment of $ticket" 30 running
   jq -e '.ticket.ended == null' "$root/show.json" >/dev/null || fail "Ticket $ticket ended before its worker ran: $(jq -c .ticket.ended "$root/show.json")"
@@ -348,11 +396,20 @@ assignment_runs() {
     || fail "the private core does not list exactly the terminal $address under floor.ticket=$ticket"
   labels=$(hc get "$address" | jq -c '{name, state, labels}')
   note "\$ hc get $address   -> $labels"
-  jq -e --arg id "$floor_id" --arg t "$ticket" --arg a "$assignment" --arg w "$worker" '
+  jq -e --arg id "$floor_id" --arg t "$ticket" --arg a "$assignment" --arg w "$worker" --arg r "${want_recipe:-fake}" '
     .name == $w and .labels["floor.id"] == $id and .labels["floor.ticket"] == $t and .labels["floor.assignment"] == $a
-    and .labels["floor.recipe"] == "fake" and .labels["floor.worker"] == $w and .labels["floor.role"] == "worker"' <<<"$labels" >/dev/null \
+    and .labels["floor.recipe"] == $r and .labels["floor.worker"] == $w and .labels["floor.role"] == "worker"' <<<"$labels" >/dev/null \
     || fail "the terminal's labels or name are not the floor's"
   note "ok: one terminal $address on core $core_id, named $worker, labelled floor.id floor.ticket floor.assignment floor.recipe floor.worker floor.role"
+  # The agency of the Ticket: the worker starts in that agency's folder and carries its id in the floor.agency label.
+  jq -e --arg ag "$want_agency" '.labels["floor.agency"] == $ag' <<<"$labels" >/dev/null \
+    || fail "the terminal's floor.agency label is not $want_agency: $labels"
+  [ "$(jq -r .ticket.agency "$root/show.json")" = "$want_agency" ] || fail "the Ticket's agency is $(jq -r .ticket.agency "$root/show.json"), not $want_agency"
+  [[ "$(jq -r .binding.cwd "$root/show.json")" == $want_cwd ]] || fail "the worker's binding starts in $(jq -r .binding.cwd "$root/show.json"), not $want_cwd"
+  [[ "$(hc get "$address" | jq -r .cwd)" == $want_cwd ]] || fail "the terminal on the core started in $(hc get "$address" | jq -r .cwd), not $want_cwd"
+  note "ok: agency $want_agency: the Ticket records it, the terminal is labelled floor.agency=$want_agency, and the worker started in $want_cwd (binding and core agree)"
+  # A step may set something up before its worker reports (the pull-request step writes the pull request the report names).
+  before_release
   # The worker holds (FAKE:hold) until it is typed one line, so everything above was seen while it ran; the floor types the
   # release only while hc shows it working. From here the worker reports on its own.
   local sent
@@ -364,7 +421,7 @@ assignment_runs() {
 
 ticket_ends() {
   local outcome=$1
-  until_true "the end of Ticket $ticket" 60 ended
+  until_true "the end of Ticket $ticket" "${2:-60}" ended
   note "\$ agency ticket show $ticket --json   -> ended $(jq -c .ticket.ended "$root/show.json"), report $(jq -c '.ticket.assignments[-1].report | {state, summary}' "$root/show.json")"
   [ "$(jq -r .ticket.ended.outcome "$root/show.json")" = "$outcome" ] || fail "Ticket $ticket ended $(jq -c .ticket.ended "$root/show.json"), not $outcome"
   until_true "the removal of terminal $address" 30 removed
@@ -391,7 +448,8 @@ agq eval ls >/dev/null 2>&1 || code=$?
 note "ok: agency commands ls lists no eval command, and agency eval ls exits $code"
 
 note ""
-note "== step 4: the Assignment runs as an hc terminal"
+note "== step 4: the Assignment runs as an hc terminal, in its agency's folder"
+want_agency=agency want_cwd=$floor/home/agency
 assignment_runs
 intent_ticket=$ticket intent_worker=$worker
 
@@ -414,6 +472,7 @@ say_trigger=$(jq -r .trigger <<<"$said")
 until_true "the Ticket of the say" 40 ticket_on "^$(jq -r .thread <<<"$said")\$"
 [ "$(agq ticket show "$ticket" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$say_trigger" ] || fail "Ticket $ticket is not the say's"
 note "ok: Ticket $ticket for Trigger $say_trigger, admitted by rule"
+want_agency=master want_cwd="$floor/state/work/*"
 assignment_runs
 [ "$(jq -r .binding.recipe "$root/show.json")" = fake ] || fail "the say's Ticket does not run under recipe fake: $(jq -c .binding "$root/show.json")"
 ticket_ends completed
@@ -504,6 +563,92 @@ grep -q 'alpha-e2e' <<<"$trace" && grep -q 'beta-e2e' <<<"$trace" || fail "the f
 jq -e '[.. | objects | select(.type? == "result") | .result | objects | select(.a1 == "alpha-e2e" and .a2 == "beta-e2e")] | length >= 1' <<<"$trace" >/dev/null \
   || fail "b1's structured reply does not carry the first wave's replies"
 note "ok: the journal has no tokens of 0; a1=alpha-e2e and a2=beta-e2e reached b1, whose reply parsed under its schema"
+
+# ---------------------------------------------------------------- 6b. an Intent in a second agency, dropped while the floor runs
+note ""
+note "== step 6b: a scoped file dropped in a second agency's Intent folder: a Ticket by rule, its worker in that agency's folder"
+design=$floor/home/design
+mkdir -p "$design/.agency/intent"
+cat >"$design/.agency/intent/new-logo.md" <<'MD'
+# New logo
+
+Draw the new logo, and nothing else.
+FAKE:hold until the proof has seen this worker working
+
+## Done means
+
+The logo is drawn.
+MD
+# A file that is not in an Intent folder is no Intent: nothing is made of it.
+printf '# Stray\n\nNot in an Intent folder.\n' >"$floor/cwd/stray.md"
+note "dropped: $design/.agency/intent/new-logo.md (and, outside every Intent folder, $floor/cwd/stray.md)"
+until_true "the Ticket of the design Intent" 40 ticket_on '^intent:design:new-logo$'
+agq ticket show "$ticket" --json >"$root/show.json"
+jq -e '.ticket.origin.triggerIds[0] | startswith("intent:design:new-logo")' "$root/show.json" >/dev/null || fail "Ticket $ticket is not the design Intent's: $(jq -c .ticket.origin "$root/show.json")"
+[ "$(jq -r '.ticket.mandate.strength' "$root/show.json")" = explicit ] || fail "the design Intent's Ticket is not explicit: $(jq -c '.ticket.mandate' "$root/show.json")"
+[ "$(jq -r '.ticket.title' "$root/show.json")" = 'New logo' ] || fail "the design Intent's Ticket is titled '$(jq -r .ticket.title "$root/show.json")'"
+agq view recent --limit 500 --json | jq -e '[.rows[] | if type == "array" then {type: .[2], thread: .[4]} else . end]
+  | any(.[]; .type == "decision.recorded" and ((.thread // "") | startswith("intent:design:new-logo")))' >/dev/null || fail "view recent has no decision.recorded on the design Intent's thread"
+note "ok: Ticket $ticket for the design Intent, titled by its heading, admitted with no person and no agent deciding it (no decision command was typed)"
+want_agency=design want_cwd=$design
+assignment_runs
+design_ticket=$ticket
+ticket_ends completed
+stray=$(agq view recent --limit 500 --json | jq -r '[.rows[] | if type == "array" then {thread: .[4]} else . end | select((.thread // "") | test("stray"))] | length')
+[ "$stray" = 0 ] || fail "the file outside every Intent folder became $stray event(s) on the floor"
+note "ok: the file outside every Intent folder made no Trigger"
+
+# ---------------------------------------------------------------- 6c. the pull-request path, with a stub gh
+note ""
+note "== step 6c: a ready report that names a pull request: the Ticket follows it, the pull request merges, the Ticket ends merged"
+pr_json() { # pr_json STATE MERGED BRANCH: the stub's answer for pull 7
+  jq -n --arg state "$1" --argjson merged "$2" --arg ref "$3" --arg at "$(date -u +%FT%TZ)" '{
+    number: 7, title: "Proof pull request", state: $state, merged: $merged, html_url: "https://example.invalid/proof/repo/pull/7",
+    created_at: $at, user: {login: "agent-bot", type: "User"}, body: "",
+    head: {sha: "abc123", ref: $ref, repo: {full_name: "proof/repo"}}
+  } + (if $merged then {merged_at: $at} else {} end)'
+}
+# Just before the worker reports, GitHub gets the pull request the worker will name: open, by the floor's account, on a branch whose
+# last path segment is the Ticket's AGENCY_TICKET_NAME.
+before_release() {
+  local name
+  name=$(jq -r '.ticket.execution.name // empty' "$root/show.json")
+  [ -n "$name" ] || fail "the Ticket has no execution name for the branch: $(jq -c .ticket.execution "$root/show.json")"
+  pr_json open false "agent/$name" >"$gh/pull.json"
+  note "gh stub: pull 7 is open, by agent-bot, on branch agent/$name"
+}
+want_agency=master want_cwd="$floor/state/work/*" want_recipe=pr
+request_pr() {
+  said=$(ag say 'open the proof pull request. FAKE:hold until the proof has seen it working' --recipe pr --json)
+  pr_trigger=$(jq -r .trigger <<<"$said")
+  until_true "the Ticket of the pull-request say" 40 ticket_on "^$(jq -r .thread <<<"$said")\$"
+  [ "$(agq ticket show "$ticket" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$pr_trigger" ] || fail "Ticket $ticket is not the pull-request say's"
+  note "ok: Ticket $ticket for Trigger $pr_trigger, admitted by rule, recipe pr"
+}
+request_pr
+assignment_runs
+before_release() { :; }
+want_recipe=fake
+pr_ticket=$ticket
+follows_pull() { agq ticket show "$pr_ticket" --json >"$root/show.json" && jq -e '.ticket.ended == null and ((.ticket.follows // []) | any(.thread == "github:7" and .own == true and .closed == null))' "$root/show.json" >/dev/null; }
+until_true "Ticket $pr_ticket following pull request 7" 40 follows_pull
+jq -e '.ticket.assignments[-1].report.state == "ready"' "$root/show.json" >/dev/null || fail "the report is not ready: $(jq -c '.ticket.assignments[-1].report' "$root/show.json")"
+note "ok: the worker reported ready with pull request 7; Ticket $pr_ticket follows github:7 and is not ended: $(jq -c '{follows: .ticket.follows, report: (.ticket.assignments[-1].report | {state, summary})}' "$root/show.json")"
+grep -q 'pulls/7' "$gh/calls.log" || fail "the stub gh was never asked for pull 7: $(cat "$gh/calls.log")"
+# Merging: GitHub's answer for pull 7 changes; the Source's next poll (at least 60 s apart) reads it and the Ticket ends merged.
+pr_json closed true "$(jq -r .head.ref "$gh/pull.json")" >"$gh/pull.json.new" && mv "$gh/pull.json.new" "$gh/pull.json"
+note "gh stub: pull 7 is merged; waiting for the GitHub Source's next poll (every 60 s at the least)"
+ticket_ends merged 150
+jq -e '(.ticket.follows // []) | any(.thread == "github:7" and .closed.outcome == "merged")' "$root/show.json" >/dev/null || fail "the Ticket's follow of pull 7 is not closed as merged: $(jq -c .ticket.follows "$root/show.json")"
+note "ok: pull request 7 merged and Ticket $pr_ticket ended merged: $(jq -c '{ended: .ticket.ended, follows: .ticket.follows}' "$root/show.json")"
+
+# ---------------------------------------------------------------- 6d. the plain path: no pull request
+note ""
+note "== step 6d: the plain path: a ready report with no pull request number ends the Ticket completed"
+agq ticket show "$say_ticket" --json >"$root/show.json"
+jq -e '.ticket.ended.outcome == "completed" and ((.ticket.follows // []) | length == 0) and (.ticket.assignments[-1].report | .state == "ready")' "$root/show.json" >/dev/null \
+  || fail "the say Ticket $say_ticket (step 5b) did not end completed by a ready report with no follow: $(jq -c '{ended: .ticket.ended, follows: .ticket.follows}' "$root/show.json")"
+note "ok: Ticket $say_ticket (step 5b), whose worker reported ready with no pull request number, ended completed and follows nothing: $(jq -c '{ended: .ticket.ended, follows: .ticket.follows, report: (.ticket.assignments[-1].report | {state, summary})}' "$root/show.json")"
 
 # ---------------------------------------------------------------- 7. the panel and the API
 note ""
