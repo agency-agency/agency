@@ -43,11 +43,16 @@ export function engineSink(info: WorkflowRunInfo, emit: WorkflowEmit): EventSink
           emit('workflow/agent-start', info, agent)
           return
         }
+        case 'agent_cached':
+          // A resume hit settles here and starts no agent.
+          queued.delete(ev.index)
+          return
         case 'agent_done': {
+          // A replayed failure or a budget refusal settles without having started: it is dropped with no agent-end.
+          queued.delete(ev.index)
           const agent = open.get(ev.index)
           if (agent === undefined) return
           open.delete(ev.index)
-          queued.delete(ev.index)
           emit('workflow/agent-end', info, { ...agent, outcome: ev.state === 'done' ? 'ok' : 'failed' })
           return
         }
