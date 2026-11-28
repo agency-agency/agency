@@ -256,7 +256,7 @@ describe('m4: send, keys, interrupt', () => {
   })
 })
 
-// Dropped: 'heavy_traffic_both_ways_freezes_nothing': a 2 MB send against a `yes` flood of cursor queries is a load test; the NAS is shared by every agent tonight.
+// Dropped: 'heavy_traffic_both_ways_freezes_nothing': a 2 MB send against a `yes` flood of cursor queries is a load test; the host is shared by every agent tonight.
 // Dropped: 'planned_restart_keeps_the_draft_and_its_original_deadline': server.restart hands the programs to a new core process; the floor never restarts the core.
 // Dropped: 'invalid_delivery_durations_use_defaults_without_losing_the_terminal': rewrites hc's config.toml; the floor never writes hc's config.
 // Dropped: 'draft_wait_config_releases_a_send_and_zero_keeps_only_the_quiet_pause': rewrites hc's config.toml; the floor never writes hc's config.

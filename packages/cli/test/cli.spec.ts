@@ -36,10 +36,10 @@ const ESTATE = {
     { recipe: 'claude', harness: 'claude', running: 0, use_when: 'real work' },
     { recipe: 'fake', harness: 'fake', running: 3, use_when: 'tests' },
   ],
-  intents: { source: 'off', directory: '/home/tom/.agency/intent', worked: 1, skipped: 0, open: [
-    { slug: 'tidy-docs', title: 'Tidy the docs', path: '/home/tom/.agency/intent/tidy-docs.md', modified: '2026-11-20T10:00:00.000Z',
+  intents: { source: 'off', directory: '/home/me/.agency/intent', worked: 1, skipped: 0, open: [
+    { slug: 'tidy-docs', title: 'Tidy the docs', path: '/home/me/.agency/intent/tidy-docs.md', modified: '2026-11-20T10:00:00.000Z',
       version: 'abcdef012345', thread: 'intent:tidy-docs', state: 'unread' },
-    { slug: 'say-hello', path: '/home/tom/.agency/intent/say-hello.md', modified: '2026-11-21T10:00:00.000Z', version: '0123456789ab',
+    { slug: 'say-hello', path: '/home/me/.agency/intent/say-hello.md', modified: '2026-11-21T10:00:00.000Z', version: '0123456789ab',
       thread: 'intent:say-hello', state: 'ended', decision: { kind: 'accept', at: '2026-11-21T11:00:00.000Z' },
       last: { ticket: 't9', title: 'Say hello', outcome: 'completed', at: '2026-11-21T12:00:00.000Z' } },
   ] },
@@ -87,7 +87,7 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   'recipe.ls': () => [{ name: 'fake', harness: 'fake', use_when: 'tests', caveat: 'none', default: true }],
   'recipe.show': () => ({ name: 'fake', harness: 'fake', argv: ['node', 'w.mjs'], default: true }),
   'recipe.check': () => [{ name: 'fake', ok: true, problems: [] }],
-  'recipe.reload': () => ({ path: '/home/tom/.config/agency/factory-floor/floor.jsonc', recipes: ['fake', 'fake-two'], defaultRecipe: 'fake',
+  'recipe.reload': () => ({ path: '/home/me/.config/agency/factory-floor/floor.jsonc', recipes: ['fake', 'fake-two'], defaultRecipe: 'fake',
     added: ['fake-two'], removed: [], changed: [], notReloaded: ['executor'], note: 'only recipes and defaultRecipe are reloaded',
     orphaned: [{ worker: 'fl-old-t0-a1', recipe: 'gone' }] }),
 }

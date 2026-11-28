@@ -212,7 +212,7 @@ describe('locate', () => {
       measuredRun(db)
       const ref = await opencodeReader.locate({ worker: 'w', id: 't1', pid: child.pid!, cwd: r, argv: ['opencode', 'run', 'x'] })
       expect(ref).toMatchObject({ harness: 'opencode', sessionId: SES, configDir: join(data, 'opencode') })
-      expect(opencodeReader.detect({ worker: 'w', id: 't1', argv: ['/etc/profiles/per-user/tom/bin/opencode', 'run'] })).toBe(true)
+      expect(opencodeReader.detect({ worker: 'w', id: 't1', argv: ['/usr/local/bin/opencode', 'run'] })).toBe(true)
       // read-only: the store is never written through a locate
       const store = openOpencodeStore(path)
       expect(store.prepare('SELECT count(*) AS n FROM session').get()).toEqual({ n: 2 })

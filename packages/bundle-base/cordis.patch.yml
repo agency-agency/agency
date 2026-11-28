@@ -11,7 +11,7 @@
 # The scheduled and intent Sources are on. scheduled reads the heartbeat's inbox beside the state directory
 # (~/.agency/state/master/inbox/scheduled); intent reads no folder until a profile names agencies:
 #   - id: source-intent
-#     config: { agencies: [/path/to/home, /path/to/home/agency/communications] }
+#     config: { agencies: [/path/to/me, /path/to/me/agency/communications] }
 # The GitHub Source is off: a profile turns it on with `- id: source-github` / `disabled: false` and a repository in its
 # row's config (`repository: owner/name`); it uses the gh of whoever runs the floor.
 - insert:

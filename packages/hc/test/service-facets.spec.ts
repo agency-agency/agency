@@ -80,7 +80,7 @@ describe('with no core', () => {
       ['docs.update', () => hc.docs.update('d', (value) => value)],
       ['docs.watch', () => hc.docs.watch(['d'], noop)],
       ['machines.list', () => hc.machines.list()],
-      ['machines.connect', () => hc.machines.connect('strix')],
+      ['machines.connect', () => hc.machines.connect('builder')],
       ['server.status', () => hc.server.status()],
       ['server.discover', () => hc.server.discover()],
       ['attach', () => hc.attach('t1', { cols: 80, rows: 24 }, { onData: noop, onClose: noop })],
@@ -223,8 +223,8 @@ describe('named events', () => {
     feed.onEvent({ type: 'restarted', terminal: 't1', data: raw('t1') as unknown as Record<string, unknown> }, ++seq)
     expect(told).toEqual([['hc/event', 'restarted'], ['hc/restarted', terminal]])
     told.length = 0
-    feed.onEvent({ type: 'doc', machine: 'strix', data: { name: 'plan', version: 4 } }, ++seq)
-    expect(told).toEqual([['hc/event', 'doc'], ['hc/doc', { name: 'plan', version: 4 }, 'strix']])
+    feed.onEvent({ type: 'doc', machine: 'builder', data: { name: 'plan', version: 4 } }, ++seq)
+    expect(told).toEqual([['hc/event', 'doc'], ['hc/doc', { name: 'plan', version: 4 }, 'builder']])
   })
 
   it('a terminal event about a terminal the stream never had is told only as hc/event; created stays feed.ts\'s', async () => {

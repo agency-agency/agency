@@ -12,7 +12,7 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { HcConnection, type HcConnectionOptions } from './connection.ts'
 import { coreSocket, SOCKET_PATH_MAX, userCore } from './endpoint.ts'
@@ -21,7 +21,7 @@ import { socketTransport } from './transport-socket.ts'
 /** how long an hc command or a stopped core's processes may take to end */
 const STOP_WAIT_MS = 10_000
 /** The fleet herdr-core (hc 0.1.22, Nix), the binary every runtime spec runs unless FLOOR_TEST_HC_BIN names another. */
-export const FLEET_HC_BIN = '/etc/profiles/per-user/tom/bin/herdr-core'
+export const FLEET_HC_BIN = `/etc/profiles/per-user/${userInfo().username}/bin/herdr-core`
 
 type Env = Record<string, string | undefined>
 

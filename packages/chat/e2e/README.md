@@ -205,19 +205,19 @@ fake-claude [--session-id <uuid>] [--settings <file|json>]... [--version]
 
 ```
 NODE=$(nix shell nixpkgs#nodejs_24 nixpkgs#pnpm -c which node)
-runtime-test -- ./hc-private $NODE packages/chat/e2e/real/run-real.mjs
+E2E_CLAUDE_CONFIG_DIR=/path/to/claude-config runtime-test -- ./hc-private $NODE packages/chat/e2e/real/run-real.mjs
 #   optional: --out <dir>   copies C12-report.json and measured.md there
 #             --fake        the same steps against fake-claude: no model, no tokens, nothing under the account's config directory
 ```
 
 **This spends subscription tokens.** It launches one real Claude Code (`claude --model haiku --permission-mode default
---strict-mcp-config`, decorated by `prepareLaunch`) with a `CLAUDE_CONFIG_DIR` naming the account's config directory, given only in
-`terminal.run`'s env. A hard counter refuses a sixth prompt. Most steps get one attempt; the approval step gets two.
+--strict-mcp-config`, decorated by `prepareLaunch`) with `CLAUDE_CONFIG_DIR` set to the account that `E2E_CLAUDE_CONFIG_DIR` names (an absolute path; with none, the run
+refuses with exit 2), given only in `terminal.run`'s env. A hard counter refuses a sixth prompt. Most steps get one attempt; the approval step gets two.
 It lasts about 17 s. The sandbox gate is `sandboxRefusal` (exit 2, `test/real.spec.ts`).
 
 | Step | What it proves |
 |---|---|
-| preflight | hc 0.1.22; a new, empty cwd (`real-claude-cwd` under `/tmp`, else `-2`, `-3`, ...); `claude` on the sandbox PATH; `settings.json` hashed; no `CLAUDE_CONFIG_DIR` in the core's env |
+| preflight | hc 0.1.22; a new, empty cwd (`/tmp/agency-real-claude-cwd`, else `-2`, `-3`, ...); `claude` on the sandbox PATH; `settings.json` hashed; no `CLAUDE_CONFIG_DIR` in the core's env |
 | serve, launch | as C11, with the real program: the version gate reads `claude --version` and adds `--settings`; `--session-id` comes first; `bind` writes the `floor.chat.*` labels |
 | ready | Claude's folder-trust dialog has its cursor on **"No, exit"** (2.1.331): the run moves it to "Yes, I trust this folder" (`down`), checks the screen, then presses `enter`. Ready when hc shows 7501 `idle` |
 | pong | `Reply with the single word PONG.`: the answer arrives over SSE; the send is reconciled to delivered |

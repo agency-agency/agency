@@ -83,7 +83,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   # The whole workspace install, as in a checkout. Not `--prod`: the plugin packages keep @deepseek-ai/cordis as a
   # peer plus a devDependency (one physical cordis for the Loader and every plugin, cordis-node24 §2), and a prod
-  # install then links no cordis into packages/webserver, packages/workflow-engine and the rest (measured on strix,
+  # install then links no cordis into packages/webserver, packages/workflow-engine and the rest (measured on the build host,
   # 26 Nov: ERR_MODULE_NOT_FOUND for @deepseek-ai/cordis at boot).
 
   # The lockfile names pnpm 11.17.0; the nixpkgs pnpm 11 reads the same lockfile, and nothing may be fetched.

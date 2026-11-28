@@ -40,7 +40,7 @@ afterEach(() => { rmSync(root, { recursive: true, force: true }) })
 
 describe('project dir', () => {
   it('replaces every non-alphanumeric character with a dash', () => {
-    expect(claudeProjectDir('/home/tom/mecattaf/factory-floor')).toBe('-home-tom-mecattaf-factory-floor')
+    expect(claudeProjectDir('/home/me/agency')).toBe('-home-me-agency')
     expect(claudeProjectDir('/tmp/a b.c_d')).toBe('-tmp-a-b-c-d')
   })
 
