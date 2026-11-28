@@ -3,9 +3,9 @@
 // terminal it runs in and the launch token, so the floor, not the caller, decides which tool set it gets and which
 // Ticket those tools act on. It follows the token file: when it holds a new token (a standing worker lent to a Ticket, or
 // given back) the bridge connects again and says hello with that one. It holds no tool of its own beyond `whoami`, which a
-// caller with no tools gets in their place and which explains why. When the floor goes away the bridge reconnects with backoff and
-// tells the harness when its tool list changed; a call whose answer was lost is reported as possibly carried out, never
-// repeated.
+// caller with no tools gets in their place and which explains why. When the floor goes away the bridge reconnects with
+// backoff and tells the harness when its tool list changed; a call whose answer was lost is reported as possibly carried
+// out, never repeated.
 
 import { appendFileSync, unwatchFile, watchFile } from 'node:fs'
 
