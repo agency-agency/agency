@@ -104,7 +104,8 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/hc-client` (layout) | `devswha/ovis` | `741a7f1d` | `server/herdr-core/layout-ops.ts` | dropped | layout belongs to Imagine and Domicile; with `layout-doc.ts`, `pin-label.ts`, `seen-label.ts` |
 | `packages/hc-client` (browser attach) | `devswha/ovis` | `741a7f1d` | `server/herdr-core/attach-session.ts` | dropped | xterm.js concerns; kitty runs `herdr-core attach` |
 | `packages/core/src/model.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/core/model.ts` | near-verbatim | the header line added (F1); the Ticket gains the optional `agency`, which the floor stamps and reads (H2) |
-| `packages/core/src/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/core/**` | verbatim | the other 14 core files; only the header line added (F1) |
+| `packages/core/src/errors.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/core/errors.ts` | near-verbatim | the header line added (F1); five texts that named the gating agent's tools say what holds without them (X1) |
+| `packages/core/src/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/core/**` | verbatim | the other 13 core files; only the header line added (F1) |
 | `packages/core/LICENSE` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `LICENSE` | verbatim | the donor's MIT notice beside the verbatim core (F1) |
 | `packages/floor/LICENSE` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `LICENSE` | verbatim | the donor's MIT notice beside the lifted floor files (F5) |
 | `packages/core/test/core-engine.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/core-engine.spec.ts` | near-verbatim | import path only (F1) |
