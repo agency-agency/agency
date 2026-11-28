@@ -51,6 +51,7 @@ export const METHODS = {
   'workflow.abort': { roles: PERSON, summary: 'End a run: its open node Tickets stop.' },
   'workflow.hold': { roles: PERSON, summary: 'Hold a run between nodes: running nodes finish, none starts, until it is resumed.' },
   'workflow.resume': { roles: PERSON, summary: 'Resume a held run from its journal.' },
+  'scheduled.outcomes': { roles: PERSON, summary: 'The recent occurrences of scheduled items, each with the Ticket or workflow run it became and how that ended; a read.' },
   view: { roles: PERSON, summary: 'A named view (needs-me, running, parked, held, recent) as columns and rows, with its SQL.' },
   'recipe.ls': { roles: PERSON, summary: 'The recipes workers run under.' },
   'recipe.show': { roles: PERSON, summary: 'One recipe.' },

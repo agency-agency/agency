@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/store-read.ts
-// Changed: imports re-pointed; the event log readers events and recentEvents added.
+// Changed: imports re-pointed; the event log readers events and recentEvents added; `triggers` also narrows by meta fields.
 /** Read-only Store queries for views, tools, and Source polling. */
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
 import type { Decision, Thread, Trigger } from '@factory-floor/core'
@@ -28,9 +28,18 @@ export function storeReads(db: DatabaseSync) {
     const accepted = db.prepare(`SELECT COUNT(DISTINCT d.id) AS n FROM decision d, json_each(json_extract(d.value, '$.triggerIds')) j JOIN trigger t ON t.id = j.value WHERE json_extract(d.value, '$.kind') IN ('accept', 'reopen') AND t.at >= ?`).get(since)
     return { judged: Number(judged?.n ?? 0), accepted: Number(accepted?.n ?? 0) }
   },
-  triggers: (options: { source?: string; filtered?: boolean }, offset = 0, limit = 50): { items: Trigger[]; more: boolean } => {
-    const where = [...(options.source ? ["json_extract(t.value, '$.source') = ?"] : []), ...(options.filtered ? ["json_extract(d.value, '$.filtered') IS NOT NULL"] : [])]
-    const rows = db.prepare(`SELECT t.value FROM trigger t LEFT JOIN disposition d ON d.id = t.id ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY t.at DESC LIMIT ? OFFSET ?`).all(...(options.source ? [options.source] : []), limit + 1, offset)
+  /**
+   * Triggers newest first by their own time, then by arrival: of one `source`, only the filtered ones, and only those whose meta
+   * holds each pair of `meta`, compared as stored strings. A meta field name is letters, digits and underscore.
+   */
+  triggers: (options: { source?: string; filtered?: boolean; meta?: Record<string, string> }, offset = 0, limit = 50): { items: Trigger[]; more: boolean } => {
+    const meta = Object.entries(options.meta ?? {})
+    const odd = meta.map(([name]) => name).filter(name => !/^\w+$/.test(name))
+    if (odd.length) throw new Error(`A meta field name is letters, digits and underscore, not ${odd.map(name => JSON.stringify(name)).join(', ')}`)
+    const where = [...(options.source ? ["json_extract(t.value, '$.source') = ?"] : []), ...(options.filtered ? ["json_extract(d.value, '$.filtered') IS NOT NULL"] : []),
+      ...meta.map(([name]) => `json_extract(t.value, '$.meta.${name}') = ?`)]
+    const rows = db.prepare(`SELECT t.value FROM trigger t LEFT JOIN disposition d ON d.id = t.id ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY t.at DESC, t.rowid DESC LIMIT ? OFFSET ?`)
+      .all(...(options.source ? [options.source] : []), ...meta.map(([, value]) => value), limit + 1, offset)
     return { items: rows.slice(0, limit).map(row => JSON.parse(String(row.value)) as Trigger), more: rows.length > limit }
   },
   /** Latest `limit` triggers on a thread returned oldest-first, optionally bounded before (or through) `before`. */

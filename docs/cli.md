@@ -61,6 +61,7 @@ The floor's rows on the core's table, with the roles that may call each (a worke
 | `workflow.abort` | person | End a run: its open node Tickets stop. |
 | `workflow.hold` | person | Hold a run between nodes: running nodes finish, none starts, until it is resumed. |
 | `workflow.resume` | person | Resume a held run from its journal. |
+| `scheduled.outcomes` | person | The recent occurrences of scheduled items, each with the Ticket or workflow run it became and how that ended; a read. |
 | `view` | person | A named view (needs-me, running, parked, held, recent) as columns and rows, with its SQL. |
 | `recipe.ls` | person | The recipes workers run under. |
 | `recipe.show` | person | One recipe. |
@@ -496,6 +497,23 @@ agency workflow resume <run>
 Resume a held run from its journal; no finished node runs again.
 
 Control method: `workflow.resume`.
+
+## Scheduled work
+
+### `agency scheduled outcomes`
+
+```
+agency scheduled outcomes [<item>] [--agency <id>] [--limit <n>]
+```
+
+What each scheduled occurrence became (a Ticket or a workflow run) and how that ended.
+
+Control method: `scheduled.outcomes`.
+
+A read of the floor's own records: it writes nothing. `scheduled ls`, `history` and `run` belong to the heartbeat's CLI; this is what the floor made of the records it dropped. An `open` occurrence became a Ticket or run that has not ended; `agency workflow status <run>` names the occurrence of a run it started.
+
+- `--agency <id>`: Only the items of this agency.
+- `--limit <n>`: At most this many (default 20).
 
 ## Recipes
 

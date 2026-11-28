@@ -17,6 +17,7 @@ import { extractMeta, runWorkflow, type LoadedJournal, type RunResult, type Work
 import { engineMeta, engineSink, type WorkflowEmit, type WorkflowProvider, type WorkflowRun as EngineRun, type WorkflowStartRequest } from '@factory-floor/workflow-engine'
 import { addUsage, usageValue, type TokenUsage } from '../executor/usage.ts'
 import { workerViewOf } from '../executor/view.ts'
+import { occurrenceRef, type OccurrenceRef } from '../scheduled-outcomes.ts'
 import type { WorkerView } from '../runtime-types.ts'
 import { sourceContext, type SourceContext, type SourceHost } from './host.ts'
 import { retriedOnResume, TicketBackend, ticketOf, TicketWaiter, untaken, type Waited } from './workflow-backend.ts'
@@ -66,6 +67,8 @@ export interface RunStatus {
   budget?: number
   /** Present while the run is on hold: who held it, when, after which node, and why when given. Its `state` stays `running`. */
   hold?: RunHold
+  /** Present when a scheduled occurrence started the run: which one, as `agency scheduled outcomes` lists it. */
+  occurrence?: OccurrenceRef
 }
 /** At most this many runs, the newest, answer a status request that names none; fixed, as it only bounds one answer and `run_id` reaches any older run. */
 const STATUS_RUNS = 20
@@ -550,10 +553,11 @@ export class WorkflowRuns implements WorkflowToolRuns {
       return [{ ...traced, state, ...decision && { decided_at: decision.at, reason: reasonText(decision.reason) },
         ...since !== undefined && { offered_since: since } }]
     })
+    const occurrence = occurrenceRef(source, run.requestedBy)
     return { run_id: run.id, name: run.name, state: run.state, cwd: run.cwd, started_at: run.startedAt,
       ...run.endedAt !== undefined && { ended_at: run.endedAt }, ...run.error !== undefined && { error: run.error },
       ...run.maxAgents !== undefined && { max_agents: run.maxAgents }, ...run.budgetTotal !== undefined && { budget: run.budgetTotal },
-      ...run.hold !== undefined && { hold: run.hold }, nodes, usage }
+      ...run.hold !== undefined && { hold: run.hold }, ...occurrence && { occurrence }, nodes, usage }
   }
   /**
    * A waiting node came to be held, unavailable or offered past the threshold, or left that state: the log says which once, and

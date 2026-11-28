@@ -18,6 +18,9 @@
 #      recipe of its nodes) starts that workflow run directly, with no Ticket of its own and no prose prompt handed to a worker:
 #      the three-node fixture runs to its end, each node a Ticket admitted by the run, and the Source's health names the run.
 #      The script is edited, and the record replayed after another restart starts no second run.
+#   Through the three steps, `agency scheduled outcomes <item>` shows each occurrence's outcome: the first as the Ticket it became
+#   and how that ended, the workflow occurrence as the run it started and how that ended; `agency workflow status <run>` names the
+#   occurrence of the run; and the answers are the same after the restarts. (A refused occurrence is the floor spec's.)
 # It exits 0 only when every step held.
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
@@ -72,6 +75,15 @@ open_gate
 ticket_ends completed
 [ "$(jq -r '.ticket.assignments[0].report.summary' "$root/show.json")" = 'the scheduled work ran' ] || fail "the report is not the worker's"
 first_ticket=$ticket
+# outcome ITEM: the one occurrence of ITEM `agency scheduled outcomes` lists, as one line of JSON.
+outcome() {
+  agq scheduled outcomes "$1" --json | jq -ec '.occurrences | if length == 1 then .[0] else error("not one occurrence of \($ARGS.positional[0])") end' --args "$1"
+}
+shown=$(outcome nightly-proof) || fail "agency scheduled outcomes nightly-proof did not list one occurrence"
+jq -e --arg occurrence "$occurrence" --arg ticket "$first_ticket" '.occurrence == $occurrence and .state == "ended" and .outcome == "completed"
+  and .became.kind == "ticket" and .became.id == $ticket and .agency == "e2e/proof" and .due == "2026-11-28T02:00:00.000Z"' <<<"$shown" >/dev/null \
+  || fail "the outcome of the occurrence is not Ticket $first_ticket completed: $shown"
+note "ok: scheduled outcomes: $(jq -c '{state, outcome, became}' <<<"$shown")"
 note "ok: the record became Ticket $first_ticket, admitted by rule; its worker ran under gated in $work and reported 'the scheduled work ran'"
 
 step "2. restart the floor; the same record replayed starts nothing"
@@ -133,6 +145,15 @@ scheduled_health=$(agq status --json | jq -c '.sources[] | select(.id == "schedu
 jq -e --arg last "last: $flow_occurrence.json as $run" '.state == "ready" and (.detail | contains($last))' <<<"$scheduled_health" >/dev/null \
   || fail "the scheduled Source's health does not name run $run: $scheduled_health"
 note "ok: run $run completed, three node Tickets, none for the occurrence itself; the Source's health: $(jq -r .detail <<<"$scheduled_health")"
+flow_shown=$(outcome nightly-flow) || fail "agency scheduled outcomes nightly-flow did not list one occurrence"
+jq -e --arg occurrence "$flow_occurrence" --arg run "$run" '.occurrence == $occurrence and .state == "ended" and .outcome == "completed"
+  and .became.kind == "run" and .became.id == $run and .became.name == "e2e-fixture-3"' <<<"$flow_shown" >/dev/null \
+  || fail "the outcome of the workflow occurrence is not run $run completed: $flow_shown"
+# The run names its occurrence in turn, so the two meet from either side.
+agq workflow status "$run" --json | jq -e --arg occurrence "$flow_occurrence" '(.runs // .) | (if type == "array" then .[0] else . end)
+  | .occurrence.occurrence == $occurrence and .occurrence.item == "nightly-flow" and .occurrence.kind == "schedule"' >/dev/null \
+  || fail "workflow status $run does not name its occurrence $flow_occurrence"
+note "ok: scheduled outcomes: $(jq -c '{state, outcome, became}' <<<"$flow_shown"); workflow status names the occurrence"
 # The script is edited before the replay. A run's own identity follows its script, so only the Source's note of the run the
 # occurrence started makes the replay start nothing.
 printf '%s\n' '// edited after the run' >>"$work/flows/fixture-3.workflow.js"
@@ -143,6 +164,9 @@ until_true "the Source reading the replayed workflow record" 40 read_away
 # The Source starts a run before it moves the record to .done/, so a second run would be listed by now.
 [ "$(agq workflow ls --json | jq '(.runs // .) | length')" = 1 ] || fail "the replayed workflow record started another run"
 note "ok: after a restart, with the script edited, the same record replayed started no second run"
+# The outcomes are what they were: read again from the records, they do not depend on the process that wrote them.
+[ "$(outcome nightly-proof)" = "$shown" ] && [ "$(outcome nightly-flow)" = "$flow_shown" ] || fail "an outcome changed across the restarts"
+note "ok: after the restarts, scheduled outcomes answers as before"
 
 note ""
 note "evidence: floor $floor_id on core $core_id; Ticket $first_ticket from $inbox/.done/$occurrence.json; run $run from $inbox/.done/$flow_occurrence.json"

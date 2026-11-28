@@ -118,6 +118,23 @@ it('counts triggers per Source and lists them newest first, optionally only the 
   store.close()
 })
 
+it('lists one Source\'s triggers whose meta holds given fields, newest first and by arrival at one time, and refuses an odd field name', () => {
+  const store = new Store(join(directory, 'db.sqlite'))
+  const trigger = (id: string, at: string, meta: Record<string, unknown>) => ({ id, source: 'scheduled', threads: [{ source: 'scheduled', id }], actor: { source: 'scheduled', id: '' },
+    human: false, at, text: id, meta })
+  store.triggers.save(trigger('a1', '2026-11-24T02:00:00.000Z', { namespace: 'a', item: 'nightly' }))
+  store.triggers.save(trigger('b1', '2026-11-25T02:00:00.000Z', { namespace: 'b', item: 'nightly' }))
+  store.triggers.save(trigger('a2', '2026-11-25T02:00:00.000Z', { namespace: 'a', item: 'nightly' }))
+  store.triggers.save(trigger('a3', '2026-11-26T02:00:00.000Z', { namespace: 'a', item: 'weekly' }))
+  store.triggers.save({ ...trigger('x', '2026-11-27T02:00:00.000Z', { namespace: 'a', item: 'nightly' }), source: 'intent' })
+  const ids = (meta: Record<string, string>, limit?: number) => store.read.triggers({ source: 'scheduled', meta }, 0, limit)
+  expect(ids({ item: 'nightly' })).toEqual({ items: ['a2', 'b1', 'a1'].map(id => expect.objectContaining({ id })), more: false })
+  expect(ids({ item: 'nightly', namespace: 'a' }, 1)).toEqual({ items: [expect.objectContaining({ id: 'a2' })], more: true })
+  expect(ids({ item: 'none' }).items).toEqual([])
+  expect(() => ids({ "item') OR 1=1 --": 'x' })).toThrow(/letters, digits and underscore/)
+  store.close()
+})
+
 it('sets and removes a Source\'s keys in a Thread\'s meta', () => {
   const store = new Store(join(directory, 'orchestrator.sqlite'))
   store.threads.save({ key: 'github:5', ref: { source: 'github', id: '5' }, createdAt: '', subscriptions: [], correlated: [], pending: [], meta: { isPr: true, gone: true } })
