@@ -309,6 +309,27 @@ scripts/demo --socket "$XDG_RUNTIME_DIR/agency-floor/floor.sock" --transcript /t
 Each step prints one line (`PASS 3 say, admitted by rule: Trigger direct:… -> Ticket … (admitted by rule), worker …`), and
 the run ends with `DEMO OK`. A failing step prints `FAIL <n> <step>: <why>`, followed by the log's tail, and the run exits 1.
 
+## Walk through it by hand
+
+```sh
+scripts/demo --walk
+```
+
+The walk-through is the demo for a person to type. Like `--private`, it runs inside `runtime-test` and starts its own hc
+core and its own floor there. It prints six steps with their exact commands, then opens an interactive shell in the same
+sandbox. In that shell `agency` reaches the demo floor and no other, and `HOME` is the floor's temporary home. Every
+worker is a fake one.
+
+- The six steps: one program on one socket; a typed request and an Intent file, each admitted as a Ticket by rule; a
+  Ticket that follows its worker's pull request, with a stub `gh` standing in for GitHub; a workflow whose nodes become
+  Tickets; a scheduled record admitted by rule; and a floor restart that adopts the worker it had running.
+- `demo-steps` prints the steps again. `demo-pr`, `demo-schedule` and `demo-floor restart` play GitHub, the scheduled
+  heartbeat, and a crash and a restart for steps 3, 5 and 6.
+- Leave the shell (`exit`, or Ctrl-D), and the floor and the core stop. The demo then checks that the real
+  `/run/user/<uid>/{herdr-core,agency-floor}` did not change.
+- It never takes `--socket`. `--transcript FILE` keeps the demo's own lines and the floor's log (not what you type), and
+  `--keep` leaves the test root in `/var/tmp`.
+
 ## Traps
 
 The first group is about real Claude workers.
