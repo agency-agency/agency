@@ -89,8 +89,6 @@ type ProviderResult = Awaited<ReturnType<WorkflowProvider['start']>['result']>
  * run, and the abort's reason once an abort ended it (else a cancellation parks it).
  */
 interface Driven { readonly own: AbortController; fiber?: Fiber; handle?: EngineRun; reason?: string }
-/** A hold's gate: the nodes of a held run wait for `released`, which `release` settles. */
-interface Gate { readonly released: Promise<void>; release(): void }
 /** A run's fiber (V1's `RunNode`): it holds nothing but the run's cancellation, which its effect's cleanup runs. */
 const RunFiber = {
   name: 'workflow-run',
@@ -181,7 +179,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
   /** The runs this process drives, each with the controller that parks it alone and the fiber that cancels it. */
   private readonly driving = new Map<string, Driven>()
   /** The held runs this process drives, each with the gate its nodes wait at before they raise a Trigger. The record's `hold` is the truth. */
-  private readonly gates = new Map<string, Gate>()
+  private readonly gates = new Map<string, PromiseWithResolvers<void>>()
   /**
    * `cordis` is the Cordis context the runs live under: its `workflowEngine` starts them, and each run's fiber is plugged under
    * it, so disposing it (the Source plugin's own context) cancels every run.
@@ -314,7 +312,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
     const after = last && (last.label ?? nodeName(last.cid))
     const held: WorkflowRun = { ...run, hold: { by, at: new Date().toISOString(), ...after !== undefined && { after }, ...reason !== undefined && { reason } } }
     source.atomic(() => { source.state.set(KV.workflow.run(runId), held) })
-    if (this.driving.has(runId)) this.close(runId)
+    if (this.driving.has(runId)) this.closeGate(runId)
     this.logger.info('workflow: run %s held by %s%s', runId, by, reason ? ` (${reason})` : '')
     this.reportHealth()
     return this.runStatus(source, held)
@@ -331,7 +329,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
     if (run.state !== 'running' || !run.hold) return this.runStatus(source, run)
     const resumed = unheld(run)
     source.atomic(() => { source.state.set(KV.workflow.run(runId), resumed) })
-    this.open(runId)
+    this.openGate(runId)
     this.logger.info('workflow: run %s resumed', runId)
     this.reportHealth()
     return this.runStatus(source, resumed)
@@ -351,15 +349,12 @@ export class WorkflowRuns implements WorkflowToolRuns {
   get active(): number { return this.driving.size }
 
   /** Closes the gate of a run this process drives: its nodes that have no Trigger yet wait at it. */
-  private close(runId: string): void {
-    if (this.gates.has(runId)) return
-    let release!: () => void
-    const released = new Promise<void>(resolve => { release = resolve })
-    this.gates.set(runId, { released, release })
+  private closeGate(runId: string): void {
+    if (!this.gates.has(runId)) this.gates.set(runId, Promise.withResolvers<void>())
   }
   /** Opens a run's gate, if closed: the nodes that wait at it go on. */
-  private open(runId: string): void {
-    this.gates.get(runId)?.release()
+  private openGate(runId: string): void {
+    this.gates.get(runId)?.resolve()
     this.gates.delete(runId)
   }
   private ready(): SourceContext {
@@ -391,7 +386,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
       return
     }
     // A run held when the floor stopped is driven again held: nothing of it starts until it is resumed.
-    if (run.hold) this.close(run.id)
+    if (run.hold) this.closeGate(run.id)
     const handle = driven.handle = this.cordis.workflowEngine.start({ id: run.id, script, meta, parent: {},
       ...run.args !== undefined && { args: run.args }, ...run.recipe !== undefined && { recipe: run.recipe },
       ...run.maxAgents !== undefined && { maxTotalAgents: run.maxAgents },
@@ -420,7 +415,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
       else signal.addEventListener('abort', () => { resolve(parkedResult()) }, { once: true })
     })
     const backend = new TicketBackend({ source, run, waiter: this.waiter!, signal, usage: ticket => this.ticketUsage(source, ticket, signal),
-      held: () => this.gates.get(run.id)?.released })
+      held: () => this.gates.get(run.id)?.promise })
     // A run that wrote its first line resumes from its journal, which writes no second `launched` line.
     const resumeFrom: LoadedJournal | undefined = run.seq > 0 ? KvJournal.load(source, run.id) : undefined
     const ended = runWorkflow(request.script, {
@@ -460,7 +455,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
     driven.own.abort(reason)
     this.waiter?.forget(`wf:${runId}:`)
     // The nodes waiting at a hold are let go: the run is parked or ended, and they start nothing.
-    this.open(runId)
+    this.openGate(runId)
     if (this.driving.get(runId) !== driven) return
     this.driving.delete(runId)
     if (!this.stopped.signal.aborted) this.reportHealth()
