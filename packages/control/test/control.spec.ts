@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { KV } from '@factory-floor/store'
 import { METHODS } from '../src/index.ts'
+import { PARAMS } from '../src/commands.ts'
 import { ControlError } from '@agency/rpc'
 import { controlFloor, MASTER, type ControlFixture } from './floor.ts'
 
@@ -390,6 +391,15 @@ describe('requests, workers, tools', () => {
     expect(f.h.store.tickets.get(ticket.id)!.assignments.at(-1)!.report?.summary).toBe('halfway')
     expect((await failure((await f.connect()).call('tools.list'))).kind).toBe('forbidden')
     expect((await failure((await f.connect()).call('workflow.ls'))).kind).toBe('unavailable')
+  })
+
+  it('describes report\'s state on the command table by the states the report tool takes', async () => {
+    const f = await setup()
+    const w = await f.worker(await f.ticket())
+    const worker = await f.connect({ terminal: w.address, token: w.token })
+    const listing = await worker.call<{ tools: { name: string; inputSchema: { properties: { state: { enum: string[] } } } }[] }>('tools.list')
+    const states = listing.tools.find(tool => tool.name === 'orchestrator_report')!.inputSchema.properties.state.enum
+    expect(PARAMS['report']!['state']!.description).toBe(`${states.slice(0, -1).join(', ')} or ${states.at(-1)}.`)
   })
 })
 
