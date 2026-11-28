@@ -1,5 +1,5 @@
 import type { WaitResult } from '@factory-floor/hc-client'
-import type { HcCaller } from '../adapter.ts'
+import { type HcCaller, waitOf } from '../adapter.ts'
 import type { HcWaitResult } from '../port.ts'
 import { type FacetOptions, facetCall } from './call.ts'
 
@@ -21,18 +21,9 @@ export interface HcWaits {
   screen(terminal: string, lines?: number): Promise<HcScreenRead>
 }
 
+/** The port's wait result, with the children a `children` wait reports and who sent a message that ended it. */
 export function waitFullOf(wait: WaitResult): HcWaitFull {
-  return {
-    terminal: wait.terminal,
-    ended: wait.ended,
-    reason: wait.reason,
-    status: wait.status ?? null,
-    exit_code: wait.exit_code ?? null,
-    signal: wait.signal ?? null,
-    turn: wait.turn,
-    children: (wait.children ?? []).map(waitFullOf),
-    from: wait.from ?? null,
-  }
+  return { ...waitOf(wait), children: (wait.children ?? []).map(waitFullOf), from: wait.from ?? null }
 }
 
 export function createHcWaits(connection: HcCaller, options?: FacetOptions): HcWaits {
