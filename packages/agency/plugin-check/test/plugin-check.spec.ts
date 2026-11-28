@@ -37,7 +37,7 @@ export const inject: string[] = []
 
 export interface Config {}
 
-export const Config = { '~standard': { validate: (value: unknown) => ({ value }) } } as unknown as Schema<Config>
+export const Config: Schema<Config> = { '~standard': { validate: (value: unknown) => ({ value }) } } as unknown as Schema<Config>
 
 export function apply(ctx: Context): void {
   void ctx
