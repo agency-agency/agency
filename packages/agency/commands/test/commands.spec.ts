@@ -362,6 +362,40 @@ describe('Commands', () => {
   })
 })
 
+describe("a plugin's commands", () => {
+  it('leave the table with the plugin that registered them, and its error mappers go too', async () => {
+    const ctx = new Context()
+    new Commands(ctx)
+    const plugin = {
+      name: 'tenant',
+      inject: ['commands'],
+      apply(inner: Context) {
+        inner.commands.register(makeSpec({ name: 'tenant.row' }))
+        inner.commands.mapError(() => new CommandError('internal', 'mapped'))
+      },
+    }
+    const fiber = ctx.plugin(plugin)
+    await fiber
+    expect(ctx.commands.has('tenant.row')).toBe(true)
+    await fiber.dispose()
+    expect(ctx.commands.has('tenant.row')).toBe(false)
+    ctx.commands.register(makeSpec({ name: 'boom', handler: () => { throw new Error('plain') } }))
+    await expect(ctx.commands.dispatch('boom', {}, makeCall())).rejects.toThrow('plain')
+  })
+
+  it('may be disposed early, and twice, without disturbing a row registered after it', () => {
+    const ctx = new Context()
+    const commands = new Commands(ctx)
+    const first = commands.register(makeSpec({ name: 'twice' }))
+    first()
+    const second = commands.register(makeSpec({ name: 'twice' }))
+    first()
+    expect(commands.has('twice')).toBe(true)
+    second()
+    expect(commands.has('twice')).toBe(false)
+  })
+})
+
 describe('CommandError', () => {
   it('carries its data and the uncertain flag, which default to none and false', () => {
     const plain = new CommandError('conflict', 'taken')

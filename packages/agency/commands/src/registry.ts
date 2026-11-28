@@ -164,8 +164,9 @@ export default class Commands extends Service {
   }
 
   /**
-   * Register a command.
-   * @returns idempotent disposer that removes only this exact registration.
+   * Register a command for the lifetime of the calling plugin: its row leaves the table when that plugin is disposed (as
+   * `this.ctx` is the caller's Context when `ctx.commands` is reached from a plugin), and the plugin keeps no disposer.
+   * @returns idempotent disposer that removes only this exact registration, earlier than the plugin's disposal.
    */
   register(spec: CommandSpec): () => void {
     const { descriptor, handler } = normalizeSpec(spec)
@@ -173,30 +174,26 @@ export default class Commands extends Service {
       throw new CommandError('conflict', `command "${descriptor.name}" is already registered`)
     }
     const registration: Registration = { descriptor, handler }
-    this.registrations.set(descriptor.name, registration)
-    let disposed = false
-    return () => {
-      if (disposed) return
-      disposed = true
-      // Only remove if this exact registration is still the current one
-      if (this.registrations.get(descriptor.name) === registration) {
-        this.registrations.delete(descriptor.name)
+    return this.ctx.effect(() => {
+      this.registrations.set(descriptor.name, registration)
+      return () => {
+        // Only remove if this exact registration is still the current one
+        if (this.registrations.get(descriptor.name) === registration) this.registrations.delete(descriptor.name)
       }
-    }
+    }, `commands.register(${descriptor.name})`) as () => void
   }
 
   /**
-   * Register an error mapper. Returns an idempotent disposer.
+   * Register an error mapper for the lifetime of the calling plugin. Returns an idempotent disposer.
    */
   mapError(mapper: (error: unknown) => CommandError | undefined): () => void {
-    this.mappers.push(mapper)
-    let disposed = false
-    return () => {
-      if (disposed) return
-      disposed = true
-      const index = this.mappers.indexOf(mapper)
-      if (index !== -1) this.mappers.splice(index, 1)
-    }
+    return this.ctx.effect(() => {
+      this.mappers.push(mapper)
+      return () => {
+        const index = this.mappers.indexOf(mapper)
+        if (index !== -1) this.mappers.splice(index, 1)
+      }
+    }, 'commands.mapError()') as () => void
   }
 
   /**
