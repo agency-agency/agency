@@ -11,6 +11,7 @@ import { isAbsolute, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
 import { z } from 'zod'
+import { LOCK_STALE_MS } from '@factory-floor/store'
 import { LIMITS } from './limits.ts'
 import { isValidName } from './executor/names.ts'
 import { recipeProblems } from './executor/recipes.ts'
@@ -107,7 +108,7 @@ export function floorConfig(text: string, stateDir: string, path = 'floor.jsonc'
     throw new FloorConfigError(`${path} is not a floor config: ${issues}`)
   }
   const { owner, recipes, defaultRecipe, cwd, env, passEnv, promptMaxChars, standing } = parsed.data
-  const machine: Machine = { stateDir, lockWaitMs: 0, promptMaxChars,
+  const machine: Machine = { stateDir, lockWaitMs: LOCK_STALE_MS, promptMaxChars,
     owner: owner.name ? { id: owner.id, name: owner.name } : { id: owner.id }, recipes, defaultRecipe, cwd, env, passEnv, standing }
   return { machine, raw: raw as Record<string, unknown> }
 }

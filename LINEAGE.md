@@ -109,15 +109,15 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/LICENSE` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `LICENSE` | verbatim | the donor's MIT notice beside the lifted floor files (F5) |
 | `packages/core/test/core-engine.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/core-engine.spec.ts` | near-verbatim | import path only (F1) |
 | `packages/core/test/stage.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/stage.spec.ts` | near-verbatim | import path only (F1) |
-| `packages/store/src/store.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/store.ts` | port | schema `floor-1` read read-only before any write, foreign files refused; `event` table, `appendEvent`, `pruneEvents`; settings parsed by the floor's registered schema (F1) |
+| `packages/store/src/store.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/store.ts` | port | schema `floor-1` read read-only before any write, foreign files refused; `event` table, `appendEvent`, `pruneEvents`; settings parsed by the floor's registered schema (F1); no re-export of core's `key`, `threadKey`, `ChannelRef` (X3) |
 | `packages/store/src/store-read.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/store-read.ts` | near-verbatim | imports; `events` and `recentEvents` readers added (F1) |
-| `packages/store/src/effects.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/effects.ts` | near-verbatim | imports (F1) |
+| `packages/store/src/effects.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/effects.ts` | near-verbatim | imports (F1); the brain's `assessment`, `relay` and `notice` kinds dropped (H1); doc comments name this floor's users (X3) |
 | `packages/store/src/versions.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/versions.ts` | near-verbatim | imports (F1) |
-| `packages/store/src/cache.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/cache.ts` | verbatim | (F1) |
+| `-` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/cache.ts` | dropped | `TextCache`, lifted in F1, had no caller once the brain's paginated resource reads went (H1); removed with its spec `tests/cache.spec.ts` (X3) |
 | `packages/store/src/kv.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/kv.ts` | port | dshd, Feishu, legacy-queue families dropped; the `github` families kept, with `GithubRetry` defined here (C); `hc-binding:`, `worker-binding:` added; floor-owned value types via `FloorTypes` augmentation (F1) |
 | `packages/store/src/lock.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/lock.ts` | verbatim | (F1) |
-| `packages/store/src/paths.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/paths.ts` | port | package name and start URL passed by the caller (F1) |
-| `packages/store/src/health.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/health.ts` | near-verbatim | `Health` declared here instead of imported from `sources/host.ts` (F1) |
+| `-` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/paths.ts` | dropped | `packageRoot` and `packagePath`, lifted in F1, had no caller (X3) |
+| `packages/store/src/health.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/health.ts` | near-verbatim | `Health` declared here instead of imported from `sources/host.ts` (F1); the doc comment names this floor's claimants (X3) |
 | `packages/store/src/text.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/text.ts` | verbatim | (F1) |
 | `packages/store/src/events.ts` | `mvschwarz/openrig` | `0c9c28241` | `daemon/src/db/migrations` (`queue_transitions`) | concept | an append-only log of every change, written with the change; pruned, not archived (F1) |
 | `packages/store/test/store.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/store.spec.ts` | port | migration and views cases dropped; floor-1 marker; stand-in settings schema (F1) |
@@ -258,7 +258,6 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/assessment.spec.ts` | dropped | the donor's cases of the queue Assessor; the queue is gone (H1) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/background.spec.ts` | dropped | DSH background jobs |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/bundle-patch.spec.ts` | dropped | DSH bundle patch |
-| `packages/floor/test/lifted/cache.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cache.spec.ts` | near-verbatim | `TextCache` from `@factory-floor/store` (Z8) |
 | `packages/floor/test/lifted/cards.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cards.spec.ts` | port | the prompt-rule table on the source-neutral prompts (6 rows of deleted text dropped, 6 re-pointed at new wording); cards on a `direct` Thread, no PR number (Z8); no Decision cards (H1) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/class-docs.spec.ts` | dropped | repository doc lint |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/client.spec.tsx` | dropped | the React panel and its specs; Z15 is cut, the panel is server-rendered HTML (`packages/web/src/panel.ts`) (F16) |
@@ -395,7 +394,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `docs/conventions.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `AGENTS.md` | concept | section "Plugin conventions": the Conventions rules that apply here, restated (Z5) |
 | `docs/conventions.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/AGENTS.md` | concept | section "Plugin conventions": the harness-package rules that apply here, restated (Z5) |
 | `packages/workflow-engine/src/types.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/workflow/workflow/src/types.ts` | port | the workflow seam vocabulary with runtime-types.ts merged in, floor strings for ids, plus NO_PROVIDER and the provider types (Y7 spike); a caller-supplied run id (WK, moved out of experimental) |
-| `packages/workflow-engine/src/engine.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/workflow/workflow/src/index.ts` | port | the workflowEngine Service definition made concrete over a pluggable provider (Y7 spike); a caller-supplied run id, a repeated start returns the open run (WK, moved out of experimental) |
+| `packages/workflow-engine/src/engine.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/workflow/workflow/src/index.ts` | port | the workflowEngine Service definition made concrete over a pluggable provider (Y7 spike); a caller-supplied run id, a repeated start returns the open run (WK, moved out of experimental); a run's dispose cancels it when it has not settled (X3) |
 | `packages/chat/reader-dsh/src/decoder.ts` | `devswha/ovis` | `741a7f1d` | `server/dsh.ts` | port | C3: projectDsh's fail-closed rules ported into the M4b spike's DshLogDecoder (Tom's own code, the skeleton) |
 | `packages/chat/reader-dsh/src/store.ts` | `devswha/ovis` | `741a7f1d` | `server/dsh.ts` | port | C3: store root, launcher match, held-lock binding, authorization, zstd frames, the bounded read; node:zlib for Bun |
 | `packages/chat/reader-dsh/src/proc.ts` | `devswha/ovis` | `741a7f1d` | `server/omp-process.ts` | port | C3: processStartTicks, plus processStartedAt and processAlive (process-start.ts); X1: jobProcessesBelow is hc-client's, re-exported |

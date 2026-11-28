@@ -371,6 +371,35 @@ it('runs() tracks open runs and run.dispose() detaches a run', async () => {
   expect(engine.runs()).toEqual([])
 })
 
+it('disposing a run that has not settled cancels it, so no run outlives its holder unseen by the engine', async () => {
+  const { ctx, fiber, engine } = await bootEngine()
+  const gate = deferred<{ value: unknown; stopReason: WorkflowStopReason }>()
+  const cancels: (string | undefined)[] = []
+  const ends: WorkflowResultInfo[] = []
+  ctx.on('workflow/end', (_info, end) => { ends.push(end) })
+  engine.registerProvider({
+    name: 'held',
+    start: () => ({
+      result: gate.promise,
+      cancel(reason) {
+        cancels.push(reason)
+        gate.resolve({ value: null, stopReason: 'cancelled' })
+      },
+    }),
+  })
+
+  const run = engine.start(makeRequest())
+  run.dispose()
+  expect(engine.runs()).toEqual([])
+  const result = await run.result
+  expect(cancels).toEqual(['workflow run disposed'])
+  expect(result).toMatchObject({ stopReason: 'cancelled', errorCode: 'CANCELLED' })
+  expect(ends).toHaveLength(1)
+  // The engine's own disposal later has nothing left to cancel.
+  await fiber.dispose()
+  expect(cancels).toHaveLength(1)
+})
+
 it('contains listener errors without losing workflow/end', async () => {
   const { ctx, engine } = await bootEngine()
   const logs: unknown[][] = []

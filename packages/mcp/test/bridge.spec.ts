@@ -19,6 +19,8 @@ import type { CallerIdentity, FloorTools } from '../../floor/src/runtime-types.t
 const SETTINGS = { eval: { mode: 'auto' }, policy: { sources: { [SOURCE]: { allowed: [ALICE] } } } }
 /** A tool the test floor never answers, to lose a call's answer. */
 const HANG = 'orchestrator_hang'
+/** A tool the test floor refuses as `unavailable`, as it refuses a call to a Source that is not running. */
+const STOPPED = 'orchestrator_stopped'
 
 interface Caller { token: string; identity: CallerIdentity }
 
@@ -44,6 +46,7 @@ function floorSocket(path: string, tools: FloorTools, callers: Map<string, Calle
       if (method === 'tools.call') {
         const { name, arguments: args } = params as { name: string; arguments: unknown }
         if (name === HANG) return new Promise(() => {})
+        if (name === STOPPED) throw new ControlError('unavailable', 'the workflow Source is not running on this floor')
         return tools.call(call.identity, name, args, call.connection.signal)
       }
       throw new ControlError('not_found', `no method ${method}`)
@@ -81,7 +84,7 @@ describe('agency mcp bridge', () => {
     const up = async () => { server = await floorSocket(path, t.tools, callers) }
     const down = async () => { await server?.close(); server = undefined }
     cleanup.push(down)
-    return { host, t, tickets: made, tokenFile, path, up, down }
+    return { host, t, tickets: made, tokenFile, callers, path, up, down }
   }
 
   /** An MCP client on a bridge with `options`. */
@@ -139,6 +142,35 @@ describe('agency mcp bridge', () => {
     expect(f.host.host.store.tickets.get(f.tickets[0]!.id)!.ended).toBeUndefined()
   })
 
+  it('says hello again while the floor does not know the terminal yet, and lists its tools once it does', async () => {
+    const f = await floor('a')
+    await f.up()
+    // The floor writes a launch's binding around the moment the harness starts its MCP servers: the first hello is early.
+    const tokenFile = await f.tokenFile('t1', workerOf(f.tickets[0]!))
+    const known = f.callers.get('t1')!
+    f.callers.delete('t1')
+    const { client, changed } = await connect({ socket: f.path, terminal: 't1', tokenFile, helloRetries: 50 })
+    expect(names(await client.listTools())).toEqual([WHOAMI])
+    f.callers.set('t1', known)
+    await vi.waitFor(() => { expect(changed).toHaveBeenCalled() }, { timeout: 5000 })
+    expect(names(await client.listTools())).toEqual(WORKER_TOOLS)
+  })
+
+  it('stops saying hello once its retries are spent, and is refused from then on', async () => {
+    const f = await floor('a')
+    await f.up()
+    const { client, bridge } = await connect({ socket: f.path, terminal: 't9', helloRetries: 1 })
+    const hellos = vi.spyOn(bridge as unknown as { connect(): Promise<unknown> }, 'connect')
+    expect(names(await client.listTools())).toEqual([WHOAMI])
+    // Its one retry spent, the bridge says hello only when the harness asks again: with retries every 20 to 50 ms, none follows.
+    await new Promise(resolve => { setTimeout(resolve, 200) })
+    const spent = hellos.mock.calls.length
+    await new Promise(resolve => { setTimeout(resolve, 300) })
+    expect(hellos).toHaveBeenCalledTimes(spent)
+    const who = await client.callTool({ name: WHOAMI, arguments: {} })
+    expect(textOf(who)).toMatch(/forbidden: terminal t9 is no worker of this floor/)
+  })
+
   it('gives a terminal with a wrong token only whoami', async () => {
     const f = await floor('a')
     await f.up()
@@ -189,6 +221,22 @@ describe('agency mcp bridge', () => {
       expect(back.isError).toBeFalsy()
     }, { timeout: 5000 })
     expect(changed).not.toHaveBeenCalled()
+  })
+
+  it('says nothing was sent for a call that meets a connection closed before the bridge saw it go', async () => {
+    const f = await floor('a')
+    await f.up()
+    const { client, bridge } = await connect({ socket: f.path, terminal: 't1', tokenFile: await f.tokenFile('t1', workerOf(f.tickets[0]!)) })
+    expect(names(await client.listTools())).toEqual(WORKER_TOOLS)
+    // An `unavailable` the floor itself answers is a refusal, in the floor's words.
+    const refused = await client.callTool({ name: STOPPED, arguments: {} })
+    expect(textOf(refused)).toBe('The floor refused orchestrator_stopped: unavailable: the workflow Source is not running on this floor')
+    const inside = bridge as unknown as { link: { client: { close(): void } }; call(name: string, args: object, signal: AbortSignal): Promise<CallToolResult> }
+    // The connection is gone, and the bridge learns it only on its next turn: the call is refused before it is written.
+    inside.link.client.close()
+    const answer = await inside.call('orchestrator_read', { resource: `ticket/${f.tickets[0]!.id}` }, new AbortController().signal)
+    expect(answer.isError).toBe(true)
+    expect(textOf(answer)).toMatch(/The floor is unavailable .* Nothing was sent/)
   })
 
   it('reports a call whose answer was lost as possibly carried out', async () => {

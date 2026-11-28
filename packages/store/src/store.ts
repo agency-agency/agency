@@ -1,12 +1,13 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/store.ts
 // Changed: no migration; an existing file is read read-only first and anything but schema floor-1 is refused before any
-// write; the event table is added; settings are parsed with the schema the floor registers (useSettings).
+// write; the event table is added; settings are parsed with the schema the floor registers (useSettings); no re-export of core's
+// `key`, `threadKey` and `ChannelRef`, which nothing imported from here.
 /** SQLite persistence for domain aggregates, key-value state, settings history, the channel outbox and the event log. */
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { key, threadKey, type ChannelRef, type Decision, type OutboundMessage, type ReplyStatus, type Repositories, type Thread, type ThreadFact,
+import { threadKey, type Decision, type OutboundMessage, type ReplyStatus, type Repositories, type Thread, type ThreadFact,
   type ThreadFacts, type Ticket, type Trigger, type TriggerDisposition } from '@factory-floor/core'
 import { KV, type Family, type FloorType, type Key } from './kv.ts'
 import { Versions } from './versions.ts'
@@ -351,5 +352,3 @@ export class Store implements Repositories {
       Number(this.db.prepare("DELETE FROM outbox WHERE id = ? AND value ->> '$.status' = 'pending'").run(id).changes) > 0,
   }
 }
-export { key, threadKey }
-export type { ChannelRef }

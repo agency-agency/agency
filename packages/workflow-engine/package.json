@@ -2,7 +2,7 @@
   "name": "@factory-floor/workflow-engine",
   "version": "0.1.0",
   "private": true,
-  "description": "The floor's workflow contract: the workflowEngine Cordis service (Y7's seam), its workflow/* events, and the sink that maps the vendored interpreter onto them.",
+  "description": "The floor's workflow contract: the workflowEngine Cordis service, its workflow/* events, and the sink that maps the vendored interpreter onto them.",
   "license": "MIT",
   "type": "module",
   "exports": {
