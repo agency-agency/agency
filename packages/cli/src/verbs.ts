@@ -7,6 +7,7 @@ import { ControlError } from '@agency/rpc'
 import type { HeldLaunch, HelloResult, RelayWatchResult, StatusResult, ViewAnswer } from '@factory-floor/control'
 import { CLOSURE_REASONS, ClosureError, validateClosure } from '@factory-floor/floor/closure'
 import type { Estate, EstateIntent } from '@factory-floor/floor/estate'
+import type { OccurrenceOutcome, ScheduledOutcomes } from '@factory-floor/floor/scheduled-outcomes'
 import { attach, attachTarget, type PsRow } from './attach.ts'
 import { CALL_TIMEOUT_MS, UsageError, count, required, text, type OptionSpec, type Values, type Verb, type VerbCall } from './cli.ts'
 
@@ -86,6 +87,17 @@ export function estateText(answer: Estate): string {
   const open = intents.open.length ? table(['AGENCY', 'INTENT', 'STATE', 'MODIFIED', 'TITLE'], intents.open.map(row => [row.agency, row.slug, intentState(row), row.modified,
     oneLine(row.title ?? '', 60) || '-'])) : 'no open Intent without a live Ticket'
   return [head, '', recipes, '', open].join('\n')
+}
+
+/** What an occurrence became, for one table cell: `ticket t7`, `run wf-ab12`, or `-`. */
+const becameCell = (row: OccurrenceOutcome): string => row.became ? `${row.became.kind} ${row.became.id}` : '-'
+
+/** `scheduled outcomes`: each occurrence with what it became and how that ended, newest due first. */
+export function scheduledOutcomesText(answer: ScheduledOutcomes): string {
+  if (!answer.occurrences.length) return answer.item === undefined ? 'no scheduled occurrence' : `no occurrence of ${answer.item}`
+  const rows = table(['DUE', 'AGENCY', 'ITEM', 'STATE', 'OUTCOME', 'BECAME', 'WHY'], answer.occurrences.map(row => [row.due, row.agency, row.item, row.state,
+    cell(row.outcome), becameCell(row), oneLine(row.reason ?? '', 60) || '-']))
+  return answer.more ? `${rows}\n\nolder occurrences exist; --limit shows more` : rows
 }
 
 interface WorkerRow extends PsRow { role: string; agency: string; recipe: string; ticket?: string; hc: { state: string; status: string | null } | null }
@@ -222,6 +234,7 @@ const FLOOR = 'floor'
 const WORKERS = 'workers'
 const TICKETS = 'tickets'
 const WORKFLOWS = 'workflow runs'
+const SCHEDULED = 'scheduled work'
 const RECIPES = 'recipes'
 
 const NOT_BUILT = 'No handler answers this method yet, so the floor answers not_found (exit 3).'
@@ -438,6 +451,12 @@ export const VERBS: readonly Verb[] = [
     notes: ['A held run stays held across a restart of the floor. `agency workflow status <run>` says who held it, when, and after which node.'] }),
   rpc({ name: 'workflow resume', group: WORKFLOWS, synopsis: '<run>', args: [1, 1], method: 'workflow.resume',
     params: call => ({ run: call.positionals[0] }), summary: 'Resume a held run from its journal; no finished node runs again.' }),
+
+  rpc<ScheduledOutcomes>({ name: 'scheduled outcomes', group: SCHEDULED, synopsis: '[<item>] [--agency <id>] [--limit <n>]', args: [0, 1], method: 'scheduled.outcomes',
+    options: { agency: { type: 'string', value: '<id>', help: 'Only the items of this agency.' }, limit: { type: 'string', value: '<n>', help: 'At most this many (default 20).' } },
+    params: call => { const limit = count(call.values, 'limit'); return { ...call.positionals[0] === undefined ? {} : { item: call.positionals[0] }, ...optional(call.values, 'agency'), ...limit ? { limit } : {} } },
+    human: scheduledOutcomesText, summary: 'What each scheduled occurrence became (a Ticket or a workflow run) and how that ended.',
+    notes: ['A read of the floor\'s own records: it writes nothing. `scheduled ls`, `history` and `run` belong to the heartbeat\'s CLI; this is what the floor made of the records it dropped. An `open` occurrence became a Ticket or run that has not ended; `agency workflow status <run>` names the occurrence of a run it started.'] }),
 
   rpc<RecipeRow[]>({ name: 'recipe ls', group: RECIPES, synopsis: '', args: [0, 0], method: 'recipe.ls', human: recipeLsText,
     summary: 'The recipes workers run under.' }),

@@ -56,6 +56,11 @@ const GONE = { ...LIVE, worker: 'fl-old-t0-a1', address: 'term-0', ticket: 't0',
 const ANSWERS: Record<string, (params: unknown) => unknown> = {
   status: () => STATUS,
   estate: () => ESTATE,
+  'scheduled.outcomes': () => ({ at: '2026-11-29T00:00:00.000Z', item: 'nightly', more: true, occurrences: [
+    { occurrence: 'a~nightly@20261128T0200Z', trigger_id: 'x1', agency: 'master', item: 'nightly', kind: 'schedule', due: '2026-11-28T02:00:00.000Z', missed: 0, state: 'ended',
+      outcome: 'completed', ended_at: '2026-11-28T02:10:00.000Z', became: { kind: 'ticket', id: 't4', title: 'master:nightly' } },
+    { occurrence: 'a~nightly@20261127T0200Z', trigger_id: 'x0', agency: 'master', item: 'nightly', kind: 'schedule', due: '2026-11-27T02:00:00.000Z', missed: 0, state: 'refused',
+      reason: 'not now' }] }),
   pause: () => ({ paused: true }),
   resume: () => ({ paused: false }),
   up: () => ({ mode: 'plan', workers: [{ worker: 'fl-helper', outcome: 'resumed' }] }),
@@ -154,6 +159,8 @@ async function agency(argv: string[], env: Record<string, string> = {}, ran: Run
 const REQUESTS: [string[], string, unknown][] = [
   [['status'], 'status', undefined],
   [['status', '--estate'], 'estate', undefined],
+  [['scheduled', 'outcomes'], 'scheduled.outcomes', {}],
+  [['scheduled', 'outcomes', 'nightly', '--agency', 'master', '--limit', '5'], 'scheduled.outcomes', { item: 'nightly', agency: 'master', limit: 5 }],
   [['pause', '--reason', 'lunch'], 'pause', { reason: 'lunch' }],
   [['resume'], 'resume', {}],
   [['up'], 'up', { mode: 'existing' }],
@@ -294,6 +301,16 @@ describe('human output', () => {
     expect(out).toMatch(/^fake +fake +3 +tests$/m)
     expect(out).toMatch(/^master +tidy-docs +unread +2026-11-20T10:00:00\.000Z +Tidy the docs$/m)
     expect(out).toMatch(/^design +say-hello +ended completed \(t9\) +2026-11-21T10:00:00\.000Z +-$/m)
+    expect(out.split('\n').every(line => line === line.trimEnd())).toBe(true)
+  })
+
+  it('scheduled outcomes is a table of each occurrence with what it became and how it ended, and says older ones exist', async () => {
+    const { out, code } = await agency(['scheduled', 'outcomes', 'nightly'])
+    expect(code).toBe(0)
+    expect(out).toMatch(/^DUE +AGENCY +ITEM +STATE +OUTCOME +BECAME +WHY$/m)
+    expect(out).toMatch(/^2026-11-28T02:00:00\.000Z +master +nightly +ended +completed +ticket t4 +-$/m)
+    expect(out).toMatch(/^2026-11-27T02:00:00\.000Z +master +nightly +refused +- +- +not now$/m)
+    expect(out).toContain('older occurrences exist; --limit shows more')
     expect(out.split('\n').every(line => line === line.trimEnd())).toBe(true)
   })
 

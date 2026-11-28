@@ -48,6 +48,7 @@ export const PARAMS: Readonly<Record<string, Record<string, ParamSpec>>> = {
   'workflow.abort': { run: str('The run id.', { positional: true }), reason: str('Why.') },
   'workflow.hold': { run: str('The run id.', { positional: true }), reason: str('Why.') },
   'workflow.resume': { run: str('The run id.', { positional: true }) },
+  'scheduled.outcomes': { item: str('Only this item\'s occurrences.', { positional: true }), agency: str('Only the items of this agency, by its id.'), limit: num('At most this many, newest due first (default 20).') },
   view: { name: str('The view name.', { positional: true }), sql: flag('Print the view\'s SQL instead of running it.'), limit: num('At most this many rows.') },
   'recipe.show': { name: str('The recipe name.', { positional: true }) },
   'recipe.check': { name: str('Check this recipe only.', { positional: true }) },
