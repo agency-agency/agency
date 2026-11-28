@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/policy.ts
-// Changed: role models and blocked worker commands dropped (no DSH Sessions, no command shims); imports re-pointed; the executor's `maxWorkers` dropped (a stored revision that has it still parses); no assessment validation (`assessmentOutcome`: no agent judges a candidate).
+// Changed: a Source instance ID may carry a name (`github.docs`); role models and blocked worker commands dropped (no DSH Sessions, no command shims); imports re-pointed; the executor's `maxWorkers` dropped (a stored revision that has it still parses); no assessment validation (`assessmentOutcome`: no agent judges a candidate).
 /**
  * Runtime settings schemas and policy gate evaluation.
  * Who may originate work is configured per Source in that Source's own identities; the Policy never maps a person across Sources.
@@ -26,11 +26,13 @@ export const AllowedSchema = z.object({ id: z.string().trim().min(1).max(200), n
 const Weak = z.enum(['inferred', 'ignore'])
 export const AdmissionRowSchema: z.ZodType<AdmissionRow> = z.object({ listedUnaddressed: Weak.optional(), unlistedAddressed: z.enum(['explicit', 'inferred', 'ignore']).optional(), unlistedUnaddressed: Weak.optional() }).strict()
 export const AdmissionTableSchema = z.record(z.string(), AdmissionRowSchema)
+/** A Source instance ID: its kind, and `.<name>` when the kind is configured more than once (`github.docs`). */
+const SourceIdSchema = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9]+(-[a-z0-9]+)*)?$/)
 export const SourcePolicySchema = z.object({ allowed: z.array(AllowedSchema).default([]), admission: AdmissionTableSchema.default({}) }).catchall(z.unknown())
 export type SourcePolicy = z.infer<typeof SourcePolicySchema>
 export const PolicyConfigSchema = z.object({
   rules: z.array(RuleSchema).refine(rules => new Set(rules.map(rule => rule.id)).size === rules.length, 'Duplicate rule IDs').default(DEFAULT_RULES),
-  sources: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), SourcePolicySchema).default({}),
+  sources: z.record(SourceIdSchema, SourcePolicySchema).default({}),
 }).strict()
 export const EvalConfigSchema = z.object({
   mode: z.enum(['off', 'observe', 'auto']).default('observe'),
@@ -53,7 +55,7 @@ const StoredExecutorSchema = z.preprocess(value => {
 export const SourceInstanceSchema = z.object({ enabled: z.boolean().default(true), config: z.record(z.string(), z.unknown()).default({}) }).strict()
 export const SettingsSchema = z.object({
   paused: z.boolean().default(false),
-  sources: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), SourceInstanceSchema).default({}),
+  sources: z.record(SourceIdSchema, SourceInstanceSchema).default({}),
   policy: PolicyConfigSchema.default(() => PolicyConfigSchema.parse({})),
   eval: EvalConfigSchema.default(() => EvalConfigSchema.parse({})),
   executor: StoredExecutorSchema.default(() => ExecutorConfigSchema.parse({})),
