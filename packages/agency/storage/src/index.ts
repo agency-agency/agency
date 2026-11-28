@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/storage/storage/src/index.ts
-// Changed: dsh-storage -> @agency/storage.
+// Changed: dsh-storage -> @agency/storage; the plugin-export rule is cited from docs/conventions.md, not DSH's packages/AGENTS.md.
 /**
  * Storage hub (`ctx.storage`): a named backend registry plus mounted
  * data-form facilities. The hub itself performs no IO — backends own media,
@@ -95,6 +95,6 @@ export class Storage extends Service {
 }
 
 // Service packages default-export their service class and nothing else
-// plugin-shaped (packages/AGENTS.md): mixing a default export with a
+// plugin-shaped (docs/conventions.md): mixing a default export with a
 // function-plugin `apply` makes the Loader drop the plugin namespace.
 export default Storage

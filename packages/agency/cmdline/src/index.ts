@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/boot/cmdline/src/index.ts
-// Changed: Ported launch services; parseCmdline now builds on node:util parseArgs.
+// Changed: Ported launch services; parseCmdline now builds on node:util parseArgs, keeping the donor's launcher precondition.
 /**
  * @agency/cmdline — command line and process lifecycle services for Cordis.
  * @module @agency/cmdline
@@ -100,7 +100,11 @@ export const internals: {
 /**
  * Make stdin EOF request the launcher's bounded successful shutdown after
  * {@link AppReady} commits. A startup rejection therefore remains the process
- * outcome when it races EOF. Disposal removes the EOF and readiness listeners.
+ * outcome when it races EOF. The caller invokes this only after
+ * {@link parseCmdline} accepted the invocation, so a usage failure starts no
+ * transport lifecycle. This listener does not read or resume stdin: the
+ * protocol transport owns input and receives bytes buffered before it mounts.
+ * Disposal removes the EOF and readiness listeners.
  * @param ctx - app plugin context carrying the launcher's exit request.
  * @param label - effect label naming the owning application.
  */
@@ -145,22 +149,29 @@ export interface CmdlineSpec {
 /**
  * Parse the launcher's arguments with `node:util` `parseArgs`.
  *
- * Reads `cmdlineArgs` from `ctx.get('cmdlineArgs')`, falling back to empty arguments.
  * On a parse error, writes the error message followed by a newline to `internals.stderr`,
- * invokes `ctx.get('appExit')?.(2)`, and returns `undefined`.
+ * requests `ctx.appExit(2)`, and returns `undefined`: a rejected invocation is terminal.
  *
  * @param ctx - plugin context carrying `cmdlineArgs` and `appExit`.
  * @param spec - command line options and positional specification.
  * @returns parsed option values and positional arguments, or `undefined` on error.
+ * @throws when the launcher did not provide the command line and exit request: without
+ * them a plugin would run on no arguments, or report a usage error and keep running.
  */
 export function parseCmdline(
   ctx: Context,
   spec: CmdlineSpec,
 ): { values: Record<string, unknown>; positionals: string[] } | undefined {
-  const args = ctx.get('cmdlineArgs')?.get() ?? []
+  // Read through the global service store, not the property proxy: both are
+  // optional host values, and the plugin only needs to inject what it uses.
+  const args = ctx.get('cmdlineArgs')
+  const exit = ctx.get('appExit')
+  if (args === undefined || exit === undefined) {
+    throw new Error('parseCmdline: the launcher must provide ctx.cmdlineArgs and ctx.appExit before the tree mounts')
+  }
   try {
     const result = parseArgs({
-      args: [...args],
+      args: [...args.get()],
       options: spec.options,
       allowPositionals: spec.allowPositionals ?? false,
       strict: true,
@@ -172,7 +183,7 @@ export function parseCmdline(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     internals.stderr.write(`${message}\n`)
-    ctx.get('appExit')?.(2)
+    exit(2)
     return undefined
   }
 }

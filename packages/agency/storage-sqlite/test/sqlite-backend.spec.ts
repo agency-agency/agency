@@ -1,8 +1,8 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/storage/storage-sqlite/tests/sqlite-backend.spec.ts
-// Changed: dsh-storage -> @agency/storage; contract import -> '@agency/storage/contract'; relocated from tests/ to test/.
+// Changed: dsh-storage -> @agency/storage; contract import -> '@agency/storage/contract'; relocated from tests/ to test/; the mode cases assert the modes they name.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -462,6 +462,20 @@ describe('sqlite backend specifics', () => {
     const unit = await backend.kv.open(DESCRIPTOR)
     await unit.putRecord('records', 'k', 1)
     await backend.close()
+    expect((await stat(path)).mode & 0o777).toBe(0o644)
+  })
+
+  it('creates a missing database owner-only, in a missing directory created owner-only', async () => {
+    if (process.platform === 'win32') return
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-storage-sqlite-'))
+    dirs.push(dir)
+    const path = join(dir, 'nested', 'storage.db')
+    const backend = backendAt(path)
+    const unit = await backend.kv.open(DESCRIPTOR)
+    await unit.putRecord('records', 'k', 1)
+    await backend.close()
+    expect((await stat(join(dir, 'nested'))).mode & 0o777).toBe(0o700)
+    expect((await stat(path)).mode & 0o777).toBe(0o600)
   })
 
   it('registers on the storage hub as backend sqlite and closes on dispose', async () => {
