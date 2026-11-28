@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/tools/tool.ts
-// Changed: the resource grammar is the floor's `resources.ts`; imports re-pointed.
+// Changed: the resource grammar is the floor's `resources.ts`; no `RegisterTool` (no DSH Session registers tools); imports re-pointed.
 /** Shared tool primitives and schemas for the workers' tools. */
 import { z } from 'zod'
 import { IM_WORDS, wordCount } from '@factory-floor/store'
@@ -11,7 +11,6 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
   schema: S
   execute: (args: z.infer<S>, signal: AbortSignal) => Promise<unknown>
 }
-export type RegisterTool = <S extends z.ZodType>(name: string, description: string, schema: S, execute: Tool<S>['execute']) => void
 export const tool = <S extends z.ZodType>(definition: Tool<S>): Tool => definition as unknown as Tool
 
 /** Human-facing acknowledgement text, constrained to `IM_WORDS` regardless of which channel it is posted to. */

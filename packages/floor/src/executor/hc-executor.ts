@@ -90,7 +90,7 @@ export class InfraFailure extends Error {}
 export interface HcExecutorHost {
   /** The Engine, built after the executor: read when the executor runs, never at construction. */
   readonly engine: EngineForExecutor
-  readonly store: Pick<Store, 'db' | 'tickets' | 'triggers' | 'get' | 'set' | 'delete' | 'keys' | 'atomic' | 'afterCommit'>
+  readonly store: Pick<Store, 'tickets' | 'triggers' | 'get' | 'set' | 'delete' | 'keys' | 'atomic' | 'afterCommit'>
   readonly effects: Pick<Effects, 'enqueue' | 'handle' | 'pending'>
   /** The `worker` health entry. */
   readonly health: HealthEntry
@@ -318,16 +318,13 @@ export class HcExecutor implements ExecutorPort {
     return [...counts].map(([recipe, count]) => ({ recipe, count }))
   }
   /**
-   * The recipe a Ticket runs under: the one a person moved it to (`reroute`), else the one its accept named (`audit.recipe`,
-   * a person's choice), else its origin Trigger's `meta.recipe` (or `pair`, `model`, `effort`), else the
-   * default; never a silent fallback.
+   * The recipe a Ticket runs under: the one a person moved it to (`reroute`), else its origin Trigger's `meta.recipe` (or
+   * `pair`, `model`, `effort`), else the default; never a silent fallback.
    */
   private recipeOf(ticket: Ticket): { name: string; recipe: Recipe } {
     const { recipes, defaultRecipe } = this.host.machine
     const meta = sourceTrigger(this.host, ticket)?.meta ?? {}
-    const row = this.host.store.db.prepare(`SELECT value ->> '$.audit.recipe' AS recipe FROM decision WHERE value ->> '$.ticketId' = ?
-      AND value ->> '$.kind' = 'accept' ORDER BY rowid DESC LIMIT 1`).get(ticket.id) as { recipe?: unknown } | undefined
-    const chosen = this.host.store.get(REROUTED(ticket.id)) ?? (typeof row?.recipe === 'string' ? row.recipe : undefined)
+    const chosen = this.host.store.get(REROUTED(ticket.id))
     try { return selectRecipe(recipes, defaultRecipe, chosen ? { ...meta, recipe: chosen, pair: undefined } : meta) }
     catch (error) { throw new LaunchRefused(message(error)) }
   }
