@@ -1,6 +1,6 @@
 # Lineage
 
-Every file or concept factory-floor takes from another project has one row here. A lifted or ported file also
+Every file or concept agency takes from another project has one row here. A lifted or ported file also
 starts with a one-line header naming its donor, pin, licence and original path (format in `docs/conventions.md`),
 plus one line saying how it changed when it did. `scripts/lineage-check` (part of `./check`) enforces both ways:
 a header without a row fails, a file row without its file or header fails, and every donor pin must be listed below.

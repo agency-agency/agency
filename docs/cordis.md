@@ -11,9 +11,19 @@ age. Nothing in the repository bumps, schedules or sweeps it.
   1.1.0, `-group` 1.1.0, `-hmr` 1.1.0, `-logger-console` 1.1.0 and `-timer` 1.2.0. Every version is an exact pin in the
   `catalog:` of `pnpm-workspace.yaml`, and packages name it as `"catalog:"`.
 - Stable only. A prerelease (`4.2.0-alpha.1` is npm `next` today) is never adopted, however close it looks.
-- No local patch of Cordis exists. Cordis is never patched in `node_modules`: a change goes through a profile's
-  `cordis.patch.yml` layer or a plugin of ours. If a local patch is ever needed, it is listed here with the date, the
-  reason and its retire condition (the release that makes it unnecessary), and nowhere else.
+- Seen alongside, for reference (27 Nov 2026): DSH `deepseek-ai/deepseek-harness@4b399c3` vendors Cordis
+  `4.2.0-alpha.1` under `vendor/cordis`.
+
+## Local patches
+
+Cordis is never patched in `node_modules` or the nix store: a change goes through a profile's `cordis.patch.yml` layer,
+a plugin of ours, or the upstream project. A patch that cannot be avoided gets a row here, in the shape of DSH's
+`vendor/README.md`: a stable id that is never reused, the date, what it changes and why, and the release that retires
+it. A row goes when its patch does.
+
+| Id | Date | What and why | Retire when |
+|---|---|---|---|
+| (none) | | | |
 
 ## The weekly look at upstream
 
@@ -27,7 +37,8 @@ age. Nothing in the repository bumps, schedules or sweeps it.
 4. Run `./check`, then `./check-runtime` on a private herdr-core (`runtime-test`). A bump that does not leave both green
    is not taken. Check there is still one physical `@deepseek-ai/cordis` in `node_modules/.pnpm`: two copies mean two
    `Context` classes.
-5. Record what was seen and what was done: a commit that names the versions it moved from and to.
+5. Record what was seen and what was done: a commit that names the versions it moved from and to, and updates "Where it
+   stands" above, the DSH commit seen alongside included.
 
 If `latest` has not moved, there is nothing to do.
 
@@ -44,11 +55,11 @@ header in the file (see [`conventions.md`](conventions.md#lineage)).
 
 ## The known break waiting in 4.2
 
-When 4.2 is released stable, `packages/boot/src/profile.ts` will not load until its profile reader is ported: it imports
-`entryListSchema` from the Include plugin and parses YAML with `js-yaml`, and 4.2's Include removed the first and moved
-to the `yaml` package with `parseEntryYaml`. Also re-check one 4.1.0 fact on the move: a Service has no `this.config`,
-so a service takes its config as the second constructor argument. This is a note for the day of the bump, not work to do
-now.
+`packages/boot/src/profile.ts` imports `entryListSchema` from the Include plugin and parses YAML with `js-yaml`. The
+Include that DSH vendors with `4.2.0-alpha.1` has no `entryListSchema`, parses with the `yaml` package and exports
+`parseEntryYaml`. If the stable 4.2 keeps that, boot does not load on it until its profile reader is ported. Also
+re-check one 4.1.0 fact on the move: a Service has no `this.config`, so a service takes its config as the second
+constructor argument. This is a note for the day of the bump, not work to do now.
 
 ## Where the lineage is recorded
 

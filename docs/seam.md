@@ -17,9 +17,9 @@ A plugin registers a command as an effect, so it goes away when the plugin does:
 
 ```ts
 ctx.effect(() => ctx.commands.register({
-  name: 'floor.status',                      // dotted lower-case words; a name that is taken throws `conflict`
-  summary: 'What the floor is doing.',       // required
-  params: { all: { type: 'boolean', description: 'Include ended workers.' } },
+  name: 'widgets.ls',                        // dotted lower-case words; a name that is taken throws `conflict`
+  summary: 'List the widgets.',              // required
+  params: { all: { type: 'boolean', description: 'Include retired widgets.' } },
   roles: ['person'],                         // the default; '*' admits everyone
   handler: (params, call) => ({ ok: true }), // `call` carries the caller, a signal and, for a stream, notify
 }))
@@ -33,8 +33,10 @@ ctx.effect(() => ctx.commands.register({
 - A **stream** command keeps its connection open and sends notifications until the caller closes it (`events.watch`).
 - Errors are `CommandError`s with a kind (`not_found`, `invalid_params`, `forbidden`, `conflict` ...). A plugin can map
   its own errors onto them with `ctx.commands.mapError`, as the floor does for its refusals.
-- The table lists itself: `commands.ls` and `commands.schema` are built in. The command-line client keeps no verb list.
-  It asks for the schema and turns its arguments into one call, so a command that a plugin registers is there at once.
+- The table lists itself: `commands.ls` and `commands.schema` are built in. `bin/agency` writes out only the floor's
+  verbs (`packages/cli/src/verbs.ts`), so they print as text and `docs/cli.md` is generated from them. Any other word
+  goes to the generic client (`@agency/cli`), which asks the running table for its schema and turns the arguments into
+  one call, so a command that a plugin registers is there as soon as the plugin loads.
 
 `agency commands ls` prints the table as it is now. The core registers a handful (`commands.*`, `agencies.*`, `tree`).
 The floor's `control` plugin registers a few dozen (`status`, `say`, `ticket.*`, `workflow.*`, `recipe.*`, `view`,
@@ -72,8 +74,8 @@ composes them in order and fails loudly when a bundle's required row is absent o
 
 - `@agency/bundle-core` is the core: `logger`, `timer`, `commands`, `commands-socket`, `storage`, `storage-json`,
   `agencies`, `agencies-commands`, `inventory`. It has no herdr-core row.
-- `@factory-floor/bundle-base` is the floor: `store`, `hc`, `orchestrator`, `control`, the Sources and the workflow
-  engine. It adds no second `logger` or `timer`.
+- `@factory-floor/bundle-base` is the floor: `store`, `hc`, `orchestrator`, `control`, the row of standing workers, the
+  Sources and the workflow engine. It adds no second `logger` or `timer`. `agency --dump-config` prints every row.
 - `bundle-web` and `bundle-chat` add the panel and the chat page. The default profile lists neither.
 
 `agency tree` shows the rows as the Loader has them (id, package, enabled, phase). `agency plugin ls|add|remove` edits a
@@ -107,7 +109,8 @@ Past those meeting points the floor is its own domain, described in [`concepts.m
 
 - **Admission by rule** (`packages/floor/src/sources/rule-admission.ts`). A request becomes a Ticket by rule, with no
   agent and no person in front of it and no number limiting how many workers run. A typed request from the owner, a
-  scoped Intent and a due scheduled occurrence are admitted. Anything else is ignored, and the Decision says why.
+  scoped Intent and a due scheduled occurrence are admitted; anything else is ignored, and the Decision says why. A
+  workflow's nodes are admitted by the run that started them (`workflow-admission.ts`), with no Eval per node.
 - **The store** (`packages/store`): one SQLite file, an append-only event log and a queue of durable effects, so a
   restart picks each job up where it stopped. The floor is its only writer.
 - **The executor** (`packages/floor/src/executor`): launches each Assignment as a herdr-core terminal through `ctx.hc`,
@@ -117,4 +120,5 @@ Past those meeting points the floor is its own domain, described in [`concepts.m
 - **Views and attention**: `view needs-me` and the other named queries over the store.
 
 The core never writes inside an agency's `.agency/` folder. The plugin that owns an agency's state may write that
-agency's `.agency/state/`, and nothing else does. Terminals, Tickets and workers are the floor's: the core has none.
+agency's `.agency/state/`, and no other plugin does: today that is the floor, whose store and scheduled inbox are the
+master agency's state. Terminals, Tickets and workers are the floor's: the core has none.

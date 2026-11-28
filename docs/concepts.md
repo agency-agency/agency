@@ -205,8 +205,8 @@ Substrate's ultracode interpreter, vendored with a small delta (recipe routing, 
 `packages/workflow/VENDORED.md` lists each change). The run is accepted once, when
 a person (`agency workflow start`) or a Ticket starts it.
 
-1. Each `agent()` call becomes a node Trigger of the run. The run admits it without an Eval. The node is still a real Ticket, with a Mandate, an Assignment, a report and events, labelled `floor.run` and
-   `floor.node`.
+1. Each `agent()` call becomes a node Trigger of the run. The run admits it without an Eval. The node is still a real
+   Ticket, with a Mandate, an Assignment, a report and events, labelled `floor.run` and `floor.node`.
 2. `agent(prompt, {recipe})` picks the node's recipe by name, or by `model` and `effort`. A route that is unknown or
    ambiguous fails and never falls back to another harness.
 3. The node's report is the call's answer. A schema-checked JSON answer is parsed for the script.

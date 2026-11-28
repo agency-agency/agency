@@ -175,7 +175,9 @@ Their names are taken: a floor plugin injects them and does not provide its own 
   as the file, one commit per lift. Where two donors have the same utility, one implementation stays, and the row of
   the other says `dropped`. A lift from DeepSeek Harness is not proven until it typechecks and its specs pass here on
   the pinned stable Cordis ([`cordis.md`](cordis.md)).
-- The old repository's name appears only in `LINEAGE.md` and `NOTICE`, where it is a donor.
+- This repository is `agency`. The old repository, `agency-agency/factory-floor`, is named as a repository only in
+  `LINEAGE.md` and `NOTICE`, where it is a donor. The word `factory-floor` that remains in the package scope
+  `@factory-floor/*`, the unit name and two default paths (the Names table below) is a code name, not a reference.
 
 ## Names
 
@@ -250,14 +252,16 @@ A mismatch prints `hash mismatch in fixed-output derivation` with `specified:` a
 
 Taken from DSH-AGINT's plugin conventions, as concepts.
 
-- **One shape.** A plugin exports `name`, `inject`, `Config` and `apply(ctx, config)`, and its package header or
-  README shows the mount row. `agency plugin new` writes it.
+- **One shape per kind.** A function plugin exports `name`, `inject`, `Config` and `apply(ctx, config)`; a service
+  default-exports its Service class (see Code rules). `agency plugin new <name> --kind function|service` writes either
+  shape with a spec that loads and disposes it. The row that mounts it lives in a bundle's `cordis.patch.yml`.
 - **A service and its commands are two rows.** `./service` and `./commands` subpaths, as `@agency/agencies` does, so
   disabling a plugin's commands never disables its service.
 - **Groups tidy; they do not isolate.** A `cordis:group` row exists only to switch a domain off with one row. Never put
   `isolate` on one: it hides the group's services from the parent and its siblings, and the rows that read them fail.
-- **Two path rules.** A row's `name` resolves beside the patch file that holds it. Every `config` value, including an
-  include's `path`, resolves from the profile root. Mixing the two gives "config file not found".
+- **Two path rules.** A row named by a path (`./plugin.ts`) loads from beside the patch file that inserts it, and a
+  package name resolves from the profile's `node_modules` (`anchorRowNames` in `packages/boot/src/profile.ts`). A path
+  inside a row's `config` is not anchored: write it absolute, or build it with `!!js` (`agencyHomePath('storages')`).
 - **Retire by leaving a trail.** A row that goes is kept as `disabled: true` or as a commented row with the date, the
   reason and the step that restores it. Code that goes is deleted: git keeps it.
 - **Never patch upstream.** No `sed` on a file in `node_modules` or the nix store: `pnpm install` erases it without a
