@@ -55,6 +55,17 @@ describe('the default profile', () => {
     expect(row('source-github')).toMatchObject({ name: '@factory-floor/floor/sources/github', disabled: true })
   })
 
+  it('lists the GitHub Source twice, each row under an id of its own with a name of its own, and keeps the bundle\'s row off', () => {
+    const { profile } = composed()
+    const patch = [{ id: 'source-github', disabled: false, config: { repository: 'acme/widgets', name: 'widgets' } },
+      { insert: [{ id: 'source-github-docs', name: '@factory-floor/floor/sources/github', config: { repository: 'acme/docs', name: 'docs' } }] }]
+    const rows = composeEntries([...profile.layers, { source: 'profile', file: 'profile.patch.yml', patches: patch as never }])
+    const github = rows.filter(row => row.name === '@factory-floor/floor/sources/github')
+    expect(github.map(row => [row.id, row.disabled ?? false, (row.config as { name: string }).name])).toEqual([
+      ['source-github', false, 'widgets'], ['source-github-docs', false, 'docs']])
+    expect(new Set(rows.map(row => row.id)).size).toBe(rows.length)
+  })
+
   it('requires the core rows from the floor bundle too, so a profile the old default wrote fails naming them', () => {
     const { rows, profile } = composed(['@factory-floor/bundle-base', '@factory-floor/bundle-web'])
     expect(rows.map(row => row.id)).not.toContain('commands')
