@@ -116,7 +116,7 @@ beforeAll(async () => {
       seen.push({ method, params, who: call.identity })
       if (method === 'whoami' && call.identity.role === 'worker') return WORKER
       const answer = override[method] ?? ANSWERS[method]
-      if (!answer) throw new ControlError('not_found', `no control method ${method} on this floor`, { code: -32601 })
+      if (!answer) throw new ControlError('not_found', `no control method ${method} on this floor`, { rpcCode: -32601 })
       return answer(params)
     },
   })
