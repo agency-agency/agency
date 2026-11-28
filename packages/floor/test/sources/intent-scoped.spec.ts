@@ -79,9 +79,11 @@ describe('intent Source: scoped files of the agencies the core finds', () => {
       .toEqual([['bag', NOT_SCOPED], ['empty-done', NOT_SCOPED], ['fenced', NOT_SCOPED]])
     expect(h.board.all.intent).toMatchObject({ state: 'ready', detail: expect.stringContaining(
       `3 not offered, ${NOT_SCOPED} (alpha/bag.md, alpha/empty-done.md, alpha/fenced.md); 1 skipped (alpha/Not A Slug.md: not a slug)`) })
-    expect(logger.info).toHaveBeenCalledTimes(3)
+    // One summary line for the three, not one each; the reasons are where a person lists them (the estate).
+    expect(logger.info).toHaveBeenCalledTimes(1)
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('--estate'), 3, NOT_SCOPED)
     expect(await intents.poll()).toBe(0)
-    expect(logger.info).toHaveBeenCalledTimes(3)
+    expect(logger.info).toHaveBeenCalledTimes(1)
 
     write('alpha', 'bag', `${UNSCOPED}\n### Done means:\n\nThe three are each filed and closed.\n`)
     expect(await intents.poll()).toBe(1)

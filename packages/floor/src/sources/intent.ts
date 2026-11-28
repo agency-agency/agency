@@ -199,8 +199,8 @@ const named = (names: readonly string[]): string => names.slice(0, HEALTH_NAMES)
 
 /**
  * The intent reader of one Source instance: each `poll` reads the Intent directory of each agency its `read` names now, and of
- * nothing else, once, and hands the Engine the Trigger of each scoped Intent version it has not stored yet. A skipped name and an
- * unscoped version are logged once each; an Intent seen by the last poll that is gone is logged once, unless its agency's
+ * nothing else, once, and hands the Engine the Trigger of each scoped Intent version it has not stored yet. A skipped name is logged once, the
+ * unscoped versions newly met as one summary line; an Intent seen by the last poll that is gone is logged once, unless its agency's
  * directory could not be read this time.
  */
 export class IntentReader {
@@ -214,7 +214,7 @@ export class IntentReader {
 
   /** Reads each agency's directory once; returns how many new Triggers it stored. */
   async poll(signal?: AbortSignal): Promise<number> {
-    let stored = 0, scoped = 0
+    let stored = 0, scoped = 0, fresh = 0
     const { agencies, missing } = await this.read()
     const present = new Set<string>(), unscoped: string[] = [], skipped: string[] = [], unreadable = new Map<string, string>()
     for (const { agency, agencyRoot, dir } of agencies) {
@@ -230,14 +230,15 @@ export class IntentReader {
         present.add(`${agency}:${file.slug}`)
         if (file.unscoped) {
           unscoped.push(`${agency}/${file.slug}.md`)
-          const why = file.unscoped
-          this.once(`${agency}:${file.slug}@${file.sha256}`, () => this.logger.info('intent: not offered %s in %s (%s)', `${file.slug}.md`, dir, why))
+          if (this.once(`${agency}:${file.slug}@${file.sha256}`, () => {})) fresh += 1
           continue
         }
         scoped += 1
         if (await this.take(file)) stored += 1
       }
     }
+    // One line for the files newly met as unscoped, however many: the reasons are listed where a person asks (`status --estate`).
+    if (fresh) this.logger.info('intent: %d files not offered, %s; `agency status --estate` lists each with its reason', fresh, NOT_SCOPED)
     for (const key of this.seen) {
       if (!present.has(key) && !unreadable.has(agencyOfKey(key))) this.logger.info('intent: %s is gone; its Thread and Tickets stay', key)
     }
@@ -262,11 +263,12 @@ export class IntentReader {
     return result === 'stored'
   }
 
-  /** Runs `log` the first time this reader meets `key`. */
-  private once(key: string, log: () => void): void {
-    if (this.logged.has(key)) return
+  /** Runs `log` the first time this reader meets `key`; true when it ran. */
+  private once(key: string, log: () => void): boolean {
+    if (this.logged.has(key)) return false
     this.logged.add(key)
     log()
+    return true
   }
 
   /** The health detail of a poll: what it read, what it did not offer and why, and which directories it could not read. */
