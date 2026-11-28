@@ -48,6 +48,13 @@ describe('the default profile', () => {
     expect(profile.required).toEqual(['commands', 'commands-socket', 'store', 'hc', 'orchestrator', 'control'])
   })
 
+  it('carries every Source of the floor bundle: direct, workflow, scheduled and intent on, GitHub off until a profile names a repository', () => {
+    const { rows } = composed()
+    const row = (id: string) => rows.find(item => item.id === id)
+    for (const id of ['source-direct', 'source-workflow', 'source-scheduled', 'source-intent']) expect(row(id)?.disabled, id).not.toBe(true)
+    expect(row('source-github')).toMatchObject({ name: '@factory-floor/floor/sources/github', disabled: true })
+  })
+
   it('requires the core rows from the floor bundle too, so a profile the old default wrote fails naming them', () => {
     const { rows, profile } = composed(['@factory-floor/bundle-base', '@factory-floor/bundle-web'])
     expect(rows.map(row => row.id)).not.toContain('commands')
