@@ -66,11 +66,14 @@ const WHOAMI_TOOL: Tool = {
   annotations: { readOnlyHint: true },
 }
 
-/** The floor's tools that only read, which a harness may call without asking. The rest change the floor's state. */
-const READ_ONLY = new Set(['orchestrator_read', 'orchestrator_workflow_status', 'orchestrator_workflow_trace'])
+/**
+ * The floor's tools that only read, marked `readOnlyHint`; the rest change the floor's state. The floor's tool list carries
+ * no annotations, so the names are kept here, and a floor spec checks that the floor still defines each of them.
+ */
+export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(['orchestrator_read', 'orchestrator_workflow_status', 'orchestrator_workflow_trace'])
 
 /** What a harness is told about this server when it connects. */
-export const INSTRUCTIONS = 'The floor\'s own tools for this worker. Each acts on your own Ticket and the floor decides which you hold: '
+const INSTRUCTIONS = 'The floor\'s own tools for this worker. Each acts on your own Ticket and the floor decides which you hold: '
   + `call ${WHOAMI} to see who the floor takes this terminal to be and why a tool list is empty. A call that returns no answer `
   + 'may still have been carried out: read the current state with orchestrator_read before you repeat it.'
 
@@ -90,7 +93,7 @@ function listing(value: unknown): Listing {
   const tools = (Array.isArray(answer.tools) ? answer.tools : []).flatMap((item): Tool[] => {
     if (!isRecord(item) || typeof item.name !== 'string' || !isRecord(item.inputSchema) || item.inputSchema.type !== 'object') return []
     return [{ name: item.name, ...typeof item.description === 'string' ? { description: item.description } : {},
-      inputSchema: item.inputSchema as Tool['inputSchema'], ...READ_ONLY.has(item.name) ? { annotations: { readOnlyHint: true } } : {} }]
+      inputSchema: item.inputSchema as Tool['inputSchema'], ...READ_ONLY_TOOLS.has(item.name) ? { annotations: { readOnlyHint: true } } : {} }]
   })
   return { tools, ...typeof answer.none === 'string' ? { none: answer.none } : {} }
 }
@@ -139,9 +142,11 @@ export class Bridge {
     this.closed = true
     clearTimeout(this.timer)
     if (this.inFlight.size > 0) {
-      const wait = new Promise<void>(resolve => { setTimeout(resolve, this.options.closeWaitMs ?? 10_000).unref() })
-      await Promise.race([Promise.allSettled([...this.inFlight]), wait])
-      // The SDK writes a handler's answer a tick after the handler settles: let it go out before the transport closes.
+      let timer: NodeJS.Timeout | undefined
+      const waited = new Promise<void>(resolve => { timer = setTimeout(resolve, this.options.closeWaitMs ?? 10_000) })
+      await Promise.race([Promise.allSettled([...this.inFlight]), waited])
+      clearTimeout(timer)
+      // The SDK writes a handler's answer a few microtasks after the handler settles: let it go out before the transport closes.
       await new Promise(resolve => setImmediate(resolve))
     }
     if (this.link.state === 'up') this.link.client.close()

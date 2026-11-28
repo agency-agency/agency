@@ -9,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { ControlError, createControlServer, type ControlServer } from '@agency/rpc'
-import { Bridge, INSTRUCTIONS, WHOAMI, type BridgeOptions } from '../src/bridge.ts'
+import { Bridge, WHOAMI, type BridgeOptions } from '../src/bridge.ts'
 
 const SLOW = 'slow'
 const HANG = 'hang'
@@ -18,7 +18,10 @@ describe('bridge close', () => {
   const cleanup: (() => Promise<void> | void)[] = []
   afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step() })
 
+  /** The `tools.call` requests the floor received. */
+  let calls = 0
   async function setup(options: Partial<BridgeOptions> = {}) {
+    calls = 0
     const directory = mkdtempSync(join(tmpdir(), 'mcp-close-'))
     cleanup.push(() => { rmSync(directory, { recursive: true, force: true }) })
     const path = join(directory, 'floor.sock')
@@ -29,6 +32,7 @@ describe('bridge close', () => {
       dispatch: (method, params) => {
         if (method === 'tools.list') return { tools: [{ name: SLOW, inputSchema: schema }, { name: HANG, inputSchema: schema }, { name: 'orchestrator_read', inputSchema: schema }] }
         if (method === 'tools.call') {
+          calls++
           const { name } = params as { name: string }
           if (name === HANG) return new Promise(() => {})
           return new Promise(resolve => setTimeout(() => { resolve({ content: [{ type: 'text', text: 'done' }] }) }, 150))
@@ -57,6 +61,19 @@ describe('bridge close', () => {
     expect((answer.content[0] as { text: string }).text).toBe('done')
   })
 
+  it('refuses a call that arrives while it closes, without sending it', async () => {
+    const { bridge, client } = await setup()
+    const first = client.callTool({ name: SLOW, arguments: {} })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const closing = bridge.close()
+    const late = await client.callTool({ name: SLOW, arguments: {} }) as CallToolResult
+    expect(late.isError).toBe(true)
+    expect((late.content[0] as { text: string }).text).toBe('The bridge is closing. Nothing was sent.')
+    expect(((await first as CallToolResult).content[0] as { text: string }).text).toBe('done')
+    await closing
+    expect(calls).toBe(1)
+  })
+
   it('stops waiting for a call that never answers once closeWaitMs has passed', async () => {
     const { bridge, client } = await setup({ closeWaitMs: 100 })
     void client.callTool({ name: HANG, arguments: {} }).catch(() => undefined)
@@ -68,7 +85,10 @@ describe('bridge close', () => {
 
   it('tells the harness what the server is for and marks the tools that only read', async () => {
     const { client } = await setup()
-    expect(client.getInstructions()).toBe(INSTRUCTIONS)
+    // Model-visible text, pinned verbatim.
+    expect(client.getInstructions()).toBe('The floor\'s own tools for this worker. Each acts on your own Ticket and the floor decides '
+      + 'which you hold: call whoami to see who the floor takes this terminal to be and why a tool list is empty. A call that returns '
+      + 'no answer may still have been carried out: read the current state with orchestrator_read before you repeat it.')
     const hints = Object.fromEntries((await client.listTools()).tools.map(item => [item.name, item.annotations?.readOnlyHint]))
     expect(hints).toEqual({ [SLOW]: undefined, [HANG]: undefined, orchestrator_read: true })
   })
