@@ -77,7 +77,8 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   'ticket.block': () => ({ ticket: 't1', attention: { id: 'q1', question: 'Blocked on keys: no access' }, trigger: 'direct:1' }),
   'ticket.resolve': () => ({ ticket: 't1', resolved: 'Blocked on keys: no access', trigger: 'direct:2' }),
   'inbox.leave': () => ({ ticket: 't1', message: 'm1', state: 'queued', reused: false }),
-  'inbox.ls': () => [{ ticket: 't1', id: 'm1', seq: 1, from: 'person', at: '2026-11-28T01:00:00Z', state: 'rung', text: 'use the spare key' }],
+  'inbox.ls': () => [{ ticket: 't1', id: 'm1', seq: 1, from: 'person', at: '2026-11-28T01:00:00Z', state: 'delivered', text: 'use the spare key' },
+    { ticket: 't1', id: 'm2', seq: 2, from: 'person', at: '2026-11-28T01:05:00Z', state: 'rung', ringUncertain: true, text: 'and lock the door' }],
   'inbox.read': () => ({ ticket: 't1', messages: [{ id: 'm1', from: 'person', at: '2026-11-28T01:00:00Z', text: 'use the spare key' }] }),
   'inbox.ack': () => ({ ticket: 't1', acknowledged: ['m1'] }),
   report: params => ({ ticket: 't1', state: (params as { state: string }).state, ok: true }),
@@ -311,6 +312,11 @@ describe('human output', () => {
     expect(lines[1]).toMatch(/^fl-hello-t1-a1\s+design\s+worker\s+running\s+working\s+t1\s+fake\s+term-1$/)
     expect(lines[2]).toMatch(/^fl-old-t0-a1\s+design\s+worker\s+running\s+gone\s+t0\s+fake\s+term-0$/)
     expect(lines.every(line => line === line.trimEnd())).toBe(true)
+  })
+
+  it('inbox ls prints where each message stands, and a doorbell whose answer was lost as unconfirmed', async () => {
+    expect((await agency(['inbox', 'ls', 't1'])).out).toBe('t1  m1  delivered  person  2026-11-28T01:00:00Z  use the spare key\n'
+      + 't1  m2  rung (unconfirmed)  person  2026-11-28T01:05:00Z  and lock the door\n')
   })
 
   it('view --sql prints the query; there is no eval verb: a request is admitted by rule', async () => {

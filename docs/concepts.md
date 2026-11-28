@@ -175,7 +175,10 @@ typed one constant doorbell line, after the same fresh ownership check that guar
 a dialog; a lost answer is never typed again). The worker reads with `orchestrator_inbox_read` (or `agency inbox read`) and
 acknowledges with `orchestrator_inbox_ack` (or `agency inbox ack`). `agency inbox ls [ticket]` shows each message as `queued`,
 `rung` (the doorbell was typed), `read`, `delivered` (acknowledged) or `superseded` (left for an Assignment a retry replaced:
-it never enters its successor). Until it is delivered, a message is a `mailWaiting` reason in needs-me.
+it never enters its successor). A doorbell whose answer was lost shows as `rung (unconfirmed)`: it is never typed again, so
+read the worker's screen. Until it is delivered, a message is a `mailWaiting` reason in needs-me. An Input
+(`agency ticket note`, `agency say --to`) differs on two counts: its text is typed into the terminal, and a retry hands it to
+the next worker; a message is for one Assignment's worker and is only ever read through its tool.
 
 A **view** is one named SQL query over the store: `needs-me`, `running`, `parked` (reported `ready` or `waiting`,
 waiting on a Thread or an answer), `held` (requests turned away in the last day, with the rule's reason) and `recent` (the event

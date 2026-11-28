@@ -383,9 +383,11 @@ export const VERBS: readonly Verb[] = [
     params: call => ({ id: call.positionals[0], text: words(call.positionals, 1), ...optional(call.values, 'message') }),
     human: r => `${r.reused ? 'already kept' : 'kept'} message ${r.message} for the worker of ${r.ticket}: ${r.state}`,
     summary: 'Leave a message in an open Ticket\'s inbox; its running worker is typed one doorbell line and reads it through its tool.' }),
-  rpc<{ ticket: string; id: string; seq: number; from: string; at: string; state: string; text: string }[]>({ name: 'inbox ls', group: TICKETS, synopsis: '[<id>]',
+  rpc<{ ticket: string; id: string; seq: number; from: string; at: string; state: string; ringUncertain?: boolean; text: string }[]>({ name: 'inbox ls', group: TICKETS, synopsis: '[<id>]',
     args: [0, 1], method: 'inbox.ls', params: call => call.positionals[0] === undefined ? {} : { id: call.positionals[0] },
-    human: rows => rows.length ? rows.map(row => [row.ticket, row.id, row.state, row.from, row.at, oneLine(row.text, 60)].join('  ')).join('\n') : 'no messages',
+    // A doorbell whose answer was lost is never typed again: `rung (unconfirmed)` says to read the worker's screen.
+    human: rows => rows.length ? rows.map(row => [row.ticket, row.id, row.state === 'rung' && row.ringUncertain ? 'rung (unconfirmed)' : row.state,
+      row.from, row.at, oneLine(row.text, 60)].join('  ')).join('\n') : 'no messages',
     summary: 'The messages left for a Ticket\'s worker, or for every open Ticket, with where each stands: queued, rung, read, delivered or superseded.' }),
   rpc<{ ticket: string; messages: { id: string; from: string; at: string; text: string }[] }>({ name: 'inbox read', group: TICKETS, identity: 'worker', synopsis: '', args: [0, 0],
     method: 'inbox.read', human: r => r.messages.length ? r.messages.map(row => `${row.id} (${row.from}, ${row.at}):\n${row.text}`).join('\n\n') : 'no messages',
