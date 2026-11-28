@@ -1,5 +1,5 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/agent-identity.ts
-// Changed: Linux only, and a short binary table for Tom's harnesses in place of Ovis's agent catalog; Letta's title status and OpenCode sessions left out.
+// Changed: Linux only, and a short binary table for Tom's harnesses in place of Ovis's agent catalog; Letta's title status and OpenCode sessions left out; `programName`, which nothing calls, dropped.
 /**
  * Which agent a terminal runs, when the floor's own launch record does not say: the program's own
  * OSC 7501 `app` first, else the process in front of it, else the argv the terminal was started
@@ -38,10 +38,6 @@ export interface PaneFacts {
   foregroundPid?: number | null
   /** how the terminal was started: the argv it was given, and the pid of the process that ran them (hc's `Terminal.pid`) */
   launcher?: { readonly argv: readonly string[]; readonly pid?: number | null } | null
-}
-
-export function programName(word: string): string {
-  return posix.basename(word).replace(/\.(?:js|mjs|cjs)$/i, '')
 }
 
 export function reportedAgent(app: string | null | undefined): string | null {
