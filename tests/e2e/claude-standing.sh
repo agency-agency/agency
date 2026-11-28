@@ -33,7 +33,6 @@ E2E_HOST_JQ='.standing = [{name: "helper", recipe: "claude", takesTickets: true}
 # shellcheck source=tests/e2e/claude-lib.sh
 . "$(dirname "$self")/claude-lib.sh"
 
-stamp=$(date +%Y%m%d-%H%M%S)
 touch "$root/claude-start"
 screen_text() { claude_screen | grep -v '^[[:space:]]*$' | cut -c1-160; }
 count() { hc ls --all | jq '.terminals | length'; }
@@ -108,12 +107,12 @@ run_one() {
   note "ok: Ticket $ticket completed on its own report; $file holds '$word'; $address is live again as helper (pid $helper_pid)"
 }
 HELPER=$address
-run_one 1 "one-$stamp.txt" first
+run_one 1 "one.txt" first
 t1=$ticket; r1=$(jq -r '.ticket.assignments[-1].report.summary' "$root/show.json")
 # The second Ticket is a task the first one did not name: it must be the worker, not a leftover, that does it. It waits for rest.
 helper_rest() { case "$(hc get "$address" | jq -r '.status.state // "none"')" in idle|done) ;; *) return 1 ;; esac; }
 until_true "the standing worker idle again" 60 helper_rest
-run_one 2 "two-$stamp.txt" second
+run_one 2 "two.txt" second
 t2=$ticket; r2=$(jq -r '.ticket.assignments[-1].report.summary' "$root/show.json")
 [ "$t1" != "$t2" ] || fail "no second Ticket"
 [ "$r1" != "$r2" ] || fail "both Tickets ended on the same summary '$r1'"
@@ -131,7 +130,7 @@ note "session $(basename "$sess" .jsonl): $(wc -l <"$sess") lines; tool calls in
 note "$(printf '%s\n' "$calls" | sed 's/^/  /')"
 reports=$(grep -cE 'orchestrator_report|agency report' <<<"$calls" || true)
 note "ok: reports in that one session: $reports ($(grep -cE 'orchestrator_report' <<<"$calls" || true) through the MCP tool, $(grep -cE 'agency report' <<<"$calls" || true) through the CLI)"
-tasks=$(jq -r 'select(.type == "user") | .message.content | if type == "string" then . else (map(select(.type == "text") | .text) | join(" ")) end' "$sess" | grep -cE "one-$stamp.txt|two-$stamp.txt" || true)
+tasks=$(jq -r 'select(.type == "user") | .message.content | if type == "string" then . else (map(select(.type == "text") | .text) | join(" ")) end' "$sess" | grep -cE "one.txt|two.txt" || true)
 note "user turns that name the two files: $tasks"
 trust_entry=$(jq -c --arg c "$cwd" '.projects[$c] // null | if . == null then null else {hasTrustDialogAccepted} end' "$account/.claude.json" 2>/dev/null || echo '?')
 note "written under $account by the real launch: one session in projects/$project, .claude.json projects[\"$cwd\"] = $trust_entry, history.jsonl lines naming $cwd: $({ grep -cF "\"$cwd\"" "$account/history.jsonl" 2>/dev/null || true; })"

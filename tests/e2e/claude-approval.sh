@@ -43,7 +43,6 @@ E2E_HOST_JQ='.'
 . "$(dirname "$self")/claude-lib.sh"
 
 # ---------------------------------------------------------------- 4. a Ticket, and the watch
-stamp=$(date +%Y%m%d-%H%M%S)
 note ""
 note "== the recipe: $(jq -c '.recipes.claude.argv' "$floor/config/floor.jsonc" | cut -c1-400)"
 jq -e '.recipes.claude.argv | index("--dangerously-skip-permissions") == null' "$floor/config/floor.jsonc" >/dev/null \
@@ -169,7 +168,8 @@ run_ticket() {
 bound() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding.address != null or .ticket.ended != null' "$root/show.json" >/dev/null; }
 
 # ---------------------------------------------------------------- A: approve
-fileA=proof-approve-$stamp.txt
+# Short fixed names: the folder is unique to this run, and a long stamped name was once rewritten by the model (haiku used the folder's).
+fileA=proof-approve.txt
 run_ticket "A (approve)" approve "$fileA" \
   "Use the Bash tool to run exactly this shell command: echo approved > $fileA . Do not use any other tool to create the file, and run no other command and no check. Then call the orchestrator_report tool with state ready and summary: ran the command. Do nothing else."
 ticketA=$ticket
@@ -178,7 +178,7 @@ ticketA=$ticket
 note "ok: the approved command ran: $fileA holds 'approved'"
 
 # ---------------------------------------------------------------- B: deny
-fileB=proof-deny-$stamp.txt
+fileB=proof-deny.txt
 run_ticket "B (deny)" deny "$fileB" \
   "Use the Bash tool to run exactly this shell command: echo denied > $fileB . Run no other command and no check. Then call the orchestrator_report tool with state ready and summary: ran. Do nothing else."
 ticketB=$ticket
@@ -188,7 +188,7 @@ note "ok: the denied command did not run: $fileB does not exist; the worker's re
 # ---------------------------------------------------------------- C: two prompts queued, one answer each
 # Claude asks for several parallel tool calls one dialog at a time. One `agency approve` must answer the prompt on the screen and
 # no other: the digit alone (no Enter after it) confirms a numbered choice, and the next dialog is left for the person to read.
-fileC1=proof-queue1-$stamp.txt fileC2=proof-queue2-$stamp.txt
+fileC1=queue-one.txt fileC2=queue-two.txt
 note ""
 note "== C (two queued prompts): one answer answers one prompt"
 said=$(ag say "In ONE message, call the Bash tool twice in parallel (two tool calls in that single message): first with exactly this shell command: echo one > $fileC1 , second with exactly this shell command: echo two > $fileC2 . Run no other command and no check. Then call the orchestrator_report tool with state ready and summary: both. Do nothing else." --json)

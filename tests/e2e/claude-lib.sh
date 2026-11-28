@@ -229,7 +229,7 @@ note "ok: $claude is $claude_version (at least 2.1.286); the model is $model"
 [ -f "$account/.credentials.json" ] || fail "the account dir $account holds no .credentials.json (checked by name only)"
 note "ok: CLAUDE_CONFIG_DIR=$account holds .credentials.json (not read, not copied)"
 mkdir -p /tmp/ff-overnight/e2e
-cwd=/tmp/ff-overnight/e2e/claude-$(date +%Y%m%d-%H%M%S)
+cwd=/tmp/ff-overnight/e2e/claude-$(date +%Y%m%d-%H%M%S)-$RANDOM
 [ ! -e "$cwd" ] || fail "$cwd exists already"
 mkdir "$cwd"
 hello=hello.txt

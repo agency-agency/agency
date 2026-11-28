@@ -32,9 +32,8 @@ E2E_HOST_JQ='.'
 # shellcheck source=tests/e2e/claude-lib.sh
 . "$(dirname "$self")/claude-lib.sh"
 
-stamp=$(date +%Y%m%d-%H%M%S)
-base=base-$stamp.txt
-extra=extra-$stamp.txt
+base=base.txt
+extra=extra.txt
 word=bell-$RANDOM$RANDOM
 touch "$root/claude-start"
 
