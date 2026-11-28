@@ -6,8 +6,9 @@ permission dialogs. The code is in `packages/chat/web` (the page and its HTTP AP
 
 ## Opening it
 
-**On the floor.** The profile must list `@factory-floor/bundle-chat` after `bundle-base` and `bundle-web`
-(`agency plugin --profile floor add @factory-floor/bundle-chat`). The page is then served by the floor's own web
+**On the floor.** The profile must list `@factory-floor/bundle-web` and `@factory-floor/bundle-chat` (the default profile
+lists the second), and turn bundle-chat's page row on in its `cordis.patch.yml` (`- id: chat-web` / `disabled: false`;
+add `- id: chat` / `config: { approvals: true }` for the permission cards). The page is then served by the floor's own web
 server:
 
 - `http://127.0.0.1:3082/chat/` is the index: every worker as a link, ordered blocked first, then done-unseen,

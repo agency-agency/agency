@@ -1,12 +1,25 @@
 # @factory-floor/chat-plugin
 
-The `chat` Cordis plugin (plan P3 C9; orchestrator resolutions 15-17). It builds one `ChatService`
-(`@factory-floor/chat`) over the floor's `hc` service, provides it as `ctx.chat`, hooks the floor's launch seam, and
-mounts the `/chat` page on the floor's web server.
+The `chat` Cordis plugin (plan P3 C9; orchestrator resolutions 15-17), headless since T7b. It builds one `ChatService`
+(`@factory-floor/chat`) over the floor's `hc` service, provides it as `ctx.chat`, hooks the floor's launch seam, and adds
+`chat.ls` and `chat.read` to the core's command table (`agency chat ls`, `agency chat read <worker> [--prompts n]
+[--before cursor]`; for a person, a worker is refused). It imports no web page and no web server: `test/headless.spec.ts`
+walks its module graph and fails if it reaches `chat-web`, `webserver`, `esbuild` or another harness's reader.
 
-A profile gets it by listing the bundle `@factory-floor/bundle-chat` after `bundle-base` and `bundle-web`. The bundle
-has one row, `{id: chat, name: '@factory-floor/chat-plugin'}`, and requires nothing: when chat cannot start, the
-floor keeps running and the launcher reports the row. `DEFAULT_BUNDLES` does not include it.
+The page is a second plugin in the same package, `@factory-floor/chat-plugin/web` (named `chat-web`, injecting `chat`,
+`store` and, to mount, `webServer`).
+
+`@factory-floor/bundle-chat` is in `DEFAULT_BUNDLES`. It has two rows and requires nothing: when chat cannot start, the
+floor keeps running and the launcher reports the row.
+
+```yaml
+- id: chat                       # on; approvals false (no page answers a card, and the floor's Claude recipe opens every permission)
+  name: '@factory-floor/chat-plugin'
+  config: { approvals: false }
+- id: chat-web                   # off: a profile with bundle-web turns it on
+  name: '@factory-floor/chat-plugin/web'
+  disabled: true
+```
 
 ## Row
 
@@ -19,15 +32,16 @@ floor keeps running and the launcher reports the row. `DEFAULT_BUNDLES` does not
 | Key | Default | Meaning |
 |---|---|---|
 | `stateDir` | `<store state dir>/chat` | The chat folder: the approval hub in `approvals/`, the page client in `client/` |
-| `readers` | `[claude, codex, dsh, opencode]` | The harness readers, by id, in the order tried. An unknown id fails the row |
+| `readers` | `[claude, codex]` | The harness readers, by id, in the order tried. An unknown id fails the row |
 | `approvals` | `true` | The private per-launch approval hook (`--settings`) for Claude 2.1.286 or newer |
 | `caller` | `floor:chat` | hc's ledger name for chat sends and label writes |
-| `web` | `true` | Mount the page on `webServer` while that service runs |
-| `base` | `/chat` | The page's mount path |
-| `client` | `true` | Build the page client into `<stateDir>/client` at start (chat-web's esbuild recipe). False serves chat-web's own `dist/client`, which is not committed |
-| `allowedHosts` | `[]` | Host header values the page accepts besides the loopback names |
+| `livePollMs` | `1000` | The live preview's screen read interval for a followed worker labelled `floor.chat.live=1`; 0 is off |
 
-The plugin injects `hc` and `store`. It is a function plugin (named `name`, `inject`, `Config`, `apply`; no default
+The `chat-web` row takes `stateDir` (as above, for the client), `base` (`/chat`), `client` (`true`: build the page client into
+`<stateDir>/client` at start with chat-web's esbuild recipe; false serves chat-web's own `dist/client`, which is not
+committed) and `allowedHosts` (`[]`: Host header values the page accepts besides the loopback names).
+
+The plugin injects `hc`, `store` and `commands`. It is a function plugin (named `name`, `inject`, `Config`, `apply`; no default
 export).
 
 ## What it does

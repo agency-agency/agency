@@ -262,13 +262,16 @@ Code: `packages/workflow/VENDORED.md`, `packages/floor/src/sources/workflow-runs
 
 ## 8. Chat
 
-The chat page, `/chat/<worker>`, shows a worker's conversation, follows it live, sends to it, and answers its
-permission dialogs. It comes from the `chat` plugin in `@factory-floor/bundle-chat`. A profile turns it on by listing
-that bundle.
+The `chat` plugin in `@factory-floor/bundle-chat` reads each worker's own transcript and is in the default profile,
+with no page and no web server. `agency chat ls` lists the workers hc holds and `agency chat read <worker>` answers the
+last prompts and replies of one (`--prompts <n>`, `--before <cursor>`); both are for a person, not a worker. The chat page,
+`/chat/<worker>`, shows the same conversation, follows it live, sends to it, and answers its permission dialogs. It is the
+separate row `chat-web` of that bundle, off by default: a profile that wants it lists `bundle-web` and turns the row on
+(`- id: chat-web` / `disabled: false`), and sets `approvals: true` on the `chat` row if cards should answer permission dialogs.
 
 | Part | What it does |
 |---|---|
-| reader | One per harness (claude, codex, dsh, pi, grok, opencode, agy). It finds the worker's transcript and decodes it into one journal of turns. It never writes a transcript. |
+| reader | One per harness. Claude Code and Codex are wired; the dsh, opencode, pi and grok readers are packages that the service does not load yet. It finds the worker's transcript and decodes it into one journal of turns. It never writes a transcript. |
 | status | Comes only from OSC 7501 through hc events. A program that never reported is `unknown`. |
 | turn and seen | hc counts each finished turn. A card shows `done` while its turn is newer than the shared `herdr.seen` label. Marking it seen turns it `idle`. |
 | send queue | One `terminal.send` per press. A send that may have arrived is `uncertain` and is never retried. After a block, a disconnect or an interrupt, queued text goes back to the person. |
