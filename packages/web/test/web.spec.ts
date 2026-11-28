@@ -41,23 +41,19 @@ afterEach(async () => {
   await tearDown()
 })
 
-/** A floor with one accepted Ticket whose title is markup, its worker bound on the stand-in hc, a brain, and one held launch. */
+/** A floor with one accepted Ticket whose title is markup, its worker bound on the stand-in hc, a standing helper, and one held launch. */
 async function setUp(options: { stopping?: () => boolean; tunables?: { idleNudgeMax: number }; config?: web.ConfigInput } = {}) {
   floor = await testFloor({ settings: DIRECT_SETTINGS })
   // With no intent Source the estate reads that Source's default, the home directory's agency: an empty temporary one here.
   process.env.HOME = join(floor.directory, 'home')
   const f = floor.floor
-  f.receive(said('1', 'rename the build job'))
+  f.receive(said('1', XSS))
   await f.idle()
-  const [candidate] = f.assessor.pending()
-  const decision = f.assessor.decideFromPerson(candidate!.evalId, { kind: 'accept', title: XSS, scope: 'the CI job name', reason: 'asked',
-    name: 'rename-build-job', recipe: 'stand-in' })
-  await f.idle()
-  const ticket = f.store.tickets.get(decision.ticketId!)!
+  const ticket = f.store.tickets.list()[0]!
   const assignment = ticket.assignments.at(-1)!.id
   f.store.set(KV.hc.binding(assignment), { executor: 'hc', core: CORE, address: 't1', name: 'fl-rename-build-job-a1', ticket: ticket.id, recipe: 'stand-in',
     harness: 'stand-in', cwd: '/', frozen: { argv: [], env: [] }, state: 'running', launchedAt: new Date().toISOString(), inputIds: [] })
-  f.store.set(KV.workers.binding('fl-brain'), { worker: 'fl-brain', core: CORE, address: 't2', recipe: 'stand-in', role: 'brain', restore: 'fresh',
+  f.store.set(KV.workers.binding('fl-helper'), { worker: 'fl-helper', core: CORE, address: 't2', recipe: 'stand-in', role: 'worker', restore: 'fresh',
     boundAt: new Date().toISOString() })
   const terminals = new Map<string, WebTerminal>([['t1', { state: 'live', status: { state: 'working' } }], ['t2', { state: 'live', status: { state: 'idle' } }]])
   const hc: WebHc = { state: { connected: true, core: { id: CORE, version: '0.1.22' }, why: null }, terminal: address => terminals.get(address) }
@@ -149,7 +145,7 @@ describe('web plugin', () => {
     for (const path of ['/healthz', '/api/health']) {
       const body = await getJson(port, path)
       expect(body).toMatchObject({ status: 'ok', floor: { id: f.masterId, version: '0.1.0' }, paused: false,
-        hc: { connected: true, core: CORE, version: '0.1.22', why: null }, brain: { worker: 'fl-brain', state: 'running', status: 'idle' },
+        hc: { connected: true, core: CORE, version: '0.1.22', why: null },
         workers: { running: 1, held: 1 }, errors: [] })
     }
     stopping = true
@@ -183,7 +179,7 @@ describe('web plugin', () => {
 
     const workers = await getJson<{ workers: Record<string, unknown>[] }>(port, '/api/floor/workers')
     expect(workers.workers).toEqual([
-      { worker: 'fl-brain', role: 'brain', state: 'running', recipe: 'stand-in', harness: '', address: 't2', cwd: '', hc: { state: 'live', status: 'idle' } },
+      { worker: 'fl-helper', role: 'worker', state: 'running', recipe: 'stand-in', harness: '', address: 't2', cwd: '', hc: { state: 'live', status: 'idle' } },
       { worker: 'fl-rename-build-job-a1', role: 'worker', state: 'running', recipe: 'stand-in', harness: 'stand-in', address: 't1', cwd: '/', ticket: ticket.id,
         assignment: ticket.assignments.at(-1)!.id, title: XSS, hc: { state: 'live', status: 'working' } },
     ])
@@ -219,7 +215,7 @@ describe('web plugin', () => {
 
   it('registers nothing under /chat', async () => {
     const { port } = await setUp()
-    for (const path of ['/chat', '/chat/fl-brain', '/api/chat/turns']) expect((await send(port, path)).status, path).toBe(404)
+    for (const path of ['/chat', '/chat/fl-helper', '/api/chat/turns']) expect((await send(port, path)).status, path).toBe(404)
   })
 
   it('streams event rows after ?after, then new ones, and ends the stream when the plugin is disposed', async () => {
@@ -269,7 +265,7 @@ describe('web plugin', () => {
     expect(body).toContain(f.masterId)
     expect(body).toContain('1 running · 1 held')
     expect(body).toContain('hc is not reachable: the core is down')
-    expect(body).toContain('brain fl-brain idle')
+    expect(body).not.toContain('brain')
     expect(body).toContain('fl-rename-build-job-a1')
     const at = (id: string) => body.indexOf(`id="${id}"`)
     expect(at('needs-me')).toBeGreaterThan(0)

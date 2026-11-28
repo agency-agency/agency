@@ -44,10 +44,10 @@ describe('floor labels', () => {
       run: 'r1',
       node: 'a1',
     })
-    expect(floorLabels({ masterId: 'm1', worker: 'brain', role: 'brain' })).toEqual({
+    expect(floorLabels({ masterId: 'm1', worker: 'helper', role: 'worker' })).toEqual({
       'floor.id': 'm1',
-      'floor.worker': 'brain',
-      'floor.role': 'brain',
+      'floor.worker': 'helper',
+      'floor.role': 'worker',
     })
   })
 

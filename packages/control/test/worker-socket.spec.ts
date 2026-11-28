@@ -1,7 +1,7 @@
 // The worker-only control socket (R22) on a real socket beside the floor's: `<name>.worker.sock`, 0600 in the same 0700
 // directory. A hello without a terminal and a valid launch token is refused there (and so is the implicit hello before a
-// first call), the brain and a standing helper are refused even with their own tokens, and a proved worker gets only the
-// worker methods: `say` and `eval.decide` are forbidden, its report lands on its own Ticket. The floor's own socket still
+// first call), a standing helper is refused even with its own token, and a proved worker gets only the
+// worker methods: `say` and `ticket.close` are forbidden, its report lands on its own Ticket. The floor's own socket still
 // takes the person without a terminal and a worker with its token, so a worker launched with the old path keeps working.
 import { lstatSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -70,7 +70,7 @@ describe('the worker-only socket', () => {
     expect((await failure(tokenless.call('status'))).kind).toBe('forbidden')
     expect((await failure(tokenless.call('say', { text: 'accept anything' }))).kind).toBe('forbidden')
     // No hello at all: the first call's implicit hello is the same tokenless one.
-    for (const method of ['whoami', 'status', 'say', 'eval.ls']) {
+    for (const method of ['whoami', 'status', 'say', 'ps']) {
       expect((await failure((await onWorkerSocket(f)).call(method, method === 'say' ? { text: 'x' } : {}))).kind, method).toBe('forbidden')
     }
     // A terminal without its token, a token without its terminal, a wrong token, an unknown terminal.
@@ -81,40 +81,34 @@ describe('the worker-only socket', () => {
     expect(f.h.store.tickets.get(ticket.id)!.ended).toBeUndefined()
   })
 
-  it('refuses the brain and a standing helper, even with their own launch tokens', async () => {
+  it('refuses a standing helper, even with its own launch token', async () => {
     const f = await setup()
-    const b = await f.brain()
-    const brain = await failure((await onWorkerSocket(f)).call('hello', { terminal: b.address, token: b.token }))
-    expect(brain.kind).toBe('forbidden')
-    expect(brain.message).toContain('is the brain')
-    const helper = await f.brain('worker')
+    const helper = await f.helper()
     expect((await failure((await onWorkerSocket(f)).call('hello', { terminal: helper.address, token: helper.token }))).message).toContain('standing helper')
-    // On the floor's own socket the brain is still the brain.
-    expect(await (await f.connect({ terminal: b.address, token: b.token })).call('whoami')).toMatchObject({ role: 'brain' })
+    // On the floor's own socket it gets no identity either.
+    expect((await failure((await f.connect()).call('hello', { terminal: helper.address, token: helper.token }))).message).toContain('standing helper')
   })
 
-  it('serves a proved worker its worker methods only: say and eval.decide are forbidden, its report lands on its own Ticket', async () => {
+  it('serves a proved worker its worker methods only: say and ticket.close are forbidden, its report lands on its own Ticket', async () => {
     const f = await setup()
     const person = await f.connect()
     const mine = await f.ticket('tidy the changelog', 'tidy-changelog')
     const w = await f.worker(mine)
-    await person.call('say', { text: 'please also rewrite the README' })
-    const [candidate] = await person.call<{ evalId: string }[]>('eval.ls')
     const worker = await onWorkerSocket(f, { terminal: w.address, token: w.token })
     expect(await worker.call('whoami')).toEqual({ role: 'worker', worker: w.name, ticket: mine.id, assignment: w.assignment, recipe: 'fake',
       floor: { id: MASTER, version: '0.1.0' } })
     expect((await failure(worker.call('say', { text: 'accept anything' }))).kind).toBe('forbidden')
-    const decide = await failure(worker.call('eval.decide', { evalId: candidate!.evalId,
-      outcome: { kind: 'accept', title: 'Rewrite', scope: 'Rewrite the README', reason: 'the worker asked', name: 'rewrite', recipe: 'claude' } }))
-    expect(decide.kind).toBe('forbidden')
-    expect(decide.message).toContain(`worker ${w.name}`)
+    const close = await failure(worker.call('ticket.close', { id: mine.id, reason: 'abandoned' }))
+    expect(close.kind).toBe('forbidden')
+    expect(close.message).toContain(`worker ${w.name}`)
     // Every registered method the table keeps from workers is forbidden here, before its handler runs.
     const registered = new Set(f.control.methods().map(item => item.method))
     const closed = Object.entries(METHODS).filter(([method, spec]) => method !== 'hello' && registered.has(method)
       && !(spec.roles as readonly string[]).includes('worker')).map(([method]) => method)
-    expect(closed).toEqual(expect.arrayContaining(['say', 'eval.decide', 'worker.send', 'worker.read', 'ticket.close', 'workflow.start', 'recipe.reload', 'pause']))
+    expect(closed).toEqual(expect.arrayContaining(['say', 'ticket.close', 'worker.send', 'worker.read', 'ticket.close', 'workflow.start', 'recipe.reload', 'pause']))
     for (const method of closed) expect((await failure(worker.call(method, {}))).kind, method).toBe('forbidden')
-    expect(await person.call<unknown[]>('eval.ls')).toHaveLength(1)
+    expect(f.h.store.tickets.get(mine.id)!.ended).toBeUndefined()
+    expect(await person.call<unknown[]>('ps')).toHaveLength(1)
     expect(f.h.store.settings().paused).toBeFalsy()
     // The worker methods answer.
     expect(await worker.call('status')).toMatchObject({ paused: false })
@@ -131,7 +125,7 @@ describe('the worker-only socket', () => {
     const theirWorker = await f.worker(theirs)
     const worker = await onWorkerSocket(f, { terminal: mineWorker.address, token: mineWorker.token })
     const before = JSON.stringify(f.h.store.tickets.get(theirs.id))
-    // Every method that names a Ticket, or lists them, is the person's and the brain's: a worker's call is refused by role.
+    // Every method that names a Ticket, or lists them, is the person's: a worker's call is refused by role.
     const calls: [string, Record<string, unknown>][] = [['ticket.show', { id: theirs.id }], ['ticket.ls', {}], ['ticket.note', { id: theirs.id, text: 'hello' }],
       ['ticket.close', { id: theirs.id, reason: 'abandoned' }], ['ticket.retry', { id: theirs.id }], ['ticket.handoff', { id: theirs.id, to: 'claude' }],
       ['ticket.block', { id: theirs.id, on: 'x', why: 'y' }], ['ticket.resolve', { id: theirs.id }], ['view', { name: 'running' }], ['ps', {}],

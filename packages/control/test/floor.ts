@@ -1,7 +1,6 @@
-// A control server on a real socket in a temp dir, over the F5 fixture's Store and Engine, F13's tool sets, FakeHc, and the
-// direct Source. The test plays the brain (it decides candidates) and stands in for the parts later WPs build: the assessor's
-// person path decides through the Engine, the workers are read straight from the hc bindings, and the executor reports its workers
-// holds the test sets.
+// A control server on a real socket in a temp dir, over the F5 fixture's Store and Engine, the worker tool set, FakeHc, and the
+// direct Source. The test plays the rule (`ticket` accepts what a person said through the Engine) and stands in for the parts
+// later WPs build: the workers are read straight from the hc bindings, and the executor reports its workers and holds the test sets.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,16 +8,17 @@ import { vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '@agency/commands'
 import * as commandsSocket from '@agency/commands-socket'
-import type { Outcome, Ticket } from '@factory-floor/core'
+import type { Ticket } from '@factory-floor/core'
 import { KV, type HcBinding, type WorkerBinding } from '@factory-floor/store'
 import { FakeHc, reportingAgent } from '@factory-floor/hc/fake'
 import { LABEL } from '@factory-floor/hc'
 import type { HeldLaunch } from '@factory-floor/floor/executor/port'
 import type { WorkerView } from '@factory-floor/floor/runtime-types'
-import { floorEstate } from '@factory-floor/floor/estate'
 import { readFloorConfig, reloadRecipes, type LoadedConfig } from '@factory-floor/floor'
 import { directKind } from '../../floor/src/sources/direct.ts'
 import { floorHost, newDirectory } from '../../floor/test/fixture.ts'
+import { Settings } from '../../floor/src/app/settings.ts'
+import { needsMe } from '../../floor/src/app/needs-me.ts'
 import { toolsHost } from '../../floor/test/tools-host.ts'
 import { ControlClient, issueToken } from '../src/index.ts'
 import type { ControlFloor, ControlHc } from '../src/handlers/index.ts'
@@ -65,8 +65,10 @@ export async function controlFloor() {
   const directory = newDirectory()
   const h = floorHost(directory)
   h.sources.register(directKind())
-  // The brain's `orchestrator_estate` reads this control floor, as the composition's reads the composition (`floorEstate`).
-  const tools = toolsHost(h, { estate: () => floorEstate(floor) })
+  const tools = toolsHost(h)
+  const lifetime = new AbortController()
+  const settings = new Settings({ store: h.store, sources: h.sources, engine: h.engine, health: h.board, lifetime: lifetime.signal,
+    sourceHost: { sources: h.sources, context: h.context }, requestPass: () => {} })
   const fake = new FakeHc({ templates: [{ name: 'claude', description: 'Claude', command: 'claude' }] })
   fake.program(() => true, reportingAgent())
   const hc: ControlHc = {
@@ -92,19 +94,11 @@ export async function controlFloor() {
     masterId: MASTER,
     machine,
     reloadRecipes: () => reloadRecipes(machine, config),
-    store: h.store, engine: h.engine, health: h.board.all as ControlFloor['health'], tools: tools.tools, settings: tools.host.settings,
+    store: h.store, engine: h.engine, health: h.board.all as ControlFloor['health'], tools: tools.tools, settings,
+    needsMe: () => needsMe(h.store, { idleNudgeMax: 2 }),
     paused: () => h.store.settings().paused, receive: h.receive, sources: h.sources,
     executor: { activeCount: () => h.running().length, workers: () => ({ running: h.running().length, held: holds }), reroute },
     workers: bindingWorkers(h.store),
-    assessor: {
-      decideFromPerson: (evalId, outcome) => {
-        const candidate = h.offered().find(item => item.evalId === evalId)
-        if (!candidate) throw Object.assign(new Error(`no candidate under ${evalId}`), { kind: 'not_found' })
-        const decision = h.engine.decide(candidate.triggers[0]!.id, outcome as Outcome)
-        h.launch()
-        return decision
-      },
-    },
   }
   const socketDir = mkdtempSync(join(tmpdir(), 'ctl-'))
   /** Internal failures the server saw: a spec expects none. */
@@ -136,22 +130,23 @@ export async function controlFloor() {
       state: 'running', launchedAt: new Date().toISOString(), inputIds: [], tokenSha256: token.sha256, ...extra })
     return { name, address: terminal.address, assignment, token: token.token }
   }
-  /** A standing brain worker with its own token. */
-  const brain = async (role: WorkerBinding['role'] = 'brain') => {
-    const terminal = await fake.run({ argv: ['claude'], cwd: '/', env: {}, outlive_parent: true, no_parent: true, no_notify: true, labels: { [LABEL.id]: MASTER, [LABEL.role]: role }, name: `fl-${role}` })
-    const token = await issueToken(join(directory, 'tokens'), `standing-${role}`)
-    h.store.set(KV.workers.binding(`fl-${role}`), { worker: `fl-${role}`, core: fake.coreId, address: terminal.address, recipe: 'claude', role,
+  /** A standing helper with its own token: it has no Ticket, so the floor gives it no control identity. */
+  const helper = async () => {
+    const terminal = await fake.run({ argv: ['claude'], cwd: '/', env: {}, outlive_parent: true, no_parent: true, no_notify: true, labels: { [LABEL.id]: MASTER, [LABEL.role]: 'worker' }, name: 'fl-helper' })
+    const token = await issueToken(join(directory, 'tokens'), 'standing-helper')
+    h.store.set(KV.workers.binding('fl-helper'), { worker: 'fl-helper', core: fake.coreId, address: terminal.address, recipe: 'claude', role: 'worker',
       restore: 'fresh', boundAt: new Date().toISOString(), tokenSha256: token.sha256 })
-    return { name: `fl-${role}`, address: terminal.address, token: token.token }
+    return { name: 'fl-helper', address: terminal.address, token: token.token }
   }
   const close = async () => {
     for (const client of clients) client.close()
     await control.close()
+    lifetime.abort()
     tools.stop()
     await h.stop()
     rmSync(directory, { recursive: true, force: true })
     rmSync(socketDir, { recursive: true, force: true })
   }
-  return { h, fake, hc, floor, control, holds, reroute, errors, connect, ticket, worker, brain, close, directory, configPath, configValue, writeConfig }
+  return { h, fake, hc, floor, control, holds, reroute, errors, connect, ticket, worker, helper, close, directory, configPath, configValue, writeConfig }
 }
 export type ControlFixture = Awaited<ReturnType<typeof controlFloor>>

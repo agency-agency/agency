@@ -24,7 +24,7 @@ describe('the rows of the floor', () => {
 
   it('makes a row with the method table\'s summary, the parameters of PARAMS and the stream flag', () => {
     const watch = commandOf('events.watch', () => null, { roles: METHODS['events.watch'].roles })
-    expect(watch).toMatchObject({ name: 'events.watch', summary: METHODS['events.watch'].summary, roles: ['person', 'brain'], stream: true })
+    expect(watch).toMatchObject({ name: 'events.watch', summary: METHODS['events.watch'].summary, roles: ['person'], stream: true })
     expect(Object.keys(watch.params!)).toEqual(['since', 'frames'])
     const plugin = commandOf('chat.ping', () => null, { roles: ['person'] })
     expect(plugin).toMatchObject({ summary: 'The floor\'s chat.ping.', params: {}, stream: false })

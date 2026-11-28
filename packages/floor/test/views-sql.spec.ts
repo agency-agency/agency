@@ -48,6 +48,8 @@ it('lists running, parked, held, needs-me and recent from the rows the Engine wr
   expect(column(h, 'parked', 'ticket')).toEqual([parked.id])
   expect(column(h, 'held', 'kind')).toEqual(['ignore'])
   expect(column(h, 'held', 'trigger')).toEqual([`${SOURCE}:d`])
+  // The reason the decider recorded reads as its own words, not as a code.
+  expect(column(h, 'held', 'reason')).toEqual(['not for us'])
   expect(column(h, 'needs-me', 'id')).toEqual([failed.id])
   expect(column(h, 'needs-me', 'why')).toEqual(['waitsForPerson'])
   for (const type of ['floor.paused', 'floor.resumed', 'ticket.blocked']) h.store.appendEvent({ type, at: new Date().toISOString(), ticket: failed.id, data: {} })

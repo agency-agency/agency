@@ -137,8 +137,8 @@ describe('relay rows', () => {
     expect(row({ view: ended, binding: binding({ state: 'ended', ended: { at, verdict: 'lost' } }) }).status).toBe('failed')
     expect(row({ view: ended, ticket: ticket({ ended: { at, by: 'human', outcome: 'stopped' } }) }).status).toBe('finished')
     expect(row({ view: ended, terminal: terminal(null, { state: 'finished', exit_code: 1 }) })).toMatchObject({ status: 'failed', state: 'ended' })
-    expect(row({ view: view({ worker: 'fl-a.b-a1', ticket: undefined, assignment: undefined, role: 'brain' }), terminal: terminal({ state: 'working' }) }))
-      .toMatchObject({ sessionId: 'fl-a_b-a1', worker: 'fl-a.b-a1', title: 'fl-a.b-a1', role: 'brain', status: 'working' })
+    expect(row({ view: view({ worker: 'fl-a.b-a1', ticket: undefined, assignment: undefined, role: 'worker' }), terminal: terminal({ state: 'working' }) }))
+      .toMatchObject({ sessionId: 'fl-a_b-a1', worker: 'fl-a.b-a1', title: 'fl-a.b-a1', role: 'worker', status: 'working' })
   })
 })
 
@@ -183,26 +183,26 @@ describe('events.watch with relay frames', () => {
     expect(f.errors).toEqual([])
   })
 
-  it('lists the brain, keeps an ended worker for the keep time, and removes it after', async () => {
+  it('lists a standing helper, keeps an ended worker for the keep time, and removes it after', async () => {
     const f = fx = await controlFloor()
-    const brain = await f.brain()
+    const helper = await f.helper()
     const done = await f.ticket('old work', 'old-work')
     const old = await f.worker(done, { state: 'ended', ended: { at: new Date(Date.now() - 10 * 60_000).toISOString(), verdict: 'completed' } })
     const gone = await f.ticket('older work', 'older-work')
     const older = await f.worker(gone, { state: 'ended', ended: { at: new Date(Date.now() - RELAY_KEEP_ENDED_MS - 60_000).toISOString(), verdict: 'lost' } })
     const names = relaySubjects({ floor: f.floor, hc: f.hc }, Date.now(), RELAY_KEEP_ENDED_MS).map(subject => subject.view.worker)
-    expect(names).toEqual([brain.name, old.name])
+    expect(names).toEqual([helper.name, old.name])
     expect(names).not.toContain(older.name)
 
     const frames: RelayFrame[] = []
     await (await f.connect()).subscribe('events.watch', { frames: 'relay' }, item => { frames.push(item as RelayFrame) })
     await expect.poll(() => frames.length).toBe(1)
-    expect(Object.values(fold(frames).rows).map(item => [item.worker, item.role, item.status])).toEqual([[brain.name, 'brain', 'idle'], [old.name, 'worker', 'finished']])
+    expect(Object.values(fold(frames).rows).map(item => [item.worker, item.role, item.status])).toEqual([[helper.name, 'worker', 'idle'], [old.name, 'worker', 'finished']])
     // The ended worker's time runs out: its row goes.
     const key = KV.hc.binding(old.assignment)
     f.h.store.set(key, { ...f.h.store.get(key)!, ended: { at: new Date(Date.now() - RELAY_KEEP_ENDED_MS - 60_000).toISOString(), verdict: 'completed' } })
     await expect.poll(() => frames.at(-1)).toMatchObject({ type: 'remove', sessionId: sessionIdOf(old.name) })
-    expect(Object.keys(fold(frames).rows)).toEqual([sessionIdOf(brain.name)])
+    expect(Object.keys(fold(frames).rows)).toEqual([sessionIdOf(helper.name)])
   })
 
   it('refuses since with frames, and stops reading the workers once the last watcher leaves', async () => {

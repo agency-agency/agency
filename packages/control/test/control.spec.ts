@@ -2,8 +2,8 @@
 // reports only on its own Ticket, closure reasons, the views (needs-me lists a blocked worker), status with a held launch,
 // the guarded send, and the event stream.
 import { afterEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { KV } from '@factory-floor/store'
-import { decidedByPeople } from '../src/handlers/floor.ts'
 import { ControlError, METHODS } from '../src/index.ts'
 import { controlFloor, MASTER, type ControlFixture } from './floor.ts'
 
@@ -45,7 +45,7 @@ describe('hello', () => {
     expect((await failure((await f.connect()).call('hello', { terminal: w.address }))).kind).toBe('forbidden')
     expect((await failure((await f.connect()).call('hello', { terminal: w.address, token: 'x'.repeat(43) }))).kind).toBe('forbidden')
     expect((await failure((await f.connect()).call('hello', { token: w.token }))).kind).toBe('invalid_params')
-    const helper = await f.brain('worker')
+    const helper = await f.helper()
     expect((await failure((await f.connect()).call('hello', { terminal: helper.address, token: helper.token }))).message).toContain('standing helper')
     // A refused hello poisons the connection: it is not the person afterwards.
     const refused = await f.connect()
@@ -56,13 +56,6 @@ describe('hello', () => {
     expect((await failure((await f.connect()).call('hello', { terminal: w.address, token: w.token }))).kind).toBe('forbidden')
   })
 
-  it('is the brain for its standing binding', async () => {
-    const f = await setup()
-    const b = await f.brain()
-    const brain = await f.connect({ terminal: b.address, token: b.token })
-    expect(await brain.call('whoami')).toMatchObject({ role: 'brain', worker: 'fl-brain', recipe: 'claude' })
-    expect(await brain.call('status')).toMatchObject({ brain: { worker: 'fl-brain', address: b.address, live: true } })
-  })
 })
 
 describe('role gates', () => {
@@ -72,7 +65,7 @@ describe('role gates', () => {
     const other = await f.ticket('fix the README', 'fix-readme')
     const w = await f.worker(mine)
     const worker = await f.connect({ terminal: w.address, token: w.token })
-    for (const method of ['ticket.close', 'ticket.retry', 'say', 'eval.decide', 'pause', 'worker.send', 'ticket.handoff']) {
+    for (const method of ['ticket.close', 'ticket.retry', 'say', 'ticket.note', 'pause', 'worker.send', 'ticket.handoff']) {
       expect((await failure(worker.call(method, { id: other.id }))).kind, method).toBe('forbidden')
     }
     // A Ticket id in the params is ignored: the report lands on the worker's own Ticket.
@@ -80,7 +73,7 @@ describe('role gates', () => {
       .toMatchObject({ ticket: mine.id, state: 'ready', reported: true })
     expect(f.h.store.tickets.get(mine.id)!.ended?.outcome).toBe('completed')
     expect(f.h.store.tickets.get(other.id)!.ended).toBeUndefined()
-    // The person and the brain do not report.
+    // The person does not report.
     expect((await failure((await f.connect()).call('report', { state: 'ready', summary: 'x' }))).kind).toBe('forbidden')
   })
 
@@ -207,11 +200,28 @@ describe('views and status', () => {
     f.holds.push({ assignment: ticket.assignments.at(-1)!.id, ticket: ticket.id, reason: 'hc is not reachable: the core is down' })
     const status = await (await f.connect()).call<Record<string, unknown>>('status')
     expect(status).toMatchObject({ paused: false, workers: { running: 1, held: [{ reason: 'hc is not reachable: the core is down', ticket: ticket.id }] },
-      hc: { connected: true, core: f.fake.coreId, version: '0.1.22' }, counts: { open: 1, running: 1, evaluating: 0, needsMe: 0 },
-      brain: null, web: { port: 4321 } })
+      hc: { connected: true, core: f.fake.coreId, version: '0.1.22' }, counts: { open: 1, running: 1, needsMe: 0 },
+      needsMe: [], web: { port: 4321 } })
+    // There is no brain to name and no candidate counted: nobody decides what the rules admit.
+    expect(status).not.toHaveProperty('brain')
+    expect(status.counts).not.toHaveProperty('evaluating')
   })
 
-  it('pauses and resumes with a reason, as the person or the brain', async () => {
+  it('lists the Sources that are on with their health, and each Ticket that needs a person with why', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    expect((await person.call<{ sources: unknown[] }>('status')).sources).toEqual([{ id: 'direct', state: 'unreported', detail: '' }])
+    f.h.sources.register({ kind: 'probe', title: { zh: '探针', en: 'Probe' }, description: { zh: '', en: '' }, health: ['probe'], schema: z.object({}).strict(), fields: [] })
+    f.h.sources.healthEntries(['probe']).get('probe')!.set({ state: 'error', detail: 'cannot reach the probe' })
+    const ticket = await f.ticket()
+    f.h.engine.report(ticket.id, { state: 'progress', summary: 'Working', question: 'Which branch?' })
+    expect(await person.call('status')).toMatchObject({
+      sources: [{ id: 'direct', state: 'unreported', detail: '' }, { id: 'probe', state: 'error', detail: 'cannot reach the probe' }],
+      counts: { open: 1, needsMe: 1 },
+      needsMe: [{ kind: 'ticket', id: ticket.id, why: ['attention'], question: 'Which branch?' }] })
+  })
+
+  it('pauses and resumes with a reason, as the person', async () => {
     const f = await setup()
     const person = await f.connect()
     expect((await failure(person.call('pause', {}))).kind).toBe('invalid_params')
@@ -223,21 +233,14 @@ describe('views and status', () => {
   })
 })
 
-describe('candidates, workers, tools', () => {
-  it('lists a said candidate, reads it, and decides it as the person', async () => {
+describe('requests, workers, tools', () => {
+  it('has no eval method: a request is admitted by rule, so nothing waits for a decision', async () => {
     const f = await setup()
     const person = await f.connect()
-    const said = await person.call<{ trigger: string; thread: string }>('say', { text: 'please tidy the changelog' })
-    const listed = await person.call<{ evalId: string; triggers: { id: string }[] }[]>('eval.ls')
-    expect(listed).toHaveLength(1)
-    expect(listed[0]!.triggers[0]!.id).toBe(said.trigger)
-    expect(await person.call('eval.read', { evalId: listed[0]!.evalId })).toMatchObject({ thread: said.thread, strength: 'explicit' })
-    expect((await failure(person.call('eval.read', { evalId: 'nope' }))).kind).toBe('not_found')
-    const decision = await person.call<{ kind: string; ticketId: string }>('eval.decide',
-      { evalId: listed[0]!.evalId, outcome: { kind: 'accept', title: 'Tidy', scope: 'Tidy the changelog', reason: 'asked', name: 'tidy' } })
-    expect(decision.kind).toBe('accept')
-    expect(await person.call('eval.ls')).toEqual([])
-    expect((await failure(person.call('eval.decide', { evalId: 'nope', outcome: { kind: 'ignore', reason: 'x' } }))).kind).toBe('not_found')
+    for (const method of ['eval.ls', 'eval.read', 'eval.decide']) {
+      expect(Object.keys(METHODS), method).not.toContain(method)
+      expect((await failure(person.call(method))).kind, method).toBe('not_found')
+    }
   })
 
   it('takes the recipe a request names over the table, and the Trigger carries it for the executor', async () => {
@@ -246,14 +249,6 @@ describe('candidates, workers, tools', () => {
     const said = await person.call<{ trigger: string }>('say', { text: 'run this elsewhere', recipe: 'other' })
     expect(f.floor.store.triggers.get(said.trigger)?.meta).toMatchObject({ recipe: 'other' })
     expect((await failure(person.call('say', { text: 'x', recipe: 'Not A Name' }))).kind).toBe('invalid_params')
-  })
-
-  it('never lists a candidate made only of workflow node Triggers, which the run admits itself', () => {
-    const node = { source: 'workflow', meta: { kind: 'workflow-node', run: 'wf-1' } }
-    const direct = { source: 'direct', meta: {} }
-    expect(decidedByPeople({ triggers: [node] })).toBe(false)
-    expect(decidedByPeople({ triggers: [direct, node] })).toBe(true)
-    expect(decidedByPeople({ triggers: [{ source: 'workflow', meta: {} }] })).toBe(true)
   })
 
   it('lists, reads and guards sends to the floor\'s own workers: a blocked program refuses with kind blocked', async () => {

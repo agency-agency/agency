@@ -13,7 +13,7 @@ import { ControlError, createControlServer, issueToken, type ControlServer } fro
 import type { Ticket } from '@factory-floor/core'
 import { Bridge, WHOAMI, type BridgeOptions } from '../src/bridge.ts'
 import { ALICE, SOURCE, message, restartableHost } from '../../floor/test/fixture.ts'
-import { BRAIN, BRAIN_TOOLS, WORKER_TOOLS, toolsHost, workerOf, type ToolsFixture } from '../../floor/test/tools-host.ts'
+import { WORKER_TOOLS, toolsHost, workerOf, type ToolsFixture } from '../../floor/test/tools-host.ts'
 import type { CallerIdentity, FloorTools } from '../../floor/src/runtime-types.ts'
 
 const SETTINGS = { eval: { mode: 'auto' }, policy: { sources: { [SOURCE]: { allowed: [ALICE] } } } }
@@ -38,7 +38,7 @@ function floorSocket(path: string, tools: FloorTools, callers: Map<string, Calle
     },
     dispatch: (method, params, call) => {
       if (method === 'tools.list') {
-        if (call.identity.role === 'person') throw new ControlError('forbidden', 'tools are for workers and the brain')
+        if (call.identity.role === 'person') throw new ControlError('forbidden', 'tools are for workers')
         return tools.list(call.identity)
       }
       if (method === 'tools.call') {
@@ -125,15 +125,6 @@ describe('agency mcp bridge', () => {
     expect(f.host.host.store.tickets.get(f.tickets[0]!.id)!.assignments.at(-1)!.report).toBeUndefined()
   })
 
-  it('lists the brain set for the brain', async () => {
-    const f = await floor()
-    await f.up()
-    const { client } = await connect({ socket: f.path, terminal: 't9', tokenFile: await f.tokenFile('t9', BRAIN) })
-    expect(names(await client.listTools())).toEqual(BRAIN_TOOLS)
-    const tickets = await client.callTool({ name: 'orchestrator_read', arguments: { resource: 'tickets' } })
-    expect(JSON.parse(textOf(tickets))).toMatchObject({ items: [], next_offset: null })
-  })
-
   it('gives an unknown terminal only whoami, which returns the refusal', async () => {
     const f = await floor('a')
     await f.up()
@@ -152,7 +143,7 @@ describe('agency mcp bridge', () => {
     const f = await floor('a')
     await f.up()
     await f.tokenFile('t1', workerOf(f.tickets[0]!))
-    const stolen = await f.tokenFile('t2', BRAIN)
+    const stolen = await f.tokenFile('t2', workerOf(f.tickets[0]!))
     const { client } = await connect({ socket: f.path, terminal: 't1', tokenFile: stolen })
     expect(names(await client.listTools())).toEqual([WHOAMI])
   })
@@ -164,7 +155,7 @@ describe('agency mcp bridge', () => {
     expect(names(await client.listTools())).toEqual([WHOAMI])
     const who = await client.callTool({ name: WHOAMI, arguments: {} })
     expect(who.isError).toBeFalsy()
-    expect(JSON.parse(textOf(who))).toMatchObject({ role: 'person', tools: [], none: 'forbidden: tools are for workers and the brain' })
+    expect(JSON.parse(textOf(who))).toMatchObject({ role: 'person', tools: [], none: 'forbidden: tools are for workers' })
   })
 
   it('waits for a floor that is not up yet, then tells the client its tools changed', async () => {

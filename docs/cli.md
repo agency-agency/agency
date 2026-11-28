@@ -11,7 +11,7 @@ hc itself: only `attach` runs hc, and only to attach.
   (a JSON object with `--json`).
 - **Identity.** Inside a terminal the floor launched (`$AGENCY_FLOOR_TOKEN_FILE` set, with `$HC_TERMINAL_ID` or
   `$AGENCY_WORKER`), every verb first says `hello` with that terminal and its launch token, and the floor decides the
-  role: a worker on its Ticket, or the brain. Anywhere else the CLI is the floor's person (the socket is 0600 in a
+  role: a worker on its Ticket. Anywhere else the CLI is the floor's person (the socket is 0600 in a
   0700 directory, the same trust as hc's own socket).
 - **Exit codes** (as hc): usage 2, not_found 3, unavailable 5, invalid_params 6, blocked 9, conflict 10, forbidden 13, anything else 1.
   A call that got no answer may have been carried out; the CLI says so and never repeats it.
@@ -37,46 +37,43 @@ The floor's rows on the core's table, with the roles that may call each (a worke
 
 | Command | Roles | Summary |
 | --- | --- | --- |
-| `hello` | person, worker, brain | Say who this connection is: a terminal and its launch token, or nothing for the person. |
-| `whoami` | person, worker, brain | What hello answered on this connection. |
-| `status` | person, worker, brain | Pause state, health, counts, workers running and launches held, hc, the brain and the web port. |
-| `estate` | person, brain | The work in process per recipe beside the open Intents no live Ticket works on; a read. |
-| `pause` | person, brain | Pause processing: Sources still record Triggers; evaluation, launches and replies wait. |
-| `resume` | person, brain | Resume processing. |
-| `ps` | person, brain | The floor's workers: each binding joined with its hc terminal. |
-| `say` | person, brain | Tell the floor something as its owner, or a Ticket with `to`. |
-| `eval.ls` | person, brain | The candidates waiting for a decision. |
-| `eval.read` | person, brain | One candidate, by its Eval id. |
-| `eval.decide` | person, brain | Decide a candidate: accept, ignore, unavailable or stop. |
-| `ticket.ls` | person, brain | Tickets, open ones only with `open`. |
-| `ticket.show` | person, brain | One Ticket with its hc binding and its events. |
-| `ticket.note` | person, brain | Give an open Ticket's worker a fact, as context. |
-| `ticket.retry` | person, brain | Retry a Ticket whose worker reported failed or blocked, under another recipe with `recipe`. |
-| `ticket.close` | person, brain | End a Ticket with a closure reason (and a target where the reason needs one). |
-| `ticket.handoff` | person, brain | End the current Assignment and run the Ticket under another recipe. |
-| `ticket.block` | person, brain | Mark a Ticket blocked on something, for a person; its worker is told. |
-| `ticket.resolve` | person, brain | Clear a Ticket's open question, with an answer its worker is told. |
+| `hello` | person, worker | Say who this connection is: a terminal and its launch token, or nothing for the person. |
+| `whoami` | person, worker | What hello answered on this connection. |
+| `status` | person, worker | Pause state, health, the Sources, counts, workers running and launches held with why, hc, what needs a person and the web port. |
+| `estate` | person | The work in process per recipe beside the open Intents no live Ticket works on; a read. |
+| `pause` | person | Pause processing: Sources still record Triggers; evaluation, launches and replies wait. |
+| `resume` | person | Resume processing. |
+| `ps` | person | The floor's workers: each binding joined with its hc terminal. |
+| `say` | person | Tell the floor something as its owner, or a Ticket with `to`. |
+| `ticket.ls` | person | Tickets, open ones only with `open`. |
+| `ticket.show` | person | One Ticket with its hc binding and its events. |
+| `ticket.note` | person | Give an open Ticket's worker a fact, as context. |
+| `ticket.retry` | person | Retry a Ticket whose worker reported failed or blocked, under another recipe with `recipe`. |
+| `ticket.close` | person | End a Ticket with a closure reason (and a target where the reason needs one). |
+| `ticket.handoff` | person | End the current Assignment and run the Ticket under another recipe. |
+| `ticket.block` | person | Mark a Ticket blocked on something, for a person; its worker is told. |
+| `ticket.resolve` | person | Clear a Ticket's open question, with an answer its worker is told. |
 | `report` | worker | A worker reports on its own Ticket (the orchestrator_report tool). |
-| `workflow.start` | person, brain | Start a workflow run of a script. |
-| `workflow.status` | person, brain | One run's state, or the newest runs. |
-| `workflow.ls` | person, brain | The newest runs. |
-| `workflow.trace` | person, brain | One run's journal. |
-| `workflow.abort` | person, brain | End a run: its open node Tickets stop. |
-| `view` | person, brain | A named view (needs-me, running, parked, held, recent) as columns and rows, with its SQL. |
-| `recipe.ls` | person, brain | The recipes workers run under. |
-| `recipe.show` | person, brain | One recipe. |
-| `recipe.check` | person, brain | Check each recipe against hc (its template) and the host (its directory). |
-| `recipe.reload` | person, brain | Read the recipes from floor.jsonc again. |
-| `worker.read` | person, brain | The screen of one of the floor's workers. |
-| `worker.send` | person, brain | A guarded send to one of the floor's workers: a blocked program refuses it. |
-| `worker.adopt` | person, brain | Bind an existing hc terminal as a standing worker. |
-| `worker.discover` | person, brain | hc terminals the floor has not bound. |
-| `worker.handover` | person, brain | Hand a standing worker over to a successor. |
+| `workflow.start` | person | Start a workflow run of a script. |
+| `workflow.status` | person | One run's state, or the newest runs. |
+| `workflow.ls` | person | The newest runs. |
+| `workflow.trace` | person | One run's journal. |
+| `workflow.abort` | person | End a run: its open node Tickets stop. |
+| `view` | person | A named view (needs-me, running, parked, held, recent) as columns and rows, with its SQL. |
+| `recipe.ls` | person | The recipes workers run under. |
+| `recipe.show` | person | One recipe. |
+| `recipe.check` | person | Check each recipe against hc (its template) and the host (its directory). |
+| `recipe.reload` | person | Read the recipes from floor.jsonc again. |
+| `worker.read` | person | The screen of one of the floor's workers. |
+| `worker.send` | person | A guarded send to one of the floor's workers: a blocked program refuses it. |
+| `worker.adopt` | person | Bind an existing hc terminal as a standing worker. |
+| `worker.discover` | person | hc terminals the floor has not bound. |
+| `worker.handover` | person | Hand a standing worker over to a successor. |
 | `up` | person | Bring the standing workers up. |
 | `down` | person | Take the standing workers down. |
-| `tools.list` | worker, brain | The MCP tools of the caller's role. |
-| `tools.call` | worker, brain | Call one of the caller's MCP tools. |
-| `events.watch` (stream) | person, brain | Stream event rows as `events.watch` notifications, from `since` (default: now); with `frames: 'relay'`, the workers as relay frames instead: a snapshot, then an upsert or a remove per change. |
+| `tools.list` | worker | The MCP tools of the caller's role. |
+| `tools.call` | worker | Call one of the caller's MCP tools. |
+| `events.watch` (stream) | person | Stream event rows as `events.watch` notifications, from `since` (default: now); with `frames: 'relay'`, the workers as relay frames instead: a snapshot, then an upsert or a remove per change. |
 
 ## Floor
 
@@ -86,11 +83,11 @@ The floor's rows on the core's table, with the roles that may call each (a worke
 agency status [--estate]
 ```
 
-Pause state, hc, the brain, the web port, Ticket counts, workers running and launches held, health.
+One screen: running or paused, hc, the Sources that are on with their health, Tickets and workers, launches held with why, what needs a person.
 
 Control method: `status`.
 
-`--estate` calls the method `estate` (person and brain). Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file in the intent Source's directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.
+`--estate` calls the method `estate`. Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file in the intent Source's directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.
 
 - `--estate`: Show the estate instead: the work in process of each recipe beside the open Intents no live Ticket works on.
 
@@ -124,7 +121,7 @@ Control method: `resume`.
 agency up [--existing|--plan|--fresh]
 ```
 
-Bring the standing workers (the brain first) up.
+Bring the standing workers up.
 
 Control method: `up`.
 
@@ -150,14 +147,14 @@ Control method: `down`.
 agency whoami
 ```
 
-Who the floor takes this connection to be: the person, a worker on its Ticket, or the brain.
+Who the floor takes this connection to be: the person, or a worker on its Ticket.
 
 Control method: `whoami`.
 
 ### `agency say`
 
 ```
-agency say <text>... [--to <ticket>]
+agency say <text>... [--to <ticket>] [--recipe <name>]
 ```
 
 Tell the floor something as its owner (a direct Trigger), or a Ticket with --to.
@@ -167,6 +164,7 @@ Control method: `say`.
 `bin/floor-say` is the same verb: `floor-say <text>...`.
 
 - `--to <ticket>`: Tell this Ticket's worker instead of the floor.
+- `--recipe <name>`: Run the request under this recipe instead of the floor's default.
 
 ### `agency view`
 
@@ -259,7 +257,7 @@ Control method: `worker.send`.
 ### `agency adopt`
 
 ```
-agency adopt <terminal> --as <name> [--role brain|worker] [--recipe <name>] [--force]
+agency adopt <terminal> --as <name> [--role worker] [--recipe <name>] [--force]
 ```
 
 Bind an existing hc terminal as a standing worker.
@@ -267,7 +265,7 @@ Bind an existing hc terminal as a standing worker.
 Control method: `worker.adopt`.
 
 - `--as <name>`: The standing worker it becomes (required).
-- `--role brain|worker`: Its role when no standing entry of that name sets one (default worker).
+- `--role worker`: Its role when no standing entry of that name sets one (only worker).
 - `--recipe <name>`: The recipe it is recorded under when no standing entry of that name sets one.
 - `--force`: Adopt a terminal labelled owner=… (a person's own terminal) anyway.
 
@@ -296,52 +294,6 @@ Control method: `worker.handover`.
 No handler answers this method yet, so the floor answers not_found (exit 3).
 
 - `--to <name>`: The successor (required).
-
-## Candidates
-
-### `agency eval ls`
-
-```
-agency eval ls
-```
-
-The candidates waiting for a decision, oldest first.
-
-Control method: `eval.ls`.
-
-### `agency eval read`
-
-```
-agency eval read <eval>
-```
-
-One candidate in full, by its Eval id.
-
-Control method: `eval.read`.
-
-### `agency eval decide`
-
-```
-agency eval decide <eval> (--accept --title <t> --scope <s> [--recipe <r>] | --ignore | --unavailable | --stop <ticket>) --reason <text> | <eval> <outcome-json>
-```
-
-Decide a candidate: accept it as a Ticket, ignore it, record it unavailable, or stop a Ticket.
-
-Control method: `eval.decide`.
-
-The JSON form passes the outcome as it is (`{"kind":"accept","title":…,"scope":…,"reason":…}`); `decision` is read as `kind`, the testkit fake brain's spelling.
-
-- `--accept`: Accept the candidate as a Ticket.
-- `--ignore`: Ignore it.
-- `--unavailable`: Record that it cannot be done now.
-- `--stop <ticket>`: Stop the Ticket it names.
-- `--reason <text>`: Why (required).
-- `--title <text>`: The Ticket's title (with --accept).
-- `--scope <text>`: What the work is and is not (with --accept).
-- `--recipe <name>`: The recipe its worker runs under (with --accept).
-- `--name <name>`: The worktree name (with --accept; default from the title).
-- `--note <text>`: A note for the worker (with --accept).
-- `--rule <rule>`: A Policy rule the accept rests on (with --accept; repeatable).
 
 ## Tickets
 
