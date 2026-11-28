@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/dsh.ts
-// Changed: only the pure helpers, plus `composeBrief` and `inherited` from src/executor/dshd.ts; the brief note speaks of an hc worker that ends with `agency report`.
+// Changed: only the pure helpers, plus `composeBrief` and `inherited` from src/executor/dshd.ts; the brief is the Markdown template prompts/brief.md filled from the Ticket (a lane brief, not one line of JSON) and tells an hc worker to end with a report.
 import { delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { key, threadKey, type AssessmentOutcome, type Execution, type Mandate, type PolicyEffect, type Ticket, type TicketInput,
@@ -7,6 +7,7 @@ import { key, threadKey, type AssessmentOutcome, type Execution, type Mandate, t
 import type { Store } from '@factory-floor/store'
 import type { Settings } from '../policy.ts'
 import { executionRoot } from '../app/execution-environment.ts'
+import { promptTemplate } from '../app/skill-files.ts'
 
 /** Returns the worker session ID (`worker-<ticketId>`) for a ticket, which keys a worker's resource page cache. */
 export const workerSessionId = (ticketId: string): string => `worker-${ticketId}`
@@ -126,23 +127,37 @@ export function inherited(names: readonly string[], env: NodeJS.ProcessEnv = pro
   }))
 }
 const RETRIED = 'A person retried this ticket. Continue the assignment from the current directory and what it holds now.'
-/** How a worker learns what it is and how it ends: the first thing its brief says. */
-export const WORKER_NOTE = 'You are one worker that the agency floor started in an hc terminal. Work in the current directory. Messages '
-  + 'from the floor may reach you while you work. When the work is done, or you are blocked, report it with `agency report <state> '
-  + '<summary>` (state ready, blocked, failed or dropped), or the orchestrator_report tool where you have it: your report ends the '
-  + 'assignment, and exiting without one fails it. Earlier attempts of this ticket were given earlier_inputs. If the task asks for '
-  + 'a JSON-only result, your ready summary is that JSON value and nothing else.'
-/** A Trigger as a worker reads it in its brief: who wrote what, and when, in full. */
-const briefTrigger = (trigger: Trigger) => ({ trigger_id: trigger.id, from: trigger.actor.id, at: trigger.at, text: trigger.text })
+/** What the brief says when the request holds no "Done means" section of its own. */
+export const DEFAULT_DONE = 'The request above is carried out in your directory, you have checked the result, and you have reported ready with a summary.'
+/** The "Done means" section of a request, as a Markdown heading of any level and the text up to the next heading. */
+const DONE_SECTION = /^#{1,6}[ \t]*Done means[ \t]*\n([\s\S]*?)(?=^#{1,6}[ \t]|$(?![\s\S]))/im
+/** The request's own "Done means", else `DEFAULT_DONE`. */
+export function doneMeans(request: string | undefined): string {
+  return DONE_SECTION.exec(request ?? '')?.[1]?.trim() || DEFAULT_DONE
+}
+/** A Trigger as the requester wrote it: who, and the text in full, quoted. */
+const quoted = (trigger: Trigger): string => `${trigger.actor.id} wrote:\n${trigger.text.trim().split('\n').map(line => `> ${line}`.trimEnd()).join('\n')}`
+/** Fill a template's `{name}` placeholders in one pass, so text filled in is not read for placeholders again. */
+const fill = (template: string, values: Record<string, string>): string =>
+  template.replace(/\{(\w+)\}/g, (match, name: string) => Object.hasOwn(values, name) ? values[name]! : match)
 /**
- * The first message of a worker: the Ticket, its assignment and source Trigger in full, the Inputs earlier attempts' briefs
- * carried, the waiting Inputs, and how the worker ends. Every Assignment gets it whole, since each worker is a fresh terminal.
+ * The first message of a worker, from `prompts/brief.md`: the goal in the requester's words (the Trigger, in full, quoted),
+ * where to work, what done means, how to report and what to do when blocked. The Ticket's assignment note, the other
+ * messages of its batch, the waiting Inputs and the Inputs earlier attempts' briefs carried follow the goal. Every Assignment
+ * gets it whole, since each worker is a fresh terminal.
  */
 export function composeBrief(ticket: Ticket, k: number, origin: Trigger | undefined, batch: Trigger[], inputs: string[], earlier: string[] = []): string {
   const assignment = ticket.execution?.assignment
   const previous = ticket.assignments.at(k - 2)
-  // The framing comes first and the request last, so a schema the request ends with is the last thing the worker reads.
-  return JSON.stringify({ note: WORKER_NOTE, ticket_id: ticket.id, title: ticket.title, attempt: k, ...(assignment ? { assignment } : {}),
-    ...(earlier.length ? { earlier_inputs: earlier } : {}), ...(inputs.length ? { inputs } : {}), ...(batch.length ? { batch: batch.map(briefTrigger) } : {}),
-    ...(k > 1 && previous?.endedReason === 'retried' ? { retried: RETRIED } : {}), ...(origin ? { trigger: briefTrigger(origin) } : {}) })
+  const section = (heading: string, items: string[]) => items.length ? [`### ${heading}\n${items.join('\n\n')}`] : []
+  const more = [
+    ...section('Assignment', assignment ? [assignment] : []),
+    ...section('Other messages of this request', batch.map(quoted)),
+    ...section('Messages waiting for you', inputs),
+    ...section('Earlier attempts of this Ticket were given', earlier),
+    ...section('Retried', k > 1 && previous?.endedReason === 'retried' ? [RETRIED] : []),
+  ]
+  return fill(promptTemplate('brief'), { title: ticket.title, ticket: ticket.id, attempt: String(k),
+    goal: origin ? quoted(origin) : ticket.title, more: more.length ? `\n${more.join('\n\n')}\n` : '',
+    directory: ticket.execution?.directory ?? 'the current directory', done: doneMeans(origin?.text) })
 }

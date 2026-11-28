@@ -20,6 +20,7 @@ a header without a row fails, a file row without its file or header fails, and e
 | `herdrdev/herdr-app` | `3e6d564` | Apache-2.0 | herdr-app authors | the hc event reducer only |
 | `mvschwarz/openrig` | `0c9c28241` | Apache-2.0 | 2026 Mike Schwarz | concepts only, no code |
 | `agency-agency/imagine` | `4ad7578` | MIT | 2026 Connor Prussin | the session catalogue's relay frame protocol (`relay --watch`), concept only |
+| `Heyvhuang/copybook-skills` | `7efd216` | CC-BY-4.0 | 2026 Vox (@Voxyz_ai) | the lane-brief template, as the worker's brief (its skill text is CC BY 4.0; its manifests and configuration are MIT) |
 
 ## Files and concepts
 
@@ -123,6 +124,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `-` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/migration.ts` | dropped | fresh database, no import or migrate (resolution 4) (F1) |
 | `packages/chat/send/src/text.ts` | `devswha/ovis` | `741a7f1d` | `server/core/composer.ts` | port | C6: closeMention and closeBackslash verbatim, the typed-line limits; pendingText ported to prepareText with withoutTrailingBreaks and the message control set of `shared/launch-rules.ts` |
 | `packages/chat/send/src/queue.ts` | `devswha/ovis` | `741a7f1d` | `docs/agent-commands.md` | concept | C6: the three send contracts (never retry an uncertain send, nothing typed after a disconnect, an outcome only on evidence tied to that send), restated over hc terminal.send; no code taken |
+| `packages/floor/prompts/brief.md` | `Heyvhuang/copybook-skills` | `7efd216` | `standalone/coordinator/skills/coordinator/templates/lane-brief.md` | port | a lane became one Ticket's worker: goal quoted from the Ticket, its directory as the boundary, Done means from the request, `orchestrator_report` with a pull-request number in place of the hand-over file, and a blocked section (G) |
 | `packages/floor/prompts/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `prompts/` | port | the role prompts; source-neutral (no GitHub, Feishu, PRs, DSH Sessions); `cli.md` dropped (F5) |
 | `packages/floor/src/app/views/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/views/` | near-verbatim | no setup state or problems, no chat link cache, `THREAD_FILTERS` in `threads.ts`, `workerSessionId` from `executor/brief.ts` (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `.gitignore` | dropped | workspace files are F0's |

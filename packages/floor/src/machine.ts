@@ -13,7 +13,7 @@ export interface Owner {
 
 /**
  * One way to run a worker as an hc terminal (F9 `recipes.ts` parses and checks it). `argv` (or a `template` that names a
- * shipped argv) may hold the placeholders `{brief}`, `{briefFile}`, `{sessionId}`, `{mcpConfig}` and `{worker}`.
+ * shipped argv) may hold the placeholders `{brief}`, `{briefFile}`, `{sessionId}`, `{mcpConfig}`, `{worker}` and `{model}` (the recipe's own `model`).
  */
 export interface Recipe {
   /** The agent harness the terminal runs, such as `claude` or `shell`; a node or a request may select a recipe by it. */
@@ -27,7 +27,7 @@ export interface Recipe {
   env: Record<string, string>
   /** Names copied from the floor's own environment; a credential-shaped name is refused by `recipes.ts`. */
   passEnv: string[]
-  /** The model the harness is started with, for exact routing by `selectRecipe`. */
+  /** The model the harness is started with (an argv reads it as `{model}`), for exact routing by `selectRecipe`. */
   model?: string
   /** The reasoning effort the harness is started with, for routing by `selectRecipe`. */
   effort?: string
