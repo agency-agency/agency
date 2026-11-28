@@ -30,8 +30,9 @@ export interface CheckoutHost {
  * The checkout a Ticket's workers run in: `<root>/<repository>/<name>` on the branch `agency/<name>`, `name` being the Ticket's
  * own (`execution.name`), of the repository `source` is in. The first launch makes it; a retry or a relaunch after a restart
  * finds it again; a launch after a person's message resumed the ended Ticket makes it again from its branch. The record is
- * written before git runs, so a floor that dies in between finds what may exist. `root` is resolved first, because git
- * lists a checkout by its path with symlinks resolved, and a removal looks the checkout up by the recorded path.
+ * written before git runs, so a floor that dies in between finds what may exist. `root` is made and resolved here first, as
+ * the launch's `cwd` is checked here: git lists a checkout by its path with symlinks resolved, and a removal looks the
+ * checkout up by the recorded path.
  * @returns the checkout's path, or why there is none: `source` is in no repository, git refused, or git has the checkout
  *   elsewhere than recorded.
  */
