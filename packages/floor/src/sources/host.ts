@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/host.ts
-// Changed: `deployment` is `machine`; no setup gate (`configured`, `problem`) and no account health codes; imports re-pointed.
+// Changed: a Source context is of one instance; `deployment` is `machine`; no setup gate (`configured`, `problem`) and no account health codes; imports re-pointed.
 // Changed (K3, K1): `Health` is the store's, with this file's codes.
 /** Host and context interfaces connecting Source plugins to the application; also imported by the web panel, so it must not import Node-only modules. */
 import type { ChannelRef, Decision, ReceiveResult, OutboundMessage, Thread, ThreadFact, ThreadRef, Ticket, Trigger } from '@factory-floor/core'
@@ -22,7 +22,7 @@ export function health(state: Health['state'], code: HealthCode, values: Record<
 export interface SourceHost {
   readonly sources: SourceRegistry
   /** Returns the context for one Source kind; its `report` writes only the health entries declared by the kind. */
-  context(kind: { kind: string; health: readonly string[] }): SourceContext
+  context(kind: { kind: string; id?: string | undefined; health: readonly string[] }): SourceContext
 }
 /** Display label, URL, and facts (`null` removes a fact) that a Source publishes on a Thread. */
 export interface ThreadDescription { label?: string; url?: string; facts?: Record<string, ThreadFact | null> }
@@ -32,8 +32,8 @@ export interface SourceContext {
   readonly commands: Commands
   /** Resolves once the floor has started (store open, executor resumed); Sources read nothing before it. */
   readonly ready: Promise<void>
-  /** Returns a Source's configuration while enabled, or undefined while disabled or uninstalled. */
-  config<C extends Record<string, unknown>>(kind: string): C | undefined
+  /** Returns a Source instance's configuration (by instance ID, which is the kind's for an unnamed one) while enabled, or undefined while disabled or uninstalled. */
+  config<C extends Record<string, unknown>>(id: string): C | undefined
   /** Ingests a trigger into the Engine and schedules the next evaluation pass; callers should await completion before advancing read cursors. */
   receive(trigger: Trigger): ReceiveResult | Promise<ReceiveResult>
   atomic<T>(work: () => T): T
@@ -66,4 +66,4 @@ export interface SourceContext {
   /** Reports the state of one of this kind's declared health entries; throws for undeclared entry names. */
   report(entry: string, health: Health): void
 }
-export const sourceContext = (host: SourceHost, kind: { kind: string; health: readonly string[] }): SourceContext => host.context(kind)
+export const sourceContext = (host: SourceHost, kind: { kind: string; id?: string | undefined; health: readonly string[] }): SourceContext => host.context(kind)

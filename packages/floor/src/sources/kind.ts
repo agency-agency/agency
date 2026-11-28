@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/kind.ts
-// Changed: `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed; an optional `agencies` hook for the estate; an optional `claim` lets a worker's report bind an item of the kind, such as its pull request, and refuses an unreadable one (`ClaimRefused`).
+// Changed: a kind may name its instance (`id`), so one kind registers several configured copies, with the instance ID grammar here; `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed; an optional `agencies` hook for the estate; an optional `claim` lets a worker's report bind an item of the kind, such as its pull request, and refuses an unreadable one (`ClaimRefused`).
 /** SourceKind plugin contract: configuration schema, UI form fields, policy integration, channel adapter, and thread context reader. */
 import type { z } from 'zod'
 import type { OutboundMessage, ScopeResult, Ticket, Trigger } from '@factory-floor/core'
@@ -77,8 +77,13 @@ export interface TriggerContext {
 export interface SourceAgency { agency: string; agencyRoot: string; dir: string }
 /** Pluggable source kind descriptor registered with SourceRegistry. */
 export interface SourceKind<C extends Record<string, unknown> = Record<string, unknown>> {
-  /** Stable ID; a default instance with the same ID exists when none is stored. */
+  /** Stable ID of the kind; a default instance with the same ID exists when none is stored. */
   kind: string
+  /**
+   * The ID of this configured copy of the kind, which its Triggers carry as `source`, its Threads as the key's prefix, and its
+   * settings, policy and health entries are filed under. Absent, it is `kind`: the kind's one unnamed copy.
+   */
+  id?: string
   title: Localized
   description: Localized
   /** Read-only status facts derived from `machine`, keyed by field key. */
@@ -121,6 +126,7 @@ export interface SourceKind<C extends Record<string, unknown> = Record<string, u
 /**
  * The claim of a read item, run inside the report's transaction: it binds the Ticket to the item (an item that is no longer
  * open is not bound) and returns undefined, or returns why the item is not the Ticket's to claim.
+ * @throws ClaimRefused `unavailable` when it cannot tell, because an instance that may hold the item could not read it.
  */
 export type ClaimCheck = (ticketId: string) => string | undefined
 /** A claim whose item could not be read, by the control error kind the worker's report is refused with. */
@@ -132,5 +138,19 @@ export interface SourceTool { name: string; description: string; schema: z.ZodTy
 /** Types a kind's tool by its schema, as the host's own tools are typed. */
 export const sourceTool = <S extends z.ZodType>(tool: { name: string; description: string; schema: S; execute(args: z.infer<S>, signal: AbortSignal): Promise<unknown> }):
   SourceTool => tool as unknown as SourceTool
+
+/**
+ * The name of a configured copy of a kind: lower-case letters and digits in words joined by single hyphens, so it never holds
+ * the `.` of an instance ID, the `:` of a Thread key or the `@` of a store key. Empty is the kind's one unnamed copy.
+ */
+export const INSTANCE_NAME = /^([a-z0-9]+(-[a-z0-9]+)*)?$/
+/** A Source instance ID, as settings and the Policy file it: the kind, then `.<name>` for a named copy (`github.docs`). */
+export const SOURCE_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9]+(-[a-z0-9]+)*)?$/
+/** The ID of the copy of `kind` named `name`: the kind's own for the unnamed copy, else `<kind>.<name>`. */
+export const instanceId = (kind: string, name = ''): string => name ? `${kind}.${name}` : kind
+/** The ID of the instance a kind registers: its own `id` when it is one of several copies, else the kind's. */
+export const sourceId = (kind: { kind: string; id?: string | undefined }): string => kind.id ?? kind.kind
+/** The kind an instance ID belongs to: the part before the first `.`, which an instance name never contains. */
+export const kindOfId = (id: string): string => id.split('.')[0]!
 
 export interface SourceInstance<C extends Record<string, unknown> = Record<string, unknown>> { id: string; kind: string; enabled: boolean; config: C }

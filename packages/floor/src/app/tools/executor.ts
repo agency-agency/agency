@@ -12,7 +12,7 @@ import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 
 export interface ExecutorToolsHost {
   readonly engine: Pick<EngineForExecutor, 'report' | 'reply' | 'markUnrelated' | 'handback' | 'followForContext'>
-  readonly store: Pick<Store, 'tickets' | 'replyStatus' | 'atomic'>
+  readonly store: Pick<Store, 'tickets' | 'triggers' | 'replyStatus' | 'atomic'>
   readonly resources: ResourceHost
   /** The Source kinds, one of which may read the pull request a report names. */
   readonly sources: Pick<SourceRegistry, 'claim'>
@@ -111,7 +111,8 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket, assignmen
         live()
         let claim: ClaimCheck | undefined
         if (args.pr_number != null) {
-          const claiming = host.sources.claim()
+          // A Ticket that came from a Source instance claims through it first, among several that read pull requests.
+          const claiming = host.sources.claim(host.store.triggers.get(live().origin.triggerId)?.source)
           if (!claiming) throw new ReportRefused('unavailable', 'No Source reads pull requests on this floor: report without pr_number')
           claim = await claiming(args.pr_number, signal)
           // A retry or a handoff may have replaced this Assignment during the read; the Engine would record the report on its successor.

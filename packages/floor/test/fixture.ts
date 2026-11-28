@@ -94,7 +94,7 @@ export function floorHost(directory: string, options: { slots?: number; settings
   const lifetime = new AbortController()
   const deps: SourceContextDeps = { store, engine, outbox: { send: () => {} }, commands: new Commands({}, lifetime.signal), sources, machine,
     ready: options.ready ?? Promise.resolve(), receive }
-  const context = (kind: { kind: string; health: readonly string[] }) => sourceContextOf(deps, kind)
+  const context = (kind: { kind: string; id?: string | undefined; health: readonly string[] }) => sourceContextOf(deps, kind)
 
   /** The candidates whose Eval waits for a decision, oldest first. */
   const offered = () => candidates.filter(candidate => store.threads.get(candidate.thread.key)?.evaluating?.id === candidate.evalId)

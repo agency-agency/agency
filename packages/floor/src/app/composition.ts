@@ -22,6 +22,7 @@ import { SettingsSchema, settingsPolicy, type Settings as SettingsValue } from '
 import type { FloorRuntime, FloorTools, WorkerLaunch, WorkerView, Workers } from '../runtime-types.ts'
 import type { Health, HealthCode, SourceContext } from '../sources/host.ts'
 import { withOwner } from '../sources/direct.ts'
+import { sourceId } from '../sources/kind.ts'
 import { SourceRegistry } from '../sources/registry.ts'
 import { RuleAssessor, withScheduled } from '../sources/rule-admission.ts'
 import { RUN_NODE_RULE, RunNodeAssessor, storedRuns, withRunNodes } from '../sources/workflow-admission.ts'
@@ -172,8 +173,9 @@ export class FloorComposition implements FloorRuntime {
     const effects = this.effects = new Effects(store, board)
     const commands = this.commands = new Commands(options.environment ?? process.env, this.lifetime)
     const sources = this.sources = new SourceRegistry(() => store.settings(), board, kind => {
-      // A Source kind that loads after the start syncs its Policy part once the floor is ready.
-      if (kind.policy?.sync) void this.ready.then(() => this.settings.syncable().includes(kind.kind) ? this.settings.sync(kind.kind) : undefined)
+      // A Source that loads after the start syncs its Policy part, which is filed under its instance ID, once the floor is ready.
+      const id = sourceId(kind)
+      if (kind.policy?.sync) void this.ready.then(() => this.settings.syncable().includes(id) ? this.settings.sync(id) : undefined)
         .catch(() => { /* sync() records its failure in health. */ })
       return () => {}
     })

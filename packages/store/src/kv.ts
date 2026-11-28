@@ -122,6 +122,19 @@ export interface GithubRetry { since: string; pr: boolean; failedAt?: string; at
 
 type PromptVersion = FloorType<'promptVersion', { revision: number }>
 
+/**
+ * The GitHub Source's keys of one instance: an unnamed instance's are the plain names, and a named one's carry `@<name>` before
+ * any `:`, so one instance's keys (and a prefix scan of them) never match another's.
+ */
+export function githubKeys(name = '') {
+  const at = name ? `@${name}` : ''
+  return { since: record<string>(`github-since${at}`), retries: record<Record<string, GithubRetry>>(`github-retry${at}`),
+    cursor: family<string, [number: number]>(`github-cursor${at}:`),
+    stream: family<{ since: string; started: Record<string, string>; etag?: string }, [stream: string]>(`github-stream${at}:`),
+    branchCi: record<{ branch?: string; failures?: string[]; revision: number }>(`github-branch-ci${at}`),
+    ci: family<{ fingerprint: string; revision: number }, [number: number]>(`github-ci${at}:`) }
+}
+
 export const KV = {
   /** Store: the schema marker, `floor-1`. */
   store: { schema: record<string>('schema') },
@@ -144,11 +157,7 @@ export const KV = {
    * per-stream cursor, start times by kind, and ETag; default-branch CI state; and per-PR CI fingerprint and revision (`revision`
    * counts reported CI changes so each produces a distinct Trigger ID).
    */
-  github: { since: record<string>('github-since'), retries: record<Record<string, GithubRetry>>('github-retry'),
-    cursor: family<string, [number: number]>('github-cursor:'),
-    stream: family<{ since: string; started: Record<string, string>; etag?: string }, [stream: string]>('github-stream:'),
-    branchCi: record<{ branch?: string; failures?: string[]; revision: number }>('github-branch-ci'),
-    ci: family<{ fingerprint: string; revision: number }, [number: number]>('github-ci:') },
+  github: githubKeys(),
   /** hc executor: the terminal binding of each Assignment it launched, by Assignment ID. */
   hc: { binding: family<HcBinding, [assignment: string]>('hc-binding:'),
     /** The infrastructure-failure budget each Ticket has spent, by Ticket ID (rule R3: it never spends the agent budget). */

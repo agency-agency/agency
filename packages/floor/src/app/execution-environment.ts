@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { Ticket, Trigger } from '@factory-floor/core'
 import type { Machine } from '../machine.ts'
 import type { Settings } from '../policy.ts'
-import type { Localized, VariableSpec } from '../sources/kind.ts'
+import { sourceId, type Localized, type VariableSpec } from '../sources/kind.ts'
 import type { SourceRegistry } from '../sources/registry.ts'
 
 /** Variables registered by the Executor; `ticket` entries are populated only when a ticket is present. */
@@ -20,9 +20,9 @@ export const executionRoot = (settings: Settings, stateDir: string): string => s
 
 /** Lists all declared variables grouped by owner; `enabled` is false for Sources that are currently switched off. */
 export function declaredVariables(sources: SourceRegistry, settings?: Settings): { owner: string; enabled: boolean; variables: readonly VariableSpec[] }[] {
-  const on = new Set(sources.environments(settings).map(item => item.kind.kind))
+  const on = new Set(sources.environments(settings).map(item => sourceId(item.kind)))
   return [{ owner: 'executor', enabled: true, variables: EXECUTOR_VARIABLES },
-    ...sources.declarations().map(({ kind, variables }) => ({ owner: kind, enabled: on.has(kind), variables }))]
+    ...sources.declarations().map(({ id, variables }) => ({ owner: id, enabled: on.has(id), variables }))]
 }
 
 export function environmentOf(input: { machine: Machine; sources: SourceRegistry; settings: Settings; ticket?: { id: string; name: string; directory: string }; trigger?: Trigger }): Variable[] {
@@ -31,7 +31,7 @@ export function environmentOf(input: { machine: Machine; sources: SourceRegistry
   const result: Variable[] = EXECUTOR_VARIABLES.filter(spec => !spec.ticket || ticket).map(spec => ({ key: spec.key, value: executor[spec.key] ?? '', description: spec.description, owner: 'executor' }))
   for (const { kind, environment, config } of sources.environments(settings)) {
     const values = environment.values({ machine, config, ...trigger ? { trigger } : {} })
-    for (const spec of environment.variables.filter(spec => !spec.ticket || ticket)) result.push({ key: spec.key, value: values[spec.key] ?? '', description: spec.description, owner: kind.kind })
+    for (const spec of environment.variables.filter(spec => !spec.ticket || ticket)) result.push({ key: spec.key, value: values[spec.key] ?? '', description: spec.description, owner: sourceId(kind) })
   }
   return result
 }
