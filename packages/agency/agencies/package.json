@@ -16,7 +16,8 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "catalog:",
-    "@agency/commands": "workspace:*"
+    "@agency/commands": "workspace:*",
+    "@agency/paths": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "catalog:"

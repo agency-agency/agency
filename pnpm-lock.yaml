@@ -101,6 +101,9 @@ importers:
       '@agency/commands':
         specifier: workspace:*
         version: link:../commands
+      '@agency/paths':
+        specifier: workspace:*
+        version: link:../paths
       '@deepseek-ai/schemastery':
         specifier: 'catalog:'
         version: 3.19.0
