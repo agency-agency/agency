@@ -240,12 +240,20 @@ describe('agency mcp bridge', () => {
     // An `unavailable` the floor itself answers is a refusal, in the floor's words.
     const refused = await client.callTool({ name: STOPPED, arguments: {} })
     expect(textOf(refused)).toBe('The floor refused orchestrator_stopped: unavailable: the workflow Source is not running on this floor')
-    const inside = bridge as unknown as { link: { client: { close(): void } }; call(name: string, args: object, signal: AbortSignal): Promise<CallToolResult> }
-    // The connection is gone, and the bridge learns it only on its next turn: the call is refused before it is written.
-    inside.link.client.close()
-    const answer = await inside.call('orchestrator_read', { resource: `ticket/${f.tickets[0]!.id}` }, new AbortController().signal)
+    type Client = { close(): void; call(...args: unknown[]): Promise<unknown> }
+    const inside = bridge as unknown as { link: { state: string; client: Client }; call(name: string, args: object, signal: AbortSignal): Promise<CallToolResult> }
+    const read = () => inside.call('orchestrator_read', { resource: `ticket/${f.tickets[0]!.id}` }, new AbortController().signal)
+    // The connection goes as the call is written, and the bridge learns it only on its next turn: the call is refused unsent.
+    const gone = inside.link.client
+    const write = gone.call.bind(gone)
+    gone.call = (...args) => { gone.close(); return write(...args) }
+    const answer = await read()
     expect(answer.isError).toBe(true)
     expect(textOf(answer)).toMatch(/The floor is unavailable .* Nothing was sent/)
+    // A connection that went before a call is one the bridge has seen go: the call connects again and is carried out.
+    await vi.waitFor(() => { expect(inside.link.state).toBe('up') }, { timeout: 5000 })
+    inside.link.client.close()
+    expect((await read()).isError).toBeFalsy()
   })
 
   it('reports a call whose answer was lost as possibly carried out', async () => {
