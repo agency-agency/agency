@@ -2,7 +2,7 @@
   "name": "@factory-floor/bundle-base",
   "version": "0.1.0",
   "private": true,
-  "description": "The base bundle: logger, timer, store, hc, orchestrator, control, the workflow engine and the Sources, as one patch layer.",
+  "description": "The floor bundle: store, hc, orchestrator, control, the workflow engine and the Sources, as one patch layer.",
   "license": "MIT",
   "type": "module",
   "agency": {
@@ -10,6 +10,8 @@
     "bundle": {
       "patch": "./cordis.patch.yml",
       "required": [
+        "commands",
+        "commands-socket",
         "store",
         "hc",
         "orchestrator",
@@ -25,8 +27,7 @@
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "dependencies": {
-    "@deepseek-ai/cordis-plugin-logger-console": "catalog:",
-    "@deepseek-ai/cordis-plugin-timer": "catalog:",
+    "@agency/bundle-core": "workspace:*",
     "@factory-floor/control": "workspace:*",
     "@factory-floor/floor": "workspace:*",
     "@factory-floor/hc": "workspace:*",

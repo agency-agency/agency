@@ -123,6 +123,29 @@ describe('the worker-only socket', () => {
     expect(f.h.store.tickets.get(mine.id)!.ended?.outcome).toBe('completed')
   })
 
+  it('keeps a worker to its own Ticket: it can neither read nor act on another worker\'s', async () => {
+    const f = await setup()
+    const mine = await f.ticket('tidy the changelog', 'tidy-changelog')
+    const theirs = await f.ticket('rewrite the README', 'rewrite-readme')
+    const mineWorker = await f.worker(mine)
+    const theirWorker = await f.worker(theirs)
+    const worker = await onWorkerSocket(f, { terminal: mineWorker.address, token: mineWorker.token })
+    const before = JSON.stringify(f.h.store.tickets.get(theirs.id))
+    // Every method that names a Ticket, or lists them, is the person's and the brain's: a worker's call is refused by role.
+    const calls: [string, Record<string, unknown>][] = [['ticket.show', { id: theirs.id }], ['ticket.ls', {}], ['ticket.note', { id: theirs.id, text: 'hello' }],
+      ['ticket.close', { id: theirs.id, reason: 'abandoned' }], ['ticket.retry', { id: theirs.id }], ['ticket.handoff', { id: theirs.id, to: 'claude' }],
+      ['ticket.block', { id: theirs.id, on: 'x', why: 'y' }], ['ticket.resolve', { id: theirs.id }], ['view', { name: 'running' }], ['ps', {}],
+      ['worker.read', { worker: theirWorker.name }], ['worker.send', { worker: theirWorker.name, text: 'stop' }], ['events.watch', { since: 0 }]]
+    for (const [method, params] of calls) expect((await failure(worker.call(method, params))).kind, method).toBe('forbidden')
+    expect(JSON.stringify(f.h.store.tickets.get(theirs.id))).toBe(before)
+    // A report that names the other Ticket still lands on its own: the identity of the call decides, not the params.
+    expect(await worker.call('report', { state: 'ready', summary: 'done', ticket: theirs.id })).toMatchObject({ ticket: mine.id, reported: true })
+    expect(f.h.store.tickets.get(mine.id)!.ended?.outcome).toBe('completed')
+    expect(f.h.store.tickets.get(theirs.id)!.ended).toBeUndefined()
+    // Another worker's token does not make this terminal that worker.
+    expect((await failure((await onWorkerSocket(f)).call('hello', { terminal: mineWorker.address, token: theirWorker.token }))).kind).toBe('forbidden')
+  })
+
   it('leaves the floor\'s own socket as it was: the person without a terminal, a worker with its token', async () => {
     const f = await setup()
     expect(await (await f.connect()).call('whoami')).toMatchObject({ role: 'person' })

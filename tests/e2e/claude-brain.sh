@@ -160,6 +160,8 @@ session_id=$(cat /proc/sys/kernel/random/uuid)
 hcdir="$root/hc"
 floor="$root/floor"
 mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home,cwd}
+# The default profile has no web bundle: this run reads the panel, so its profile lists the web bundle itself.
+printf '%s\n' '{"private":true,"type":"module","agency":{"profile":{"bundles":["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-web"]}}}' >"$floor/work/profiles/floor/package.json"
 chmod 0700 "$hcdir/run" "$floor/state" "$floor/home"
 floor_log="$root/floor.log"
 floor_pid=''

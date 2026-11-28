@@ -16,6 +16,11 @@ hc itself: only `attach` runs hc, and only to attach.
 - **Exit codes** (as hc): usage 2, not_found 3, unavailable 5, invalid_params 6, blocked 9, conflict 10, forbidden 13, anything else 1.
   A call that got no answer may have been carried out; the CLI says so and never repeats it.
 - **Not built yet.** `discover` and `handover` call methods that no handler answers yet (not_found, exit 3).
+- **One program, one socket.** The verbs below are rows of the same command table the core serves (`agency commands ls`
+  lists it for the role of the caller). A command that is not a verb here (`tree`, `agencies ls`, a plugin's own) runs
+  as `agency <name> [args]`: the client reads its parameters from `commands.schema` and prints a table or, with
+  `--json`, the answer. A streaming command (`events.watch`) prints its answer, then each notification as a JSON line,
+  until the program closes it (exit 5) or its reader goes away: stdin closed or stdout broken (exit 0).
 
 ## Process verbs
 
@@ -24,6 +29,54 @@ hc itself: only `attach` runs hc, and only to attach.
 - `agency plugin --profile <name|dir> [ls | add <spec>... | remove <spec>...]`: List or edit the profile's bundles; a serving floor recomposes on its own.
 - `agency mcp [--profile <name>] [--socket <path>]`: The stdio MCP bridge a harness in a worker's terminal starts.
 - `agency --version`: Print the version.
+
+## The command table
+
+The floor's rows on the core's table, with the roles that may call each (a worker reaches the floor on its own socket,
+`<profile>.worker.sock`, and only as a worker of one Ticket; `view`, `ps` and `events.watch` are not its to call).
+
+| Command | Roles | Summary |
+| --- | --- | --- |
+| `hello` | person, worker, brain | Say who this connection is: a terminal and its launch token, or nothing for the person. |
+| `whoami` | person, worker, brain | What hello answered on this connection. |
+| `status` | person, worker, brain | Pause state, health, counts, workers running and launches held, hc, the brain and the web port. |
+| `estate` | person, brain | The work in process per recipe beside the open Intents no live Ticket works on; a read. |
+| `pause` | person, brain | Pause processing: Sources still record Triggers; evaluation, launches and replies wait. |
+| `resume` | person, brain | Resume processing. |
+| `ps` | person, brain | The floor's workers: each binding joined with its hc terminal. |
+| `say` | person, brain | Tell the floor something as its owner, or a Ticket with `to`. |
+| `eval.ls` | person, brain | The candidates waiting for a decision. |
+| `eval.read` | person, brain | One candidate, by its Eval id. |
+| `eval.decide` | person, brain | Decide a candidate: accept, ignore, unavailable or stop. |
+| `ticket.ls` | person, brain | Tickets, open ones only with `open`. |
+| `ticket.show` | person, brain | One Ticket with its hc binding and its events. |
+| `ticket.note` | person, brain | Give an open Ticket's worker a fact, as context. |
+| `ticket.retry` | person, brain | Retry a Ticket whose worker reported failed or blocked, under another recipe with `recipe`. |
+| `ticket.close` | person, brain | End a Ticket with a closure reason (and a target where the reason needs one). |
+| `ticket.handoff` | person, brain | End the current Assignment and run the Ticket under another recipe. |
+| `ticket.block` | person, brain | Mark a Ticket blocked on something, for a person; its worker is told. |
+| `ticket.resolve` | person, brain | Clear a Ticket's open question, with an answer its worker is told. |
+| `report` | worker | A worker reports on its own Ticket (the orchestrator_report tool). |
+| `workflow.start` | person, brain | Start a workflow run of a script. |
+| `workflow.status` | person, brain | One run's state, or the newest runs. |
+| `workflow.ls` | person, brain | The newest runs. |
+| `workflow.trace` | person, brain | One run's journal. |
+| `workflow.abort` | person, brain | End a run: its open node Tickets stop. |
+| `view` | person, brain | A named view (needs-me, running, parked, held, recent) as columns and rows, with its SQL. |
+| `recipe.ls` | person, brain | The recipes workers run under. |
+| `recipe.show` | person, brain | One recipe. |
+| `recipe.check` | person, brain | Check each recipe against hc (its template) and the host (its directory). |
+| `recipe.reload` | person, brain | Read the recipes from floor.jsonc again. |
+| `worker.read` | person, brain | The screen of one of the floor's workers. |
+| `worker.send` | person, brain | A guarded send to one of the floor's workers: a blocked program refuses it. |
+| `worker.adopt` | person, brain | Bind an existing hc terminal as a standing worker. |
+| `worker.discover` | person, brain | hc terminals the floor has not bound. |
+| `worker.handover` | person, brain | Hand a standing worker over to a successor. |
+| `up` | person | Bring the standing workers up. |
+| `down` | person | Take the standing workers down. |
+| `tools.list` | worker, brain | The MCP tools of the caller's role. |
+| `tools.call` | worker, brain | Call one of the caller's MCP tools. |
+| `events.watch` (stream) | person, brain | Stream event rows as `events.watch` notifications, from `since` (default: now); with `frames: 'relay'`, the workers as relay frames instead: a snapshot, then an upsert or a remove per change. |
 
 ## Floor
 

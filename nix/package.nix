@@ -142,7 +142,7 @@ stdenv.mkDerivation (finalAttrs: {
     # The default bundles compose from the package alone (reads only; nothing is booted).
     profile=$(mktemp -d)
     cat > $profile/package.json <<'EOF'
-    {"private": true, "type": "module", "agency": {"profile": {"bundles": ["@factory-floor/bundle-base", "@factory-floor/bundle-web", "@factory-floor/bundle-chat"]}}}
+    {"private": true, "type": "module", "agency": {"profile": {"bundles": ["@agency/bundle-core", "@factory-floor/bundle-base", "@factory-floor/bundle-web", "@factory-floor/bundle-chat"]}}}
     EOF
     echo '[]' > $profile/cordis.patch.yml
     ids=$($out/bin/agency serve --profile $profile --dump-config | grep -o '"id": "[^"]*"' | cut -d'"' -f4 | tr '\n' ' ')

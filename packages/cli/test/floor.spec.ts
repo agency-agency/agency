@@ -1,7 +1,8 @@
 // The agency verbs against F12's real control server and handlers (their strict param schemas, the role gates, the closure
 // check) over the F5 fixture floor and FakeHc: what the CLI sends is what the floor takes.
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { runCli, type CliIo as GenericIo } from '@agency/cli'
 import { PersonOutcomeSchema } from '@factory-floor/floor'
 import { controlFloor, type ControlFixture } from '../../control/test/floor.ts'
 import { runVerbs, type CliIo, type Values } from '../src/cli.ts'
@@ -78,7 +79,7 @@ describe('the CLI on the real control server', () => {
     expect(whoami.json()).toMatchObject({ role: 'worker', worker: worker.name, ticket: ticket.id, assignment: worker.assignment })
     const close = await agency(['ticket', 'close', ticket.id, '--reason', 'canceled'], env)
     expect(close.code).toBe(13)
-    expect(close.err).toContain('forbidden: ticket.close is for person or brain')
+    expect(close.err).toContain('forbidden: command "ticket.close" requires role person or brain; caller is worker')
     const blocked = await agency(['report', 'blocked', 'need', 'keys'], env)
     expect(blocked.code).not.toBe(0)
     const reported = await agency(['report', 'ready', 'the', 'notes', 'are', 'written'], env)
@@ -133,10 +134,25 @@ describe('the CLI on the real control server', () => {
     for (const argv of [['discover'], ['handover', 'fl-brain', '--to', 'b2'], ['up', '--plan'], ['down', '--reason', 'x'], ['adopt', 't', '--as', 'h']]) {
       const ran = await agency(argv)
       expect(ran.code, argv.join(' ')).toBe(3)
-      expect(ran.err).toContain('not_found: no control method')
+      expect(ran.err).toContain('not_found: unknown command')
     }
     // The workflow Source is not installed on this fixture: its methods say so.
     expect((await agency(['workflow', 'ls'])).code).toBe(5)
+  })
+  it('events.watch on the table streams through the generic client: its answer, then each event row as a JSON line', async () => {
+    let out = ''
+    let leave: (() => void) | undefined
+    const io: GenericIo = { env: { AGENCY_FLOOR_SOCKET: f.control.path }, cwd: '/', out: text => { out += text }, err: text => { out += text },
+      watchReader: onGone => { leave = onGone; return () => {} } }
+    const running = runCli(['events.watch', '--json'], io, { binName: 'agency', version: '0' })
+    await vi.waitFor(() => expect(out).toContain('"since"'))
+    expect((await agency(['pause', '--reason', 'watch me'])).code).toBe(0)
+    expect((await agency(['resume'])).code).toBe(0)
+    await vi.waitFor(() => expect(out).toContain('"type":"floor.resumed"'))
+    const rows = out.split('\n').filter(line => line.startsWith('{"seq"')).map(line => JSON.parse(line) as { type: string })
+    expect(rows.map(row => row.type)).toEqual(['floor.paused', 'floor.resumed'])
+    leave!()
+    expect(await running).toBe(0)
   })
 })
 

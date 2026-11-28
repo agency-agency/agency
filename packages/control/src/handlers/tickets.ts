@@ -7,7 +7,7 @@ import { KV } from '@factory-floor/store'
 import { encodeClosure, validateClosure } from '@factory-floor/floor/closure'
 import { say } from '@factory-floor/floor/sources/direct'
 import type { CallerIdentity } from '@factory-floor/floor/runtime-types'
-import { ControlError } from '../wire.ts'
+import { ControlError } from '@agency/rpc'
 import type { HandlerDeps } from './port.ts'
 import { parse, type ControlHandler } from './router.ts'
 

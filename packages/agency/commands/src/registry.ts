@@ -225,7 +225,7 @@ export default class Commands extends Service {
     // Role gate
     const { descriptor, handler } = registration
     if (!descriptor.roles.includes('*') && !descriptor.roles.includes(call.caller.role)) {
-      throw new CommandError('forbidden', `command "${name}" requires role ${descriptor.roles.join(' or ')}; caller is ${call.caller.role}`)
+      throw new CommandError('forbidden', `command "${name}" requires role ${descriptor.roles.join(' or ')}; caller is ${typeof call.caller.label === 'string' ? call.caller.label : call.caller.role}`)
     }
 
     // Validate params: only `undefined` becomes `{}`; `null` and anything else must be a plain object

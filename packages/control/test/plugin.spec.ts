@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import Commands from '@agency/commands'
+import * as commandsSocket from '@agency/commands-socket'
 import * as plugin from '../src/plugin.ts'
 import { ControlClient, ControlError } from '../src/index.ts'
 import { controlFloor, type ControlFixture } from './floor.ts'
@@ -19,7 +21,7 @@ afterEach(async () => {
 it('exports name, inject, Config and apply, and no default', () => {
   expect(plugin).not.toHaveProperty('default')
   expect(plugin.name).toBe('control')
-  expect(plugin.inject).toEqual(['orchestrator', 'hc'])
+  expect(plugin.inject).toEqual(['orchestrator', 'hc', 'commands', 'commandsSocket'])
   expect(plugin.Config({})).toEqual({ watchPollMs: 500, relayKeepEndedMinutes: 60 })
 })
 
@@ -29,8 +31,11 @@ it('listens while plugged in, takes methods from other plugins, and removes its 
   const directory = mkdtempSync(join(tmpdir(), 'ctlp-')); directories.push(directory)
   const socket = join(directory, 'run', 'floor.sock')
   const ctx = new Context()
+  new Commands(ctx)
+  const socketFiber = ctx.plugin(commandsSocket, { path: socket })
+  await socketFiber.await()
   await ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('orchestrator', floor); child.provide('hc', hc) } }).await()
-  const fiber = ctx.plugin(plugin, { socket })
+  const fiber = ctx.plugin(plugin, {})
   await fiber.await()
   expect(statSync(socket).mode & 0o777).toBe(0o600)
   expect(statSync(join(directory, 'run')).mode & 0o777).toBe(0o700)
@@ -45,7 +50,7 @@ it('listens while plugged in, takes methods from other plugins, and removes its 
   await extension.await()
   const client = await ControlClient.connect(socket)
   expect(await client.call('chat.ping')).toEqual({ pong: 'person' })
-  expect(() => (ctx.get('control') as plugin.Control).register('chat.ping', () => null, { roles: ['person'] })).toThrow(/registered already/)
+  expect(() => (ctx.get('control') as plugin.Control).register('chat.ping', () => null, { roles: ['person'] })).toThrow(/already registered/)
   await extension.dispose()
   expect(removed).toBe(true)
   const gone = await client.call('chat.ping').then(() => undefined, (error: unknown) => error)
@@ -53,6 +58,18 @@ it('listens while plugged in, takes methods from other plugins, and removes its 
   expect((gone as ControlError).kind).toBe('not_found')
   client.close()
 
+  // The rows are the floor's: its methods are on the core's table beside the core's own, and the worker-only socket is its own.
+  const workerSocket = (ctx.get('control') as plugin.Control).workerPath
+  expect(workerSocket).toBe(join(directory, 'run', 'floor.worker.sock'))
+  expect(existsSync(workerSocket)).toBe(true)
+  expect(ctx.commands.has('commands.ls') && ctx.commands.has('ticket.ls') && ctx.commands.has('events.watch')).toBe(true)
+  expect(ctx.commands.has('worker.discover') || ctx.commands.has('worker.handover') || ctx.commands.has('hello')).toBe(false)
+
   await fiber.dispose()
+  expect(ctx.commands.has('ticket.ls')).toBe(false)
+  expect(ctx.commands.has('commands.ls')).toBe(true)
+  expect(existsSync(workerSocket)).toBe(false)
+  expect(existsSync(socket)).toBe(true)
+  await socketFiber.dispose()
   expect(existsSync(socket)).toBe(false)
 })

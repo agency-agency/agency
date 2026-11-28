@@ -322,7 +322,7 @@ running `agency report`. Not yet measured: that `tui` takes the brief as its fir
 
 Recipes live in the host config. The profile (`$AGENCY_FLOOR_HOME/profiles/<name>/`) decides which parts run.
 [`packages/service/examples/profile/`](../packages/service/examples/profile/) is a commented layer over
-`bundle-base` and `bundle-web`: it turns the scheduled Source on and moves the panel to 3182. `bin/agency serve
+`bundle-core`, `bundle-base` and `bundle-web`: it turns the scheduled Source on and moves the panel to 3182. `bin/agency serve
 --profile packages/service/examples/profile --dump-config` shows what it composes. A row's `config` in
 `cordis.patch.yml` replaces the bundle's whole config for that row, so restate every key it needs. An unknown key in a
 Source's config fails the start.

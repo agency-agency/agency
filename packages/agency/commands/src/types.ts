@@ -12,6 +12,8 @@ export interface ParamSpec {
 
 export interface Caller {
   role: string
+  /** The caller in a few words, for a refusal to name (default the role). */
+  label?: string
   [key: string]: unknown
 }
 
@@ -19,6 +21,8 @@ export interface CommandCall {
   caller: Caller
   signal: AbortSignal
   notify(params: unknown): boolean
+  /** Ends the caller's connection (a stream that can no longer be fed); absent where there is no connection. */
+  close?(): void
 }
 
 export interface CommandSpec {
@@ -49,11 +53,17 @@ export type CommandErrorKind = 'not_found' | 'invalid_params' | 'forbidden' | 'c
 export class CommandError extends Error {
   readonly kind: CommandErrorKind
   readonly hint?: string
+  /** What the caller may act on beyond the message (an error code, the fields it names); sent over the wire as is. */
+  readonly data?: Record<string, unknown>
+  /** The outcome is unknown: the work may have been carried out, so a caller checks before it repeats it. */
+  readonly uncertain: boolean
 
-  constructor(kind: CommandErrorKind, message: string, options?: { hint?: string; cause?: unknown }) {
-    super(message, options)
+  constructor(kind: CommandErrorKind, message: string, options?: { hint?: string; data?: Record<string, unknown>; uncertain?: boolean; cause?: unknown }) {
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause })
     this.kind = kind
     this.hint = options?.hint
+    this.data = options?.data
+    this.uncertain = options?.uncertain ?? false
     this.name = 'CommandError'
   }
 }

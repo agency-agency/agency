@@ -59,6 +59,11 @@ describe('bundle-core composed rows', () => {
     expect(warnings).toEqual([])
   })
 
+  it('requires the command table and its socket: a profile without them, or with either failing, does not start', () => {
+    const profile = loadProfile({ name: 'core', dir: profileDir }, { installAnchor: cliAnchor })
+    expect(profile.required).toEqual(['commands', 'commands-socket'])
+  })
+
   it('emits no patch warnings for the whole composition', () => {
     const { warnings } = composeCore()
     expect(warnings).toEqual([])

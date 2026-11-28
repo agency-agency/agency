@@ -1,12 +1,13 @@
-// The control router: the method table with its handlers, the role gate in front of each, and the mapping of the
-// floor's errors to the control protocol's kinds. Plugins add methods with `register`, which returns a disposer.
+// What a floor handler is called with, and the mapping of the floor's errors to the control protocol's kinds. The table
+// (`ctx.commands`) holds each handler's row and gates its role; `commands.ts` makes the rows.
 import { z } from 'zod'
 import { UserError, type UserErrorCode } from '@factory-floor/core'
 import { ClosureError } from '@factory-floor/floor/closure'
 import { isHcError } from '@factory-floor/hc'
 import type { CallerIdentity } from '@factory-floor/floor/runtime-types'
-import { ControlError, ERROR_KINDS, type ErrorKind } from '../wire.ts'
-import type { ControlConnection } from '../server.ts'
+import { ControlError, ERROR_KINDS, type ErrorKind } from '@agency/rpc'
+import type { ParamSpec } from '@agency/commands'
+import type { ControlConnection } from '@agency/rpc'
 import type { ControlRole, HelloResult } from '../protocol.ts'
 
 /** A connection's caller: who `hello` resolved it to, and what `hello` answered. */
@@ -19,7 +20,15 @@ export interface HandlerCall {
   hello: HelloResult
   /** Aborted when the connection ends: a stream handler stops on it. */
   signal: AbortSignal
-  connection: ControlConnection<ControlCaller>
+  connection: HandlerConnection
+}
+
+/** The caller's connection, as a stream handler uses it. */
+export interface HandlerConnection {
+  /** One notification named `method`; false when the connection is gone. */
+  notify(method: string, params: unknown): boolean
+  /** Ends the connection. */
+  close(): void
 }
 /** Answers one call; throws a `ControlError`, or a floor error the router maps to a kind. */
 export type ControlHandler = (params: unknown, call: HandlerCall) => unknown
@@ -27,9 +36,11 @@ export type ControlHandler = (params: unknown, call: HandlerCall) => unknown
 export interface RegisterOptions {
   /** Who may call it. */
   roles: readonly ControlRole[]
+  /** What discovery says of it; default the method table's summary. */
+  summary?: string
+  /** What discovery says it takes; default the table of `commands.ts`, else nothing. */
+  params?: Record<string, ParamSpec>
 }
-
-interface Route { handler: ControlHandler; roles: readonly ControlRole[] }
 
 /** `UserError` codes that say the request itself is wrong, not the state it met. */
 const INVALID: ReadonlySet<UserErrorCode> = new Set<UserErrorCode>(['questionWithResult', 'askerWithoutQuestion', 'notAsker', 'notAnswerable',
@@ -72,42 +83,6 @@ export function controlErrorOf(error: unknown): unknown {
 /** Parses `params` with `schema`; no params is `{}`. */
 export function parse<S extends z.ZodType>(schema: S, params: unknown): z.infer<S> {
   return schema.parse(params ?? {})
-}
-
-export class ControlRouter {
-  private readonly routes = new Map<string, Route>()
-
-  /**
-   * Adds `method`, answered by `handler` for the callers `roles` names.
-   * @returns the disposer that removes it.
-   * @throws when the method is taken.
-   */
-  register(method: string, handler: ControlHandler, options: RegisterOptions): () => void {
-    if (method === 'hello') throw new Error('hello belongs to the control server')
-    if (this.routes.has(method)) throw new Error(`the control method ${method} is registered already`)
-    const route: Route = { handler, roles: [...options.roles] }
-    this.routes.set(method, route)
-    return () => { if (this.routes.get(method) === route) this.routes.delete(method) }
-  }
-
-  /** The methods registered now, with their roles. */
-  methods(): { method: string; roles: readonly ControlRole[] }[] {
-    return [...this.routes].map(([method, route]) => ({ method, roles: route.roles })).sort((a, b) => a.method.localeCompare(b.method))
-  }
-
-  /** Answers one call: the role gate, then the handler, with its errors mapped to control kinds. */
-  async dispatch(method: string, params: unknown, call: Omit<HandlerCall, 'method'>): Promise<unknown> {
-    const route = this.routes.get(method)
-    if (!route) throw new ControlError('not_found', `no control method ${method} on this floor`, { code: -32601 })
-    if (!route.roles.includes(call.identity.role)) {
-      throw new ControlError('forbidden', `${method} is for ${route.roles.join(' or ')}; this connection is ${describe(call.identity)}`)
-    }
-    try {
-      return await route.handler(params, { ...call, method })
-    } catch (error) {
-      throw controlErrorOf(error)
-    }
-  }
 }
 
 /** A caller in a few words. */

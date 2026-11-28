@@ -20,7 +20,7 @@ flag must be a literal argv flag (cordis-node24 G6).
 
 `--profile floor` is `$AGENCY_FLOOR_HOME/profiles/floor` (default home `~/.local/state/agency-floor`). An argument
 with a `/` is a profile directory. `agency serve` creates a missing *named* profile with the default bundles
-(`@factory-floor/bundle-base`, `@factory-floor/bundle-web`); it never creates a directory profile, and
+(`@agency/bundle-core`, `@factory-floor/bundle-base`: no web panel); it never creates a directory profile, and
 `--dump-config` never writes anything.
 
 ```

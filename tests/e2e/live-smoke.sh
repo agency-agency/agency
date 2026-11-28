@@ -39,6 +39,9 @@ if [ "$private" = 1 ]; then
   drill_init live-smoke "${args[@]}"
   start_core
   write_host
+  # The default profile has no web bundle; the live floor serves its panel and step 1 reads /healthz, so this one lists it.
+  mkdir -p "$floor/work/profiles/floor"
+  printf '%s\n' '{"private":true,"type":"module","agency":{"profile":{"bundles":["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-web"]}}}' >"$floor/work/profiles/floor/package.json"
   start_floor
   # The smoke itself runs as it does on the live floor: this script, by --socket, against the private floor and core.
   step "the smoke, as on a live floor: live-smoke.sh --socket $floor_socket --hc-socket $hcdir/run/hc.sock"

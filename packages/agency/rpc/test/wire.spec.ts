@@ -36,6 +36,15 @@ describe('wire', () => {
     expect(new ControlError('invalid_params', 'x').code).toBe(-32602)
   })
 
+  it('an uncertain error stays uncertain on the wire: the caller reads it back and does not repeat the call', () => {
+    const error = new ControlError('unavailable', 'no answer', { uncertain: true, data: { hc: 'uncertain' } })
+    expect(error.toJSON().data).toEqual({ kind: 'unavailable', hc: 'uncertain', uncertain: true })
+    const back = ControlError.fromWire(JSON.parse(JSON.stringify(error.toJSON())))
+    expect(back).toMatchObject({ kind: 'unavailable', uncertain: true, data: { hc: 'uncertain' } })
+    expect(Object.hasOwn(back.data, 'uncertain')).toBe(false)
+    expect(new ControlError('conflict', 'x').toJSON().data).toEqual({ kind: 'conflict' })
+  })
+
   it('exit codes follow hc', () => {
     expect(Object.fromEntries(ERROR_KINDS.map((kind) => [kind, exitCode(kind)]))).toEqual({
       not_found: 3,

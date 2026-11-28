@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../../../..')
-const bin = join(repo, 'bin', 'agency-core')
+const bin = join(repo, 'bin', 'agency')
 
 const children: ChildProcess[] = []
 let root = ''
@@ -83,13 +83,13 @@ function waitForStderr(pattern: string, timeoutMs = 20_000): Promise<void> {
   })
 }
 
-describe('agency-core e2e', () => {
-  it('--version prints agency-core <version> and exits 0', async () => {
+describe('agency e2e: the one binary, run as the core', () => {
+  it('--version prints agency <version> and exits 0', async () => {
     const base = tmpdir()
     root = mkdtempSync(join(base.length > 60 ? '/tmp' : base, 'agency-core-e2e-XXXXXX'))
     const { code, stdout } = await runBin(['--version'])
     expect(code).toBe(0)
-    expect(stdout).toBe('agency-core 0.1.0\n')
+    expect(stdout).toBe('agency 0.1.0\n')
   })
 
   it('plugin new creates a plugin directory and exits 0', async () => {
@@ -123,11 +123,11 @@ describe('agency-core e2e', () => {
     const base = tmpdir()
     root = mkdtempSync(join(base.length > 60 ? '/tmp' : base, 'agency-core-e2e-XXXXXX'))
 
-    // AGENCY_FLOOR_HOME and AGENCY_CORE_SOCKET must both live inside the temp dir.
+    // AGENCY_FLOOR_HOME and AGENCY_FLOOR_SOCKET (the one scheme the floor and the core share) must both live inside the temp dir.
     const floorHome = join(root, 'floor-home')
     socketPath = join(root, 'core.sock')
     if (!floorHome.startsWith(`${root}/`)) throw new Error(`AGENCY_FLOOR_HOME ${floorHome} is not inside ${root}`)
-    if (!socketPath.startsWith(`${root}/`)) throw new Error(`AGENCY_CORE_SOCKET ${socketPath} is not inside ${root}`)
+    if (!socketPath.startsWith(`${root}/`)) throw new Error(`AGENCY_FLOOR_SOCKET ${socketPath} is not inside ${root}`)
 
     // Temp agencies tree containing two .agency folders.
     const agenciesTree = join(root, 'agencies')
@@ -150,7 +150,7 @@ describe('agency-core e2e', () => {
     // Spawn serve with both env vars isolated inside the temp dir.
     serveChild = spawnBin(['serve', '--profile', profileDir], {
       AGENCY_FLOOR_HOME: floorHome,
-      AGENCY_CORE_SOCKET: socketPath,
+      AGENCY_FLOOR_SOCKET: socketPath,
     })
     serveChild.stderr!.on('data', (chunk: Buffer) => { serveStderr += chunk.toString() })
 

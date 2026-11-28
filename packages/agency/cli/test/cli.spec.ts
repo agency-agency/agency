@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mkdtemp } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -205,6 +205,14 @@ describe('runCli', () => {
     expect(out.join('')).toContain('core is not running')
   })
 
+  it('returns 2 with the reason, and no stack, when there is no place for the socket or the profile name is refused', async () => {
+    for (const [argv, reason] of [[['cats.show'], /neither AGENCY_FLOOR_SOCKET nor XDG_RUNTIME_DIR/], [['--profile', '../x', 'cats.show'], /profile name/]] as const) {
+      const { io, err } = mockIo()
+      expect(await runCli([...argv], { ...io, env: argv[0] === '--profile' ? { XDG_RUNTIME_DIR: tmpdir() } : {} }, options)).toBe(2)
+      expect(err.join('')).toMatch(reason)
+    }
+  })
+
   it('returns 5 for a verb when nothing listens on the socket', async () => {
     const { io } = mockIo()
     const code = await runCli(['--socket', join(tmpdir(), 'no-such-core.sock'), 'cats.show'], io, options)
@@ -282,14 +290,59 @@ describe('runCli', () => {
     })
   })
 
-  it('opens a stream when the command streams', async () => {
+  it('opens a stream when the command streams: its answer, then every notification, until the reader goes away (exit 0)', async () => {
     const commands = [cmd('cats.watch', {}, true)]
-    await withServer({ commands, dispatch: () => ({ watching: true }) }, async path => {
-      const { io, out } = mockIo()
-      const code = await runCli(['--socket', path, 'cats.watch'], io, options)
-      expect(code).toBe(0)
-      expect(out.join('')).toContain('"watching": true')
+    const dir = await mkdtemp(join(tmpdir(), 'cli-spec-XXXXXX'))
+    const path = join(dir, 'core.sock')
+    const server = await createControlServer({
+      path,
+      onHello: () => ({ identity: {}, result: {} }),
+      dispatch: (method, _params, call) => {
+        if (method === 'commands.schema') return { version: 1, commands }
+        // The answer goes out first; two items follow it as notifications named after the method.
+        setTimeout(() => { call.connection.notify('cats.watch', { n: 1 }); call.connection.notify('cats.watch', { n: 2 }) }, 20)
+        return { watching: true }
+      },
     })
+    try {
+      const { io, out } = mockIo()
+      let leave: (() => void) | undefined
+      let stoppedWatching = false
+      const watchReader = (onGone: () => void) => { leave = onGone; return () => { stoppedWatching = true } }
+      const running = runCli(['--socket', path, 'cats.watch'], { ...io, watchReader }, options)
+      await vi.waitFor(() => expect(out.join('')).toContain('{"n":2}'))
+      leave!()
+      expect(await running).toBe(0)
+      expect(stoppedWatching).toBe(true)
+      const text = out.join('')
+      expect(text).toContain('"watching": true')
+      expect(text.indexOf('"watching": true')).toBeLessThan(text.indexOf('{"n":1}'))
+      expect(text.indexOf('{"n":1}')).toBeLessThan(text.indexOf('{"n":2}'))
+    } finally {
+      await server.close()
+    }
+  })
+
+  it('ends a stream the server closes with unavailable (exit 5) and the hint to run it again', async () => {
+    const commands = [cmd('cats.watch', {}, true)]
+    const dir = await mkdtemp(join(tmpdir(), 'cli-spec-XXXXXX'))
+    const path = join(dir, 'core.sock')
+    const server = await createControlServer({
+      path,
+      onHello: () => ({ identity: {}, result: {} }),
+      dispatch: (method, _params, call) => {
+        if (method === 'commands.schema') return { version: 1, commands }
+        setTimeout(() => { call.connection.close() }, 20)
+        return { watching: true }
+      },
+    })
+    try {
+      const { io, err } = mockIo()
+      expect(await runCli(['--socket', path, 'cats.watch'], io, options)).toBe(5)
+      expect(err.join('')).toContain('unavailable: the cats.watch stream closed')
+    } finally {
+      await server.close()
+    }
   })
 
   it('returns 2 for a command the schema does not know', async () => {

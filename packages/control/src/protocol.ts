@@ -31,7 +31,7 @@ export const METHODS = {
   estate: { roles: PERSON_BRAIN, summary: 'The work in process per recipe beside the open Intents no live Ticket works on; a read.' },
   pause: { roles: PERSON_BRAIN, summary: 'Pause processing: Sources still record Triggers; evaluation, launches and replies wait.' },
   resume: { roles: PERSON_BRAIN, summary: 'Resume processing.' },
-  ps: { roles: ALL, summary: 'The floor\'s workers: each binding joined with its hc terminal.' },
+  ps: { roles: PERSON_BRAIN, summary: 'The floor\'s workers: each binding joined with its hc terminal.' },
   say: { roles: PERSON_BRAIN, summary: 'Tell the floor something as its owner, or a Ticket with `to`.' },
   'eval.ls': { roles: PERSON_BRAIN, summary: 'The candidates waiting for a decision.' },
   'eval.read': { roles: PERSON_BRAIN, summary: 'One candidate, by its Eval id.' },
@@ -50,7 +50,7 @@ export const METHODS = {
   'workflow.ls': { roles: PERSON_BRAIN, summary: 'The newest runs.' },
   'workflow.trace': { roles: PERSON_BRAIN, summary: 'One run\'s journal.' },
   'workflow.abort': { roles: PERSON_BRAIN, summary: 'End a run: its open node Tickets stop.' },
-  view: { roles: ALL, summary: 'A named view (needs-me, running, parked, held, recent) as columns and rows, with its SQL.' },
+  view: { roles: PERSON_BRAIN, summary: 'A named view (needs-me, running, parked, held, recent) as columns and rows, with its SQL.' },
   'recipe.ls': { roles: PERSON_BRAIN, summary: 'The recipes workers run under.' },
   'recipe.show': { roles: PERSON_BRAIN, summary: 'One recipe.' },
   'recipe.check': { roles: PERSON_BRAIN, summary: 'Check each recipe against hc (its template) and the host (its directory).' },
@@ -64,7 +64,7 @@ export const METHODS = {
   down: { roles: ['person'], summary: 'Take the standing workers down.' },
   'tools.list': { roles: ['worker', 'brain'], summary: 'The MCP tools of the caller\'s role.' },
   'tools.call': { roles: ['worker', 'brain'], summary: 'Call one of the caller\'s MCP tools.' },
-  'events.watch': { roles: ALL, stream: true, summary: 'Stream event rows as `events.watch` notifications, from `since` (default: now); with `frames: \'relay\'`, the workers as relay frames instead: a snapshot, then an upsert or a remove per change.' },
+  'events.watch': { roles: PERSON_BRAIN, stream: true, summary: 'Stream event rows as `events.watch` notifications, from `since` (default: now); with `frames: \'relay\'`, the workers as relay frames instead: a snapshot, then an upsert or a remove per change.' },
 } as const satisfies Record<string, MethodSpec>
 
 export type BuiltinMethod = keyof typeof METHODS

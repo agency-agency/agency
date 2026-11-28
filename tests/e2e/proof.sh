@@ -149,6 +149,8 @@ fixture="$repo/tests/e2e/fixture-3.workflow.js"
 hcdir="$root/hc"
 floor="$root/floor"
 mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home,cwd,agency/.agency/intent}
+# The default profile has no web bundle: this run reads the panel, so its profile lists the web bundle itself.
+printf '%s\n' '{"private":true,"type":"module","agency":{"profile":{"bundles":["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-web"]}}}' >"$floor/work/profiles/floor/package.json"
 chmod 0700 "$hcdir/run" "$floor/state" "$floor/home"
 floor_log="$root/floor.log"
 floor_pid=''
@@ -314,6 +316,16 @@ rows_on=$(env -i "${person_env[@]}" AGENCY_FLOOR_HOME="$floor/work" "$repo/bin/a
 note "\$ agency --dump-config --profile floor   -> rows on: $rows_on"
 [[ " $rows_on " == *" source-intent "* && " $rows_on " == *" web "* ]] || fail "the served profile does not have source-intent and web on"
 note "ok: floor $floor_id follows core $core_id (hc 0.1.22); control socket $floor_socket; web port $web_port; the CLI is the person"
+# One program, one socket: the core's commands and the floor's verbs answer from the same process on the same socket.
+commands_ls=$(ag commands ls --json)
+jq -e '[.rows[][0]] as $names | all(["commands.ls", "agencies.ls", "ticket.ls", "recipe.check", "events.watch", "status"][]; . as $n | $names | index($n) != null)' <<<"$commands_ls" >/dev/null \
+  || fail "commands ls does not list both the core's commands and the floor's verbs"
+tree_ids=$(ag tree --json | jq -r '[.rows[] | select(.[3] == "active") | .[0]] | join(" ")')
+[[ " $tree_ids " == *" commands-socket "* && " $tree_ids " == *" control "* && " $tree_ids " == *" orchestrator "* ]] || fail "tree does not show the core's commands-socket with the floor's control and orchestrator: $tree_ids"
+[ "$(jq -r '[.rows[][0]] | map(select(. == "logger" or . == "timer")) | length' < <(ag tree --json))" = 2 ] || fail "logger and timer are not one row each"
+ag recipe check --json >/dev/null
+ag ticket ls --json >/dev/null
+note "ok: agency status, commands ls, tree, recipe check and ticket ls answered by one process on $floor_socket"
 
 # ---------------------------------------------------------------- 3..5. one Ticket's whole life
 # life TRIGGER_JQ DECIDE...: the candidate of the Trigger TRIGGER_JQ selects, decided by `agency eval decide <eval> DECIDE...`,

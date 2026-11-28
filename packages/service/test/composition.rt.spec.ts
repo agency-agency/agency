@@ -1,4 +1,5 @@
-// The whole floor as factory-floor.service runs it: bin/agency-service, both bundles, under the real Cordis Loader,
+// The whole floor as factory-floor.service runs it: bin/agency-service, the default profile (the core's bundle and the
+// floor's, no web bundle), under the real Cordis Loader,
 // against a private 0.1.22 hc core (startTestCore), inside ~/.local/bin/runtime-test (assertPrivateRuntime), so the
 // live cores, the live state dir and port 3082 are never touched. The control socket is the profile's default one,
 // in the sandbox's own $XDG_RUNTIME_DIR.
@@ -9,7 +10,7 @@
 // Ticket completes and the terminal goes; SIGTERM exits 0 and removes the socket; with no core the floor still serves
 // and says so; a broken floor.jsonc exits 78.
 import { type ChildProcess, spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -146,10 +147,11 @@ describe('the floor composed by its bundles on a private core', () => {
     it('activates every required row of both bundles, creates the named profile and follows the private core', async () => {
       const err = floor.stderr()
       expect(err).not.toMatch(/start_failed/)
-      for (const id of ['store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct', 'workflow-engine', 'source-workflow', 'webserver']) {
+      for (const id of ['commands', 'commands-socket', 'store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct', 'workflow-engine', 'source-workflow']) {
         expect(err, id).not.toMatch(new RegExp(`warning: row ${id} `))
       }
-      expect(existsSync(join(dir, 'work', 'profiles', 'floor', 'package.json'))).toBe(true)
+      const manifest = join(dir, 'work', 'profiles', 'floor', 'package.json')
+      expect(JSON.parse(readFileSync(manifest, 'utf8')).agency.profile.bundles).toEqual(['@agency/bundle-core', '@factory-floor/bundle-base'])
       expect(existsSync(join(dir, 'state', 'orchestrator.sqlite'))).toBe(true)
       const status = await until('hc connected', async () => {
         const answer = await control.call<StatusResult>('status')
@@ -157,8 +159,8 @@ describe('the floor composed by its bundles on a private core', () => {
       })
       expect(status.hc).toMatchObject({ connected: true, version: '0.1.22' })
       expect(status.paused).toBe(false)
-      expect(typeof status.web.port).toBe('number')
-      expect(status.web.port).not.toBe(3082)
+      // No web bundle by default: no panel listens, and status says so.
+      expect(status.web.port).toBeNull()
     })
 
     it('admits `say hi` by rule on a fresh state dir with no settings seeded: no candidate waits, and a Ticket exists', async () => {

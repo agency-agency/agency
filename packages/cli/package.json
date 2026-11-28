@@ -12,6 +12,16 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@agency/agencies": "workspace:*",
+    "@agency/bundle-core": "workspace:*",
+    "@agency/cli": "workspace:*",
+    "@agency/commands": "workspace:*",
+    "@agency/commands-socket": "workspace:*",
+    "@agency/inventory": "workspace:*",
+    "@agency/rpc": "workspace:*",
+    "@agency/scaffold": "workspace:*",
+    "@agency/storage": "workspace:*",
+    "@agency/storage-json": "workspace:*",
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/cordis-plugin-group": "catalog:",
     "@deepseek-ai/cordis-plugin-hmr": "catalog:",

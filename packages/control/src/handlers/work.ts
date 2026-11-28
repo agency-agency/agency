@@ -1,7 +1,7 @@
 // A worker's `report`, the `tools.*` methods the MCP bridge proxies, and the workflow runs (`workflow.*`), which are the
 // workflow Source's own tools: while that Source is off they answer `unavailable`.
 import { z } from 'zod'
-import { ControlError } from '../wire.ts'
+import { ControlError } from '@agency/rpc'
 import type { ControlFloor, HandlerDeps } from './port.ts'
 import { parse, type ControlHandler, type HandlerCall } from './router.ts'
 

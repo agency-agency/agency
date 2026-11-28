@@ -63,6 +63,7 @@ let
     ];
     require = [ "chat" ];
     bundles = [
+      "@agency/bundle-core"
       "@factory-floor/bundle-base"
       "@factory-floor/bundle-web"
       "@factory-floor/bundle-chat"
@@ -201,7 +202,7 @@ assert
         [ "$(cat $t/args)" = "--patch /overlay" ]
         m=$t/work/profiles/floor/package.json
         [ "$(stat -c %a $m)" = 600 ]
-        jq -e '.agency.profile.bundles == ["@factory-floor/bundle-base","@factory-floor/bundle-web","@factory-floor/bundle-chat"]' $m
+        jq -e '.agency.profile.bundles == ["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-web","@factory-floor/bundle-chat"]' $m
         touch $out
       '';
 }

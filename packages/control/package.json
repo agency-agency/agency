@@ -2,7 +2,7 @@
   "name": "@factory-floor/control",
   "version": "0.1.0",
   "private": true,
-  "description": "The local control socket: line-delimited JSON-RPC wire, client, server, protocol and handlers.",
+  "description": "The floor's rows on the core's command table: the method table, the handlers, the worker identity and the relay frames.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -14,6 +14,9 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@agency/commands": "workspace:*",
+    "@agency/commands-socket": "workspace:*",
+    "@agency/rpc": "workspace:*",
     "@deepseek-ai/schemastery": "catalog:",
     "@factory-floor/core": "workspace:*",
     "@factory-floor/floor": "workspace:*",

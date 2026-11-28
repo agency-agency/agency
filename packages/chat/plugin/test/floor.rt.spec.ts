@@ -43,7 +43,7 @@ beforeAll(async () => {
   for (const dir of [profile, work]) mkdirSync(dir, { recursive: true })
   writeFileSync(join(profile, 'package.json'), JSON.stringify({
     private: true, type: 'module',
-    agency: { profile: { bundles: ['@factory-floor/bundle-base', '@factory-floor/bundle-web', '@factory-floor/bundle-chat'] } },
+    agency: { profile: { bundles: ['@agency/bundle-core', '@factory-floor/bundle-base', '@factory-floor/bundle-web', '@factory-floor/bundle-chat'] } },
   }))
   writeFileSync(join(root, 'floor.jsonc'), JSON.stringify({
     owner: { id: 'tester', name: 'Tester' },

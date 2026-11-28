@@ -1,11 +1,13 @@
-# @factory-floor/bundle-base: the floor's spine, one insert over the empty profile root (the DSH bundle idiom).
+# @factory-floor/bundle-base: the floor's spine, one insert over the empty profile root (the DSH bundle idiom). It is
+# listed after @agency/bundle-core, which owns the rows `logger`, `timer`, `commands` and `commands-socket` that the floor's
+# `control` row injects: a profile lists bundle-core first (boot's DEFAULT_BUNDLES does).
 # A profile patch that sets a row's `config` replaces that whole config: restate every key it needs.
 # Four values come from the environment when it names them (bin/agency-service maps the unit's FACTORY_FLOOR_* onto
 # these); otherwise each plugin's own default holds:
 #   AGENCY_FLOOR_STATE_DIR   store.stateDir             (default ~/.agency/state/master/factory-floor)
 #   AGENCY_FLOOR_CONFIG      orchestrator.configPath    (default ~/.config/agency/factory-floor/floor.jsonc)
 #   HC_SOCKET                the core hc follows        (default $XDG_RUNTIME_DIR/herdr-core/default.sock; never started)
-#   AGENCY_FLOOR_SOCKET      the control socket         (default $XDG_RUNTIME_DIR/agency-floor/<profile>.sock)
+#   AGENCY_FLOOR_SOCKET      the one control socket     (default $XDG_RUNTIME_DIR/agency-floor/<profile>.sock; the commands-socket row serves it)
 # The scheduled and intent Sources are on. scheduled reads the heartbeat's inbox beside the state directory
 # (~/.agency/state/master/inbox/scheduled); intent reads no folder until a profile names agencies:
 #   - id: source-intent
@@ -13,10 +15,6 @@
 # The GitHub Source is off: a profile turns it on with `- id: source-github` / `disabled: false` and a repository in its
 # row's config (`repository: owner/name`); it uses the gh of whoever runs the floor.
 - insert:
-    - id: logger
-      name: '@deepseek-ai/cordis-plugin-logger-console'
-    - id: timer
-      name: '@deepseek-ai/cordis-plugin-timer'
     - id: store
       name: '@factory-floor/store/plugin'
       config:
