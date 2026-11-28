@@ -163,6 +163,10 @@ interface Entry {
   retry?: ReturnType<typeof setTimeout>
   /** An eager adoption put off by the locate gap (one at a time). */
   adoptLater?: ReturnType<typeof setTimeout>
+  /** Locates in a row that found nothing: each doubles the gap before the next eager one (adoptGap). */
+  misses?: number
+  /** The foreground pid those misses asked about: another program in front starts the count over. */
+  missedFront?: number | null
   follower?: TranscriptFollower
   linger?: ReturnType<typeof setTimeout>
   listeners: Set<(e: ChatEvent) => void>
@@ -179,6 +183,8 @@ const LINGER_MS = 30_000
 const RELOCATE_MS = 2_000
 /** A status-driven locate is skipped within this long of the last one (the retry timer covers the rest). */
 const LOCATE_GAP_MS = 250
+/** The longest gap between two eager adoptions of a terminal no reader binds (an agent whose store it cannot read). */
+const ADOPT_GAP_MAX_MS = 30_000
 const EVIDENCED_KEPT = 4_096
 /** The largest transcript `usage` reads whole (64 MiB); a bigger one is left unmeasured. */
 export const USAGE_MAX_BYTES = 64 * 1024 * 1024
@@ -656,6 +662,7 @@ export class ChatService implements ChatApi {
         if (!found || entry.binding || this.#closed) return
         const { reader, ref } = found
         // the labels are written when they do not say this transcript yet: a hand-started worker, or a /clear
+        entry.misses = 0
         const write = labelsToWrite(this.#model.find(entry.key)?.labels ?? state.labels, ref)
         this.#setBinding(entry, { reader, ref, address: state.address, ...(write ? { adoptedFront: probe.pid ?? null } : {}) })
         if (entry.skipSessionLabel) {
@@ -670,7 +677,10 @@ export class ChatService implements ChatApi {
       .catch((error) => this.#log(`locate of ${entry.key} failed: ${messageOf(error)}`))
       .finally(() => {
         entry.locating = undefined
-        if (!entry.binding) this.#retryLater(entry)
+        if (entry.binding) return
+        entry.misses = (entry.misses ?? 0) + 1
+        entry.missedFront = frontPid(state)
+        this.#retryLater(entry)
       })
     entry.locating = located
     return located
@@ -737,7 +747,10 @@ export class ChatService implements ChatApi {
 
   /**
    * Adoption without a page (C13): a terminal changed, nothing binds it yet and a reader takes what runs in it (no
-   * /proc read before that). Spaced by LOCATE_GAP_MS. A new agent in front of an adopted terminal is adopted afresh.
+   * /proc read before that). Spaced by adoptGap: LOCATE_GAP_MS, doubled for each locate in a row that found nothing,
+   * so an agent no reader can bind (its store unreadable, two Codex sessions in one folder) is asked at most every
+   * ADOPT_GAP_MAX_MS however often its card changes. Another program in front starts the count over. A new agent in
+   * front of an adopted terminal is adopted afresh.
    */
   #adoptSoon(key: string): void {
     if (!this.#adopt.eager || this.#closed || this.#files.has(key)) return
@@ -756,13 +769,16 @@ export class ChatService implements ChatApi {
       return
     }
     if (this.#launched.has(key) || existing?.locating) return
-    if (existing?.lastLocate !== undefined && this.#now() - existing.lastLocate < LOCATE_GAP_MS) {
+    if (existing && existing.missedFront !== frontPid(state)) existing.misses = 0
+    const gap = adoptGap(existing?.misses ?? 0)
+    const since = existing?.lastLocate === undefined ? Infinity : this.#now() - existing.lastLocate
+    if (existing && since < gap) {
       // a change inside the gap (a quick turn: working, then done) still gets its try, once the gap is over
       if (existing.adoptLater === undefined) {
         existing.adoptLater = setTimeout(() => {
           existing.adoptLater = undefined
           if (this.#entries.get(key) === existing) this.#adoptSoon(key)
-        }, LOCATE_GAP_MS)
+        }, gap - since)
         existing.adoptLater.unref?.()
       }
       return
@@ -1043,6 +1059,11 @@ function newestAssistantText(turns: readonly ConversationTurn[]): string | null 
     return text === '' ? null : text
   }
   return null
+}
+
+/** The gap before the next eager adoption after `misses` locates in a row found nothing. */
+function adoptGap(misses: number): number {
+  return Math.min(ADOPT_GAP_MAX_MS, LOCATE_GAP_MS * 2 ** misses)
 }
 
 function messageOf(error: unknown): string {

@@ -172,6 +172,29 @@ describe('ChatService adoption', () => {
     await waitFor(() => service.info('w1')?.binding?.sessionId === SID, 2_000, 'the deferred try')
   })
 
+  it('asks a terminal it cannot bind less and less often, at most every 30 s; another program in front starts over', async () => {
+    let t = 1_000_000
+    const { hc, home, service, asked } = setup({ now: () => t })
+    // a hand-started agent whose session no reader finds (no session file for it): every locate misses
+    hc.snapshot([handTerm()])
+    await waitFor(() => asked.length === 1, 2_000, 'the first try')
+    // a minute of a card that changes every 250 ms (a new turn each time): without the backoff, a locate per change
+    for (let i = 1; i <= 240; i++) {
+      t += 250
+      hc.emit('turn', 't1', { turn: i })
+      await sleep(5)
+    }
+    // the gaps double from 250 ms (500, 1 s, 2 s, ... 30 s): seven tries in that minute
+    expect(asked.length).toBeLessThanOrEqual(10)
+    expect(service.info('w1')?.binding ?? null).toBeNull()
+    // the person quit it and started claude, whose session is found: a new program in front is asked at once
+    home.process(5151, SID)
+    home.write(turnLines('Typed by hand.', 'Found.'))
+    t += 250
+    hc.emit('foreground', 't1', { pid: 5151, name: 'claude', argv: ['claude'], cwd: '/work/proj' })
+    await waitFor(() => service.info('w1')?.binding?.sessionId === SID, 2_000, 'an adoption at once')
+  })
+
   it('leaves a floor-launched worker\'s labels alone, and adopts nothing that runs no agent', async () => {
     const { hc, home, service, asked } = setup()
     home.write(turnLines('From the floor.', 'Bound by labels.'))
