@@ -55,6 +55,13 @@ describe('composeBrief', () => {
     expect(composeBrief(ticket(), 1, facts(trigger(request)))).toContain('## Done means\n- `pnpm test` passes\n- the date shows local time\n\n## Report')
   })
 
+  it('reads Done means as the intent Source does, so an Intent it offers as scoped brings its own Done means to the brief', () => {
+    // The intent Source offers a file whose heading ends in a colon or sits indented, and none whose heading is in a code fence.
+    expect(doneMeans('# Fix\n\n## Done means:\n- it builds\n')).toBe('- it builds')
+    expect(doneMeans('# Fix\n\n  ### DONE MEANS\nthe file exists\n')).toBe('the file exists')
+    expect(doneMeans('# Fix\n\n```md\n## Done means\nquoted\n```\n')).toBe(DEFAULT_DONE)
+  })
+
   it('does not read a placeholder in the request or the title as one of the template\'s', () => {
     const brief = composeBrief(ticket({ title: 'Rename {ticket}' }), 1, facts(trigger('write {directory} and {done} literally')))
     expect(brief.startsWith('# Rename {ticket}\n')).toBe(true)

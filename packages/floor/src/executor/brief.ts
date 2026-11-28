@@ -8,6 +8,7 @@ import type { Store } from '@factory-floor/store'
 import type { Settings } from '../policy.ts'
 import { executionRoot } from '../app/execution-environment.ts'
 import { fillTemplate, promptTemplate } from '../app/skill-files.ts'
+import { doneMeans as doneSection } from '../sources/intent.ts'
 
 /** Returns the worker session ID (`worker-<ticketId>`) for a ticket, which keys a worker's resource page cache. */
 export const workerSessionId = (ticketId: string): string => `worker-${ticketId}`
@@ -129,11 +130,9 @@ export function inherited(names: readonly string[], env: NodeJS.ProcessEnv = pro
 const RETRIED = 'A person retried this ticket. Continue the assignment from the current directory and what it holds now.'
 /** What the brief says when the request holds no "Done means" section of its own. */
 export const DEFAULT_DONE = 'The request above is carried out in your directory, you have checked the result, and you have reported ready with a summary.'
-/** The "Done means" section of a request, as a Markdown heading of any level and the text up to the next heading. */
-const DONE_SECTION = /^#{1,6}[ \t]*Done means[ \t]*\n([\s\S]*?)(?=^#{1,6}[ \t]|$(?![\s\S]))/im
-/** The request's own "Done means", else `DEFAULT_DONE`. */
+/** The request's own "Done means" section, read as the intent Source reads it to offer an Intent, else `DEFAULT_DONE`. */
 export function doneMeans(request: string | undefined): string {
-  return DONE_SECTION.exec(request ?? '')?.[1]?.trim() || DEFAULT_DONE
+  return doneSection(request ?? '') ?? DEFAULT_DONE
 }
 /**
  * A Trigger as the requester wrote it: who, when, and its id (which the worker's ack, handback and report tools take), then
