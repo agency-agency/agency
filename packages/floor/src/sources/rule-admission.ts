@@ -4,6 +4,8 @@
  * - a typed request from the owner (`agency say`, the direct Source) and a scoped Intent the owner wrote (the intent Source
  *   marks a version `meta.scoped` when its file says what Done means; an unscoped one waits for its owner to scope it);
  * - a scheduled occurrence, which the owner's own schedule produced.
+ * A message the owner said to a Ticket (`agency say --to`, a block's or a resolve's) is that Ticket's, never a new request: the
+ * Ticket lets it go to Eval when it ends before its worker took it up, and the rule then ignores it.
  * Each is admitted only as an explicit request, as the Policy's gate judged it: the Engine refuses an accept of an inferred one.
  * The recipe is the Trigger's own (`meta.recipe`), else the floor's `defaultRecipe`: the executor reads it when the Assignment
  * launches (`HcExecutor.recipeOf`). Order is first come, first served: the Engine hands candidates over as Triggers arrive.
@@ -58,8 +60,14 @@ const typedByOwner = (owner: Owner, trigger: Pick<Trigger, 'source' | 'actor' | 
 const isOccurrence = (trigger: Pick<Trigger, 'source' | 'human'>): boolean => trigger.source === SCHEDULED && !trigger.human
 /** Whether a Trigger is an Intent version its Source did not mark scoped: it does not yet say what Done means. */
 const unscopedIntent = (trigger: Pick<Trigger, 'source' | 'meta'>): boolean => trigger.source === INTENT && trigger.meta.scoped !== true
-/** Whether a Trigger is a request the rule admits: the owner's own words (an Intent only once scoped), or a due occurrence. */
-const admissible = (owner: Owner, trigger: Trigger): boolean => (typedByOwner(owner, trigger) && !unscopedIntent(trigger)) || isOccurrence(trigger)
+/** The Ticket a message was said to (the direct Source's `meta.to`), if any. */
+const saidTo = (trigger: Pick<Trigger, 'meta'>): string | undefined => typeof trigger.meta.to === 'string' ? trigger.meta.to : undefined
+/**
+ * Whether a Trigger is a request the rule admits: the owner's own words (an Intent only once scoped, and not a message said
+ * to a Ticket), or a due occurrence.
+ */
+const admissible = (owner: Owner, trigger: Trigger): boolean =>
+  (typedByOwner(owner, trigger) && !unscopedIntent(trigger) && saidTo(trigger) === undefined) || isOccurrence(trigger)
 
 const clip = (text: string, chars: number): string => text.length > chars ? `${text.slice(0, chars - 1)}…` : text
 /**
@@ -89,6 +97,11 @@ export function admitByRule(candidate: Pick<Candidate, 'triggers' | 'strength'>,
   const ignore = (why: string): AssessmentOutcome => ({ kind: 'ignore', reason: said(`Not admitted by rule: ${why}; this came from ${sources}.`) })
   const trigger = candidate.triggers.findLast(item => admissible(owner, item))
   if (!trigger) {
+    const addressed = candidate.triggers.findLast(item => typedByOwner(owner, item) && saidTo(item) !== undefined)
+    if (addressed) {
+      return ignore(`a message said to Ticket ${saidTo(addressed)} is that Ticket's, not a new request (the Ticket ended before its `
+        + 'worker took it up); say it again without --to to start new work')
+    }
     return ignore(candidate.triggers.some(item => typedByOwner(owner, item) && unscopedIntent(item))
       ? 'an Intent is admitted once it is scoped, with a "Done means" section'
       : 'a request is admitted when the owner typed it or a scheduled occurrence is due')

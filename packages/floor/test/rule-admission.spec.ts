@@ -94,12 +94,16 @@ describe('the composition admits by rule', () => {
   const cleanup: (() => Promise<void>)[] = []
   afterEach(async () => { for (const step of cleanup.splice(0)) await step() })
 
-  /** The floor of `hc-composition.spec.ts`, with the default admission and no sender listed in the settings. */
-  async function setup(settings: unknown = {}) {
+  /**
+   * The floor of `hc-composition.spec.ts`, with the default admission and no sender listed in the settings. `programs` runs
+   * first, so a program it registers wins over the reporting agent.
+   */
+  async function setup(settings: unknown = {}, programs?: (hc: FakeHc) => void) {
     const directory = newDirectory()
     const store = new Store(join(directory, 'orchestrator.sqlite')).useSettings(SettingsSchema)
     store.saveSettings(settings)
     const hc = new FakeHc()
+    programs?.(hc)
     hc.program('fake-agent', reportingAgent())
     const machine = testMachine(directory, { recipes: { agent: AGENT, other: { ...AGENT, use_when: 'a request that names it' } }, defaultRecipe: 'agent' })
     const factory: ExecutorFactory = host => new HcExecutor(host, { hc, controlSocket: join(directory, 'control.sock'), tunables: { ...DEFAULT_TUNABLES, stopGraceSeconds: 0 },
@@ -219,5 +223,27 @@ describe('the composition admits by rule', () => {
     expect(store.tickets.list()).toHaveLength(1)
     expect(store.tickets.get(ticket!.id)!.inputs.some(input => input.kind === 'trigger' && input.triggerId === sent.trigger)).toBe(true)
     expect(store.decisions.byThread(sent.thread).map(decision => decision.kind)).toEqual(['ignore'])
+  })
+
+  it('admits no new Ticket for what the owner said to a Ticket a person stopped before its worker took it', async () => {
+    // The worker of tests/e2e/lifecycle.sh's block step (`FAKE:silent hold`): idle, and it never takes up what is typed into it.
+    const { floor, store, settle, ticketOf } = await setup({}, hc => hc.program('fake-agent', { start: terminal => terminal.status('idle', { app: 'fake-agent' }) }))
+    const first = sayTrigger(floor.machine.owner, { text: 'Rename the build job', id: 'first' })
+    floor.receive(first)
+    await settle()
+    const { ticket } = ticketOf(first)
+    // tests/e2e/lifecycle.sh: a person answers a Ticket (`ticket resolve`, a say to it) and closes it once the answer is
+    // typed into the worker, before the worker takes it up. The stopped Ticket lets the message go to Eval (a routed
+    // Decision is not a settled one), and the rule must not read it as a new request.
+    const sent = say(floor, { text: 'approved: go ahead with the migration', to: ticket!.id, id: 'answer' })
+    await settle()
+    floor.engine.stopTicket(ticket!.id, 'canceled')
+    // The floor's next pass starts the Eval of the Thread whose Trigger waits again.
+    floor.engine.evaluateDue()
+    await settle()
+    expect(store.tickets.list().map(item => item.title)).toEqual(['Rename the build job'])
+    const last = store.decisions.byThread(sent.thread).at(-1)!
+    expect(last.kind).toBe('ignore')
+    expect(reasonText(last.reason)).toMatch(new RegExp(`said to Ticket ${ticket!.id}`))
   })
 })
