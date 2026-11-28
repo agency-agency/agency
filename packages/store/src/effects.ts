@@ -1,8 +1,9 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/effects.ts
-// Changed: imports re-pointed to this package's files; no `assessment`, `relay` or `notice` kinds (no brain).
+// Changed: imports re-pointed to this package's files; no `assessment`, `relay` or `notice` kinds (no brain); the doc comments name
+// this floor's users (the hc executor, the rule Assessor) in place of the donor's DshExecutor, MasterAssessor and Sessions.
 /**
  * Signals that an effect cannot run right now, such as when processing is paused or hc is unreachable.
- * Effects reschedules the row after the initial retry delay without incrementing its failure count, and DshExecutor throws it from launch and delivery handlers.
+ * Effects reschedules the row after the initial retry delay without incrementing its failure count, and the hc executor throws it from launch and delivery handlers.
  */
 export class Later extends Error {}
 /** Consecutive failures before an effect kind reports an error, matching the Sources poll failure threshold. */
@@ -37,7 +38,7 @@ type Task = { kind: EffectKind; key: string; done: Promise<void> }
 
 /**
  * Durable SQLite-backed queue that persists side effects inside command transactions and dispatches them after commit.
- * Coordinates per-kind handlers, concurrency limits, exponential backoff, and health reporting for MasterAssessor, DshExecutor, Sessions, and Outbox.
+ * Coordinates per-kind handlers, concurrency limits, exponential backoff, and health reporting for the rule Assessor, the hc executor and the Outbox.
  */
 export class Effects {
   private readonly handlers = new Map<EffectKind, Handler<never>>()
