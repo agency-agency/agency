@@ -58,6 +58,7 @@ export const METHODS = {
   'recipe.reload': { roles: PERSON, summary: 'Read the recipes from floor.jsonc again.' },
   'worker.read': { roles: PERSON, summary: 'The screen of one of the floor\'s workers.' },
   'worker.send': { roles: PERSON, summary: 'A guarded send to one of the floor\'s workers: a blocked program refuses it.' },
+  'approval.answer': { roles: PERSON, summary: 'Answer the permission prompt a worker\'s terminal is blocked on: approve or deny, typed through hc. No worker or agent may call it.' },
   'worker.adopt': { roles: PERSON, summary: 'Bind an existing hc terminal as a standing worker.' },
   'worker.discover': { roles: PERSON, summary: 'hc terminals the floor has not bound.' },
   'worker.handover': { roles: PERSON, summary: 'Hand a standing worker over to a successor.' },
@@ -88,7 +89,7 @@ export type { HeldLaunch }
 /** A Source that is on, with the worst health its kind reports; `unreported` when its kind reports none. */
 export interface SourceStatus { id: string; state: 'starting' | 'ready' | 'paused' | 'error' | 'unreported'; detail: string }
 /** One Ticket or Decision that needs the person, with why (`needs-me.ts`) and the open question when there is one. */
-export interface NeedsPerson { kind: 'ticket' | 'decision'; id: string; title?: string; why: string[]; question?: string }
+export interface NeedsPerson { kind: 'ticket' | 'decision'; id: string; title?: string; why: string[]; question?: string; ask?: { kind?: string; msg?: string } }
 
 /** The one honest screen: running or paused, hc, the Sources that are on, Tickets, workers, held launches with why, and what needs a person. */
 export interface StatusResult {

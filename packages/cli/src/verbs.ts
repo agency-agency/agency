@@ -61,7 +61,7 @@ export function statusText(status: StatusResult): string {
     ['workers', `${workers.running} running`],
     ...workers.held.map(hold => ['held', heldLine(hold)] as const),
     ['needs you', status.needsMe.length ? '' : 'nothing'],
-    ...status.needsMe.map(item => [' ', `${item.kind} ${item.id}${item.title ? ` ${oneLine(item.title, 60)}` : ''}: ${item.why.join(', ')}${item.question ? ` (${oneLine(item.question, 80)})` : ''}`] as const),
+    ...status.needsMe.map(item => [' ', `${item.kind} ${item.id}${item.title ? ` ${oneLine(item.title, 60)}` : ''}: ${item.why.join(', ')}${item.question ? ` (${oneLine(item.question, 80)})` : ''}${item.ask?.msg ? ` [${item.ask.kind ?? 'asks'}: ${oneLine(item.ask.msg, 80)}]` : item.ask?.kind ? ` [${item.ask.kind}]` : ''}`] as const),
     ...status.health.filter(problem).map(item => ['problem', `${item.name} ${item.state}${item.detail ? `: ${oneLine(item.detail, 100)}` : ''}`] as const),
   ])
 }
@@ -320,6 +320,11 @@ export const VERBS: readonly Verb[] = [
     },
     timeoutMs: call => flag(call.values, 'wait') ? Math.max(CALL_TIMEOUT_MS, ((count(call.values, 'timeout') ?? 600) + 15) * 1000) : CALL_TIMEOUT_MS,
     summary: 'A guarded send to one of the floor\'s workers: a program blocked on a question refuses it (exit 9).' }),
+  ...(['approve', 'deny'] as const).map(decision => rpc<{ worker: string; asked?: string }>({ name: decision, group: WORKERS, synopsis: '<worker>', args: [1, 1],
+    method: 'approval.answer', params: call => ({ worker: call.positionals[0], decision }),
+    human: r => `${decision === 'approve' ? 'approved' : 'denied'} ${r.worker}${r.asked ? `: ${oneLine(r.asked, 100)}` : ''}`,
+    summary: `${decision === 'approve' ? 'Approve' : 'Deny'} the permission prompt a worker is blocked on; the key goes through hc. Only a person can.`,
+    notes: ['`agency view needs-me` or `agency status` shows what each blocked worker asks; `agency read <worker>` shows its screen first.'] })),
   rpc({ name: 'adopt', group: WORKERS, synopsis: '<terminal> --as <name> [--role worker] [--recipe <name>] [--force]', args: [1, 1],
     method: 'worker.adopt',
     options: { as: { type: 'string', value: '<name>', help: 'The standing worker it becomes (required).' },

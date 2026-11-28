@@ -18,6 +18,13 @@ const SendSchema = z.object({
   worker: z.string().min(1), text: z.string().min(1).max(64 * 1024), wait: z.boolean().optional(), if: z.enum(['idle', 'working']).optional(),
   force: z.boolean().optional(), timeout: z.number().int().min(1).max(3600).optional(),
 }).strict()
+const AnswerSchema = z.object({ worker: z.string().min(1), decision: z.enum(['approve', 'deny']) }).strict()
+/**
+ * The keys that answer a harness's permission dialog. Claude Code numbers its options with "1" as "Yes", also in the folder-trust
+ * dialog whose cursor starts on "No, exit", so approving presses 1, then Enter (a no-op at the empty prompt if the digit already
+ * confirmed); Escape cancels. A harness not listed has no known answer, so a person types it with `worker.send --force`.
+ */
+const ANSWER_KEYS: Readonly<Record<string, Readonly<Record<'approve' | 'deny', readonly string[]>>>> = { claude: { approve: ['1', 'enter'], deny: ['esc'] } }
 const NameSchema = z.object({ name: z.string().min(1) }).strict()
 const CheckSchema = z.object({ name: z.string().min(1).optional() }).strict()
 const EmptySchema = z.object({}).strict()
@@ -84,6 +91,23 @@ export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler
       const sent = await hc.port.send(found.address, text, { ...when ? { if: when } : {}, ...force ? { force } : {}, ...wait ? { wait } : {},
         ...timeout ? { timeout } : {} })
       return { worker: found.worker, address: found.address, ...sent }
+    },
+    // A person's answer to a permission dialog, pressed through hc. It refuses unless the terminal shows `blocked` with kind
+    // `permission` now, so a stale answer never lands in a worker that moved on; no worker role may call it (the table).
+    'approval.answer': async params => {
+      const { worker, decision } = parse(AnswerSchema, params)
+      const found = terminalOf(worker)
+      if (found.terminal.state !== 'live') throw new ControlError('conflict', `worker ${found.worker} has finished`)
+      const status = found.terminal.status
+      if (status?.state !== 'blocked' || status.kind !== 'permission') {
+        throw new ControlError('conflict', `worker ${found.worker} is not waiting on a permission prompt`, {
+          hint: status?.state === 'blocked' ? `it is blocked on a ${status.kind ?? 'dialog'}: answer it with ticket.resolve or worker.send --force` : 'worker.read shows its screen' })
+      }
+      const harness = floor.workers.get(found.worker)?.harness ?? ''
+      const keys = Object.hasOwn(ANSWER_KEYS, harness) ? ANSWER_KEYS[harness]![decision] : undefined
+      if (!keys) throw new ControlError('unavailable', `no known keys answer a ${harness || 'this'} harness's permission prompt`, { hint: 'type the answer with worker.send --force' })
+      const sent = await hc.input.keys(found.address, keys)
+      return { worker: found.worker, address: found.address, decision, keys, turn: sent.turn, ...status.msg ? { asked: status.msg } : {} }
     },
     'recipe.ls': () => Object.entries(floor.machine.recipes).map(([name, recipe]) => ({ name, harness: recipe.harness,
       ...recipe.model ? { model: recipe.model } : {}, ...recipe.effort ? { effort: recipe.effort } : {},

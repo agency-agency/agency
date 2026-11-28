@@ -121,6 +121,18 @@ describe('hc executor: delivery', () => {
     expect(String(f.hc.sends(address!).at(-1)!.args[1])).toContain('the release is on Friday')
   })
 
+  it('records what a blocked terminal asks on the binding and clears it when the worker moves on', async () => {
+    const f = floor()
+    const ticket = await f.ticket('4')
+    const { address } = f.binding(ticket.id)!
+    f.hc.terminal(address!).status('blocked', { kind: 'permission', msg: 'Bash: git push origin main' })
+    await f.settle()
+    expect(f.binding(ticket.id)).toMatchObject({ lastStatus: 'blocked', lastAsk: { kind: 'permission', msg: 'Bash: git push origin main' } })
+    f.hc.terminal(address!).status('working')
+    await f.settle()
+    expect(f.binding(ticket.id)!.lastAsk).toBeUndefined()
+  })
+
   it("one blocked worker's delivery holds back no other Ticket's", async () => {
     const f = floor()
     const a = await f.ticket('4a')

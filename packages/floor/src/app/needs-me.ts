@@ -34,7 +34,9 @@ export function ticketNeedsMe(ticket: Ticket, binding: HcBinding | undefined, op
 }
 
 /** One Ticket that needs the person. */
-export interface NeedsMeItem { kind: 'ticket'; id: string; title: string; why: NeedsMeWhy[]; question?: string; worker?: string; address?: string }
+export interface NeedsMeItem { kind: 'ticket'; id: string; title: string; why: NeedsMeWhy[]; question?: string; worker?: string; address?: string
+  /** What the worker's blocked terminal is asking (hc's own `kind` and `msg`), while it is blocked. */
+  ask?: { kind?: string; msg?: string } }
 
 /** The hc binding of `ticket`'s latest Assignment, when the hc executor launched one. */
 export function latestBinding(store: Pick<Store, 'get'>, ticket: Ticket): HcBinding | undefined {
@@ -50,6 +52,7 @@ export function needsMe(store: Pick<Store, 'get' | 'tickets'>, options: NeedsMeO
     if (!why.length) return []
     return [{ kind: 'ticket', id: ticket.id, title: ticket.title, why,
       ...ticket.attention ? { question: ticket.attention.question } : {},
-      ...binding ? { worker: binding.name, ...binding.address ? { address: binding.address } : {} } : {} }]
+      ...binding ? { worker: binding.name, ...binding.address ? { address: binding.address } : {} } : {},
+      ...binding?.state === 'running' && binding.lastStatus === 'blocked' && binding.lastAsk ? { ask: binding.lastAsk } : {} }]
   })
 }

@@ -56,6 +56,7 @@ export const PARAMS: Readonly<Record<string, Record<string, ParamSpec>>> = {
     worker: str('The worker.', { positional: true }), text: str('What to type.', { positional: true }), wait: flag('Wait until the worker has taken the text.'),
     if: str('Send only if the worker is idle or working.'), force: flag('Send although the worker\'s program is blocked on a question.'), timeout: num('Seconds to wait.'),
   },
+  'approval.answer': { worker: str('The worker whose terminal waits on a permission prompt.', { positional: true }), decision: str('approve or deny.', { positional: true }) },
   'worker.adopt': { terminal: str('The hc terminal.', { positional: true }), as: str('The standing worker it becomes (required).'), role: str('Its role when no standing entry of that name sets one (only worker).'),
     recipe: str('Its recipe.'), force: flag('Adopt a terminal labelled owner=… (a person\'s own terminal) anyway.') },
   up: { mode: str('plan, existing or fresh (default existing).') },

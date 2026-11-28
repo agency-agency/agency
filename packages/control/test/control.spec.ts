@@ -287,6 +287,28 @@ describe('requests, workers, tools', () => {
     expect((await failure(person.call('worker.send', { worker: 'tom-shell', text: 'x' }))).kind).toBe('forbidden')
   })
 
+  it('answers a permission prompt through hc keys, for a person only, and only while the terminal is blocked on one', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const ticket = await f.ticket()
+    const w = await f.worker(ticket, { harness: 'claude' })
+    expect((await failure(person.call('approval.answer', { worker: w.name, decision: 'approve' }))).kind).toBe('conflict')
+    f.fake.reportStatus(w.address, 'blocked', { kind: 'question', msg: 'proceed?' })
+    expect(await failure(person.call('approval.answer', { worker: w.name, decision: 'approve' }))).toMatchObject({ kind: 'conflict', hint: expect.stringContaining('question') })
+    f.fake.reportStatus(w.address, 'blocked', { kind: 'permission', msg: 'Bash: git push' })
+    expect(await person.call('approval.answer', { worker: w.name, decision: 'approve' })).toMatchObject({ worker: w.name, decision: 'approve', keys: ['1', 'enter'], asked: 'Bash: git push' })
+    expect(await person.call('approval.answer', { worker: w.name, decision: 'deny' })).toMatchObject({ keys: ['esc'] })
+    expect(f.pressed).toEqual([{ terminal: w.address, keys: ['1', 'enter'] }, { terminal: w.address, keys: ['esc'] }])
+    // A harness with no known answer keys is refused, not guessed at.
+    const other = await f.worker(await f.ticket('another', 'another'), { harness: 'codex' })
+    f.fake.reportStatus(other.address, 'blocked', { kind: 'permission' })
+    expect((await failure(person.call('approval.answer', { worker: other.name, decision: 'approve' }))).kind).toBe('unavailable')
+    // A worker is no person: the table refuses its call, and nothing is pressed.
+    const asWorker = await f.connect({ terminal: w.address, token: w.token })
+    expect((await failure(asWorker.call('approval.answer', { worker: w.name, decision: 'approve' }))).kind).toBe('forbidden')
+    expect(f.pressed).toHaveLength(2)
+  })
+
   it('lists and checks recipes against hc templates and the host', async () => {
     const f = await setup()
     const person = await f.connect()

@@ -27,3 +27,13 @@ export function workerViewOf(assignmentId: string, binding: HcBinding, terminal?
     harness: binding.harness ?? '', cwd: binding.cwd ?? '', ...binding.ticket ? { ticket: binding.ticket } : {}, assignment: assignmentId,
     ...sessionFacts(binding), state }
 }
+
+/**
+ * What a terminal that shows `blocked` is asking, as hc reported it (the program's own `kind` and `msg`): the binding's
+ * `lastAsk`, for needs-me to show and for a person's answer to check. Empty unless the terminal is blocked.
+ */
+export function asked(terminal: Pick<HcTerminal, 'status'> | undefined): Pick<HcBinding, 'lastAsk'> {
+  const status = terminal?.status
+  if (status?.state !== 'blocked') return {}
+  return { lastAsk: { ...status.kind ? { kind: status.kind } : {}, ...status.msg ? { msg: status.msg } : {} } }
+}

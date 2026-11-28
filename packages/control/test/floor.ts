@@ -71,9 +71,11 @@ export async function controlFloor() {
     sourceHost: { sources: h.sources, context: h.context }, requestPass: () => {} })
   const fake = new FakeHc({ templates: [{ name: 'claude', description: 'Claude', command: 'claude' }] })
   fake.program(() => true, reportingAgent())
+  const pressed: { terminal: string; keys: string[] }[] = []
   const hc: ControlHc = {
     port: fake,
     state: { get connected() { return true }, get core() { return { id: fake.coreId, version: fake.version } }, why: null },
+    input: { keys: async (terminal, keys) => { pressed.push({ terminal, keys: [...keys] }); return { turn: 0 } } },
     terminal: address => { try { return fake.peek(address) } catch { return undefined } },
   }
   const holds: HeldLaunch[] = []
@@ -147,6 +149,6 @@ export async function controlFloor() {
     rmSync(directory, { recursive: true, force: true })
     rmSync(socketDir, { recursive: true, force: true })
   }
-  return { h, fake, hc, floor, control, holds, reroute, errors, connect, ticket, worker, helper, close, directory, configPath, configValue, writeConfig }
+  return { h, fake, hc, pressed, floor, control, holds, reroute, errors, connect, ticket, worker, helper, close, directory, configPath, configValue, writeConfig }
 }
 export type ControlFixture = Awaited<ReturnType<typeof controlFloor>>

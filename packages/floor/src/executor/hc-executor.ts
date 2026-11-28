@@ -43,7 +43,7 @@ import { removeKilled } from './removal.ts'
 import { selectRecipe } from './route.ts'
 import { DEFAULT_TAIL_LINES, isStep, outputTail, stepFile, stepLabel, stepReport, type StepOutput } from './step.ts'
 import { endFacts, infraSummary, settlementOf, verdictOf, type EndFacts } from './verdict.ts'
-import { workerViewOf } from './view.ts'
+import { asked, workerViewOf } from './view.ts'
 
 /**
  * How long the stop of a worker whose own report ended its Ticket waits for the turn that holds the report to end: until
@@ -575,7 +575,7 @@ export class HcExecutor implements ExecutorPort {
   private bind(ticketId: string, assignmentId: string, binding: HcBinding, terminal: HcTerminal): void {
     const { store } = this.host
     const bound: HcBinding = { ...binding, state: 'running', address: terminal.address, lastTurn: terminal.turn,
-      ...terminal.status ? { lastStatus: terminal.status.state } : {} }
+      ...terminal.status ? { lastStatus: terminal.status.state } : {}, ...asked(terminal) }
     store.atomic(() => {
       store.set(BINDING(assignmentId), bound)
       if (!this.stillPending(ticketId, assignmentId)) {
@@ -763,6 +763,8 @@ export class HcExecutor implements ExecutorPort {
       const next: HcBinding = { ...latest, lastTurn: Math.max(terminal.turn, latest.lastTurn ?? 0) }
       if (word === undefined) delete next.lastStatus
       else next.lastStatus = word
+      delete next.lastAsk
+      Object.assign(next, asked(terminal))
       if (resting(terminal)) {
         if (next.idleSince === undefined || turned) next.idleSince = this.iso()
         // A worker that reported since it was last reminded starts the ladder again.
