@@ -274,6 +274,55 @@ ag recipe check --json >/dev/null || fail "agency recipe check refused the claud
 floor_id=$(agq whoami --json | jq -r .floor.id)
 note "ok: floor $floor_id follows core $core_id; recipe claude passes agency recipe check"
 
+# ---------------------------------------------------------------- shared steps of the scenarios
+say_seen=''
+# say_task TASK: `agency say`, then the one Ticket the floor admits by rule and its bound worker: sets ticket, worker, address, accepted.
+say_task() {
+  local said
+  said=$(ag say "$1" --json)
+  admitted() {
+    agq ticket ls --json >"$root/tickets.json" || return 1
+    ticket=$(jq -r --arg seen "$say_seen" '[.[] | select(.id as $i | ($seen | split(" ") | index($i)) == null)] | .[0].id // empty' "$root/tickets.json")
+    [ -n "$ticket" ]
+  }
+  until_true "the Ticket the floor admits for trigger $(jq -r .trigger <<<"$said")" 60 admitted
+  [ "$(jq -r --arg seen "$say_seen" '[.[] | select(.id as $i | ($seen | split(" ") | index($i)) == null)] | length' "$root/tickets.json")" = 1 ] \
+    || fail "more than one new Ticket after one say: $(jq -c '[.[] | {id, title}]' "$root/tickets.json")"
+  say_seen+="$ticket "
+  accepted=$SECONDS
+  note "ok: admitted by rule as Ticket $ticket at $(date +%T)"
+  bound() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding.address != null or .ticket.ended != null' "$root/show.json" >/dev/null; }
+  until_true "a bound worker for $ticket" 60 bound
+  jq -e '.ticket.ended == null' "$root/show.json" >/dev/null || fail "Ticket $ticket ended before its worker ran: $(jq -c .ticket.ended "$root/show.json")"
+  worker=$(jq -r .binding.name "$root/show.json")
+  address=$(jq -r .binding.address "$root/show.json")
+  note "\$ agency ticket show $ticket --json   -> binding $(jq -c '.binding | {state, name, address, recipe}' "$root/show.json")"
+}
+# trust_if_shown SCREEN: the person's answer to Claude's folder-trust dialog, once (as claude-worker.sh does: its cursor starts on
+# "No, exit", so move to Yes, and press Enter only when the screen shows the cursor there).
+trust_pressed=0
+trust_if_shown() {
+  [ "$trust_pressed" = 0 ] || return 0
+  grep -qiE 'yes, i trust this folder' <<<"$1" || return 0
+  note "+$((SECONDS - accepted))s the folder-trust dialog is on the screen of $worker"
+  # The cursor starts on "No, exit". A key typed while Claude still starts up can be lost, so each look that still shows the
+  # cursor on No presses Down once more; Enter goes only when the screen shows the cursor on Yes ("never guess").
+  local looks screen=$1
+  for looks in 1 2 3 4 5 6; do
+    if grep -qE '❯ *Yes, I trust this folder' <<<"$screen"; then break; fi
+    grep -qE '❯ *No, exit' <<<"$screen" || { sleep 1; screen=$(claude_screen); continue; }
+    hc keys "$address" down >/dev/null || fail "hc keys $address down failed"
+    sleep 2
+    screen=$(claude_screen)
+  done
+  grep -qE '❯ *Yes, I trust this folder' <<<"$screen" || fail "the trust dialog's cursor never reached Yes: $(grep -E '❯' <<<"$screen" | head -2)"
+  hc keys "$address" enter >/dev/null || fail "hc keys $address enter failed"
+  trust_pressed=1
+  note "+$((SECONDS - accepted))s the person moved the cursor to Yes and pressed Enter once"
+}
+# transcript_of SESSION: the path of the account's transcript of this run's session.
+transcript_of() { printf '%s/projects/%s/%s.jsonl' "$account" "$project" "$1"; }
+
 # e2e_stop: step 7, the end of every claude-*.sh run (the same as claude-worker.sh): SIGTERM ends the floor, the core stops, nothing is left.
 e2e_stop() {
   # ---------------------------------------------------------------- 7. stop

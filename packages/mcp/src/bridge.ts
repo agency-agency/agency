@@ -53,7 +53,7 @@ interface Listing { tools: Tool[]; none?: string }
 
 /** Where the bridge stands with the floor. */
 type Link =
-  | { state: 'up'; client: ControlClient; hello: Record<string, unknown>; listing: Listing }
+  | { state: 'up'; client: ControlClient; hello: Record<string, unknown>; listing: Listing; token?: string }
   | { state: 'refused'; error: ControlError }
   | { state: 'down'; error: ControlError }
 
@@ -159,11 +159,29 @@ export class Bridge {
     return call
   }
 
-  /** The current floor link, connecting when there is none. */
-  private ensure(): Promise<Link> {
-    if (this.link.state === 'up' || this.closed) return Promise.resolve(this.link)
+  /**
+   * The current floor link, connecting when there is none. A link whose launch token file now holds another token is let go
+   * first: the floor issues a standing worker's token again for each Ticket it lends the terminal to, and a hello is
+   * the only time the floor reads who a bridge is, so a bridge that kept its link would call as the Ticket before.
+   */
+  private async ensure(): Promise<Link> {
+    if (this.closed) return this.link
+    if (this.link.state === 'up') {
+      if (!await this.reissued(this.link)) return this.link
+      const old = this.link
+      this.link = { state: 'down', error: new ControlError('unavailable', 'the launch token was issued again') }
+      old.client.close()
+      this.options.log?.('the launch token was issued again: saying hello again')
+    }
     this.connecting ??= this.connect().finally(() => { this.connecting = undefined })
     return this.connecting
+  }
+
+  /** Whether the launch token file holds another token than the one `link` said hello with; an unreadable file keeps the link. */
+  private async reissued(link: Extract<Link, { state: 'up' }>): Promise<boolean> {
+    const { tokenFile } = this.options
+    if (tokenFile === undefined || link.token === undefined) return false
+    try { return await readToken(tokenFile) !== link.token } catch { return false }
   }
 
   private async connect(): Promise<Link> {
@@ -207,7 +225,7 @@ export class Bridge {
       tools = { tools: [], none: describe(refused) }
     }
     void client.closed.then(why => { this.lost(client, why) })
-    return this.settle({ state: 'up', client, hello, listing: tools })
+    return this.settle({ state: 'up', client, hello, listing: tools, ...token !== undefined ? { token } : {} })
   }
 
   /** Record `link`, plan the next attempt when it is not up, and tell the harness when its tools changed. */

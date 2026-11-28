@@ -171,7 +171,7 @@ bound() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding
 # ---------------------------------------------------------------- A: approve
 fileA=proof-approve-$stamp.txt
 run_ticket "A (approve)" approve "$fileA" \
-  "Use the Bash tool to run exactly this shell command: echo approved > $fileA . Do not use any other tool to create the file. Then call the orchestrator_report tool with state ready and summary: ran the command. Do nothing else."
+  "Use the Bash tool to run exactly this shell command: echo approved > $fileA . Do not use any other tool to create the file, and run no other command and no check. Then call the orchestrator_report tool with state ready and summary: ran the command. Do nothing else."
 ticketA=$ticket
 [ -f "$cwd/$fileA" ] || fail "$cwd/$fileA does not exist: the approved command did not run"
 [ "$(cat "$cwd/$fileA")" = approved ] || fail "$fileA holds '$(head -c 80 "$cwd/$fileA")', not 'approved'"
@@ -180,7 +180,7 @@ note "ok: the approved command ran: $fileA holds 'approved'"
 # ---------------------------------------------------------------- B: deny
 fileB=proof-deny-$stamp.txt
 run_ticket "B (deny)" deny "$fileB" \
-  "Use the Bash tool to run exactly this shell command: echo denied > $fileB . Then call the orchestrator_report tool with state ready and summary: ran. Do nothing else."
+  "Use the Bash tool to run exactly this shell command: echo denied > $fileB . Run no other command and no check. Then call the orchestrator_report tool with state ready and summary: ran. Do nothing else."
 ticketB=$ticket
 [ ! -e "$cwd/$fileB" ] || fail "$cwd/$fileB exists: the denied command ran"
 note "ok: the denied command did not run: $fileB does not exist; the worker's report: $(jq -r '.ticket.assignments[-1].report.summary' "$root/show.json")"
@@ -191,7 +191,7 @@ note "ok: the denied command did not run: $fileB does not exist; the worker's re
 fileC1=proof-queue1-$stamp.txt fileC2=proof-queue2-$stamp.txt
 note ""
 note "== C (two queued prompts): one answer answers one prompt"
-said=$(ag say "In ONE message, call the Bash tool twice in parallel (two tool calls in that single message): first with exactly this shell command: echo one > $fileC1 , second with exactly this shell command: echo two > $fileC2 . Then call the orchestrator_report tool with state ready and summary: both. Do nothing else." --json)
+said=$(ag say "In ONE message, call the Bash tool twice in parallel (two tool calls in that single message): first with exactly this shell command: echo one > $fileC1 , second with exactly this shell command: echo two > $fileC2 . Run no other command and no check. Then call the orchestrator_report tool with state ready and summary: both. Do nothing else." --json)
 ticket=''
 until_true "the Ticket the floor admits for trigger $(jq -r .trigger <<<"$said")" 60 new_ticket
 seen_tickets+="$ticket "
@@ -237,8 +237,19 @@ note "measured: needs-me's ask was stale at the second prompt: $([ "$stale" = 1 
 until_true "the second prompt read" 30 prompt_up
 out=$(ag approve "$worker" --json)
 [ "$(jq -r '.asked' <<<"$out")" = "$second_msg" ] || fail "the second answer says '$(jq -r .asked <<<"$out")', not '$second_msg'"
-ended_c() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.ticket.ended != null' "$root/show.json" >/dev/null; }
-until_true "the end of Ticket $ticket" "$attempt_seconds" ended_c
+# Until the Ticket ends: a further prompt (the model's own check, say) is a prompt like any other, read and answered one at a time.
+extras=0
+until [ "$(agq ticket show "$ticket" --json | tee "$root/show.json" | jq -r '.ticket.ended // empty')" != "" ]; do
+  [ "$SECONDS" -lt $((accepted + attempt_seconds)) ] || fail "Ticket $ticket did not end within ${attempt_seconds}s"
+  if [ -n "$(ask_now)" ] && [ "$(screen_text)" = "$(sleep 1; screen_text)" ]; then
+    extra_msg=$(ask_now)
+    out=$(ag approve "$worker" --json)
+    [ "$(jq -r '.asked' <<<"$out")" = "$extra_msg" ] || fail "the answer says '$(jq -r .asked <<<"$out")', not the prompt that was shown: '$extra_msg'"
+    extras=$((extras + 1))
+    note "ok: a further prompt of the model's own, read and answered by itself: $extra_msg"
+  fi
+  sleep 1
+done
 [ "$(jq -r .ticket.ended.outcome "$root/show.json")" = completed ] || fail "Ticket $ticket ended $(jq -c .ticket.ended "$root/show.json"), not completed"
 [ -f "$cwd/$fileC1" ] && [ -f "$cwd/$fileC2" ] || fail "not both queued commands ran"
 note "ok: C done: both prompts answered one at a time; both files written; Ticket $ticket completed"
