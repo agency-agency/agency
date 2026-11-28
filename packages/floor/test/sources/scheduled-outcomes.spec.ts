@@ -3,7 +3,7 @@
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { key } from '@factory-floor/core'
+import { key, threadKey } from '@factory-floor/core'
 import { SettingsSchema } from '../../src/policy.ts'
 import { occurrenceRef, scheduledOutcomes } from '../../src/scheduled-outcomes.ts'
 import { Config, readInbox, scheduledKind, workflowStarter } from '../../src/sources/scheduled.ts'
@@ -96,10 +96,27 @@ describe('scheduled outcomes', () => {
     const rows = scheduledOutcomes(h.store, { item: 'nightly' }).occurrences
     expect(rows.map(row => [row.due, row.state])).toEqual([['2026-11-25T02:00:00.000Z', 'queued'], ['2026-11-24T02:00:00.000Z', 'superseded']])
     expect(rows[0]!.missed).toBe(1)
-    // A Source with no workflow tool leaves the record in the inbox, so its Trigger is not stored; the run's absence shows once it is.
-    const pending = record(work, 'flow', '2026-11-26T02:00', { workflow: { script: 'flows/none.workflow.js' } })
-    await drop(pending)
+    // A run that cannot start leaves its record in the inbox, to be tried again each round, so the occurrence is queued.
+    await drop(record(work, 'flow', '2026-11-26T02:00', { workflow: { script: 'flows/none.workflow.js' } }))
     expect(scheduledOutcomes(h.store, { item: 'flow' }).occurrences.map(row => [row.state, row.reason])).toEqual([['queued', 'its workflow run has not started']])
+    // A later due record of the item is read with the waiting one, which then never starts: the later one's run stands for both.
+    await drop(record(work, 'flow', '2026-11-27T02:00', { workflow: { script: 'flows/fixture-3.workflow.js' } }))
+    const flows = scheduledOutcomes(h.store, { item: 'flow' }).occurrences
+    expect(flows.map(row => [row.due, row.state, row.became?.kind])).toEqual([['2026-11-27T02:00:00.000Z', 'open', 'run'], ['2026-11-26T02:00:00.000Z', 'superseded', undefined]])
+    expect(flows[0]!.missed).toBe(1)
+  })
+
+  it('keeps the Ticket an occurrence was accepted into when a later Decision on its Trigger ignores it as having started one', async () => {
+    const { h, work, drop } = await floor()
+    await drop(record(work, 'nightly', '2026-11-24T02:00', { text: 'x' }))
+    const trigger = triggerOf(work, 'nightly', '2026-11-24T02:00')
+    const ticket = h.accept(trigger, { title: `${NAMESPACE}:nightly`, rules: ['scheduled-work'] })
+    h.engine.report(ticket.id, { state: 'ready', summary: 'ran' })
+    // Requeued, the Trigger is ignored at once for having started a Ticket: that Decision is the newest on it, not what it became.
+    expect(h.engine.reevaluate(trigger)).toBe(true)
+    h.engine.evaluateDue()
+    expect(h.store.decisions.byThread(threadKey(h.store.triggers.get(trigger)!.threads[0]!)).at(-1)?.kind).toBe('ignore')
+    expect(scheduledOutcomes(h.store, { item: 'nightly' }).occurrences).toMatchObject([{ state: 'ended', outcome: 'completed', became: { kind: 'ticket', id: ticket.id } }])
   })
 
   it('names no occurrence for a run a person started', async () => {

@@ -90,17 +90,22 @@ or `neither text nor workflow is given`.
 ## What did the item do?
 
 `agency scheduled outcomes [<item>] [--agency <id>] [--limit <n>]` lists the newest occurrences the floor read (default 20),
-newest due first, each with what it became and how that ended. It is a read over the floor's own records (the occurrence's
-Trigger, the Decision on its Thread, the Ticket or the run the Source noted for it), so it cannot disagree with them, and it
-writes nothing. The `state` of a row is one of:
+newest due first, each with the earlier due occurrences it stands for (`missed`), what it became and how that ended. It is a
+read over the floor's own records (the occurrence's Trigger, the Decisions on its Thread, the Ticket or the run the Source
+noted for it), so it cannot disagree with them, and it writes nothing. `--agency` takes the agency's id, which is the
+record's `namespace`. The `state` of a row is one of:
 
-- `queued`: nothing was made of it yet (no Decision, a Decision of `unavailable`, or a workflow request whose run has not started), with why;
+- `superseded`: a later due record of the item was read with it, so it never ran; for a workflow request, also one whose run
+  had not started when a later due record of the item came, as the Source then starts the later one in its place;
 - `open`: it became a Ticket or a run that has not ended (`became` names which);
 - `ended`: it became a Ticket or a run that ended, with `outcome` (`completed`, `merged`, `closed`, `dropped`, `stopped` for a
   Ticket; `completed` or `failed` for a run) and `ended_at`;
-- `refused`: the Source's scope or a Decision (`ignore`, `stop`) turned it away, with the reason;
-- `superseded`: a later due record of the item was read with it, so it never ran;
+- `refused`: it started no Ticket, and the Source's scope or its newest Decision turned it away, with the reason;
+- `queued`: nothing was made of it yet (no Decision, a Decision of `unavailable`, or a workflow request whose run has not started), with why;
 - `unknown`: it names a Ticket or run the Store does not hold.
+
+What an occurrence became is the Ticket its first accept started, as the floor's core reads it: a later Decision on the same
+Trigger does not hide it.
 
 An accepted record is not a finished run: `open` says so. The item files, the clock and `scheduled ls`, `show`, `run` and
 `history` belong to the heartbeat's own `scheduled` CLI, which reads the item files and the records it dropped; this command

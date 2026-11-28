@@ -67,7 +67,7 @@ export interface RunStatus {
   budget?: number
   /** Present while the run is on hold: who held it, when, after which node, and why when given. Its `state` stays `running`. */
   hold?: RunHold
-  /** Present when a scheduled occurrence started the run: which one, so `agency scheduled outcomes` and the run meet (T10). */
+  /** Present when a scheduled occurrence started the run: which one, as `agency scheduled outcomes` lists it. */
   occurrence?: OccurrenceRef
 }
 /** At most this many runs, the newest, answer a status request that names none; fixed, as it only bounds one answer and `run_id` reaches any older run. */
