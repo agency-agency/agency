@@ -13,6 +13,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@agency/error": "workspace:*",
     "@deepseek-ai/cordis": "catalog:"
   },
   "devDependencies": {

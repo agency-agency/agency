@@ -18,6 +18,9 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** The JSON-RPC code for a method that does not exist. */
+const METHOD_NOT_FOUND = -32601
+
 const VALID_PARAM_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'boolean', 'json'])
 
 /** Validate and deep-freeze a spec into a CommandDescriptor (no handler). */
@@ -219,7 +222,7 @@ export default class Commands extends Service {
   async dispatch(name: string, params: Record<string, unknown> | undefined, call: CommandCall): Promise<unknown> {
     const registration = this.registrations.get(name)
     if (!registration) {
-      throw new CommandError('not_found', `unknown command "${name}"`)
+      throw new CommandError('not_found', `unknown command "${name}"`, { rpcCode: METHOD_NOT_FOUND, hint: 'commands ls lists the commands your role may call' })
     }
 
     // Role gate

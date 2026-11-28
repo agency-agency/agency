@@ -19,6 +19,7 @@
     "@agency/rpc": "workspace:*"
   },
   "devDependencies": {
+    "@agency/error": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

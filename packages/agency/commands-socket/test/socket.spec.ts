@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import { AgencyError } from '@agency/error'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { CommandError } from '@agency/commands'
 import * as plugin from '../src/index.ts'
@@ -81,8 +82,18 @@ it('returns not_found for an unknown command, as JSON-RPC\'s method not found; a
   clients.push(client)
   const error = await refused(client, 'cs.does-not-exist')
   expect(error).toBeInstanceOf(ControlError)
-  expect(error).toMatchObject({ kind: 'not_found', code: -32601, message: 'unknown command "cs.does-not-exist"' })
-  expect(await refused(client, 'cs.lookup')).toMatchObject({ kind: 'not_found', code: -32000, message: 'no such cat' })
+  expect(error).toMatchObject({ kind: 'not_found', rpcCode: -32601, message: 'unknown command "cs.does-not-exist"' })
+  expect(await refused(client, 'cs.lookup')).toMatchObject({ kind: 'not_found', rpcCode: -32000, message: 'no such cat' })
+})
+
+it('carries the JSON-RPC code a CommandError names over the wire, and says it is an AgencyError', async () => {
+  const { ctx, socket } = await plugIn(join(makeDirectory(), 'commands.sock'))
+  ctx.commands.register({ name: 'cs.odd', summary: 'Fails with its own code.', handler: () => { throw new CommandError('conflict', 'taken', { rpcCode: -32010 }) } })
+  const client = await ControlClient.connect(socket.path)
+  clients.push(client)
+  const error = await refused(client, 'cs.odd')
+  expect(error).toBeInstanceOf(AgencyError)
+  expect(error).toMatchObject({ kind: 'conflict', code: 'conflict', rpcCode: -32010 })
 })
 
 it('refuses a caller without the command role', async () => {

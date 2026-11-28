@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '../src/registry.ts'
+import { AgencyError } from '@agency/error'
 import { CommandError, COMMAND_NAME, type CommandCall, type Caller, type CommandSpec, type ParamSpec } from '../src/types.ts'
 
 function makeCaller(role = 'person'): Caller {
@@ -368,5 +369,15 @@ describe('CommandError', () => {
     expect(plain.uncertain).toBe(false)
     const full = new CommandError('unavailable', 'no answer', { hint: 'look first', data: { hc: 'uncertain' }, uncertain: true })
     expect(full).toMatchObject({ kind: 'unavailable', hint: 'look first', data: { hc: 'uncertain' }, uncertain: true })
+  })
+})
+
+describe('CommandError', () => {
+  it('is an AgencyError whose code is its kind, and keeps its cause and its wire code', () => {
+    const cause = new Error('root')
+    const error = new CommandError('unavailable', 'later', { rpcCode: -32001, cause })
+    expect(error).toBeInstanceOf(AgencyError)
+    expect(error).toMatchObject({ name: 'CommandError', code: 'unavailable', kind: 'unavailable', rpcCode: -32001, uncertain: false })
+    expect(error.cause).toBe(cause)
   })
 })

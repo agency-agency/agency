@@ -1,7 +1,7 @@
 // From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/control/src/plugin.ts
 // Changed: Lifted into commands-socket: serve ctx.commands over a local Unix control socket via @agency/rpc's createControlServer, with hello identity resolvers, an optional roles filter, CommandError converted into ControlError (its data and uncertain flag kept), an unexpected failure logged, and the socket closed (and its file removed) on dispose. A `hello` answers what the resolver's caller carries as `hello` (a worker's Ticket, Assignment and recipe), and `listen` serves the same table on a second path with its own resolvers (the floor's worker-only socket).
 
-import { createControlServer, ControlError, ERROR_CODES, controlSocketPath, type ControlServer } from '@agency/rpc'
+import { createControlServer, ControlError, controlSocketPath, type ControlServer } from '@agency/rpc'
 import { CommandError, type Caller } from '@agency/commands'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
@@ -112,9 +112,6 @@ function serve(ctx: Context, options: ServeOptions): Promise<ControlServer> {
     dispatch: async (method, params, call) => {
       const targetMethod = method === 'rpc.discover' ? 'commands.schema' : method
       if (!allowed(call.identity.role)) throw new ControlError('forbidden', `caller role "${call.identity.role}" is not served on this socket`)
-      if (!ctx.commands.has(targetMethod)) {
-        throw new ControlError('not_found', `unknown command "${targetMethod}"`, { code: ERROR_CODES.methodNotFound, hint: 'commands ls lists the commands your role may call' })
-      }
       try {
         // Params go to the table as they came: it refuses a scalar, a null or an array itself.
         return await ctx.commands.dispatch(targetMethod, params as Record<string, unknown> | undefined, {
@@ -129,6 +126,7 @@ function serve(ctx: Context, options: ServeOptions): Promise<ControlServer> {
             ...error.hint !== undefined ? { hint: error.hint } : {},
             ...error.data !== undefined ? { data: error.data } : {},
             ...error.uncertain ? { uncertain: true } : {},
+            ...error.rpcCode !== undefined ? { rpcCode: error.rpcCode } : {},
           })
         }
         throw error

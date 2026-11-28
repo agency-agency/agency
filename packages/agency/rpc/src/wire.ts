@@ -3,6 +3,8 @@
 // carry a stable `data.kind`. A stream (such as `events.watch`) is a call whose reply is followed by notifications
 // on the same connection, each named after the method that opened it.
 
+import { AgencyError } from '@agency/error'
+
 export const JSONRPC = '2.0'
 
 /** 1 MiB, newline excluded. */
@@ -76,7 +78,8 @@ export type JsonRpcMessage = JsonRpcRequest | JsonRpcNotification | JsonRpcRespo
 
 export interface ControlErrorOptions {
   hint?: string
-  code?: number
+  /** The JSON-RPC code of the reply; default by kind. */
+  rpcCode?: number
   /** Extra `data` fields (never `kind` or `hint`). */
   data?: Record<string, unknown>
   /** The outcome is unknown: no answer came after the request was written. Never retried. */
@@ -84,20 +87,19 @@ export interface ControlErrorOptions {
   cause?: unknown
 }
 
-/** An error with a stable kind, on either side of the wire. */
-export class ControlError extends Error {
+/** An error with a stable kind, on either side of the wire. Its `code` is the kind, as on every `AgencyError`; the JSON-RPC number is `rpcCode`. */
+export class ControlError extends AgencyError {
   readonly kind: ErrorKind | (string & {})
   readonly hint: string | undefined
-  readonly code: number
+  readonly rpcCode: number
   readonly data: Record<string, unknown>
   readonly uncertain: boolean
 
   constructor(kind: ErrorKind | (string & {}), message: string, options: ControlErrorOptions = {}) {
-    super(message, options.cause === undefined ? undefined : { cause: options.cause })
-    this.name = 'ControlError'
+    super(message, kind, options.cause === undefined ? undefined : { cause: options.cause })
     this.kind = kind
     this.hint = options.hint
-    this.code = options.code ?? defaultCode(kind)
+    this.rpcCode = options.rpcCode ?? defaultCode(kind)
     this.data = options.data ?? {}
     this.uncertain = options.uncertain ?? false
   }
@@ -107,7 +109,7 @@ export class ControlError extends Error {
     if (this.hint !== undefined) data.hint = this.hint
     // The outcome is unknown (an hc call that got no answer): the caller reads it back as `uncertain`.
     if (this.uncertain) data.uncertain = true
-    return { code: this.code, message: this.message, data }
+    return { code: this.rpcCode, message: this.message, data }
   }
 
   /** The error a client raises for an error reply. */
@@ -121,8 +123,8 @@ export class ControlError extends Error {
     delete data.hint
     delete data.uncertain
     const message = typeof error.message === 'string' ? error.message : kind
-    const code = typeof error.code === 'number' ? error.code : defaultCode(kind)
-    return new ControlError(kind, message, { code, data, ...(hint === undefined ? {} : { hint }), ...(uncertain ? { uncertain } : {}) })
+    const rpcCode = typeof error.code === 'number' ? error.code : defaultCode(kind)
+    return new ControlError(kind, message, { rpcCode, data, ...(hint === undefined ? {} : { hint }), ...(uncertain ? { uncertain } : {}) })
   }
 }
 
@@ -166,7 +168,7 @@ export function parseLine(line: string): Parsed {
   try {
     value = JSON.parse(line)
   } catch {
-    return { type: 'invalid', id: null, error: new ControlError('invalid_params', 'parse error: not JSON', { code: ERROR_CODES.parse }) }
+    return { type: 'invalid', id: null, error: new ControlError('invalid_params', 'parse error: not JSON', { rpcCode: ERROR_CODES.parse }) }
   }
   if (!isObject(value) || value.jsonrpc !== JSONRPC) {
     return { type: 'invalid', id: idOf(value), error: invalidRequest('not a JSON-RPC 2.0 message') }
@@ -198,7 +200,7 @@ function idOf(value: unknown): JsonRpcId | null {
 }
 
 function invalidRequest(message: string): ControlError {
-  return new ControlError('invalid_params', `invalid request: ${message}`, { code: ERROR_CODES.invalidRequest })
+  return new ControlError('invalid_params', `invalid request: ${message}`, { rpcCode: ERROR_CODES.invalidRequest })
 }
 
 /**
