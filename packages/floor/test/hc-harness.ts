@@ -9,7 +9,8 @@ import { Engine, latestAssignment, type Candidate, type Ticket, type Trigger, ty
 import { floorFilter, type HcFeedHandlers } from '@factory-floor/hc'
 import { FakeHc } from '@factory-floor/hc/fake'
 import { Effects, HealthBoard, KV, Store, type HcBinding } from '@factory-floor/store'
-import { HcExecutor, type HcExecutorOptions, type ResumeCounts } from '../src/executor/hc-executor.ts'
+import type { ResumeCounts } from '../src/app/boot-summary.ts'
+import { HcExecutor, type HcExecutorOptions } from '../src/executor/hc-executor.ts'
 import { DEFAULT_TUNABLES, type ExecutorTunables } from '../src/executor/recipes.ts'
 import type { Recipe } from '../src/machine.ts'
 import { SettingsSchema, settingsPolicy } from '../src/policy.ts'
@@ -124,9 +125,9 @@ export function hcFloor(options: HcFloorOptions = {}) {
     const assignment = k === undefined ? latestAssignment(t) : t.assignments[k - 1]
     return assignment && store.get(KV.hc.binding(assignment.id))
   }
-  /** The worker's own report, as `agency report` makes it through the control socket. */
-  async function report(ticketId: string, state: WorkerReport['state'], summary: string): Promise<Ticket> {
-    const result = engine.report(ticketId, { state, summary })
+  /** The worker's own report, as `agency report` makes it through the control socket; `extra` carries its question. */
+  async function report(ticketId: string, state: WorkerReport['state'], summary: string, extra: Partial<WorkerReport> = {}): Promise<Ticket> {
+    const result = engine.report(ticketId, { state, summary, ...extra })
     await settle()
     return result
   }

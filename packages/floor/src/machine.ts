@@ -56,8 +56,9 @@ export interface Machine {
   /** Directory of the database, briefs, tokens and MCP configs (`~/.agency/state/master/factory-floor` by default). */
   stateDir: string
   /**
-   * How long the scheduled Source waits for a lock on its inbox to go stale, in milliseconds, so that a floor killed before its
-   * shutdown does not block the next start; 0 refuses at once. The store plugin's own `lockWaitMs` is the state directory's.
+   * How long the scheduled Source waits for its inbox lock to go stale, in milliseconds, so that a floor killed before its shutdown
+   * does not block the next start; past that it reports a second reader, and 0 refuses at once. The state directory's lock is the
+   * `store` plugin's own `lockWaitMs`.
    */
   lockWaitMs: number
   /** Largest saved prompt configuration, in characters. */

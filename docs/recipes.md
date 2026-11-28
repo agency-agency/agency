@@ -218,7 +218,9 @@ The worker's first message is its brief, built from the Ticket by `packages/floo
 requester's words (who wrote it, when, and the Trigger id the worker's tools take), the directory the worker was started
 in, what done means (the request's own "Done means" section, else the default), how to report (`ready` with a summary,
 and the pull-request number as `pr_number` when the work is a code change) and what to do when blocked (report
-`blocked`, with the question as `human_action`).
+`blocked`, with the question as `human_action`). The floor's standing instructions close it, under the prompt revision
+they come from: the worker prompt (the parts in `packages/floor/prompts/`, the team's sections and the Ticket's execution
+environment), since the floor gives a harness no other system prompt. With them a brief is about 20 000 characters.
 
 `agency recipe check claude` says plainly when the harness is missing (`the harness program <path> is not installed (no
 such file); install it there, or point argv[0] at it`). A bare program name is looked up on the PATH the worker gets.

@@ -1,10 +1,10 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/prompts.ts
-// Changed: no bundled Source skills or setup wait; nobody is notified of a save (no brain); imports re-pointed.
-/** Manages versioned role prompts, behavioral policies, and operational skills independently of access settings. */
+// Changed: no bundled Source skills or setup wait; nobody is notified of a save; only the worker's prompt (no brain: no orchestrator role, dispatch, admission or Policy section), which the brief carries; imports re-pointed.
+/** Manages the versioned worker prompt, its behavioral policies, and operational skills independently of access settings. */
 import { z } from 'zod'
 import { UserError, key } from '@factory-floor/core'
-import { policyVersion, type Settings, type SettingsOrigin } from '../policy.ts'
-import { masterPrompt, workerPrompt, sharedPrompt, guides, mainAdmissionPolicy, handoffPolicy, teamDefaults } from './context.ts'
+import type { SettingsOrigin } from '../policy.ts'
+import { workerPrompt, sharedPrompt, guides, handoffPolicy, teamDefaults } from './context.ts'
 import { fillTemplate } from './skill-files.ts'
 import { environmentLines, type Variable } from './execution-environment.ts'
 import type { Store } from '@factory-floor/store'
@@ -20,10 +20,12 @@ export const SKILL_NAME = /^[a-z][a-z0-9-]*$/
 /** Prefix prepended to a team skill's name where a worker's harness registers it. */
 export const SKILL_PREFIX = 'agency-'
 const SkillNameSchema = z.string().regex(SKILL_NAME)
-/** The built-in parts a team may override, by key: both roles' parts and the generated parts' templates. */
-const PART_KEYS = ['runtime/shared', 'runtime/orchestrator', 'runtime/worker', 'runtime/subscriptions', 'runtime/replies',
-  'runtime/dispatch', 'runtime/work', 'runtime/admission', 'runtime/handoff/orchestrator', 'runtime/handoff/worker', 'runtime/environment',
-  'runtime/policy', 'runtime/policy/none'] as const
+/**
+ * The built-in parts a team may override, by key: the worker prompt's parts and the environment template. The handoff keeps
+ * the key it had when a brain had one of its own, so a saved override of it still applies.
+ */
+const PART_KEYS = ['runtime/shared', 'runtime/worker', 'runtime/subscriptions', 'runtime/replies', 'runtime/work', 'runtime/handoff/worker',
+  'runtime/environment'] as const
 export type PartKey = typeof PART_KEYS[number]
 /** A team's text for a built-in part, and `base`, the key of the built-in text it was edited from. */
 const OverrideSchema = z.object({ text: z.string(),
@@ -42,29 +44,21 @@ export interface PromptVersion { revision: number; previousRevision: number | nu
 export const defaultPrompts = (): PromptConfig => ({ ...teamDefaults, skills: {} })
 
 const ENVIRONMENT_HEADING = 'Execution environment (from this installation\'s settings; it takes precedence over any repository or account named elsewhere in these instructions; an empty value means that part is not configured here). The prepare command of a ticket directory reads the same variables:'
-const POLICY_HEAD = '## Policy\nPolicy version {version}; accept mode {mode}. The accept mode and the rules decide proactive candidates only: an explicit request is routed as dispatch says, in any mode and whatever the rules.'
-type Role = 'orchestrator' | 'worker'
-/** A built-in part a team may override: the roles that read it, its text, and the placeholders a template's override keeps. */
-interface BuiltInPart { roles: readonly Role[]; text: string; placeholders?: readonly string[] }
-const BOTH: readonly Role[] = ['orchestrator', 'worker'], MAIN: readonly Role[] = ['orchestrator'], WORKER: readonly Role[] = ['worker']
+/** A built-in part a team may override: its text, and the placeholders a template's override keeps. */
+interface BuiltInPart { text: string; placeholders?: readonly string[] }
 let parts: Readonly<Record<PartKey, BuiltInPart>> | undefined
 /**
- * The built-in parts of both roles' prompts and the templates of the generated parts, whose data the
- * system fills in, by the key an override names them by. Built on first use, as the texts it reads are imported in a cycle.
+ * The built-in parts of the worker prompt and the template of its generated part, whose data the system fills in, by the key
+ * an override names them by. Built on first use, as the texts it reads are imported in a cycle.
  */
 export const builtInParts = (): Readonly<Record<PartKey, BuiltInPart>> => parts ??= {
-  'runtime/shared': { roles: BOTH, text: sharedPrompt }, 'runtime/orchestrator': { roles: MAIN, text: masterPrompt },
-  'runtime/worker': { roles: WORKER, text: workerPrompt },
-  'runtime/subscriptions': { roles: BOTH, text: `## subscriptions\n${guides.subscriptions}` },
-  'runtime/replies': { roles: BOTH, text: `## replies\n${guides.replies}` },
-  'runtime/dispatch': { roles: MAIN, text: `## dispatch\n${guides.dispatch}` }, 'runtime/work': { roles: WORKER, text: `## work\n${guides.work}` },
-  'runtime/admission': { roles: MAIN, text: mainAdmissionPolicy },
-  'runtime/handoff/orchestrator': { roles: MAIN, text: handoffPolicy('orchestrator') },
-  'runtime/handoff/worker': { roles: WORKER, text: handoffPolicy('worker') },
-  'runtime/environment': { roles: BOTH, text: `${ENVIRONMENT_HEADING}\n{variables}`, placeholders: ['{variables}'] },
-  'runtime/policy': { roles: MAIN, text: `${POLICY_HEAD} The enabled rules, by name and id:\n{rules}`, placeholders: ['{version}', '{mode}', '{rules}'] },
-  'runtime/policy/none': { roles: MAIN, text: `${POLICY_HEAD} No rule is enabled: a proactive candidate can only be ignored.`,
-    placeholders: ['{version}', '{mode}'] },
+  'runtime/shared': { text: sharedPrompt }, 'runtime/worker': { text: workerPrompt },
+  'runtime/subscriptions': { text: `## subscriptions\n${guides.subscriptions}` },
+  'runtime/replies': { text: `## replies\n${guides.replies}` },
+  'runtime/work': { text: `## work\n${guides.work}` },
+  // Headed as the other sections are, since the report tool's description points at it by name.
+  'runtime/handoff/worker': { text: `## handoff\n${handoffPolicy}` },
+  'runtime/environment': { text: `${ENVIRONMENT_HEADING}\n{variables}`, placeholders: ['{variables}'] },
 }
 /** The key of a built-in text, which an override's `base` records. */
 export const builtInBase = (text: string): string => key('prompt-built-in', text)
@@ -79,37 +73,24 @@ export function environmentSection(config: PromptConfig, variables: Variable[]):
   return fillTemplate(builtIn(config, 'runtime/environment'), { variables: environmentLines(variables) })
 }
 /**
- * The brain's Policy section: the Policy version and accept mode it judges proactive candidates by, and every enabled
- * rule, as the settings hold them, each on one line, so a line of an instruction reads as no rule or heading of its own; the
- * settings bound each instruction (`LIMITS.ruleInstruction`). `key` names the template it was filled from.
+ * Assemble the worker prompt's sections in order from fixed templates, the team sections and, last, the generated execution
+ * environment.
  */
-export function policySection(settings: Settings, config: PromptConfig = defaultPrompts()): { key: string; text: string } {
-  const line = (text: string) => text.replace(/\s*\n\s*/g, ' ')
-  const rules = settings.policy.rules.filter(rule => rule.enabled).map(({ id, name, instruction }) => `- ${line(name)} (${id}): ${line(instruction)}`)
-  const part = rules.length ? 'runtime/policy' : 'runtime/policy/none'
-  return { key: part, text: fillTemplate(builtIn(config, part), { version: policyVersion(settings), mode: settings.eval.mode, rules: rules.join('\n') }) }
-}
-/**
- * Assemble a role's system prompt sections in order from fixed templates, team sections, the generated execution environment
- * and, last, the brain's generated Policy section, which nothing follows, and whose change leaves the rest unchanged.
- */
-export function promptParts(config: PromptConfig, role: Role, environment?: string, policy?: { key: string; text: string }) {
-  // A built-in part names the key its text is overridden by, which for the handoff names the role.
+export function promptParts(config: PromptConfig, environment?: string) {
+  // A built-in part names the key its text is overridden by, which for the handoff is the worker's.
   const fixed = (name: string, part = name) => ({ name, kind: 'fixed' as const, key: part, text: builtIn(config, part as PartKey) })
   const team = (name: TeamSection) => ({ name, kind: 'team' as const, heading: `## ${TEAM_HEADINGS[name]}`,
     text: config[name] ? `## ${TEAM_HEADINGS[name]}\n${config[name]}` : '' })
   return [
-    fixed('runtime/shared'), fixed(`runtime/${role}`),
+    fixed('runtime/shared'), fixed('runtime/worker'),
     ...TEAM_SECTIONS.map(team),
-    ...['subscriptions', 'replies', role === 'orchestrator' ? 'dispatch' : 'work'].map(name => fixed(`runtime/${name}`)),
-    ...role === 'orchestrator' ? [fixed('runtime/admission')] : [],
-    fixed('runtime/handoff', `runtime/handoff/${role}`),
+    ...['subscriptions', 'replies', 'work'].map(name => fixed(`runtime/${name}`)),
+    fixed('runtime/handoff', 'runtime/handoff/worker'),
     ...environment ? [{ name: 'runtime/environment', kind: 'generated' as const, key: 'runtime/environment', text: environment }] : [],
-    ...role === 'orchestrator' && policy ? [{ name: 'runtime/policy', kind: 'generated' as const, ...policy }] : [],
   ].filter(part => part.text)
 }
-export function composePrompt(config: PromptConfig, role: Role, environment?: string, policy?: { key: string; text: string }): string {
-  return promptParts(config, role, environment, policy).map(part => part.text).join('\n\n')
+export function composePrompt(config: PromptConfig, environment?: string): string {
+  return promptParts(config, environment).map(part => part.text).join('\n\n')
 }
 export function composeSkill(config: PromptConfig, name: string): string {
   return config.skills[name] ?? ''
@@ -123,17 +104,17 @@ export interface DefaultChange { part: string; base?: string; previous?: string;
  */
 export class PromptConflict extends Error {}
 /**
- * Stores numbered prompt configurations in `Store` via `Versions` and composes role prompts and skills with the execution environment.
- * The executor reads the composed prompts and skills for brain and worker briefs, while management routes and tools validate, preview, and save revisions through it.
+ * Stores numbered prompt configurations in `Store` via `Versions` and composes the worker prompt and skills with the execution
+ * environment. A worker's brief carries the composed prompt of the current revision (`FloorComposition.workerInstructions`).
  */
 export class Prompts {
   private readonly versions: Versions<PromptVersion>
   constructor(private readonly store: Store, private readonly maxChars: () => number, private readonly environment: () => Variable[]) {
     this.versions = new Versions(store, KV.prompts.revision, KV.prompts.version)
   }
-  /** A role's prompt; the brain's Policy section follows the settings as they are now, each time it is composed. */
-  compose(config: PromptConfig, role: Role, variables = this.environment()): string {
-    return composePrompt(config, role, environmentSection(config, variables), role === 'orchestrator' ? policySection(this.store.settings(), config) : undefined)
+  /** The worker prompt of `config`, with the execution environment `variables` (the floor's outside any Ticket). */
+  compose(config: PromptConfig, variables = this.environment()): string {
+    return composePrompt(config, environmentSection(config, variables))
   }
   /** Returns the team skills, by name, with their text. */
   skills(config: PromptConfig): [string, string][] {
@@ -187,10 +168,9 @@ export class Prompts {
   }
   preview(value: unknown) {
     const config = this.validate(value)
-    const environment = environmentSection(config, this.environment()), policy = policySection(this.store.settings(), config)
-    return { orchestrator: composePrompt(config, 'orchestrator', environment, policy), worker: composePrompt(config, 'worker', environment),
-      parts: { orchestrator: promptParts(config, 'orchestrator', environment, policy), worker: promptParts(config, 'worker', environment) },
-      skills: Object.fromEntries(this.skills(config)), scope: 'Team sections, skills, and overrides of built-in parts, which follow their built-in text until overridden. Workers additionally read their harness\'s own instructions and the repository\'s. Prompt text changes what the agents are told, not what the floor allows: tool permissions and the gate stay.' }
+    const environment = environmentSection(config, this.environment())
+    return { worker: composePrompt(config, environment), parts: { worker: promptParts(config, environment) },
+      skills: Object.fromEntries(this.skills(config)), scope: 'Team sections, skills, and overrides of built-in parts, which follow their built-in text until overridden. Workers additionally read their harness\'s own instructions and the repository\'s. Prompt text changes what the workers are told, not what the floor allows: tool permissions and the admission rules stay.' }
   }
   save(value: unknown, baseRevision: number, source: SettingsOrigin): PromptVersion {
     const config = this.validate(value)

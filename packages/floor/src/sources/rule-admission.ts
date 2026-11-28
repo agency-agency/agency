@@ -24,7 +24,7 @@ import type { Effects } from '@factory-floor/store'
 import type { Owner } from '../machine.ts'
 import { ownedBy } from './direct.ts'
 import { intentTitle, SOURCE as INTENT } from './intent.ts'
-import { SOURCE as SCHEDULED } from './scheduled.ts'
+import { OCCURRENCE_ROW, SOURCE as SCHEDULED } from './scheduled.ts'
 
 declare module '@factory-floor/store' {
   interface EffectPayloads {
@@ -48,8 +48,6 @@ export function requestTicketName(title: string): string {
   return name
 }
 
-/** The receiving row a scheduled occurrence's Mandate records. */
-export const OCCURRENCE_ROW = 'occurrence'
 /** The longest Ticket title and scope an admitted request is given. */
 const TITLE_CHARS = 160, SCOPE_CHARS = 1500
 

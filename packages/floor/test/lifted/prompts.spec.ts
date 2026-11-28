@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/prompts.spec.ts
-// Changed: no setup wait and no bundled Source skills (their cases and lines dropped, listed at the end); the probe variable and the ticket's are the floor's; the Store reads the floor's settings; imports re-pointed.
+// Changed: no setup wait and no bundled Source skills (their cases and lines dropped, listed at the end); the probe variable and the ticket's are the floor's; the Store reads the floor's settings; only the worker's prompt (no brain: its role, dispatch, admission and Policy cases and lines dropped, listed at the end); imports re-pointed.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { USER_ERRORS, UserError } from '@factory-floor/core'
 import { KV, Store } from '@factory-floor/store'
-import { Prompts, builtInBase, composePrompt, defaultPrompts, policySection, promptParts, type PromptConfig } from '../../src/app/prompts.ts'
-import { SettingsSchema, policyVersion } from '../../src/policy.ts'
-import { guides, handoffPolicy, mainAdmissionPolicy, masterPrompt, sharedPrompt, workerPrompt } from '../../src/app/context.ts'
+import { Prompts, builtInBase, composePrompt, defaultPrompts, promptParts, type PromptConfig } from '../../src/app/prompts.ts'
+import { SettingsSchema } from '../../src/policy.ts'
+import { guides, handoffPolicy, sharedPrompt, workerPrompt } from '../../src/app/context.ts'
 import { promptFile } from '../../src/app/skill-files.ts'
 import type { Variable } from '../../src/app/execution-environment.ts'
 import '../../src/store-types.ts'
@@ -35,9 +35,9 @@ it('saves team sections and skills as versions that survive a restart, with hist
     expect(prompts.current().config).toEqual(defaultPrompts())
     const config = { ...defaultPrompts(), scope: 'Finish what was asked.', delivery: '', skills: { release: 'Tag releases on Fridays.' } }
     prompts.save(config, 0, 'panel')
-    expect(composePrompt(prompts.current().config, 'worker')).toContain('## Ticket scope\nFinish what was asked.')
+    expect(composePrompt(prompts.current().config)).toContain('## Ticket scope\nFinish what was asked.')
     // An empty team section leaves the prompt; the fixed sections stay.
-    expect(promptParts(config, 'worker').map(part => part.name)).not.toContain('delivery')
+    expect(promptParts(config).map(part => part.name)).not.toContain('delivery')
     expect(store.get('settings-revision')).toBeUndefined()
     store.close(); store = openStore(join(dir, 'db')); prompts = promptsOf(store)
     expect(prompts.current()).toMatchObject({ revision: 1, config })
@@ -50,17 +50,15 @@ it('saves team sections and skills as versions that survive a restart, with hist
   } finally { store.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
-it('assembles every role from fixed sections around the team sections, whatever the configuration says', () => {
+it('assembles the worker prompt from fixed sections around the team sections, whatever the configuration says', () => {
   const config = { communication: 'Say little.', scope: '', delivery: 'Attach screenshots.', skills: {} }
-  for (const role of ['orchestrator', 'worker'] as const) {
-    const names = promptParts(config, role, 'env').map(part => part.name)
-    expect(names).toEqual(['runtime/shared', `runtime/${role}`, 'communication', 'delivery', 'runtime/subscriptions', 'runtime/replies', role === 'orchestrator' ? 'runtime/dispatch' : 'runtime/work', ...role === 'orchestrator' ? ['runtime/admission'] : [], 'runtime/handoff', 'runtime/environment'])
-    const prompt = composePrompt(config, role)
-    for (const fixed of [sharedPrompt, role === 'orchestrator' ? masterPrompt : workerPrompt, guides.subscriptions!, guides.replies!, handoffPolicy(role)]) expect(prompt).toContain(fixed)
-    expect(prompt.endsWith(handoffPolicy(role))).toBe(true)
-  }
-  expect(composePrompt(config, 'orchestrator')).toContain(mainAdmissionPolicy)
-  expect(composePrompt(config, 'worker')).not.toContain(mainAdmissionPolicy)
+  const names = promptParts(config, 'env').map(part => part.name)
+  expect(names).toEqual(['runtime/shared', 'runtime/worker', 'communication', 'delivery', 'runtime/subscriptions', 'runtime/replies', 'runtime/work', 'runtime/handoff', 'runtime/environment'])
+  const prompt = composePrompt(config)
+  for (const fixed of [sharedPrompt, workerPrompt, guides.subscriptions!, guides.replies!, guides.work!, handoffPolicy]) expect(prompt).toContain(fixed)
+  expect(prompt.endsWith(handoffPolicy)).toBe(true)
+  // Each section a worker tool's description points at is a heading of the prompt.
+  for (const section of ['replies', 'work', 'handoff']) expect(prompt).toContain(`## ${section}\n`)
 })
 
 it('reads a prompt file whatever its line ends and blank lines, and names a missing or empty one', () => {
@@ -78,21 +76,18 @@ it('reads a prompt file whatever its line ends and blank lines, and names a miss
 
 it('leaves the UI before-and-after evidence to the delivery requirements, which a team can change', () => {
   const config = { ...defaultPrompts(), delivery: 'Only capture the finished screen.' }
-  for (const role of ['orchestrator', 'worker'] as const) expect(composePrompt(config, role)).not.toContain('Before and After visual evidence')
+  expect(composePrompt(config)).not.toContain('Before and After visual evidence')
 })
 
-it.each(['orchestrator', 'worker'] as const)('ends the %s prompt with the fixed handoff rules and the execution environment, and the brain\'s with its Policy', role => {
+it('ends the worker prompt with the fixed handoff rules and the execution environment', () => {
   withStore(store => {
     const prompts = promptsOf(store)
     const preview = prompts.preview(defaultPrompts())
-    expect(promptParts(defaultPrompts(), role).at(-1)).toEqual({ name: 'runtime/handoff', kind: 'fixed', key: `runtime/handoff/${role}`,
-      text: handoffPolicy(role) })
-    expect(preview[role]).toBe(prompts.compose(defaultPrompts(), role))
-    expect(preview[role]).toContain(`${handoffPolicy(role)}\n\nExecution environment`)
-    if (role === 'worker') expect(preview[role].endsWith(ENVIRONMENT_LINE)).toBe(true)
-    // Nothing follows the brain's Policy section, so a Policy change leaves the rest of its prompt as it was.
-    else expect(preview[role].endsWith(`${ENVIRONMENT_LINE}\n\n${policySection(store.settings()).text}`)).toBe(true)
-    expect(preview.parts[role].at(-1)!.name).toBe(role === 'orchestrator' ? 'runtime/policy' : 'runtime/environment')
+    expect(promptParts(defaultPrompts()).at(-1)).toEqual({ name: 'runtime/handoff', kind: 'fixed', key: 'runtime/handoff/worker', text: `## handoff\n${handoffPolicy}` })
+    expect(preview.worker).toBe(prompts.compose(defaultPrompts()))
+    expect(preview.worker).toContain(`${handoffPolicy}\n\nExecution environment`)
+    expect(preview.worker.endsWith(ENVIRONMENT_LINE)).toBe(true)
+    expect(preview.parts.worker.at(-1)!.name).toBe('runtime/environment')
   })
 })
 
@@ -110,8 +105,8 @@ it('rejects unknown keys, bad skill names and oversized configuration before per
 it('lists a ticket\'s execution environment in its prompt', () => {
   withStore(store => {
     const ticket: Variable[] = [{ key: 'AGENCY_TICKET_DIR', value: '/srv/work/fix-1', description: { zh: '', en: 'This ticket\'s directory' }, owner: 'executor' }]
-    expect(promptsOf(store).compose(defaultPrompts(), 'worker', ticket).endsWith('- AGENCY_TICKET_DIR = "/srv/work/fix-1": This ticket\'s directory.')).toBe(true)
-    expect(promptParts(defaultPrompts(), 'worker', 'env').at(-1)).toEqual({ name: 'runtime/environment', kind: 'generated', key: 'runtime/environment',
+    expect(promptsOf(store).compose(defaultPrompts(), ticket).endsWith('- AGENCY_TICKET_DIR = "/srv/work/fix-1": This ticket\'s directory.')).toBe(true)
+    expect(promptParts(defaultPrompts(), 'env').at(-1)).toEqual({ name: 'runtime/environment', kind: 'generated', key: 'runtime/environment',
       text: 'env' })
   })
 })
@@ -126,47 +121,37 @@ it('registers the team skills, each by name with its text, and no built-in skill
 
 
 describe('overrides of built-in parts', () => {
-  const settings = () => SettingsSchema.parse({})
   const config = (overrides: PromptConfig['overrides']) => ({ ...defaultPrompts(), overrides })
-  it('compose in place of the built-in texts, for the roles that read each, and the handoff per role', () => {
+  it('compose in place of the built-in texts, the handoff by its worker key', () => {
     withStore(store => {
       const prompts = promptsOf(store)
-      const edited = prompts.validate(config({ 'runtime/shared': { text: 'Shared, the team way.' }, 'runtime/dispatch': { text: '## dispatch\nRoute well.' },
+      const edited = prompts.validate(config({ 'runtime/shared': { text: 'Shared, the team way.' }, 'runtime/work': { text: '## work\nWork well.' },
         'runtime/handoff/worker': { text: 'Hand off as a worker.' } }))
-      const main = prompts.compose(edited, 'orchestrator'), worker = prompts.compose(edited, 'worker')
-      for (const prompt of [main, worker]) expect(prompt.startsWith('Shared, the team way.\n\n')).toBe(true)
-      expect(main).toContain('## dispatch\nRoute well.')
-      expect(main).not.toContain(guides.dispatch)
+      const worker = prompts.compose(edited)
+      expect(worker.startsWith('Shared, the team way.\n\n')).toBe(true)
+      expect(worker).toContain('## work\nWork well.')
+      expect(worker).not.toContain(guides.work)
       expect(worker).toContain('Hand off as a worker.')
-      expect(main).toContain(handoffPolicy('orchestrator'))
+      expect(worker).not.toContain(handoffPolicy)
       // The parts say what they are edited by.
-      expect(promptParts(edited, 'worker').find(part => part.name === 'runtime/handoff')).toMatchObject({ key: 'runtime/handoff/worker',
+      expect(promptParts(edited).find(part => part.name === 'runtime/handoff')).toMatchObject({ key: 'runtime/handoff/worker',
         text: 'Hand off as a worker.' })
     })
   })
   it('fill the templates of the generated parts with the data, which stays generated', () => {
     withStore(store => {
       const prompts = promptsOf(store)
-      const edited = prompts.validate(config({ 'runtime/environment': { text: 'Where you work:\n{variables}\nAsk nobody for more.' },
-        'runtime/policy': { text: '## Policy\nRules of {version} in {mode} mode:\n{rules}' },
-        'runtime/policy/none': { text: '## Policy\n{version}, {mode}: nothing to accept.' } }))
-      expect(prompts.compose(edited, 'worker').endsWith(`Where you work:\n${ENVIRONMENT_LINE}\nAsk nobody for more.`)).toBe(true)
-      const policy = policySection(settings(), edited)
-      expect(policy).toEqual({ key: 'runtime/policy', text: `## Policy\nRules of ${policyVersion(settings())} in ${settings().eval.mode} mode:\n`
-        + settings().policy.rules.filter(rule => rule.enabled).map(rule => `- ${rule.name} (${rule.id}): ${rule.instruction}`).join('\n') })
-      const none = SettingsSchema.parse({ policy: { rules: [] } })
-      expect(policySection(none, edited)).toEqual({ key: 'runtime/policy/none', text: `## Policy\n${policyVersion(none)}, ${none.eval.mode}: nothing to accept.` })
-      // A rule's text that names a placeholder is not filled again.
-      const named = SettingsSchema.parse({ policy: { rules: [{ id: 'x', name: 'X', enabled: true, instruction: 'Keep {mode} and $& as written.' }] } })
-      expect(policySection(named, edited).text.endsWith('- X (x): Keep {mode} and $& as written.')).toBe(true)
+      const edited = prompts.validate(config({ 'runtime/environment': { text: 'Where you work:\n{variables}\nAsk nobody for more.' } }))
+      expect(prompts.compose(edited).endsWith(`Where you work:\n${ENVIRONMENT_LINE}\nAsk nobody for more.`)).toBe(true)
+      // A variable's value that names a placeholder is not filled again.
+      const named: Variable[] = [{ key: 'AGENCY_PROBE', value: 'Keep {variables} and $& as written', description: { zh: '', en: 'A probe' }, owner: 'probe' }]
+      expect(prompts.compose(edited, named)).toContain('- AGENCY_PROBE = "Keep {variables} and $& as written": A probe.')
     })
   })
   it('refuses an unknown part and a template that drops a placeholder, and drops an override equal to the built-in text', () => {
     withStore(store => {
       const prompts = promptsOf(store)
       expect(() => prompts.validate(config({ 'runtime/nothing': { text: 'x' } }))).toThrow(new UserError('unknownPromptPart', { part: 'runtime/nothing' }))
-      expect(() => prompts.validate(config({ 'runtime/policy': { text: '## Policy\n{version} {mode}' } })))
-        .toThrow(new UserError('promptPlaceholders', { part: 'runtime/policy', placeholders: '{rules}' }))
       expect(() => prompts.validate(config({ 'runtime/environment': { text: 'Where you work.' } })))
         .toThrow(new UserError('promptPlaceholders', { part: 'runtime/environment', placeholders: '{variables}' }))
       // Back to the built-in text: the part follows the built-in text again, so a later upgrade updates it.
@@ -179,8 +164,8 @@ describe('overrides of built-in parts', () => {
     withStore(store => {
       const prompts = promptsOf(store)
       // An override edited from today's built-in text has nothing to show.
-      const saved = prompts.save(config({ 'runtime/dispatch': { text: '## dispatch\nRoute well.' } }), 0, 'panel')
-      expect(saved.config.overrides!['runtime/dispatch']!.base).toBe(builtInBase(`## dispatch\n${guides.dispatch}`))
+      const saved = prompts.save(config({ 'runtime/subscriptions': { text: '## subscriptions\nFollow well.' } }), 0, 'panel')
+      expect(saved.config.overrides!['runtime/subscriptions']!.base).toBe(builtInBase(`## subscriptions\n${guides.subscriptions}`))
       expect(prompts.defaultChanged(saved.config)).toEqual([])
       // One edited from a built-in text an earlier version shipped, which this installation kept when it was saved.
       const earlier = '## replies\nAn earlier built-in text.'
@@ -190,7 +175,7 @@ describe('overrides of built-in parts', () => {
       expect(prompts.defaultChanged(upgraded.config)).toEqual([{ part: 'runtime/replies', base: builtInBase(earlier), previous: earlier },
         { part: 'runtime/work', base: 'unknown' }])
       // Kept as it was: an upgrade never replaces the team's text.
-      expect(prompts.compose(prompts.current().config, 'worker')).toContain('Our replies.')
+      expect(prompts.compose(prompts.current().config)).toContain('Our replies.')
     })
   })
   it('reads a configuration saved before overrides existed unchanged', () => {
@@ -198,7 +183,7 @@ describe('overrides of built-in parts', () => {
       const prompts = promptsOf(store)
       const saved = prompts.save({ ...defaultPrompts(), communication: 'Ours.' }, 0, 'panel')
       expect(saved.config).toEqual({ ...defaultPrompts(), communication: 'Ours.' })
-      expect(prompts.compose(saved.config, 'orchestrator')).toBe(prompts.compose({ ...defaultPrompts(), communication: 'Ours.', overrides: {} }, 'orchestrator'))
+      expect(prompts.compose(saved.config)).toBe(prompts.compose({ ...defaultPrompts(), communication: 'Ours.', overrides: {} }))
     })
   })
   it('drops an override of a part a later version no longer has, which the saved version holds, and lists it as removed', () => {
@@ -234,13 +219,13 @@ describe('overrides of built-in parts', () => {
       expect(prompts.validate(config(JSON.parse('{"__proto__": { "text": "x" }}')))).toEqual(defaultPrompts())
       expect(() => prompts.validate(config({ 'runtime/shared': { text: ' \n ' } }))).toThrow(new UserError('promptPartEmpty', { part: 'runtime/shared' }))
       const edited = prompts.validate(config({ 'runtime/environment': { text: '{constructor} {toString}\n{variables}' } }))
-      expect(prompts.compose(edited, 'worker').endsWith(`{constructor} {toString}\n${ENVIRONMENT_LINE}`)).toBe(true)
+      expect(prompts.compose(edited).endsWith(`{constructor} {toString}\n${ENVIRONMENT_LINE}`)).toBe(true)
     })
   })
   it('keeps the environment heading as it was, naming the prepare command', () => {
-    expect(composePrompt(defaultPrompts(), 'worker', 'x')).not.toContain('The prepare command')
+    expect(composePrompt(defaultPrompts(), 'x')).not.toContain('The prepare command')
     withStore(store => {
-      expect(promptsOf(store).compose(defaultPrompts(), 'worker')).toContain('an empty value means that part is not configured here). '
+      expect(promptsOf(store).compose(defaultPrompts())).toContain('an empty value means that part is not configured here). '
         + `The prepare command of a ticket directory reads the same variables:\n${ENVIRONMENT_LINE}`)
     })
   })
@@ -249,4 +234,6 @@ describe('overrides of built-in parts', () => {
 // Dropped: 'registers the built-in Source skills, Feishu only with a Feishu bot, before the team skills': there are no built-in skills; the team-skill half is the case above.
 // Dropped (part): the setup-wait line of 'lists a ticket's execution environment in its prompt, and says setup is incomplete before setup finished': the floor has no setup step.
 // Dropped (part): the built-in skill names of 'rejects unknown keys, built-in skill names and oversized configuration before persisting': there are no built-in skills to protect.
+// Dropped: 'ends the %s prompt with the fixed handoff rules and the execution environment, and the brain's with its Policy' (orchestrator case): there is no brain prompt; the worker case is 'ends the worker prompt with ...'.
+// Dropped (part): the brain role of 'assembles every role ...', the dispatch override of 'overrides of built-in parts compose in place ...', the Policy templates of 'fill the templates of the generated parts ...' and of 'refuses an unknown part ...': no agent gates admission, so the floor has no brain prompt, dispatch, admission or Policy section.
 // Dropped (part): the `skill/github` override of 'overrides of built-in parts compose in place of the built-in texts, ...': there is no built-in skill part to override.

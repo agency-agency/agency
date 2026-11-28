@@ -2,7 +2,8 @@
 // Changed: each Assignment runs as one hc terminal on HcPort instead of a dshd unit: it takes Inputs (guarded sends), ends
 // on the worker's own report, watches from hc events with a terminal.get poll as fallback, nudges an idle worker, admits
 // launches with no count of workers (a launch waits only while hc is unreachable), spends a separate infrastructure budget, and sweeps at boot; a
-// step recipe's worker (`step.ts`) ends on its exit instead, with its output tail as the report.
+// step recipe's worker (`step.ts`) ends on its exit instead, with its output tail as the report; a worker's exit after its
+// last word to a person (DSH's `handedOff`, from src/executor/dsh.ts) leaves that report standing.
 /**
  * The hc executor: every Assignment is one worker, an hc terminal that runs a recipe's harness in the Ticket's directory
  * with the brief as its first message. Launches, deliveries, watches, nudges, stops and removals are durable effects, so a
@@ -27,6 +28,7 @@ import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, 
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
 import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
 import { ticketAgency } from '../agency.ts'
+import { NO_RESUME, type ResumeCounts } from '../app/boot-summary.ts'
 import { executionRoot } from '../app/execution-environment.ts'
 import type { Machine, Recipe } from '../machine.ts'
 import type { Settings } from '../policy.ts'
@@ -84,14 +86,11 @@ export class LaunchRefused extends Error {}
 /** A launch the infrastructure failed (the brief was never typed, the spawn failed): retried on the infrastructure budget. */
 export class InfraFailure extends Error {}
 
-/** What the executor tells the boot line about the workers an earlier floor left. */
-export interface ResumeCounts { adopted: number; relaunched: number; cut: number; swept: number }
-
 /** What the floor gives its hc executor; F8's `ExecutorHost` is one. */
 export interface HcExecutorHost {
   /** The Engine, built after the executor: read when the executor runs, never at construction. */
   readonly engine: EngineForExecutor
-  readonly store: Pick<Store, 'db' | 'tickets' | 'triggers' | 'get' | 'set' | 'delete' | 'keys' | 'atomic' | 'afterCommit'>
+  readonly store: Pick<Store, 'tickets' | 'triggers' | 'get' | 'set' | 'delete' | 'keys' | 'atomic' | 'afterCommit'>
   readonly effects: Pick<Effects, 'enqueue' | 'handle' | 'pending'>
   /** The `worker` health entry. */
   readonly health: HealthEntry
@@ -106,6 +105,8 @@ export interface HcExecutorHost {
   paused(): boolean
   /** A Ticket's execution environment variables (`AGENCY_TICKET_DIR`, …), added to its worker's environment. */
   ticketEnvironment?(ticket: Ticket): readonly { key: string; value: string }[]
+  /** The standing instructions an agent worker's brief carries for `ticket` (`BriefFacts.instructions`); a step gets none. */
+  workerInstructions?(ticket: Ticket): { revision: number; text: string }
   /** Runs the `floor/worker-launch` waterfall over `launch`, then `run` with the decorated launch. */
   launch<T>(launch: WorkerLaunch, run: (launch: WorkerLaunch) => Promise<T>): Promise<T>
   workerStarted?(worker: WorkerView): void
@@ -150,11 +151,16 @@ const current = (ticket: Ticket, assignmentId: string): boolean => {
   return liveTicket(ticket) && latest?.id === assignmentId && latest.state === 'running'
     && ticket.assignments.filter(assignment => assignment.state === 'running').length === 1
 }
-/** Whether the Assignment's worker handed off its result: its last report is `ready`, and no Input reached it after that report. */
+/**
+ * Whether the Assignment's worker handed off with its last word, as DSH's `handedOff` reads it: its result (`ready`) or a
+ * question for a person, with no Input delivered after it, or a blocked or failed report no person has answered
+ * (`waitsForPerson`). Its exit after that is no failure of its own.
+ */
 const handedOff = (ticket: Ticket, assignmentId: string): boolean => {
   const assignment = ticket.assignments.find(item => item.id === assignmentId)
   const report = assignment?.report
-  return report?.state === 'ready' && !(assignment?.deliveredAt && assignment.deliveredAt >= report.at)
+  const since = !!assignment?.deliveredAt && !!report && assignment.deliveredAt >= report.at
+  return ((report?.state === 'ready' || !!ticket.attention) && !since) || waitsForPerson(ticket)
 }
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
@@ -248,7 +254,7 @@ export class HcExecutor implements ExecutorPort {
   resume(): void {
     this.startedAt = this.now()
     this.byAddress = undefined
-    const counts: ResumeCounts = { adopted: 0, relaunched: 0, cut: 0, swept: 0 }
+    const counts: ResumeCounts = { ...NO_RESUME }
     const { store, engine } = this.host
     for (const ticket of store.tickets.open().sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
       const running = runningAssignment(ticket), latest = latestAssignment(ticket)
@@ -312,16 +318,13 @@ export class HcExecutor implements ExecutorPort {
     return [...counts].map(([recipe, count]) => ({ recipe, count }))
   }
   /**
-   * The recipe a Ticket runs under: the one a person moved it to (`reroute`), else the one its accept named (`audit.recipe`,
-   * a person's choice), else its origin Trigger's `meta.recipe` (or `pair`, `model`, `effort`), else the
-   * default; never a silent fallback.
+   * The recipe a Ticket runs under: the one a person moved it to (`reroute`), else its origin Trigger's `meta.recipe` (or
+   * `pair`, `model`, `effort`), else the default; never a silent fallback.
    */
   private recipeOf(ticket: Ticket): { name: string; recipe: Recipe } {
     const { recipes, defaultRecipe } = this.host.machine
     const meta = sourceTrigger(this.host, ticket)?.meta ?? {}
-    const row = this.host.store.db.prepare(`SELECT value ->> '$.audit.recipe' AS recipe FROM decision WHERE value ->> '$.ticketId' = ?
-      AND value ->> '$.kind' = 'accept' ORDER BY rowid DESC LIMIT 1`).get(ticket.id) as { recipe?: unknown } | undefined
-    const chosen = this.host.store.get(REROUTED(ticket.id)) ?? (typeof row?.recipe === 'string' ? row.recipe : undefined)
+    const chosen = this.host.store.get(REROUTED(ticket.id))
     try { return selectRecipe(recipes, defaultRecipe, chosen ? { ...meta, recipe: chosen, pair: undefined } : meta) }
     catch (error) { throw new LaunchRefused(message(error)) }
   }
@@ -499,8 +502,9 @@ export class HcExecutor implements ExecutorPort {
     const earlier = ticket.assignments.slice(0, k - 1).flatMap(previous => previous.deliveredAt ? store.get(BINDING(previous.id))?.inputIds ?? [] : [])
     const restarts = new Set(ticket.assignments.map(item => key('input', ticket.id, 'restart', item.id)))
     const carried = [...new Set(earlier)].filter(id => !inputIds.includes(id) && !restarts.has(id))
+    const instructions = step ? undefined : this.host.workerInstructions?.(ticket)
     const text = composeBrief(ticket, k, { origin: sourceTrigger(this.host, ticket), batch: batchOf(this.host, ticket),
-      inputs: messages(inputIds), earlier: messages(carried), directory: cwd })
+      inputs: messages(inputIds), earlier: messages(carried), directory: cwd, ...instructions ? { instructions } : {} })
     const toFile = Buffer.byteLength(text) > this.tunables.briefArgvMaxChars || (recipe.argv !== undefined && placeholdersOf(recipe.argv).includes('briefFile'))
     let brief: BriefArg = { text }
     if (toFile) {
@@ -829,8 +833,9 @@ export class HcExecutor implements ExecutorPort {
       // A worker that ran to a verdict of its own resets the infrastructure budget.
       store.delete(INFRA(ticketId))
       if (settlement.kind !== 'report') return
-      // A ready report that left the Ticket open waits on a Thread it follows, such as its pull request: the worker's exit after
-      // it is no failure, and the Thread's merge or close ends the Ticket. An Input delivered after the report was new work.
+      // A ready report that left the Ticket open waits on a Thread it follows, such as its pull request, and a question or a
+      // blocked or failed report waits on a person: the worker's exit after it is no failure, and the report stands. An Input
+      // delivered after a result or a question was new work.
       if (handedOff(ticket, assignmentId)) return
       this.report(ticketId, { state: 'failed', summary: settlement.summary })
     })

@@ -1,28 +1,17 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/dsh.ts
-// Changed: only the pure helpers, plus `composeBrief` and `inherited` from src/executor/dshd.ts; the brief is the Markdown template prompts/brief.md filled from the Ticket and the worker's directory (a lane brief, not one line of JSON) and tells an hc worker to end with a report.
+// Changed: only the pure helpers, plus `composeBrief` and `inherited` from src/executor/dshd.ts; the brief is the Markdown template prompts/brief.md filled from the Ticket and the worker's directory (a lane brief, not one line of JSON) and tells an hc worker to end with a report; it closes with the floor's standing instructions (the worker prompt DSH gives a Session as its system prompt) and reads Done means with the intent Source's parser; no `transient` or `mandateInstructions` (no model provider to retry, and rules admit no inferred request).
 import { delimiter, join } from 'node:path'
 import { z } from 'zod'
-import { key, threadKey, type AssessmentOutcome, type Execution, type Mandate, type PolicyEffect, type Ticket, type TicketInput,
+import { key, threadKey, type AssessmentOutcome, type Execution, type PolicyEffect, type Ticket, type TicketInput,
   type Trigger } from '@factory-floor/core'
 import type { Store } from '@factory-floor/store'
 import type { Settings } from '../policy.ts'
 import { executionRoot } from '../app/execution-environment.ts'
 import { fillTemplate, promptTemplate } from '../app/skill-files.ts'
+import { doneMeans as doneSection } from '../sources/intent.ts'
 
 /** Returns the worker session ID (`worker-<ticketId>`) for a ticket, which keys a worker's resource page cache. */
 export const workerSessionId = (ticketId: string): string => `worker-${ticketId}`
-const PASSING = new RegExp(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE', 'UND_ERR', 'socket hang up', 'fetch failed',
-  'network error', 'overloaded', 'rate limit', '\\b(?:408|429|50[0-4])\\b'].join('|'), 'i')
-/**
- * True when an error represents a transient network or model-provider failure: an HTTP 408, 429, or 5xx status, or a
- * connection that was refused, reset, timed out, or could not resolve its host.
- */
-export function transient(error: unknown): boolean {
-  const status = (error as { status?: unknown } | undefined)?.status
-  if (typeof status === 'number') return status === 408 || status === 429 || status >= 500
-  const text = error instanceof Error ? `${error.name} ${error.message} ${String((error as { code?: unknown }).code ?? '')}` : String(error)
-  return PASSING.test(text)
-}
 /** Schema for a short lowercase kebab-case English ticket worktree name (1–4 words, at most 32 characters). */
 export const WorktreeNameSchema = z.string().max(32).regex(/^[a-z]+(?:-[a-z0-9]+){0,3}$/, 'Use 1–4 short English words in lowercase kebab-case, at most 32 characters').describe('Meaningful short English ticket name, e.g. fix-plan-color. Translate Chinese titles into English; no Chinese, pinyin or generic ticket names. 1–4 lowercase words in kebab-case, at most 32 characters.')
 /** Appends a stable 12-character ticket ID suffix to a validated English worktree name. */
@@ -31,15 +20,6 @@ const ticketWorktreeName = (name: string, id: string): string => `${WorktreeName
 export const sourceTrigger = (host: { store: Pick<Store, 'triggers'> }, ticket: Ticket): Trigger | undefined =>
   host.store.triggers.get(ticket.origin.triggerId)
 
-/**
- * Returns additional mandate instructions for a worker beyond the request: for work accepted proactively under
- * rules (`strength === 'inferred'`), restricts authorization to small internal changes within the rule scope; returns `''` for explicit requests.
- */
-export function mandateInstructions(mandate: Pick<Mandate, 'strength'>): string {
-  return mandate.strength === 'inferred' ? 'This ticket has limited proactive authorization. Independently verify that it is a small change '
-    + 'internal to one module within the accepted rule scope. If it requires public-interface or behavior changes, new interaction, product '
-    + 'decisions or clarification, stop and report dropped; do not expand scope.' : ''
-}
 /** Builds a newly accepted ticket's Execution metadata: its worktree name, workspace directory, and assignment text. */
 export function ticketExecution(ticket: Ticket, outcome: Extract<AssessmentOutcome, { kind: 'accept' }>, settings: Settings,
   stateDir: string): Execution {
@@ -95,8 +75,8 @@ function policyMessage(effect?: PolicyEffect): string {
 export const inputResource = (ticketId: string, inputId: string): string => `ticket/${ticketId}/input/${key(inputId)}`
 /**
  * Formats a ticket input for worker delivery: a `trigger` rendered via `trigger` (or by its ID and read path when absent),
- * a `policy-changed` notice, a `resumed` notice, an orchestrator `note`, or a `text` input as written.
- * Returns `undefined` for `reopen` inputs, which are historical only.
+ * a `policy-changed` notice, a `resumed` notice, a `note` (`agency ticket note`, a fact for context), or a `text` input as
+ * written. Returns `undefined` for `reopen` inputs, which are historical only.
  */
 export function inputMessage(input: TicketInput, trigger?: object): string | undefined {
   // Mark triggers arriving on context-only subscriptions so the worker knows they are not addressed to the ticket.
@@ -104,7 +84,7 @@ export function inputMessage(input: TicketInput, trigger?: object): string | und
     ...input.context ? { context: true } : {} })
   if (input.kind === 'policy-changed') return policyMessage(input.effect)
   if (input.kind === 'resumed') return RESUMED
-  if (input.kind === 'note') return `Note from the orchestrator, for context only: ${input.text}`
+  if (input.kind === 'note') return `A note on this Ticket, for context only: ${input.text}`
   return input.kind === 'text' ? input.text : undefined
 }
 
@@ -129,11 +109,9 @@ export function inherited(names: readonly string[], env: NodeJS.ProcessEnv = pro
 const RETRIED = 'A person retried this ticket. Continue the assignment from the current directory and what it holds now.'
 /** What the brief says when the request holds no "Done means" section of its own. */
 export const DEFAULT_DONE = 'The request above is carried out in your directory, you have checked the result, and you have reported ready with a summary.'
-/** The "Done means" section of a request, as a Markdown heading of any level and the text up to the next heading. */
-const DONE_SECTION = /^#{1,6}[ \t]*Done means[ \t]*\n([\s\S]*?)(?=^#{1,6}[ \t]|$(?![\s\S]))/im
-/** The request's own "Done means", else `DEFAULT_DONE`. */
+/** The request's own "Done means" section, read as the intent Source reads it to offer an Intent, else `DEFAULT_DONE`. */
 export function doneMeans(request: string | undefined): string {
-  return DONE_SECTION.exec(request ?? '')?.[1]?.trim() || DEFAULT_DONE
+  return doneSection(request ?? '') ?? DEFAULT_DONE
 }
 /**
  * A Trigger as the requester wrote it: who, when, and its id (which the worker's ack, handback and report tools take), then
@@ -153,14 +131,19 @@ export interface BriefFacts {
   earlier: readonly string[]
   /** The directory the worker's terminal starts in. */
   directory: string
+  /**
+   * The floor's standing instructions for every worker (the composed worker prompt) and the prompt revision they come from,
+   * which the brief carries after its own sections: a worker's harness gets no other system prompt from the floor.
+   */
+  instructions?: { revision: number; text: string }
 }
 /**
  * The first message of a worker, from `prompts/brief.md`: the goal in the requester's words (the origin Trigger, in full,
  * quoted), where to work, what done means, how to report and what to do when blocked. The Ticket's assignment note, the
- * other messages of its batch, the waiting Inputs and the Inputs earlier attempts' briefs carried follow the goal. Every
- * Assignment gets it whole, since each worker is a fresh terminal.
+ * other messages of its batch, the waiting Inputs and the Inputs earlier attempts' briefs carried follow the goal, and the
+ * floor's standing instructions close it. Every Assignment gets it whole, since each worker is a fresh terminal.
  */
-export function composeBrief(ticket: Ticket, k: number, { origin, batch, inputs, earlier, directory }: BriefFacts): string {
+export function composeBrief(ticket: Ticket, k: number, { origin, batch, inputs, earlier, directory, instructions }: BriefFacts): string {
   const assignment = ticket.execution?.assignment
   const previous = ticket.assignments.at(k - 2)
   const section = (heading: string, items: readonly string[]) => items.length ? [`### ${heading}\n${items.join('\n\n')}`] : []
@@ -172,5 +155,6 @@ export function composeBrief(ticket: Ticket, k: number, { origin, batch, inputs,
     ...section('Retried', k > 1 && previous?.endedReason === 'retried' ? [RETRIED] : []),
   ]
   return fillTemplate(promptTemplate('brief'), { title: ticket.title, ticket: ticket.id, attempt: String(k),
-    goal: origin ? quoted(origin) : ticket.title, more: more.length ? `\n${more.join('\n\n')}\n` : '', directory, done: doneMeans(origin?.text) })
+    goal: origin ? quoted(origin) : ticket.title, more: more.length ? `\n${more.join('\n\n')}\n` : '', directory, done: doneMeans(origin?.text),
+    instructions: instructions ? `\n\n# Standing instructions (prompt revision ${String(instructions.revision)})\n${instructions.text}` : '' })
 }

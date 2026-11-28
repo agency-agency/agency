@@ -163,7 +163,6 @@ needs-me`, `agency status` and the web panel all use it:
 | `attention` | The Ticket carries an open question (a report's `--human-action`, or `agency ticket block`) |
 | `blocked` | hc shows the worker blocked on a permission, a question or a login (OSC 7501) |
 | `nudgesExhausted` | The worker sat idle with no report through `idleNudgeMax` reminders (default 2) |
-| `wouldAccept` | In observe mode, the assessment would have accepted it, for a day |
 
 The **nudge ladder**: a worker idle (`idle` or `done` on 7501) for `idleNudgeSeconds` with no report gets one
 reminder typed into it to report. After `idleNudgeMax` reminders it is listed in needs-me. No more nudges come, and
@@ -199,7 +198,7 @@ An **Eval** judges one batch of Triggers on a Thread, in two layers. At most one
 | `eval.mode` | Effect |
 |---|---|
 | `off` | Only explicit requests pass the gate. Inferred candidates are dropped. |
-| `observe` (default) | Explicit candidates can be accepted. An inferred one that would have been accepted is recorded as `would_accept` and shown in needs-me. |
+| `observe` (default) | Explicit candidates can be accepted. An inferred one reaches the rule, which ignores it with its reason (`agency view held`). |
 | `auto` | Inferred candidates can be accepted too |
 
 Workflow nodes skip the Eval (section 7). An Eval holds no state. A Policy change is delivered to the Tickets it

@@ -94,6 +94,12 @@ export const FloorConfigSchema = z.object({
 /** A configuration the floor cannot start on: a `floor.jsonc` that cannot be read or holds no floor, or a row naming a retired key. */
 export class FloorConfigError extends Error {}
 
+/**
+ * How long the scheduled Source waits for the inbox lock a killed floor left to go stale: past `LOCK_STALE_MS`, as DSH's
+ * deployment default (35 s). The store's own state directory lock is the `store` row's `lockWaitMs`.
+ */
+const INBOX_LOCK_WAIT_MS = LOCK_STALE_MS + 5_000
+
 /** The host config read from `text`: the `Machine` for the floor whose state lives in `stateDir`, and every block as written. */
 export function floorConfig(text: string, stateDir: string, path = 'floor.jsonc'): { machine: Machine; raw: Record<string, unknown> } {
   const errors: ParseError[] = []
@@ -108,7 +114,7 @@ export function floorConfig(text: string, stateDir: string, path = 'floor.jsonc'
     throw new FloorConfigError(`${path} is not a floor config: ${issues}`)
   }
   const { owner, recipes, defaultRecipe, cwd, env, passEnv, promptMaxChars, standing } = parsed.data
-  const machine: Machine = { stateDir, lockWaitMs: LOCK_STALE_MS, promptMaxChars,
+  const machine: Machine = { stateDir, lockWaitMs: INBOX_LOCK_WAIT_MS, promptMaxChars,
     owner: owner.name ? { id: owner.id, name: owner.name } : { id: owner.id }, recipes, defaultRecipe, cwd, env, passEnv, standing }
   return { machine, raw: raw as Record<string, unknown> }
 }

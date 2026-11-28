@@ -55,4 +55,36 @@ describe('hc executor in the composition', () => {
     expect(store.get(KV.hc.binding(assignment.id))!.removedAt).toBeDefined()
     expect(floor.workers.list()).toEqual([])
   })
+
+  it('gives a worker the floor\'s standing instructions in its brief, and records the prompt revision it works under', async () => {
+    const directory = newDirectory()
+    const store = new Store(join(directory, 'orchestrator.sqlite')).useSettings(SettingsSchema)
+    store.saveSettings(DIRECT_SETTINGS)
+    const hc = new FakeHc()
+    hc.program('fake-agent', reportingAgent())
+    const machine = testMachine(directory, { recipes: { agent: AGENT } })
+    const factory: ExecutorFactory = host => new HcExecutor(host, { hc, controlSocket: join(directory, 'control.sock'),
+      follow: handlers => followFake(hc, handlers, host.masterId), environment: () => ({ PATH: '/usr/bin' }) })
+    const floor = new FloorComposition({ store, machine, executor: factory, passMs: 3_600_000 })
+    cleanup.push(async () => { await floor.stop(); store.close(); rmSync(directory, { recursive: true, force: true }) })
+    await floor.ready
+    const saved = floor.prompts.save({ ...floor.prompts.current().config, communication: 'Say it in one line.' }, 0, 'tool')
+
+    floor.receive({ ...said('2', 'Rename the build job'), meta: { recipe: 'agent' } })
+    await floor.idle()
+    const ticketId = store.tickets.list()[0]!.id
+    for (let i = 0; i < 5; i++) { await hc.flush(); await floor.idle() }
+    const binding = store.get(KV.hc.binding(latestAssignment(store.tickets.get(ticketId)!)!.id))!
+    // The recipe takes its brief as its last argument; the standing instructions close it.
+    const brief = hc.peek(binding.address!).argv.at(-1)!
+    expect(brief).toContain(`# Standing instructions (prompt revision ${String(saved.revision)})\n`)
+    expect(brief).toContain('## Communication\nSay it in one line.')
+    // The sections the worker tools' descriptions point at, and the Ticket's own execution environment.
+    for (const section of ['## replies\n', '## work\n', 'orchestrator_thread_unrelated', `AGENCY_TICKET = "${ticketId}"`]) expect(brief).toContain(section)
+    expect(brief.toLowerCase()).not.toContain('candidate cards')
+    // The worker works under the revision its brief carried, also once a later revision is saved.
+    expect(store.get(KV.sessions.prompts(`worker-${ticketId}`))).toEqual([saved.revision])
+    floor.prompts.save({ ...saved.config, communication: 'Say less.' }, saved.revision, 'tool')
+    expect(floor.promptVersion(`worker-${ticketId}`).revision).toBe(saved.revision)
+  })
 })

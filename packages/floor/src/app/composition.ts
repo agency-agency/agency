@@ -9,16 +9,17 @@
 import { randomBytes } from 'node:crypto'
 import { Engine, type DomainEvent, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '@factory-floor/core'
 import type { HcTerminal } from '@factory-floor/hc'
-import { domainEventRow, Effects, HealthBoard, KV, type HcBinding, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
+import { domainEventRow, Effects, HealthBoard, KV, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
 import { triggerAgency } from '../agency.ts'
 import { floorEstate } from '../estate.ts'
-import { sourceTrigger } from '../executor/brief.ts'
+import { sourceTrigger, workerSessionId } from '../executor/brief.ts'
+import { sessionFacts, workerState, workerViewOf } from '../executor/view.ts'
 import type { ExecutorPort } from '../executor/port.ts'
 import { Commands } from '../infra/commands.ts'
 import { RecipeReloadRefused, reloadRecipes } from '../floor-config.ts'
 import type { LoadedConfig, Machine, RecipeReload } from '../machine.ts'
 import { SettingsSchema, settingsPolicy, type Settings as SettingsValue } from '../policy.ts'
-import type { FloorRuntime, FloorTools, WorkerLaunch, WorkerState, WorkerView, Workers } from '../runtime-types.ts'
+import type { FloorRuntime, FloorTools, WorkerLaunch, WorkerView, Workers } from '../runtime-types.ts'
 import type { Health, SourceContext } from '../sources/host.ts'
 import { withOwner } from '../sources/direct.ts'
 import { SourceRegistry } from '../sources/registry.ts'
@@ -75,6 +76,8 @@ export interface ExecutorHost {
   paused(): boolean
   /** The execution environment variables of a Ticket. */
   ticketEnvironment(ticket: Ticket): Variable[]
+  /** The standing instructions a worker's brief carries for a Ticket, and the prompt revision they come from. */
+  workerInstructions(ticket: Ticket): { revision: number; text: string }
   /**
    * Runs the `floor/worker-launch` waterfall over `launch` (listeners decorate it in place: argv, env, the binding's session
    * facts), then `run` with it. A listener that does not go on vetoes the launch, which throws.
@@ -191,6 +194,7 @@ export class FloorComposition implements FloorRuntime {
       get engine() { return runtime.engine }, store, effects, health: board.claim('worker'), machine, masterId, lifetime: this.lifetime,
       boot: this.boot, log, settings: () => store.settings(), closing: () => this.closing(), paused: () => this.paused(),
       ticketEnvironment: ticket => this.ticketEnvironment(ticket),
+      workerInstructions: ticket => this.workerInstructions(ticket),
       async launch<T>(launch: WorkerLaunch, run: (launch: WorkerLaunch) => Promise<T>): Promise<T> {
         let ran: { value: T } | undefined
         await waterfall(launch, async () => { ran = { value: await run(launch) } })
@@ -238,6 +242,18 @@ export class FloorComposition implements FloorRuntime {
   /** Whether `reader` may read `revision`: the one it works under, or one it worked under before. */
   mayRead(reader: string, revision: number): boolean {
     return revision === this.promptVersion(reader).revision || (this.store.get(KV.sessions.prompts(reader)) ?? []).includes(revision)
+  }
+  /**
+   * The standing instructions of `ticket`'s next worker: the worker prompt of the current prompt revision with the Ticket's
+   * execution environment, which DSH gives a worker Session as its system prompt and the brief carries here. The revision
+   * becomes the one that worker works under (`session-prompts:`, last), which `promptVersion` and `prompts/current` read.
+   */
+  workerInstructions(ticket: Ticket): { revision: number; text: string } {
+    const version = this.prompts.current()
+    const session = KV.sessions.prompts(workerSessionId(ticket.id))
+    const revisions = this.store.get(session) ?? []
+    if (revisions.at(-1) !== version.revision) this.store.set(session, [...revisions.filter(revision => revision !== version.revision), version.revision])
+    return { revision: version.revision, text: this.prompts.compose(version.config, this.ticketEnvironment(ticket)) }
   }
   /** Every health entry by name; the floor's parts report only the codes `sources/host.ts` names. */
   get health(): Readonly<Record<string, Health>> { return this.board.all as Readonly<Record<string, Health>> }
@@ -323,15 +339,6 @@ export class FloorComposition implements FloorRuntime {
 }
 
 /** The worker state a terminal's OSC 7501 status word (or the binding's last one) shows. */
-function stateOf(terminal: HcTerminal | undefined, lastStatus: string | undefined): WorkerState {
-  if (terminal?.state === 'finished') return 'ended'
-  const word = terminal?.status?.state ?? lastStatus
-  return word === 'blocked' ? 'blocked' : word === 'idle' || word === 'done' ? 'idle' : 'running'
-}
-const sessionFacts = (binding: Pick<HcBinding, 'sessionId' | 'transcriptPath' | 'configDir'>) => ({
-  ...binding.sessionId ? { sessionId: binding.sessionId } : {}, ...binding.transcriptPath ? { transcriptPath: binding.transcriptPath } : {},
-  ...binding.configDir ? { configDir: binding.configDir } : {} })
-
 /** The floor's workers, by binding: the hc bindings of Assignments (`hc-binding:`) and the standing ones (`worker-binding:`). */
 export class FloorWorkers implements Workers {
   constructor(private readonly store: Pick<Store, 'get' | 'keys' | 'tickets'>,
@@ -350,12 +357,10 @@ export class FloorWorkers implements Workers {
       const binding = store.get(key)
       if (!binding) return []
       const assignment = key.slice(KV.hc.binding.prefix.length)
+      // The Ticket that holds the Assignment, which a binding written before it named its Ticket leaves out.
       const ticket = ticketOf.get(assignment)
-      const state: WorkerState = binding.state === 'launching' ? 'launching' : binding.state === 'ended' ? 'ended'
-        : stateOf(live(binding.address, binding.core), binding.lastStatus)
-      const view: WorkerView = { worker: binding.name, role: 'worker', address: binding.address ?? '', core: binding.core, recipe: binding.recipe,
-        harness: binding.harness ?? '', cwd: binding.cwd ?? '', ...ticket ? { ticket } : {}, assignment, ...sessionFacts(binding), state }
-      return [view]
+      const view = workerViewOf(assignment, binding, live(binding.address, binding.core))
+      return [ticket ? { ...view, ticket } : view]
     })
     const views = [...standing, ...assigned]
     return options.all ? views : views.filter(view => view.state !== 'ended')
@@ -368,7 +373,7 @@ export class FloorWorkers implements Workers {
 }
 function standingView(binding: WorkerBinding, terminal: HcTerminal | undefined): WorkerView {
   return { worker: binding.worker, role: binding.role, address: binding.address, core: binding.core, recipe: binding.recipe,
-    harness: binding.harness ?? '', cwd: binding.cwd ?? '', ...sessionFacts(binding), state: stateOf(terminal, undefined) }
+    harness: binding.harness ?? '', cwd: binding.cwd ?? '', ...sessionFacts(binding), state: workerState(terminal, undefined) }
 }
 /** Each Assignment's Ticket, by Assignment id. */
 function assignmentTickets(store: Pick<Store, 'tickets'>): Map<string, string> {
