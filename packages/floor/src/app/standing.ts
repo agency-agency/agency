@@ -188,7 +188,7 @@ export class Standing {
 
   /** Takes the standing workers down: kills the terminals the floor started (their bindings stay, for a rebuild) and releases adopted ones. */
   async down(reason: string): Promise<DownRow[]> {
-    const { store, hc, masterId } = this.host
+    const { store } = this.host
     const core = await this.coreId().catch(() => null)
     const rows: DownRow[] = []
     for (const key of store.keys(KV.workers.binding)) {

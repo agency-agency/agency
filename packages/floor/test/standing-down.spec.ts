@@ -3,7 +3,6 @@
 import { rmSync } from 'node:fs'
 import { FakeHc } from '@factory-floor/hc/fake'
 import { afterEach, expect, it, vi } from 'vitest'
-import { HcPortError } from '@factory-floor/hc'
 import { KV } from '@factory-floor/store'
 import { Standing } from '../src/app/standing.ts'
 import { floorHost, newDirectory, testMachine } from './fixture.ts'
@@ -54,18 +53,18 @@ it('carries the warning of a terminal hc still holds in the worker\'s own row', 
   expect(await standing.down('night over')).toEqual([expect.objectContaining({ worker: 'helper', action: 'stopped', warning: expect.stringContaining('still ending after its kill') })])
 })
 
-it('finishes the loop when one kill fails: that worker\'s row says failed and keeps its binding, the others are taken down', async () => {
+it('finishes the loop when one kill fails: that worker\'s row says failed and it keeps its binding and token, the other is taken down', async () => {
   const { standing, hc, warn, host } = await standingUp(['alpha', 'beta'])
-  const kill = hc.kill.bind(hc)
-  let first = true
-  vi.spyOn(hc, 'kill').mockImplementation(async address => {
-    if (first) { first = false; throw new HcPortError('unavailable', 'hc is busy') }
-    return kill(address)
-  })
+  hc.failNext('kill', { kind: 'unavailable', message: 'hc is busy' })
   const rows = await standing.down('night over')
-  expect(rows).toHaveLength(2)
   expect(rows.map(row => row.action).sort()).toEqual(['failed', 'stopped'])
-  expect(rows.find(row => row.action === 'failed')!.warning).toContain('hc is busy')
-  expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not take the standing worker'), expect.any(String), expect.any(String), expect.stringContaining('hc is busy'))
-  expect(host.store.keys(KV.workers.binding)).toHaveLength(2)
+  const failed = rows.find(row => row.action === 'failed')!
+  const stopped = rows.find(row => row.action === 'stopped')!
+  expect(failed.warning).toContain('hc is busy')
+  expect(stopped.warning).toBeUndefined()
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not take the standing worker'), failed.worker, failed.address, expect.stringContaining('hc is busy'))
+  // The worker hc still runs keeps its way to the floor; the stopped one's is revoked.
+  expect(host.store.get(KV.workers.binding(failed.worker))?.tokenSha256).toEqual(expect.any(String))
+  expect(host.store.get(KV.workers.binding(stopped.worker))).not.toHaveProperty('tokenSha256')
+  expect((await hc.get(failed.address))?.state).toBe('live')
 })
