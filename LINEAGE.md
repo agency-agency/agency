@@ -497,6 +497,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/hc-client/test/launch-env.spec.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core-env.test.ts` | port | H09: bun:test to vitest, OVIS_* cases remapped |
 | `packages/hc/src/facets/attach.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/attach-session.ts` | port | H10: the open call, input queued before the channel, close with exit code; no xterm, focus-report or cursor code |
 | `packages/hc/src/facets/fleet.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/machine-bridge.ts` | port | H07: `listHcMachines` as `machines.list`; `connect` and the read-only server facet added |
+| `packages/hc/src/facets/worktree.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/worktrees.ts` | port | T8: `parseCheckouts` and `repositoryOf` kept; git runs as `machine.exec` argv, not Bun.spawn; `add` and `remove` new; the `~/.herdr` folder, label and workspace facts dropped |
 | `packages/hc/src/fake-caller.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core.fake.ts` | concept | H13: behaviour notes only (doc versions and conflict, a small terminal table); no code taken |
 | `packages/agency/README.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/account/deepseek-account/README.md` | concept | KC3: the package-reference front matter form only |
 | `packages/hc/README.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/account/deepseek-account/README.md` | concept | H18: the package-reference front matter form only |
