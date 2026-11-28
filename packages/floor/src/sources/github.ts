@@ -153,7 +153,7 @@ export const inject = SOURCE_INJECT
 /**
  * Registers the GitHub kind and polls the repository while the plugin lives; disposal aborts the poll, waits for the round in
  * flight and unregisters the kind. Without a repository the kind is registered and nothing is polled.
- * @throws through `knownKeys` (which exits the floor) when the row names a key this plugin does not use.
+ * @throws through `knownKeys` (the row fails) when the row names a key this plugin does not use.
  */
 export function apply(ctx: Context, config: GithubConfig): void {
   const kind: SourceKind<Record<string, never>> = githubKind(knownKeys(ctx, name, config, Config.dict), () => sourceContext(orchestratorOf(ctx), kind))

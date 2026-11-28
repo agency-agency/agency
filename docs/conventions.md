@@ -94,7 +94,9 @@ How the pins were chosen, checked on npm on 25 Nov 2026:
 - Every registration is a `ctx.effect` with a disposer.
 - Read an optional service with `ctx.get`, not through the property proxy.
 - Never import `FiberState`; it is a const enum and is absent at runtime.
-- A failed start logs `start_failed` and exits 1, through `startOrExit` as in the communications pattern.
+- A failed start logs `start_failed` and rejects (throws); a plugin never calls `process.exit`. The launcher's audit then
+  exits 1 when the failed row is required (`hc`, `store`, `control`, `orchestrator`) and warns when it is not (a
+  Source row, for one). The `orchestrator` row is the one that still exits itself, with 78 for a bad `floor.jsonc`.
 - A deployment-varying value is a `Config` field or a `floor.jsonc` key, never a literal.
 - Add no work markers and no vestigial code.
 - The services on `Context` are `store`, `hc`, `orchestrator`, `control`, `webServer` and `chat` (the chat plugin,
