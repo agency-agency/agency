@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { LOCK_STALE_MS } from '@factory-floor/store'
 import { FloorConfigError, RecipeReloadRefused, floorConfig, readFloorConfig, reloadRecipes } from '../src/floor-config.ts'
 
 const recipe = { harness: 'claude', argv: ['claude', '{brief}'] }
@@ -19,10 +20,15 @@ describe('floor.jsonc', () => {
       "defaultRecipe": "claude",
       "executor": { "watchSeconds": 30 },
     }`, '/state')
-    expect(machine).toEqual({ stateDir: '/state', lockWaitMs: 0, promptMaxChars: 100_000,
+    expect(machine).toEqual({ stateDir: '/state', lockWaitMs: expect.any(Number), promptMaxChars: 100_000,
       owner: { id: 'tom' }, recipes: { claude: { harness: 'claude', argv: ['claude'], env: {}, passEnv: ['LANG'], reportsStatus: false,
         use_when: '', caveat: '' } }, defaultRecipe: 'claude', cwd: expect.stringMatching(/^\//), env: {}, passEnv: [], standing: [] })
     expect(raw.executor).toEqual({ watchSeconds: 30 })
+  })
+
+  it('waits past the stale time for the inbox lock a killed floor left, so a quick restart reads its scheduled inbox', () => {
+    // The scheduled Source waits this long for the lock before it reports a second reader and reads nothing until the next start.
+    expect(floorConfig(text({}), '/state').machine.lockWaitMs).toBeGreaterThan(LOCK_STALE_MS)
   })
 
   it('refuses a credential-shaped passEnv name, a default naming no recipe, a recipe with no argv or template, and a relative cwd', () => {

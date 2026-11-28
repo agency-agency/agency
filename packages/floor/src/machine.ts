@@ -55,7 +55,10 @@ export interface Recipe {
 export interface Machine {
   /** Directory of the database, briefs, tokens and MCP configs (`~/.agency/state/master/factory-floor` by default). */
   stateDir: string
-  /** How long a start waits for the state directory lock, in milliseconds; 0 refuses at once. */
+  /**
+   * How long the scheduled Source waits for its inbox lock to go stale, in milliseconds, before it reports a second reader;
+   * 0 refuses at once. The state directory's lock is the `store` plugin's own `lockWaitMs`.
+   */
   lockWaitMs: number
   /** Largest saved prompt configuration, in characters. */
   promptMaxChars: number
