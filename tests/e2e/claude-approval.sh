@@ -36,8 +36,9 @@ E2E_NAME=claude-approval
 E2E_OK='CLAUDE APPROVAL OK'
 E2E_DEFAULT_MODEL=haiku
 # Default permission mode: the account's own default is auto, which decides for itself instead of asking.
-# The lib's --session-id <uuid> (last two words of argv) is dropped: two Tickets would share one id; the floor's own binding names each.
-E2E_RECIPE_JQ='.argv |= (.[:-2] | map(select(. != "--dangerously-skip-permissions")) + ["--permission-mode", "default", "--allowedTools", "mcp__orchestrator__orchestrator_report"])'
+# The lib's --session-id <uuid> is dropped: three Tickets would share one id; the floor's own binding names each one's session.
+E2E_RECIPE_JQ='.argv |= ((index("--session-id")) as $i | (if $i == null then . else .[:$i] + .[$i + 2:] end)
+  | map(select(. != "--dangerously-skip-permissions")) + ["--permission-mode", "default", "--allowedTools", "mcp__orchestrator__orchestrator_report"])'
 E2E_HOST_JQ='.'
 # shellcheck source=tests/e2e/claude-lib.sh
 . "$(dirname "$self")/claude-lib.sh"
@@ -120,8 +121,11 @@ run_ticket() {
         note "\$ agency view needs-me   -> $row"
         [ "$row" != null ] || fail "needs-me does not show $worker"
         grep -q 'Bash' <<<"$row" || fail "needs-me's row does not say what is asked (Bash): $row"
-        agq status --json | jq -c --arg w "$worker" '[.. | objects | select(.worker? == $w and .ask?)] | .[0] // "no ask row in status"' >"$root/ask.json" || true
-        note "\$ agency status   -> ask of $worker: $(cat "$root/ask.json")"
+        # `agency status` lists what needs the person by Ticket: the same ask, from the same binding.
+        status_ask=$(agq status --json | jq -c --arg t "$ticket" '[.needsMe[] | select(.kind == "ticket" and .id == $t) | .ask][0] // null')
+        note "\$ agency status   -> needsMe ask of Ticket $ticket: $status_ask"
+        jq -e --arg m "$(jq -r .ask <<<"$row")" '.kind == "permission" and .msg == $m' <<<"$status_ask" >/dev/null \
+          || fail "agency status does not show what $worker asks ($status_ask), as needs-me does ($row)"
         [ ! -e "$cwd/$file" ] || fail "$file exists before the answer: the worker did not wait"
         out=$(ag "$decision" "$worker") || fail "agency $decision $worker failed"
         # Whatever the person pressed answered this prompt and no other: nothing else is on the screen to ask, and nothing queued.
