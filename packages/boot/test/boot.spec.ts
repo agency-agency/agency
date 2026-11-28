@@ -255,11 +255,14 @@ describe('profile composition', () => {
     expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).agency.profile.bundles)
       .toEqual(['@agency/bundle-core', '@factory-floor/bundle-base', '@factory-floor/bundle-chat'])
     expect(readlinkSync(join(dir, 'node_modules'))).toBe(nodeModules)
+    // The new patch file and the root go through the one atomic writer, 0600, so a watcher never reads half of either.
+    expect(written.calls).toEqual([{ path: join(dir, 'cordis.patch.yml'), mode: 0o600 }, { path: join(dir, 'cordis.yml'), mode: 0o600 }])
+    expect(lstatSync(join(dir, 'cordis.patch.yml')).mode & 0o777).toBe(0o600)
     writeFileSync(join(dir, 'cordis.yml'), '- id: baked\n  name: x\n')
     written.calls.length = 0
     expect(await ensureProfile(dir, { nodeModules, bundles: [] })).toBe(false)
     expect(readFileSync(join(dir, 'cordis.yml'), 'utf8')).toBe(PROFILE_ROOT_CONFIG)
-    // The root is rewritten through the one atomic writer, so a watcher never reads half of it.
+    // An existing patch file is kept; the root is rewritten on every prepare.
     expect(written.calls).toEqual([{ path: join(dir, 'cordis.yml'), mode: 0o600 }])
     const own = join(fx.root, 'own')
     mkdirSync(join(own, 'node_modules'), { recursive: true })
