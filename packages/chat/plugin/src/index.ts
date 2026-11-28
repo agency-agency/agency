@@ -1,13 +1,15 @@
-// The `chat` Cordis plugin (plan P3 C9; orchestrator resolutions 15-17). It builds one ChatService over the floor's
-// `hc` service and provides it as `ctx.chat`:
+// The `chat` Cordis plugin (plan P3 C9; orchestrator resolutions 15-17), headless since T7b. It builds one ChatService
+// over the floor's `hc` service and provides it as `ctx.chat`:
 // - hc: `hcAdapter(ctx.hc)`, the one shared stream and the service's own calls; no second connection (resolution 15);
-// - state: `<store state dir>/chat`, the approval hub in `<that>/approvals`, the page client built into `<that>/client`;
+// - state: `<store state dir>/chat` and the approval hub in `<that>/approvals`;
+// - readers: Claude Code, then Codex, each reading its harness's own transcript and writing nothing;
 // - launch: `floor/worker-launch` decorates each worker launch, `floor/worker-started` binds its transcript (the
 //   `floor.chat.*` labels through `terminal.label`), `floor/worker-ended` forgets its held approvals (resolution 17);
 // - usage: `floor/worker-usage` answers the tokens a worker's transcript says it used (N4: a workflow budget's charge);
-// - web: the `/chat` prefix on the floor's `webServer`, mounted while that service runs.
-// A row names it `@factory-floor/chat-plugin` (bundle `@factory-floor/bundle-chat`). A function plugin: named exports
-// only, no default export (a default next to them makes the Loader drop `inject`).
+// - commands: `chat.ls` and `chat.read` on the core's command table (`commands.ts`).
+// It imports no web page and no web server: the page is the separate plugin `@factory-floor/chat-plugin/web`, a row
+// that is off in the bundle. A row names this one `@factory-floor/chat-plugin` (bundle `@factory-floor/bundle-chat`).
+// A function plugin: named exports only, no default export (a default next to them makes the Loader drop `inject`).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -15,15 +17,16 @@ import Schema from '@deepseek-ai/schemastery'
 import { ChatService, readerOf, type ApprovalHooks, type ApprovalsPort } from '@factory-floor/chat'
 import { chatApprovals } from '@factory-floor/chat/approvals'
 import type { HarnessReader } from '@factory-floor/chat-model/reader'
-import { mountChat } from '@factory-floor/chat-web'
 import type {} from '@factory-floor/floor'
 import type {} from '@factory-floor/hc/service'
 import type {} from '@factory-floor/store/plugin'
-import type {} from '@factory-floor/webserver'
+import type {} from '@agency/commands'
+import { registerChatCommands } from './commands.ts'
 import { hcAdapter } from './hc-adapter.ts'
 import { ChatLaunches } from './launch.ts'
 
 export { hcAdapter, type HcServiceSurface } from './hc-adapter.ts'
+export { commandErrorOf, READ_PROMPTS, registerChatCommands } from './commands.ts'
 export { ChatLaunches, isNodeWrapper, refOfView, SESSION_PLACEHOLDER, type ChatLaunchesOptions, type ChatLaunchSide } from './launch.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -34,7 +37,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export const name = 'chat'
-export const inject = ['hc', 'store']
+export const inject = ['hc', 'store', 'commands']
 
 export interface Config {
   /** The chat state folder; default `<store state dir>/chat`. */
@@ -45,14 +48,6 @@ export interface Config {
   approvals: boolean
   /** hc's ledger name for chat sends and label writes. */
   caller: string
-  /** Whether the page is mounted on the floor's web server. */
-  web: boolean
-  /** The page's mount path. */
-  base: string
-  /** Whether the page client is built into `<stateDir>/client` at start; false serves chat-web's own `dist/client`. */
-  client: boolean
-  /** Host header values (`name` or `name:port`) the page accepts besides the loopback names. */
-  allowedHosts: string[]
   /**
    * N3 (spike): how often the screen of a working worker that a page follows is read for the live preview, in ms
    * (one hc `terminal.read` each); 0 turns the preview off for every worker. N3b: only a worker labelled
@@ -64,17 +59,13 @@ export interface Config {
 export type ConfigInput = Partial<Config>
 export const Config: Schema<ConfigInput, Config> = Schema.object({
   stateDir: Schema.string().description('The chat state folder; default <store state dir>/chat.'),
-  readers: Schema.array(Schema.string()).default(['claude', 'codex', 'dsh', 'opencode']).description('The harness readers, by id, in the order tried.'),
+  readers: Schema.array(Schema.string()).default(['claude', 'codex']).description('The harness readers, by id, in the order tried.'),
   approvals: Schema.boolean().default(true).description('The private per-launch approval hook for Claude workers.'),
   caller: Schema.string().default('floor:chat').description('hc\'s ledger name for chat sends and label writes.'),
-  web: Schema.boolean().default(true).description('Mount the page on the floor web server.'),
-  base: Schema.string().default('/chat').description('The page\'s mount path.'),
-  client: Schema.boolean().default(true).description('Build the page client into <stateDir>/client at start.'),
-  allowedHosts: Schema.array(Schema.string()).default([]).description('Host header values accepted besides the loopback names.'),
   livePollMs: Schema.natural().default(1000).description('N3: the live preview\'s screen read interval of a followed working worker labelled floor.chat.live=1, in ms; 0 is off for all.'),
 })
 
-export async function apply(ctx: Context, config: Config): Promise<void> {
+export function apply(ctx: Context, config: Config): void {
   const log = (line: string): void => { ctx.logger.info('%s', line) }
   let chat: ChatService
   let hub: ApprovalsPort | undefined
@@ -106,25 +97,5 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     throw error
   }
   ctx.provide('chat', chat)
-  if (!config.web) return
-  const assetsDir = config.client ? await buildClientInto(join(stateDir, 'client'), (line) => { ctx.logger.warn('%s', line) }) : undefined
-  // Mounted while the web server runs: the sub-plugin waits for `webServer` and its effect unmounts with it.
-  void ctx.inject(['webServer'], (web) => {
-    web.effect(() => mountChat(web.webServer, chat, {
-      base: config.base, allowedHosts: config.allowedHosts, ...(assetsDir !== undefined ? { assetsDir } : {}),
-    }), 'chat page')
-    web.logger.info('chat page at %s/ on the floor web server', config.base)
-  })
-}
-
-/** Builds the page client (chat-web's esbuild recipe) into `outDir`; on a failure the page is served without it. */
-async function buildClientInto(outDir: string, warn: (line: string) => void): Promise<string | undefined> {
-  try {
-    const build = await import('@factory-floor/chat-web/build' as string) as { buildClient(o: { outDir: string; quiet: boolean }): Promise<unknown> }
-    await build.buildClient({ outDir, quiet: true })
-    return outDir
-  } catch (error) {
-    warn(`the chat page client was not built (${error instanceof Error ? error.message : String(error)}); the page has no client`)
-    return undefined
-  }
+  registerChatCommands(ctx, chat)
 }

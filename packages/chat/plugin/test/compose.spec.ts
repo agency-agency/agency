@@ -3,7 +3,7 @@
 // resolves the bundle and the plugin from the CLI's dependencies, the plugin builds the page client into its state
 // folder and mounts `/chat` on the web server. No hc core, no runtime directory, no fixed port.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,7 +21,7 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-it('boots bundle-chat through the Loader with a stand-in hc and serves /chat on the web server', async () => {
+it('boots bundle-chat through the Loader with a stand-in hc, turns its chat-web row on and serves /chat on the web server', async () => {
   const profile = join(root, 'profile')
   const stateDir = join(root, 'state')
   mkdirSync(profile, { recursive: true })
@@ -31,6 +31,8 @@ it('boots bundle-chat through the Loader with a stand-in hc and serves /chat on 
   writeFileSync(join(profile, 'cordis.patch.yml'), `- insert:
     - id: logger
       name: '@deepseek-ai/cordis-plugin-logger-console'
+    - id: commands
+      name: '@agency/commands'
     - id: store
       name: '@factory-floor/store/plugin'
       config: { stateDir: '${stateDir}' }
@@ -41,6 +43,10 @@ it('boots bundle-chat through the Loader with a stand-in hc and serves /chat on 
       config: { host: 127.0.0.1, port: 0 }
     - id: probe
       name: ${fixture('port-probe.ts')}
+`)
+  // bundle-chat's page row is off; a profile that wants the page turns it on (the layer's own row is patched, not repeated)
+  writeFileSync(join(profile, 'cordis.patch.yml'), readFileSync(join(profile, 'cordis.patch.yml'), 'utf8') + `- id: chat-web
+  disabled: false
 `)
   child = spawn(agency, ['serve', '--profile', profile, '--require', 'chat', '--require', 'webserver'], {
     cwd: root,

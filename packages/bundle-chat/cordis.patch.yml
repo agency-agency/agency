@@ -1,5 +1,18 @@
-# @factory-floor/bundle-chat: one patch layer. The chat plugin injects hc and store (bundle-base) and mounts /chat on
-# webServer (bundle-web) when that row runs. Not required: the floor keeps working when chat does not start.
+# @factory-floor/bundle-chat: one patch layer, in the default profile since T7b. The `chat` row is headless: it reads each
+# worker's own transcript (Claude Code, then Codex), binds it at launch and answers `agency chat ls` and `agency chat read`;
+# it imports no web page and no web server. It injects hc and store (bundle-base) and the core's command table
+# (bundle-core), so list it after both. Not required: the floor keeps working when chat does not start.
+# approvals is off here: with no page nothing answers an approval card, and the floor's Claude recipe opens every
+# permission. A profile that serves the page sets `approvals: true` on the `chat` row (a patch that sets a row's `config`
+# replaces it whole: restate readers and the rest it needs).
+# The page is a separate row, `chat-web`, and it is off. A profile that wants it lists bundle-web too and turns it on:
+#   - id: chat-web
+#     disabled: false
 - insert:
     - id: chat
       name: '@factory-floor/chat-plugin'
+      config:
+        approvals: false
+    - id: chat-web
+      name: '@factory-floor/chat-plugin/web'
+      disabled: true

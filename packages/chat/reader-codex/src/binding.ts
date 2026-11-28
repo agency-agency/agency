@@ -5,7 +5,8 @@
 import { constants } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, resolve, sep } from 'node:path'
-import { jobProcessesBelow, processArgv, processDescriptors, processEnviron, processStartedAt } from '@factory-floor/chat-reader-dsh/proc'
+import { jobProcessesBelow } from '@factory-floor/hc-client'
+import { processArgv, processDescriptors, processEnviron, processStartedAt } from '@factory-floor/chat-model/proc'
 import { CHAT_LABELS } from '@factory-floor/chat-model/labels'
 import type { TranscriptRef, WorkerProbe } from '@factory-floor/chat-model/reader'
 

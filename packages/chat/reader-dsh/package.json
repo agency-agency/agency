@@ -6,8 +6,7 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./proc": "./src/proc.ts"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "test": "vitest run",

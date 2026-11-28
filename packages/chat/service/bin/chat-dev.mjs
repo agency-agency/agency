@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // chat-dev: a ChatService behind the /chat page on 127.0.0.1 (plan P3 C7 step 6). Two modes:
-//   node packages/chat/service/bin/chat-dev.mjs --file <transcript> --harness claude|codex|dsh [--worker file] [--port 3182]
+//   node packages/chat/service/bin/chat-dev.mjs --file <transcript> --harness claude|codex [--worker file] [--port 3182]
 //     serves one worker (named `file` unless --worker says otherwise), read-only and following; sends answer
 //     `refused: unavailable`. Needs no hc, no Cordis, no floor: the plan's minimal end state.
 //   node --experimental-transform-types packages/chat/service/bin/chat-dev.mjs --socket <hc socket> [--state-dir <dir>]
@@ -17,7 +17,7 @@ import { parseArgs } from 'node:util'
 
 const RESERVED_PORT = 3082
 const HOST = '127.0.0.1'
-const USAGE = `usage: chat-dev --file <transcript> --harness claude|codex|dsh [--worker file] [--port 3182]
+const USAGE = `usage: chat-dev --file <transcript> --harness claude|codex [--worker file] [--port 3182]
        chat-dev --socket <hc socket> [--state-dir <dir>] [--port 3182]
   serves /chat on ${HOST}; port ${RESERVED_PORT} is refused`
 
@@ -72,7 +72,7 @@ let connection = null
 if (values.file !== undefined) {
   const reader = readerOf(values.harness)
   if (!reader) {
-    console.error(`chat-dev: no reader for --harness ${values.harness} (claude, codex or dsh)`)
+    console.error(`chat-dev: no reader for --harness ${values.harness} (claude or codex)`)
     process.exit(2)
   }
   let path = resolve(values.file)

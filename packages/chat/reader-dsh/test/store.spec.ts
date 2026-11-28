@@ -13,7 +13,7 @@ import {
   forgetDshProcesses, isDshProcess, locateDsh, procProbes, readDshLog, resolveDshTranscript,
 } from '../src/index.ts'
 import type { DshProbes } from '../src/index.ts'
-import { processStartTicks } from '../src/proc.ts'
+import { processStartTicks } from '@factory-floor/chat-model/proc'
 import { ofType, oneShot, replay } from './helpers.ts'
 
 let home: string
