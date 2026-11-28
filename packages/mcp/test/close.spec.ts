@@ -1,0 +1,68 @@
+// The bridge's close: a call the floor is still answering gets its answer before the link goes, and a call that
+// never answers does not hold the close forever. Self-contained: a bare control server, no floor.
+
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { ControlError, createControlServer, type ControlServer } from '@agency/rpc'
+import { Bridge, type BridgeOptions } from '../src/bridge.ts'
+
+const SLOW = 'slow'
+const HANG = 'hang'
+
+describe('bridge close', () => {
+  const cleanup: (() => Promise<void> | void)[] = []
+  afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step() })
+
+  async function setup(options: Partial<BridgeOptions> = {}) {
+    const directory = mkdtempSync(join(tmpdir(), 'mcp-close-'))
+    cleanup.push(() => { rmSync(directory, { recursive: true, force: true }) })
+    const path = join(directory, 'floor.sock')
+    const schema = { type: 'object', properties: {} }
+    const server: ControlServer = await createControlServer({
+      path,
+      onHello: () => ({ identity: {}, result: { role: 'person' } }),
+      dispatch: (method, params) => {
+        if (method === 'tools.list') return { tools: [{ name: SLOW, inputSchema: schema }, { name: HANG, inputSchema: schema }] }
+        if (method === 'tools.call') {
+          const { name } = params as { name: string }
+          if (name === HANG) return new Promise(() => {})
+          return new Promise(resolve => setTimeout(() => { resolve({ content: [{ type: 'text', text: 'done' }] }) }, 150))
+        }
+        throw new ControlError('not_found', `no method ${method}`)
+      },
+    })
+    cleanup.push(() => server.close())
+    const bridge = new Bridge({ socket: path, version: '0.1.0', ...options })
+    const [clientSide, bridgeSide] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'spec', version: '0' })
+    await bridge.start(bridgeSide)
+    await client.connect(clientSide)
+    await client.listTools()
+    cleanup.push(async () => { await client.close(); await bridge.close() })
+    return { bridge, client }
+  }
+
+  it('lets a call in flight finish before the floor link is closed', async () => {
+    const { bridge, client } = await setup()
+    const call = client.callTool({ name: SLOW, arguments: {} })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    await bridge.close()
+    const answer = await call as CallToolResult
+    expect(answer.isError).toBeFalsy()
+    expect((answer.content[0] as { text: string }).text).toBe('done')
+  })
+
+  it('stops waiting for a call that never answers once closeWaitMs has passed', async () => {
+    const { bridge, client } = await setup({ closeWaitMs: 100 })
+    void client.callTool({ name: HANG, arguments: {} }).catch(() => undefined)
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const started = Date.now()
+    await bridge.close()
+    expect(Date.now() - started).toBeLessThan(2000)
+  })
+})

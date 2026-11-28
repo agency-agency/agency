@@ -39,6 +39,11 @@ export interface BridgeOptions {
    * starts its MCP servers, so the first hello can come too early. Default 4.
    */
   helloRetries?: number
+  /**
+   * How long `close` waits for tool calls the floor is still answering before it lets the link go. Default 10 s: the
+   * answer of a call in flight is the harness's, and a call that never answers must not hold the exit.
+   */
+  closeWaitMs?: number
   /** One line per change of the floor link (stderr under `agency mcp`). */
   log?(line: string): void
 }
@@ -99,13 +104,15 @@ export class Bridge {
   private refusals = 0
   private timer: NodeJS.Timeout | undefined
   private closed = false
+  /** Tool calls the floor has not answered yet, which `close` waits for. */
+  private readonly inFlight = new Set<Promise<unknown>>()
 
   constructor(private readonly options: BridgeOptions) {
     this.link = { state: 'down', error: new ControlError('unavailable', 'not connected to the floor yet') }
     this.server = new Server({ name: 'agency-orchestrator', version: options.version }, { capabilities: { tools: { listChanged: true } } })
     this.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: this.advertised = this.tools(await this.ensure()) }))
     this.server.setRequestHandler(CallToolRequestSchema, async (request, extra) =>
-      this.call(request.params.name, request.params.arguments ?? {}, extra.signal))
+      this.track(this.call(request.params.name, request.params.arguments ?? {}, extra.signal)))
   }
 
   /** Serve MCP on `transport` and connect to the floor. */
@@ -114,13 +121,28 @@ export class Bridge {
     void this.ensure()
   }
 
-  /** Stop reconnecting, leave the floor and close the MCP side. */
+  /**
+   * Stop reconnecting, let the calls in flight finish (for at most `closeWaitMs`), then leave the floor and close the MCP
+   * side. A call that arrives after this is refused as unsent.
+   */
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
     clearTimeout(this.timer)
+    if (this.inFlight.size > 0) {
+      const wait = new Promise<void>(resolve => { setTimeout(resolve, this.options.closeWaitMs ?? 10_000).unref() })
+      await Promise.race([Promise.allSettled([...this.inFlight]), wait])
+      // The SDK writes a handler's answer a tick after the handler settles: let it go out before the transport closes.
+      await new Promise(resolve => setImmediate(resolve))
+    }
     if (this.link.state === 'up') this.link.client.close()
     await this.server.close()
+  }
+
+  private track<T>(call: Promise<T>): Promise<T> {
+    this.inFlight.add(call)
+    void call.finally(() => this.inFlight.delete(call)).catch(() => undefined)
+    return call
   }
 
   /** The current floor link, connecting when there is none. */
@@ -218,6 +240,7 @@ export class Bridge {
 
   private async call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<CallToolResult> {
     const link = await this.ensure()
+    if (this.closed) return text('The bridge is closing. Nothing was sent.', true)
     if (name === WHOAMI) return this.whoami(link)
     if (link.state !== 'up') {
       return text(link.state === 'down' ? this.unsent(link.error)
