@@ -5,9 +5,8 @@ import { z } from 'zod'
 import { key, type ChannelRef, type Trigger } from '@factory-floor/core'
 import { escapeRegExp, sameName } from '@factory-floor/store'
 
+/** The kind's ID, and the instance ID of its unnamed copy; a named copy's (`github.<name>`) is its Triggers' Source and its Thread keys' prefix. */
 export const SOURCE = 'github'
-/** The ID of a GitHub instance: `github` for the unnamed one, else `github.<name>`; it is the Source of the instance's Triggers and the prefix of its Thread keys. */
-export const instanceId = (name = ''): string => name ? `${SOURCE}.${name}` : SOURCE
 /** The parts of a Trigger ID of `source`: a named instance's own, so the same number in two repositories is not one Trigger. */
 const scoped = (source: string, ...parts: string[]): string[] => source === SOURCE ? parts : [source, ...parts]
 /** GitHub reply address: issue/PR conversation, or a review thread when `url` points at a discussion comment. */

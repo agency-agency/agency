@@ -10,6 +10,7 @@ import { ADMISSION_DEFAULTS, type Admission, type AdmissionCell, type AdmissionR
 import { key, type Mandate, type Policy, type PolicyEffect, type SourceScope, type Thread, type Ticket, type Trigger, type ActorRef,
   type GateResult } from '@factory-floor/core'
 import { sameName } from '@factory-floor/store'
+import { SOURCE_ID } from './sources/kind.ts'
 import type {} from './store-types.ts'
 
 export const RuleIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
@@ -26,8 +27,7 @@ export const AllowedSchema = z.object({ id: z.string().trim().min(1).max(200), n
 const Weak = z.enum(['inferred', 'ignore'])
 export const AdmissionRowSchema: z.ZodType<AdmissionRow> = z.object({ listedUnaddressed: Weak.optional(), unlistedAddressed: z.enum(['explicit', 'inferred', 'ignore']).optional(), unlistedUnaddressed: Weak.optional() }).strict()
 export const AdmissionTableSchema = z.record(z.string(), AdmissionRowSchema)
-/** A Source instance ID: its kind, and `.<name>` when the kind is configured more than once (`github.docs`). */
-const SourceIdSchema = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9]+(-[a-z0-9]+)*)?$/)
+const SourceIdSchema = z.string().regex(SOURCE_ID)
 export const SourcePolicySchema = z.object({ allowed: z.array(AllowedSchema).default([]), admission: AdmissionTableSchema.default({}) }).catchall(z.unknown())
 export type SourcePolicy = z.infer<typeof SourcePolicySchema>
 export const PolicyConfigSchema = z.object({

@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/kind.ts
-// Changed: a kind may name its instance (`id`), so one kind registers several configured copies; `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed; an optional `agencies` hook for the estate; an optional `claim` lets a worker's report bind an item of the kind, such as its pull request, and refuses an unreadable one (`ClaimRefused`).
+// Changed: a kind may name its instance (`id`), so one kind registers several configured copies, with the instance ID grammar here; `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed; an optional `agencies` hook for the estate; an optional `claim` lets a worker's report bind an item of the kind, such as its pull request, and refuses an unreadable one (`ClaimRefused`).
 /** SourceKind plugin contract: configuration schema, UI form fields, policy integration, channel adapter, and thread context reader. */
 import type { z } from 'zod'
 import type { OutboundMessage, ScopeResult, Ticket, Trigger } from '@factory-floor/core'
@@ -138,6 +138,15 @@ export interface SourceTool { name: string; description: string; schema: z.ZodTy
 export const sourceTool = <S extends z.ZodType>(tool: { name: string; description: string; schema: S; execute(args: z.infer<S>, signal: AbortSignal): Promise<unknown> }):
   SourceTool => tool as unknown as SourceTool
 
+/**
+ * The name of a configured copy of a kind: lower-case letters and digits in words joined by single hyphens, so it never holds
+ * the `.` of an instance ID, the `:` of a Thread key or the `@` of a store key. Empty is the kind's one unnamed copy.
+ */
+export const INSTANCE_NAME = /^([a-z0-9]+(-[a-z0-9]+)*)?$/
+/** A Source instance ID, as settings and the Policy file it: the kind, then `.<name>` for a named copy (`github.docs`). */
+export const SOURCE_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9]+(-[a-z0-9]+)*)?$/
+/** The ID of the copy of `kind` named `name`: the kind's own for the unnamed copy, else `<kind>.<name>`. */
+export const instanceId = (kind: string, name = ''): string => name ? `${kind}.${name}` : kind
 /** The ID of the instance a kind registers: its own `id` when it is one of several copies, else the kind's. */
 export const sourceId = (kind: { kind: string; id?: string | undefined }): string => kind.id ?? kind.kind
 /** The kind an instance ID belongs to: the part before the first `.`, which an instance name never contains. */

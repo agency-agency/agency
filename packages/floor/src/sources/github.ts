@@ -9,13 +9,13 @@ import { z } from 'zod'
 import { CliError, validItems, type Tally } from '../infra/commands.ts'
 import { Github } from '../infra/github.ts'
 import { ciCounts, ciFact, ciFailures, ciSummary, githubThreadContext, pullChecks } from './github-read.ts'
-import { branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, githubAddress, instanceId, issueTrigger, IssueSchema, pullTrigger, SOURCE }
+import { branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, githubAddress, issueTrigger, IssueSchema, pullTrigger, SOURCE }
   from './github-trigger.ts'
 import { githubLink, sendGithub } from './github-channel.ts'
 import type { GithubComment, PullRef } from './github-trigger.ts'
 import { claimPull, observePull, pullsOf, readPull, type Pull } from './github-pull.ts'
 import { health, sourceContext, type Health, type SourceContext } from './host.ts'
-import { ClaimRefused, type SourceKind } from './kind.ts'
+import { ClaimRefused, INSTANCE_NAME, instanceId, type SourceKind } from './kind.ts'
 import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
 import { cursorAt, pause, POLL_HORIZON_MS, pollThreads as pollEach } from './poll.ts'
 
@@ -29,9 +29,9 @@ const NotificationSchema = z.looseObject({
  * repository is named, and acts as the account the `cli` command is signed in to; broad intake is off unless a switch is on.
  */
 export const Config = s.object({
-  // A name keeps its copy apart from the others of this Source: its ID, health line, keys and Threads. Unnamed is the one copy.
-  name: s.string().pattern(/^([a-z0-9]+(-[a-z0-9]+)*)?$/).default('')
-    .description('Names this copy when the Source follows more than one repository, in lower-case letters, digits and hyphens. Empty is the one unnamed copy.'),
+  // A name keeps its copy apart from the others of this Source: its ID, health line, keys, Triggers and Threads.
+  name: s.string().pattern(INSTANCE_NAME).default('')
+    .description('Names this copy when the Source follows more than one repository: lower-case letters and digits, words joined by hyphens. Each row needs a name of its own; at most one stays unnamed, and that one keeps the state of a floor that had a single row.'),
   // An owner is letters, digits and hyphens; a name is never `.` or `..`, so every API path stays under `repos/<owner>/<name>`.
   repository: s.string().pattern(/^([A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9_.-]+)?$/).default('')
     .description('The repository this Source watches, as owner/name. Empty keeps the Source off.'),
@@ -48,7 +48,7 @@ export const Config = s.object({
 })
 export type GithubConfig = ReturnType<typeof Config>
 /** The ID of the instance a configuration is: `github` unnamed, else `github.<name>`. */
-export const idOf = (config: Pick<GithubConfig, 'name'>): string => instanceId(config.name)
+export const idOf = (config: Pick<GithubConfig, 'name'>): string => instanceId(SOURCE, config.name)
 /** A named copy's variables carry its name (`AGENCY_GITHUB_DOCS_NUMBER`), so two copies never set one variable twice. */
 const variableOf = (config: Pick<GithubConfig, 'name'>): string => config.name ? `_${config.name.toUpperCase().replaceAll('-', '_')}` : ''
 const keysOf = (config: Pick<GithubConfig, 'name'>) => githubKeys(config.name)
