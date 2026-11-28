@@ -39,6 +39,7 @@ import { IDLE_NUDGE, nudgeStep, resting } from './nudge.ts'
 import type { ExecutorPort, HeldLaunch, WipCount } from './port.ts'
 import { DEFAULT_TUNABLES, finishArgv, passEnvOf, placeholdersOf, recipeArgv, snapshotOf, type BriefArg,
   type ExecutorTunables } from './recipes.ts'
+import { removeKilled } from './removal.ts'
 import { selectRecipe } from './route.ts'
 import { DEFAULT_TAIL_LINES, isStep, outputTail, stepFile, stepLabel, stepReport, type StepOutput } from './step.ts'
 import { endFacts, infraSummary, settlementOf, verdictOf, type EndFacts } from './verdict.ts'
@@ -452,12 +453,20 @@ export class HcExecutor implements ExecutorPort {
     })
     if (terminal.first_message && !terminal.first_message.sent) {
       // The template never took its first message: the worker never had its brief, which is the infrastructure's failure.
-      await this.hc.kill(terminal.address).then(() => this.hc.rm(terminal.address)).catch((error: unknown) => {
-        this.host.log.warn('the floor could not clear worker %s (%s), whose brief was never typed: %s', binding.name, terminal.address, message(error))
-      })
+      await this.clearUnbriefed(binding.name, terminal.address)
       throw new InfraFailure(`hc never typed the brief into worker ${binding.name}: ${terminal.first_message.reason ?? 'its program did not become ready'}`)
     }
     this.bind(ticket.id, assignment.id, binding, terminal)
+  }
+  /** Kills and removes a worker hc never typed its brief into; a terminal still live after its kill stays in hc, and is said (`removeKilled`). */
+  private async clearUnbriefed(name: string, address: string): Promise<void> {
+    try {
+      if (await removeKilled(this.hc, await this.hc.kill(address)) === 'live') {
+        this.host.log.warn('worker %s (%s), whose brief was never typed, was still ending after its kill; its terminal stays in hc', name, address)
+      }
+    } catch (error) {
+      this.host.log.warn('the floor could not clear worker %s (%s), whose brief was never typed: %s', name, address, message(error))
+    }
   }
   /** `terminal.run`, adopting a live terminal of this Assignment that holds the name or that a call with no answer started. */
   private async run(request: HcRunRequest, assignmentId: string): Promise<HcTerminal> {

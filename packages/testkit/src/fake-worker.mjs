@@ -252,7 +252,8 @@ async function main() {
 process.on('SIGTERM', () => process.exit(0))
 process.on('SIGHUP', () => process.exit(0))
 
-main().catch((error) => {
+// A finished `main` ends the program: readline keeps an open stdin (a terminal's) alive, so `quit` would otherwise only print `bye`.
+main().then(() => process.exit(0), (error) => {
   process.stderr.write(`fake-worker: ${error instanceof Error ? error.message : String(error)}\n`)
   process.exit(1)
 })

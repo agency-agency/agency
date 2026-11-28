@@ -20,6 +20,7 @@ import { KV, type Store, type WorkerBinding } from '@factory-floor/store'
 import { inherited } from '../executor/brief.ts'
 import { isValidName } from '../executor/names.ts'
 import { fillArgv, finishArgv, passEnvOf, placeholdersOf, recipeArgv } from '../executor/recipes.ts'
+import { removeKilled } from '../executor/removal.ts'
 import type { Machine, StandingWorker } from '../machine.ts'
 import type { WorkerLaunch, WorkerView } from '../runtime-types.ts'
 
@@ -204,8 +205,11 @@ export class Standing {
         store.delete(key)
       } else {
         if (ours) {
-          const killed = await hc.kill(binding.address)
-          if (killed.state === 'finished') await hc.rm(binding.address).catch(() => {})
+          // The worker is stopped once killed; a terminal hc still holds after that is said.
+          const left = await removeKilled(hc, await hc.kill(binding.address)).then(
+            cleared => cleared === 'live' ? 'its program was still ending after its kill' : undefined,
+            (error: unknown) => error instanceof Error ? error.message : String(error))
+          if (left) this.host.log.warn('the floor could not remove the stopped standing worker %s (%s), which stays in hc: %s', binding.worker, binding.address, left)
           action = 'stopped'
         }
         store.set(KV.workers.binding(binding.worker), kept)

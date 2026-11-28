@@ -3,12 +3,14 @@
  * the `orchestrator` service and registers its Source kind on it while the plugin lives.
  */
 import type { Context } from '@deepseek-ai/cordis'
+// The `orchestrator` service's declaration on `Context`.
+import type {} from '../index.ts'
 import type { FloorRuntime } from '../runtime-types.ts'
 
 /** The services a Source plugin waits for. */
 export const SOURCE_INJECT = ['orchestrator']
-/** The `orchestrator` service a Source plugin injected, read without depending on how the composition declares it on `Context`. */
-export const orchestratorOf = (ctx: Context): FloorRuntime => (ctx as unknown as { orchestrator: FloorRuntime }).orchestrator
+/** The `orchestrator` service a Source plugin injected (`SOURCE_INJECT`). */
+export const orchestratorOf = (ctx: Context): FloorRuntime => ctx.orchestrator
 /**
  * Refuses configuration keys a plugin does not use, so a misspelt key fails the start instead of running on the default: as
  * every failed start of the floor, it logs one `start_failed` line and exits 1.

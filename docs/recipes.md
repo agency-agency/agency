@@ -79,8 +79,8 @@ remembers the move for that Ticket.
 
 ## Keeping and stopping
 
-- **No cap.** No number limits how many workers of a recipe run, and `maxWorkers` is refused as an unknown key. A launch
-  waits only while hc is unreachable (`agency status` says why). See
+- **No cap.** No number limits how many workers of a recipe run, and a recipe that still names `maxWorkers` is refused
+  by name: delete the line. A launch waits only while hc is unreachable (`agency status` says why). See
   [`docs/concepts.md`](concepts.md#3-admission-by-rule-and-no-count).
 - **Keeping.** By default the floor removes a worker's terminal once its Ticket ended (`executor.removeEnded`). Set
   `keep: true` on a recipe to leave its terminals in hc, so a person can still `agency attach` to them, or read them.

@@ -1,6 +1,6 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/host.ts
 // Changed: `deployment` is `machine`; no setup gate (`configured`, `problem`) and no account health codes; imports re-pointed.
-// Changed (K3): `Health` is the store's, with this file's codes.
+// Changed (K3, K1): `Health` is the store's, with this file's codes.
 /** Host and context interfaces connecting Source plugins to the application; also imported by the web panel, so it must not import Node-only modules. */
 import type { ChannelRef, Decision, ReceiveResult, OutboundMessage, Thread, ThreadFact, ThreadRef, Ticket, Trigger } from '@factory-floor/core'
 import type { Commands } from '../infra/commands.ts'

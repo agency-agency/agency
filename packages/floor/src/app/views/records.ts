@@ -1,9 +1,9 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/views/records.ts
-// Changed: `workerSessionId` from `executor/brief.ts`; imports re-pointed.
+// Changed: `workerSessionId` from `executor/brief.ts`; imports re-pointed; a Decision's outcome is its kind (the gate's `would_accept` reading is dropped).
 /** Shared view projections for triggers, tickets, threads, decisions, and channel links. */
 import { z } from 'zod'
 import { canRetry, followupOwners, latestReport, liveTicket, settled, threadKey, ticketStage, type ActorRef, type ChannelRef, type Decision,
-  type DecisionKind, type Thread, type ThreadFacts, type Ticket, type TicketStage, type Trigger } from '@factory-floor/core'
+  type Thread, type ThreadFacts, type Ticket, type TicketStage, type Trigger } from '@factory-floor/core'
 import { allowedSender, listedBot } from '../../policy.ts'
 import type { ChannelLink, Localized } from '../../sources/kind.ts'
 import type { SourceRegistry } from '../../sources/registry.ts'
@@ -104,7 +104,7 @@ export function triggerView(view: Snapshot, trigger: Trigger, threadDecisions?: 
     disposition: { queued, evaluating, delivered, filtered: disposition?.filtered, fanout: disposition?.fanout ?? [],
       handbacks: (disposition?.handbacks ?? []).map(item => ({ ...item,
         title: store.tickets.get(item.ticketId)?.title ?? item.ticketId })),
-      decision: decision ? { id: decision.id, outcome: outcomeOf(decision), reason: decision.reason, ticketId: decision.ticketId }
+      decision: decision ? { id: decision.id, outcome: decision.kind, reason: decision.reason, ticketId: decision.ticketId }
         : undefined } }
 }
 export type TriggerView = ReturnType<typeof triggerView>
@@ -185,16 +185,11 @@ export function channelLink({ store, links }: ViewHost, channel: ChannelRef) {
 }
 /** Parses stored assessment audit metadata, tolerating fields omitted or shaped differently by older versions. */
 const AuditSchema = z.object({
-  would_accept: z.boolean().optional().catch(undefined),
   rule_assessments: z.array(z.object({ rule_id: z.string(), matched: z.boolean(), reason: z.string() })).optional().catch(undefined),
   matches: z.array(z.object({ rule_id: z.string(), reason: z.string() })).optional().catch(undefined),
   direction: z.object({ implementation_requested: z.boolean(), target_basis: z.string(), requires_design_decision: z.boolean(),
     evidence: z.string() }).optional().catch(undefined),
 }).catch({})
-/** Decision kind, or `wouldAccept` for an ignore decision that observe mode would have accepted. */
-export type DecisionOutcome = DecisionKind | 'wouldAccept'
-const outcomeOf = (decision: Decision): DecisionOutcome =>
-  decision.kind === 'ignore' && AuditSchema.parse(decision.audit ?? {}).would_accept ? 'wouldAccept' : decision.kind
 export function decisionView(view: Snapshot, decision: Decision) {
   const { store } = view
   const thread = store.threads.get(decision.threadKey)
@@ -202,7 +197,7 @@ export function decisionView(view: Snapshot, decision: Decision) {
   const audit = AuditSchema.parse(decision.audit ?? {})
   // Fall back to `matches` for assessments recorded by older versions.
   const judged = audit.rule_assessments ?? audit.matches?.map(match => ({ ...match, matched: true })) ?? []
-  return { id: decision.id, kind: decision.kind, outcome: outcomeOf(decision), reason: decision.reason, at: decision.at,
+  return { id: decision.id, kind: decision.kind, outcome: decision.kind, reason: decision.reason, at: decision.at,
     strength: decision.strength, ticketId: decision.ticketId, triggerIds: decision.triggerIds, thread: decision.threadKey,
     rules: judged.map(rule => ({ ...view.rule(rule.rule_id), matched: rule.matched, reason: rule.reason })),
     ...audit.direction ? { direction: audit.direction } : {},

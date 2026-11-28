@@ -61,6 +61,22 @@ describe('fake worker', () => {
     expect(out.code).toBe(0)
   }, 10_000)
 
+  it('ends on a quit line while stdin is still open, as it is in a terminal', async () => {
+    const agency = stub()
+    const child = spawn(process.execPath, [fakeWorkerPath, 'do', 'the', 'thing'],
+      { env: { PATH: process.env['PATH'] ?? '', AGENCY_BIN: agency.bin, STUB_LOG: agency.log, FAKE_WORKER_STEP_MS: '10' }, stdio: ['pipe', 'pipe', 'pipe'] })
+    let stdout = ''
+    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
+    // Stdin is never ended: only `quit` may end the program.
+    child.stdin.write('quit\n')
+    const code = await new Promise<number | null | 'still running'>((resolve) => {
+      const timer = setTimeout(() => { child.kill('SIGKILL'); resolve('still running') }, 3000)
+      child.on('close', (status) => { clearTimeout(timer); resolve(status) })
+    })
+    expect(stdout).toContain('bye')
+    expect(code).toBe(0)
+  }, 10_000)
+
   it('reports failed and says error on FAKE:fail', async () => {
     const out = await worker('FAKE:fail')
     expect(out.log).toEqual(['report failed fake worker finished'])

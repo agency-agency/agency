@@ -31,6 +31,15 @@ describe('floor.jsonc', () => {
     expect(floorConfig(text({}), '/state').machine.lockWaitMs).toBeGreaterThan(LOCK_STALE_MS)
   })
 
+  it('refuses a recipe that still carries the retired maxWorkers by name: nothing limits workers now, delete the line', () => {
+    const message = refusal({ recipes: { claude: { ...recipe, maxWorkers: 3 } } })
+    expect(message).toContain('recipes.claude.maxWorkers')
+    expect(message).toContain('retired')
+    expect(message).toContain('no number limits how many workers run')
+    expect(message).toContain('delete the line')
+    expect(message).not.toContain('Unrecognized key')
+  })
+
   it('refuses a credential-shaped passEnv name, a default naming no recipe, a recipe with no argv or template, and a relative cwd', () => {
     expect(refusal({ passEnv: ['ANTHROPIC_API_KEY'] })).toContain('ANTHROPIC_API_KEY looks like a credential')
     expect(refusal({ recipes: { claude: { ...recipe, passEnv: ['GH_TOKEN'] } } })).toContain('GH_TOKEN looks like a credential')
