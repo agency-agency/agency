@@ -1,0 +1,30 @@
+{
+  "name": "@agency/plugin-check",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Static and optional runtime check that a package is a well-formed agency plugin.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agency/plugin-market-index": "workspace:*",
+    "typescript": "catalog:"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  },
+  "devDependencies": {
+    "@agency/inventory": "workspace:*",
+    "@agency/scaffold": "workspace:*",
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/schemastery": "catalog:",
+    "@types/node": "catalog:",
+    "vitest": "catalog:"
+  }
+}

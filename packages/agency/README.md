@@ -36,6 +36,8 @@ serve a profile.
 | `@agency/storage-sqlite` | Storage in SQLite (DSH). |
 | `@agency/storage-domain` | Typed tables over any backend (`ctx.storageDomain`, DSH). |
 | `@agency/scaffold` | `plugin new`: writes a new plugin package in this repository's house style. |
+| `@agency/plugin-market-index` | The plugin store index: format 1 validator, Git index addresses, exact install targets (DSH, near-verbatim). A library: no service, not in the default profile. |
+| `@agency/plugin-check` | `checkPlugin(dir, { entry })`: is the plugin behind one export subpath well formed (name, injections, typed config, owned disposal, no forbidden runtime), read the way the Cordis 4.1.0 loader takes it; activation is opt-in. A library. |
 | `@agency/cli` | The generic client (`runCli`, streaming commands included) and `plugin new`; `bin/agency` (packages/cli) calls both. |
 | `@agency/bundle-core` | The patch that composes the core: nine rows (below). |
 

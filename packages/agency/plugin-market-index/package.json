@@ -1,0 +1,25 @@
+{
+  "name": "@agency/plugin-market-index",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Plugin store index format 1: JSON validation, relative icon resolution, Git index addresses and pinned install targets.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./source": "./src/source.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "semver": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/semver": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
