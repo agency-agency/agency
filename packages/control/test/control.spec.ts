@@ -240,6 +240,14 @@ describe('candidates, workers, tools', () => {
     expect((await failure(person.call('eval.decide', { evalId: 'nope', outcome: { kind: 'ignore', reason: 'x' } }))).kind).toBe('not_found')
   })
 
+  it('takes the recipe a request names over the table, and the Trigger carries it for the executor', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const said = await person.call<{ trigger: string }>('say', { text: 'run this elsewhere', recipe: 'other' })
+    expect(f.floor.store.triggers.get(said.trigger)?.meta).toMatchObject({ recipe: 'other' })
+    expect((await failure(person.call('say', { text: 'x', recipe: 'Not A Name' }))).kind).toBe('invalid_params')
+  })
+
   it('never lists a candidate made only of workflow node Triggers, which the run admits itself', () => {
     const node = { source: 'workflow', meta: { kind: 'workflow-node', run: 'wf-1' } }
     const direct = { source: 'direct', meta: {} }
