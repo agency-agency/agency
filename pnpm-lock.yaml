@@ -465,6 +465,9 @@ importers:
 
   packages/boot:
     dependencies:
+      '@agency/paths':
+        specifier: workspace:*
+        version: link:../agency/paths
       '@deepseek-ai/cordis':
         specifier: 'catalog:'
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)

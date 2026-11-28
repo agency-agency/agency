@@ -552,6 +552,20 @@ describe('profile watch and agency plugin', () => {
     expect((await r.exit).code).toBe(0)
   }, 60_000)
 
+  it('reads ~/ in a bundle path against the home, for add and for remove', async () => {
+    const fx = fixture({ ...PROBE_AND_CONSUMERS, bundles: [PROBE_AND_CONSUMERS.bundles[0]!], overlays: {} })
+    const bundle = join(fx.root, 'home', 'bundles', 'b')
+    mkdirSync(bundle, { recursive: true })
+    writeFileSync(join(bundle, 'package.json'), JSON.stringify({ name: 'fixture-b', type: 'module', agency: { bundle: { patch: './cordis.patch.yml' } } }))
+    writeFileSync(join(bundle, 'cordis.patch.yml'), B_BUNDLE.patch)
+    const add = run(['plugin', '--profile', fx.profile, 'add', '~/bundles/b'], fx)
+    expect((await add.exit).code).toBe(0)
+    expect(bundlesOf(fx.profile)).toEqual(['../bundles/a', bundle])
+    const remove = run(['plugin', '--profile', fx.profile, 'remove', '~/bundles/b'], fx)
+    expect((await remove.exit).code).toBe(0)
+    expect(bundlesOf(fx.profile)).toEqual(['../bundles/a'])
+  }, 30_000)
+
   it('adds an installed bundle by name with no install, and refuses what would need pnpm in a linked profile', async () => {
     const fx = fixture({})
     prepareProfileDir(fx.profile, installation.nodeModules)
