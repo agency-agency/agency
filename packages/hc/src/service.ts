@@ -268,9 +268,17 @@ class HcService extends Service {
     const { feed, connection } = this
     ctx.effect(() => {
       feed.start()
-      return () => {
-        feed.stop()
-        connection.close()
+      // each step runs whatever the one before did: a feed that fails to stop must not leave the socket open
+      return async () => {
+        const failures: unknown[] = []
+        for (const step of [() => feed.stop(), () => connection.close()]) {
+          try {
+            await step()
+          } catch (error) {
+            failures.push(error)
+          }
+        }
+        if (failures.length > 0) throw new AggregateError(failures, 'failed to dispose the hc service')
       }
     }, 'hc event feed and connection')
   }

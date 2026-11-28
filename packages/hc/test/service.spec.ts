@@ -43,6 +43,19 @@ it('with no core, stays active and not connected, says why once, makes no socket
   expect(ctx.get('hc')).toBeUndefined()
 })
 
+it('closes the connection even when the feed fails to stop, and logs the failure when it is disposed', async () => {
+  const ctx = new Context()
+  const fiber = ctx.plugin(HcService, { socket: join(directory, 'hc.sock') })
+  await fiber
+  const hc = ctx.get('hc')! as unknown as { feed: { stop(): void }; connection: { close(): void } }
+  const closed = vi.spyOn(hc.connection, 'close')
+  vi.spyOn(hc.feed, 'stop').mockImplementation(() => { throw new Error('stuck') })
+  const logged = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
+  await fiber.dispose()
+  expect(closed).toHaveBeenCalledOnce()
+  expect(logged).toHaveBeenCalledWith(expect.objectContaining({ errors: [expect.objectContaining({ message: 'stuck' })] }))
+})
+
 it('gives one port per caller, and the configured caller to `port`', async () => {
   const ctx = new Context()
   const fiber = ctx.plugin(HcService, { socket: join(directory, 'hc.sock'), callerName: 'floor:m1' })
