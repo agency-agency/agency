@@ -156,8 +156,8 @@ fixture="$repo/tests/e2e/fixture-3.workflow.js"
 hcdir="$root/hc"
 floor="$root/floor"
 mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home,cwd,home/agency/.agency/intent,gh}
-# The default profile has no web bundle: this run reads the panel, so its profile lists the web bundle itself.
-printf '%s\n' '{"private":true,"type":"module","agency":{"profile":{"bundles":["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-web"]}}}' >"$floor/work/profiles/floor/package.json"
+# The default profile (bundle-core, bundle-base, bundle-chat) has no web bundle: this run reads the panel, so its profile is the default's with the web bundle added.
+printf '%s\n' '{"private":true,"type":"module","agency":{"profile":{"bundles":["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-chat","@factory-floor/bundle-web"]}}}' >"$floor/work/profiles/floor/package.json"
 chmod 0700 "$hcdir/run" "$floor/state" "$floor/home"
 floor_log="$root/floor.log"
 floor_pid=''
@@ -271,8 +271,8 @@ cat >"$floor/config/floor.jsonc" <<JSON
 }
 JSON
 cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
-# The proof's layer over bundle-base and bundle-web: the intent Source reads every agency the core finds under the test's own
-# home (one, `agency`), polling fast. The orchestrator row is the default: rules admit every request, and the proof names
+# The proof's layer over the default bundles and bundle-web: the intent Source reads every agency the core finds under the test's own
+# home (one, \`agency\`), polling fast. The orchestrator row is the default: rules admit every request, and the proof names
 # nothing that would put an agent or a person in front of one.
 - id: source-intent
   disabled: false
