@@ -28,6 +28,8 @@ import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, 
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
 import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
 import { ticketAgency } from '../agency.ts'
+import { atWork, freeStandingWorker, giveBack, lenderOf, lentBinding, type FreeWorker } from '../app/standing-loan.ts'
+import { standingId, standingToken } from '../app/standing.ts'
 import { NO_RESUME, type ResumeCounts } from '../app/boot-summary.ts'
 import { executionRoot } from '../app/execution-environment.ts'
 import type { Machine, Recipe } from '../machine.ts'
@@ -40,6 +42,7 @@ import { IDLE_NUDGE, nudgeStep, resting } from './nudge.ts'
 import type { ExecutorPort, HeldLaunch, WipCount } from './port.ts'
 import { DEFAULT_TUNABLES, finishArgv, passEnvOf, placeholdersOf, recipeArgv, snapshotOf, type BriefArg,
   type ExecutorTunables } from './recipes.ts'
+import { judgeStray } from './recovery.ts'
 import { removeKilled } from './removal.ts'
 import { selectRecipe } from './route.ts'
 import { DEFAULT_TAIL_LINES, isStep, outputTail, stepFile, stepLabel, stepReport, type StepOutput } from './step.ts'
@@ -94,7 +97,7 @@ export class InfraFailure extends Error {}
 export interface HcExecutorHost {
   /** The Engine, built after the executor: read when the executor runs, never at construction. */
   readonly engine: EngineForExecutor
-  readonly store: Pick<Store, 'tickets' | 'triggers' | 'get' | 'set' | 'delete' | 'keys' | 'atomic' | 'afterCommit'>
+  readonly store: Pick<Store, 'tickets' | 'triggers' | 'get' | 'set' | 'delete' | 'keys' | 'atomic' | 'afterCommit' | 'appendEvent'>
   readonly effects: Pick<Effects, 'enqueue' | 'handle' | 'pending'>
   /** The `worker` health entry. */
   readonly health: HealthEntry
@@ -155,6 +158,9 @@ const current = (ticket: Ticket, assignmentId: string): boolean => {
   return liveTicket(ticket) && latest?.id === assignmentId && latest.state === 'running'
     && ticket.assignments.filter(assignment => assignment.state === 'running').length === 1
 }
+/** Whether the Assignment's worker ended its Ticket with its own report (`ready`, or `dropped`), at that report's instant. */
+const endedByReport = (ticket: Ticket, assignment: Assignment): boolean =>
+  ticket.ended?.by === 'executor' && !!assignment.report && assignment.report.at === ticket.ended.at
 /**
  * Whether the Assignment's worker handed off with its last word, as DSH's `handedOff` reads it: its result (`ready`) or a
  * question for a person, with no Input delivered after it, or a blocked or failed report no person has answered
@@ -167,6 +173,13 @@ const handedOff = (ticket: Ticket, assignmentId: string): boolean => {
   return ((report?.state === 'ready' || !!ticket.attention) && !since) || waitsForPerson(ticket)
 }
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
+/** Why a loan to standing worker `name` did not go through, nothing typed: a launch that waits (`Later`), or the error itself. */
+const unlent = (name: string, error: unknown): unknown => {
+  if (error instanceof HcBlocked || error instanceof HcStatusMismatch) return new Later(`standing worker ${name} cannot take input now: ${error.message}`)
+  if (error instanceof HcNoCore || error instanceof HcUnavailable || (error instanceof HcPortError && error.uncertain)) return new Later(`hc is not reachable: ${error.message}`)
+  if (error instanceof HcFinished || error instanceof HcNotFound) return new Later(`standing worker ${name} has ended: ${error.message}`)
+  return error
+}
 
 export class HcExecutor implements ExecutorPort {
   /** An interactive worker reads Inputs that arrive while it runs: `deliver` types them into its terminal. */
@@ -174,6 +187,8 @@ export class HcExecutor implements ExecutorPort {
   readonly tunables: ExecutorTunables
   private readonly hc: HcPort
   private readonly now: () => number
+  /** The standing workers an Assignment is being given to now, by name (`freeStandingWorker`). */
+  private readonly lending = new Set<string>()
   /** Launches under way, by Assignment ID, with their recipe. */
   private readonly launching = new Map<string, string>()
   /** Workers whose Assignment the domain ended and whose stop has not recorded their end, by Assignment ID. */
@@ -444,9 +459,15 @@ export class HcExecutor implements ExecutorPort {
     const core = (await this.hc.hello()).core.id
     if (stored) {
       const found = stored.core === core ? await this.hc.get(stored.address ?? stored.name) : undefined
-      if (found?.state === 'live' && this.ours(found, assignment.id)) { this.bind(ticket.id, assignment.id, stored, found); return }
+      if (found?.state === 'live' && this.ours(found, assignment.id)) {
+        this.bind(ticket.id, assignment.id, stored, found)
+        // A loan is two calls (its labels, then its brief): a floor that stopped between them cannot know what the worker got.
+        if (lentBinding(stored, lenderOf(this.host.store, found.address, core))) this.briefUnknown(ticket.id, assignment.id, stored.name, 'the floor stopped while it typed the brief')
+        return
+      }
       await this.revoke(assignment.id)
     }
+    if (await this.lend(ticket, assignment, recipe, core)) return
     const { request, binding: base, launch } = await this.prepareLaunch(ticket, assignment, recipe, core)
     const { binding, terminal } = await this.host.launch(launch, async decorated => {
       const argv = finishArgv(decorated.argv, decorated.binding.sessionId)
@@ -476,6 +497,59 @@ export class HcExecutor implements ExecutorPort {
       this.host.log.warn('the floor could not clear worker %s (%s), whose brief was never typed: %s', name, address, message(error))
     }
   }
+  /**
+   * Hands the Assignment to a standing worker that takes Tickets under its recipe in the directory the Ticket's worker would
+   * start in (`app/standing-loan.ts`), if one is free: the terminal gets the labels and launch token a launched worker would
+   * have, its binding is written before anything is typed, and the brief is typed into it with a guarded send. A worker that
+   * cannot take it now (a dialog, a turn under way, hc gone) is given back and the launch waits; one whose send got no answer
+   * is bound, and the Ticket says a person should read its screen, as for an Input (`deliverQueued`).
+   * @returns whether the Assignment is bound to a standing worker; when false, the launch starts a terminal of its own.
+   */
+  private async lend(ticket: Ticket, assignment: Assignment, { name: recipeName, recipe }: { name: string; recipe: Recipe }, core: string): Promise<boolean> {
+    if (isStep(recipe)) return false
+    const cwd = this.directoryOf(ticket)
+    const free = await freeStandingWorker(this.loanHost(), recipeName, cwd, core, this.lending)
+    if (!free) return false
+    try { return await this.lendTo(ticket, assignment, { name: recipeName, recipe }, cwd, core, free) } finally { this.lending.delete(free.entry.name) }
+  }
+  private loanHost() { return { store: this.host.store, machine: this.host.machine, masterId: this.host.masterId, hc: this.hc } }
+  private async lendTo(ticket: Ticket, assignment: Assignment, { name: recipeName, recipe }: { name: string; recipe: Recipe }, cwd: string, core: string,
+    { entry, binding: standing, terminal }: FreeWorker): Promise<boolean> {
+    const { store } = this.host
+    const { text, inputIds } = this.briefOf(ticket, assignment, cwd, true)
+    const token = await standingToken(this.host.machine.stateDir, standing.worker)
+    const base: HcBinding = { executor: 'hc', core, name: standing.worker, ticket: ticket.id, recipe: recipeName, harness: recipe.harness, cwd,
+      frozen: snapshotOf(recipe, recipe.argv ?? [], {}), state: 'launching', launchedAt: this.iso(), inputIds, tokenSha256: token.sha256,
+      address: terminal.address }
+    // Written before the terminal is touched, so a floor that dies in the next lines finds what it may have lent.
+    store.atomic(() => { store.set(BINDING(assignment.id), base) })
+    const back = async (): Promise<void> => {
+      store.atomic(() => { store.delete(BINDING(assignment.id)) })
+      await giveBack(this.loanHost(), standing).catch((error: unknown) => { this.host.log.warn('the floor could not give back standing worker %s: %s', entry.name, message(error)) })
+    }
+    // Nothing is typed before the labels are on, so a failed labelling gives the worker back and the launch tries again.
+    try { await this.hc.label(terminal.address, this.labelsOf(ticket, assignment.id, recipeName, standing.worker)) }
+    catch (error) { await back(); throw unlent(entry.name, error) }
+    let unanswered: string | undefined
+    try {
+      const sent = await this.hc.send(terminal.address, text, { force: false })
+      this.host.log.info('standing worker %s takes Assignment %s of ticket %s%s', entry.name, assignment.id, ticket.id, sent.started === false ? ' (its program did not start a turn)' : '')
+    } catch (error) {
+      if (!(error instanceof HcPortError && error.uncertain)) { await back(); throw unlent(entry.name, error) }
+      unanswered = message(error)
+    }
+    this.bind(ticket.id, assignment.id, base, terminal)
+    if (unanswered !== undefined) this.briefUnknown(ticket.id, assignment.id, entry.name, `the send of its brief got no answer (${unanswered})`)
+    return true
+  }
+  /**
+   * Records on the Ticket, as a failed delivery, that what reached a lent standing worker of its brief is unknown. Never typed
+   * twice: a person reads its screen, then retries the Ticket or lets the worker go on.
+   */
+  private briefUnknown(ticketId: string, assignmentId: string, worker: string, why: string): void {
+    this.host.store.atomic(() => { this.host.engine.deliveryFailed(ticketId, assignmentId,
+      `${why}: whether standing worker ${worker} got it is unknown; read its screen before retrying the ticket`) })
+  }
   /** `terminal.run`, adopting a live terminal of this Assignment that holds the name or that a call with no answer started. */
   private async run(request: HcRunRequest, assignmentId: string): Promise<HcTerminal> {
     try { return await this.hc.run(request) } catch (error) {
@@ -497,6 +571,28 @@ export class HcExecutor implements ExecutorPort {
     if (!await stat(cwd).then(info => info.isDirectory(), () => false)) throw new LaunchRefused(`cwd ${cwd} does not exist`)
   }
   /**
+   * The brief of an Assignment and the Inputs it carries: the Ticket's waiting Inputs, and again what earlier briefs carried.
+   * Each worker is a fresh terminal, so a relaunch or retry gets again what earlier briefs carried, without their restart notes.
+   * A step gets no standing instructions.
+   */
+  private briefOf(ticket: Ticket, assignment: Assignment, cwd: string, agent: boolean): { text: string; inputIds: string[] } {
+    const { store } = this.host
+    const k = ticket.assignments.findIndex(item => item.id === assignment.id) + 1
+    const inputIds = [...ticket.undelivered]
+    const messages = (ids: string[]) => ids.flatMap(id => {
+      const input = ticket.inputs.find(item => item.id === id)
+      const text = input && inputMessage(input, this.inputCard(input))
+      return text === undefined ? [] : [text]
+    })
+    const earlier = ticket.assignments.slice(0, k - 1).flatMap(previous => previous.deliveredAt ? store.get(BINDING(previous.id))?.inputIds ?? [] : [])
+    const restarts = new Set(ticket.assignments.map(item => key('input', ticket.id, 'restart', item.id)))
+    const carried = [...new Set(earlier)].filter(id => !inputIds.includes(id) && !restarts.has(id))
+    const instructions = agent ? this.host.workerInstructions?.(ticket) : undefined
+    const text = composeBrief(ticket, k, { origin: sourceTrigger(this.host, ticket), batch: batchOf(this.host, ticket),
+      inputs: messages(inputIds), earlier: messages(carried), directory: cwd, ...instructions ? { instructions } : {} })
+    return { text, inputIds }
+  }
+  /**
    * Everything a worker's terminal starts from, before the launch waterfall: its name, directory (made when it is the
    * Ticket's own under the execution root), brief (to a file past `briefArgvMaxChars` or when the argv reads `{briefFile}`),
    * launch token, argv, environment and labels.
@@ -505,23 +601,11 @@ export class HcExecutor implements ExecutorPort {
     const { machine, store } = this.host
     const k = ticket.assignments.findIndex(item => item.id === assignment.id) + 1
     const worker = workerName(ticket.execution?.name, ticket.id, k)
-    const cwd = this.namedDirectory(ticket) ?? ticket.execution?.directory ?? machine.cwd
+    const cwd = this.directoryOf(ticket)
     if (cwd === ticket.execution?.directory && cwd.startsWith(executionRoot(this.host.settings(), machine.stateDir))) await mkdir(cwd, { recursive: true })
     await this.directory(cwd)
     const step = isStep(recipe) ? await this.stepOf(recipeName, recipe) : undefined
-    const inputIds = [...ticket.undelivered]
-    const messages = (ids: string[]) => ids.flatMap(id => {
-      const input = ticket.inputs.find(item => item.id === id)
-      const text = input && inputMessage(input, this.inputCard(input))
-      return text === undefined ? [] : [text]
-    })
-    // Each worker is a fresh terminal, so a relaunch or retry gets again what earlier briefs carried, without their restart notes.
-    const earlier = ticket.assignments.slice(0, k - 1).flatMap(previous => previous.deliveredAt ? store.get(BINDING(previous.id))?.inputIds ?? [] : [])
-    const restarts = new Set(ticket.assignments.map(item => key('input', ticket.id, 'restart', item.id)))
-    const carried = [...new Set(earlier)].filter(id => !inputIds.includes(id) && !restarts.has(id))
-    const instructions = step ? undefined : this.host.workerInstructions?.(ticket)
-    const text = composeBrief(ticket, k, { origin: sourceTrigger(this.host, ticket), batch: batchOf(this.host, ticket),
-      inputs: messages(inputIds), earlier: messages(carried), directory: cwd, ...instructions ? { instructions } : {} })
+    const { text, inputIds } = this.briefOf(ticket, assignment, cwd, step === undefined)
     const toFile = Buffer.byteLength(text) > this.tunables.briefArgvMaxChars || (recipe.argv !== undefined && placeholdersOf(recipe.argv).includes('briefFile'))
     let brief: BriefArg = { text }
     if (toFile) {
@@ -548,17 +632,24 @@ export class HcExecutor implements ExecutorPort {
       ...Object.fromEntries((this.host.ticketEnvironment?.(ticket) ?? []).map(variable => [variable.key, variable.value])),
       ...workerEnv({ socket: this.options.controlSocket, tokenFile: token.file, ticket: ticket.id, assignment: assignment.id, worker, recipe: recipeName }),
     }
+    const request: HcRunRequest = { argv, cwd, env, labels: this.labelsOf(ticket, assignment.id, recipeName, worker), name: worker, outlive_parent: true, no_parent: true, no_notify: true }
+    const binding: HcBinding = { executor: 'hc', core, name: worker, ticket: ticket.id, recipe: recipeName, harness: recipe.harness, cwd,
+      frozen: snapshotOf(recipe, argv, env), state: 'launching', launchedAt: this.iso(), inputIds, tokenSha256: token.sha256, ...step ? { step } : {} }
+    const launch: WorkerLaunch = { argv, env, cwd, recipe: recipeName, harness: recipe.harness, worker, assignment: assignment.id, binding: {} }
+    return { request, binding, launch }
+  }
+  /** The directory the Ticket's worker starts in: the one the Ticket names (`namedDirectory`), else its own, else the floor's. */
+  private directoryOf(ticket: Ticket): string {
+    return this.namedDirectory(ticket) ?? ticket.execution?.directory ?? this.host.machine.cwd
+  }
+  /** The labels of the terminal that works `assignmentId`: the extra `floor.*` labels its Trigger asks for, then the floor's own. */
+  private labelsOf(ticket: Ticket, assignmentId: string, recipe: string, worker: string): Record<string, string> {
     const extra = sourceTrigger(this.host, ticket)?.meta.labels
     const labels: Record<string, string> = {}
     for (const [label, value] of Object.entries(extra && typeof extra === 'object' ? extra : {})) {
       if (EXTRA_LABEL.test(label) && !OWN_LABELS.has(label) && typeof value === 'string' && value !== '' && value.length <= 256 && !value.includes('\n')) labels[label] = value
     }
-    Object.assign(labels, floorLabels({ masterId: this.host.masterId, ticket: ticket.id, assignment: assignment.id, recipe: recipeName, worker, role: 'worker', agency: ticketAgency(ticket) }))
-    const request: HcRunRequest = { argv, cwd, env, labels, name: worker, outlive_parent: true, no_parent: true, no_notify: true }
-    const binding: HcBinding = { executor: 'hc', core, name: worker, ticket: ticket.id, recipe: recipeName, harness: recipe.harness, cwd,
-      frozen: snapshotOf(recipe, argv, env), state: 'launching', launchedAt: this.iso(), inputIds, tokenSha256: token.sha256, ...step ? { step } : {} }
-    const launch: WorkerLaunch = { argv, env, cwd, recipe: recipeName, harness: recipe.harness, worker, assignment: assignment.id, binding: {} }
-    return { request, binding, launch }
+    return Object.assign(labels, floorLabels({ masterId: this.host.masterId, ticket: ticket.id, assignment: assignmentId, recipe, worker, role: 'worker', agency: ticketAgency(ticket) }))
   }
   /** The promoted step a step recipe runs, with its sha256; a missing or non-executable file refuses the launch. */
   private async stepOf(recipeName: string, recipe: Recipe): Promise<StepRecord> {
@@ -928,8 +1019,7 @@ export class HcExecutor implements ExecutorPort {
    */
   private graceOf(ticket: Ticket, assignment: Assignment): ReportGrace | undefined {
     const seconds = this.tunables.stopGraceSeconds
-    const report = assignment.report
-    if (!seconds || ticket.ended?.by !== 'executor' || !report || report.at !== ticket.ended.at) return undefined
+    if (!seconds || !endedByReport(ticket, assignment)) return undefined
     const binding = this.host.store.get(BINDING(assignment.id))
     if (binding?.state !== 'running') return undefined
     return { until: new Date(this.now() + seconds * 1000).toISOString(), turn: binding.lastTurn ?? 0 }
@@ -954,12 +1044,26 @@ export class HcExecutor implements ExecutorPort {
     }
     const core = await this.coreId()
     let terminal = binding.core === core ? await this.hc.get(binding.address ?? binding.name) : undefined
+    const standing = binding.address ? lenderOf(store, binding.address, binding.core) : undefined
+    const lent = lentBinding(binding, standing)
+    const ticket = store.tickets.get(payload.ticketId)
+    const assignment = ticket?.assignments.find(item => item.id === assignmentId)
+    // A lent standing worker is given back below instead of killed when its own report ended the Ticket (the rest of that
+    // turn is its own), or when it is at rest. One still at work on a Ticket that something else ended (a person's stop, a
+    // retry) is stopped like any worker, so the Ticket is not worked after its end.
+    let returned = false
     let verdict: HcVerdict
     if (!terminal) verdict = 'lost'
     else if (!this.ours(terminal, assignmentId)) { verdict = 'superseded'; terminal = undefined }
     else if (terminal.state === 'live') {
       this.holdForTurn(binding.name, terminal, payload)
-      terminal = await this.hc.kill(terminal.address); verdict = 'stopped'
+      returned = lent && ((!!ticket && !!assignment && endedByReport(ticket, assignment)) || !atWork(terminal))
+      if (lent && !returned) {
+        this.host.log.warn('standing worker %s was still at work on Assignment %s when it ended (%s): it is stopped, and agency up brings it back',
+          binding.name, assignmentId, payload.reason)
+      }
+      if (!returned) terminal = await this.hc.kill(terminal.address)
+      verdict = 'stopped'
     }
     else {
       const reading = verdictOf(terminal, binding, { core, masterId: this.host.masterId, assignmentId, stopping: true })
@@ -970,9 +1074,15 @@ export class HcExecutor implements ExecutorPort {
       const latest = store.get(BINDING(assignmentId)) ?? binding
       // A watch that settled the worker meanwhile has recorded how it ended.
       if (latest.state === 'ended') return
-      ended = { ...latest, state: 'ended', ...terminal ? { address: terminal.address } : {}, ended: { at: this.iso(), verdict, ...endFacts(terminal) } }
+      ended = { ...latest, state: 'ended', ...terminal ? { address: terminal.address } : {}, ended: { at: this.iso(), verdict, ...endFacts(terminal) },
+        // The standing worker's terminal outlives the Assignment: nothing removes it.
+        ...returned ? { kept: true } : {} }
       store.set(BINDING(assignmentId), ended)
     })
+    if (ended && returned && standing) {
+      // After the end is recorded, so a watch that looks between the two never reads a worker that lost its labels as superseded.
+      await giveBack(this.loanHost(), standing).catch((error: unknown) => { this.host.log.warn('the floor could not give back standing worker %s: %s', standing.worker, message(error)) })
+    }
     if (ended) this.ended(assignmentId, ended)
     else this.stopping.delete(assignmentId)
   }
@@ -1037,23 +1147,44 @@ export class HcExecutor implements ExecutorPort {
     store.atomic(() => { store.set(BINDING(assignmentId), { ...store.get(BINDING(assignmentId)) ?? binding, removedAt: this.iso() }) })
   }
   /**
-   * At a start: stops the live workers of this floor that no running binding owns (an Assignment that ended while the floor
-   * was down, a launch whose binding was replaced); a terminal a launch under way may still adopt is left to it, and a
-   * standing worker (`worker-binding:`) is never touched here.
+   * At a start: looks at every live worker of this floor that carries an Assignment's labels and settles it one way (`judgeStray`):
+   * a running binding owns it (adopted), its launch adopts it, a standing worker that lent itself gets itself back, or no running
+   * binding owns it and it is stopped, with the reason recorded on its Ticket (`terminal.fenced`). A standing worker without an
+   * Assignment's labels (`worker-binding:`) is never touched here.
    */
   private async strays(): Promise<void> {
     const core = (await this.hc.hello()).core.id
     const terminals = await this.hc.list({ labels: { [LABEL.id]: this.host.masterId } })
-    let stopped = 0
+    const { store } = this.host
     for (const terminal of terminals) {
       const assignmentId = terminal.labels[LABEL.assignment]
       if (terminal.state !== 'live' || terminal.labels[LABEL.role] !== 'worker' || !assignmentId) continue
-      const binding = this.host.store.get(BINDING(assignmentId))
-      if (binding?.state === 'launching' || (binding?.state === 'running' && binding.core === core && binding.address === terminal.address)) continue
-      await this.hc.kill(terminal.address).catch((error: unknown) => { this.host.log.warn('could not stop stray worker %s: %s', terminal.address, message(error)) })
-      stopped++
+      const verdict = judgeStray(terminal, assignmentId, { core, binding: store.get(BINDING(assignmentId)), standing: lenderOf(store, terminal.address, core) })
+      if (verdict.kind === 'adopt' || verdict.kind === 'leave') continue
+      const ticket = terminal.labels[LABEL.ticket]
+      const record = (action: string, reason: string): void => {
+        store.appendEvent({ type: 'terminal.fenced', at: this.iso(), ...ticket ? { ticket } : {},
+          data: { address: terminal.address, name: terminal.name, assignment: assignmentId, action, reason } })
+      }
+      if (verdict.kind === 'release') {
+        await giveBack(this.loanHost(), verdict.standing).then(() => {
+          record('released', verdict.reason)
+          this.host.log.warn('terminal %s: %s', terminal.address, verdict.reason)
+        }, (error: unknown) => { this.host.log.warn('could not give back standing worker %s: %s', verdict.standing.worker, message(error)) })
+        continue
+      }
+      try {
+        // A kill that answers before the program ended is not an end (hc refuses to remove a live terminal): said, so nobody reads it as one.
+        const action = await removeKilled(this.hc, await this.hc.kill(terminal.address)) === 'live' ? 'stop-sent' : 'stopped'
+        const reason = `${verdict.reason}; ${action === 'stopped' ? 'it was stopped' : 'its stop was sent but its program was still ending'}`
+        record(action, reason)
+        this.host.log.warn('terminal %s: %s', terminal.address, reason)
+      } catch (error) {
+        const reason = `${verdict.reason}; it could not be stopped: ${message(error)}`
+        record('stop-failed', reason)
+        this.host.log.warn('terminal %s: %s', terminal.address, reason)
+      }
     }
-    if (stopped) this.host.log.info('hc executor stopped %d stray worker%s that no binding owns', stopped, stopped === 1 ? '' : 's')
   }
   /**
    * Removes the briefs and launch tokens under `stateDir` that belong to no Assignment of an open Ticket. A brief that
@@ -1067,7 +1198,9 @@ export class HcExecutor implements ExecutorPort {
       try { files = await readdir(directory) }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.host.log.warn('could not sweep %s: %s', directory, message(error)); continue }
       // Read after the listing: the Assignment of any file listed exists by now, so an open Ticket's file is never taken.
-      const open = new Set(this.host.store.tickets.open().flatMap(ticket => ticket.assignments.filter(item => item.state !== 'ended').map(item => item.id)))
+      const open = new Set([...this.host.store.tickets.open().flatMap(ticket => ticket.assignments.filter(item => item.state !== 'ended').map(item => item.id)),
+        // A standing worker's token is the file its program was started with, and a loan reissues it: never swept.
+        ...this.host.store.keys(KV.workers.binding).map(name => standingId(name.slice(KV.workers.binding.prefix.length)))])
       for (const file of files) {
         if (!file.endsWith(ext) || open.has(file.slice(0, -ext.length))) continue
         await rm(join(directory, file), { force: true }).catch((error: unknown) => { this.host.log.warn('could not remove %s: %s', join(directory, file), message(error)) })

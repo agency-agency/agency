@@ -9,12 +9,13 @@
  *
  * Every launch goes through the `floor/worker-launch` waterfall like an Assignment's, carries the floor's labels
  * (`floor.role` worker, no Ticket), and gets a launch token and an MCP config under the state dir. A standing helper has no
- * control identity: it reaches nothing on the control socket, and a person or a worker types to it.
+ * control identity: it reaches nothing on the control socket, and a person or a worker types to it. One whose entry says
+ * `takesTickets` is also handed Assignments (`standing-loan.ts`); while it carries one, its token proves that Assignment's worker.
  */
 import { open, rm } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { join } from 'node:path'
-import { issueToken, privateDir, revokeToken, workerEnv } from '@agency/rpc'
+import { issueToken, privateDir, revokeToken, workerEnv, type IssuedToken } from '@agency/rpc'
 import { floorLabels, HcPortError, LABEL, type HcPort, type HcTerminal } from '@factory-floor/hc'
 import { KV, type Store, type WorkerBinding } from '@factory-floor/store'
 import { inherited } from '../executor/brief.ts'
@@ -29,6 +30,8 @@ export type UpMode = 'plan' | 'existing' | 'fresh'
 export type Restore = WorkerBinding['restore']
 /** The label a person's own terminal carries (`owner=tom`): the floor adopts one only when forced. */
 export const OWNER_LABEL = 'owner'
+/** The prefix of every label the floor sets (`floor.id`, `floor.worker`, ...): releasing a terminal removes each one. */
+export const FLOOR_PREFIX = 'floor.'
 /** The recipe name a standing binding records when an adopted terminal names none. */
 export const ADOPTED_RECIPE = 'adopted'
 
@@ -87,7 +90,7 @@ export interface StandingHost {
   /** The `floor.id` label of every terminal this floor runs. */
   readonly masterId: string
   /** hc as the floor's caller. */
-  readonly hc: Pick<HcPort, 'hello' | 'get' | 'run' | 'kill' | 'rm' | 'label'>
+  readonly hc: Pick<HcPort, 'hello' | 'get' | 'list' | 'run' | 'kill' | 'rm' | 'label'>
   /** The control socket of the floor (a helper's `AGENCY_FLOOR_SOCKET` when no worker-only socket is served). */
   readonly socket: string
   /**
@@ -113,6 +116,16 @@ export interface StandingHost {
 export const standingId = (name: string): string => `standing-${name}`
 const BRIEF_DIR = 'briefs'
 const TOKEN_DIR = 'tokens'
+
+/**
+ * A fresh launch token for the standing worker `worker`, in the file its program reads (`AGENCY_FLOOR_TOKEN_FILE`): the one
+ * before it stops working. A loan (`standing-loan.ts`) issues it again for the Assignment, and giving back for the worker.
+ */
+export async function standingToken(stateDir: string, worker: string): Promise<IssuedToken> {
+  const dir = join(stateDir, TOKEN_DIR)
+  await revokeToken(dir, standingId(worker))
+  return issueToken(dir, standingId(worker))
+}
 
 /** Whether `terminal` is the live program `binding` bound: same core, our labels, the same pid. */
 export function stillBound(binding: WorkerBinding, terminal: HcTerminal | undefined, core: string, masterId: string): boolean {
@@ -165,10 +178,13 @@ export class Standing {
       const terminal = binding && binding.core === core ? await hc.get(binding.address) : undefined
       const { restore, why } = restoreOf(item.entry, binding, terminal, core, this.host.masterId)
       const row: UpRow = { worker: item.name, role, recipe, restore, action: 'planned', ...binding && restore === 'resumed' ? { address: binding.address } : {}, why }
-      if (mode === 'plan') { rows.push(row); continue }
+      // A second live terminal that carries the bound worker's labels: the binding names the one that is the worker.
+      const twins = binding && restore === 'resumed' ? await this.twins(binding) : []
+      if (mode === 'plan') { rows.push(twins.length ? { ...row, why: `${why}; ${this.twinsReason(twins, binding!)}, and agency up stops it` } : row); continue }
       if (restore === 'resumed') {
         store.set(KV.workers.binding(item.name), { ...binding!, restore: 'resumed' })
-        rows.push({ ...row, action: 'kept' })
+        const fenced = twins.length ? await this.fence(twins, binding!) : undefined
+        rows.push({ ...row, action: 'kept', ...fenced ? { why: `${why}; ${fenced}` } : {} })
         continue
       }
       if (!item.entry) { rows.push({ ...row, action: 'held', why: `${why}; floor.jsonc names no standing worker ${item.name}: adopt a terminal again` }); continue }
@@ -184,6 +200,33 @@ export class Standing {
     }
     if (mode !== 'plan') store.appendEvent({ type: 'standing.up', at: this.isoNow(), data: { mode, workers: rows.map(({ worker, restore, action }) => ({ worker, restore, action })) } })
     return rows
+  }
+
+  /** The other live terminals of this floor that carry the standing worker's labels: duplicates of the one `binding` names. */
+  private async twins(binding: WorkerBinding): Promise<HcTerminal[]> {
+    const { hc, masterId } = this.host
+    const found = await hc.list({ labels: { [LABEL.id]: masterId, [LABEL.worker]: binding.worker } })
+    return found.filter(terminal => terminal.state === 'live' && terminal.address !== binding.address)
+  }
+
+  private twinsReason(twins: readonly HcTerminal[], binding: WorkerBinding): string {
+    return `${twins.length === 1 ? `terminal ${twins[0]!.address} carries` : `terminals ${twins.map(twin => twin.address).join(', ')} carry`} its labels `
+      + `but ${binding.address} is the one it is bound to`
+  }
+
+  /** Stops the duplicates of a standing worker and records each stop, with its reason, as the event `terminal.fenced`. */
+  private async fence(twins: readonly HcTerminal[], binding: WorkerBinding): Promise<string> {
+    const reason = this.twinsReason(twins, binding)
+    const outcomes: string[] = []
+    for (const twin of twins) {
+      let action: string
+      try { action = await removeKilled(this.host.hc, await this.host.hc.kill(twin.address)) === 'live' ? 'stop-sent' : 'stopped' }
+      catch (error) { action = 'stop-failed'; this.host.log.warn('could not stop %s, a duplicate of standing worker %s: %s', twin.address, binding.worker, error instanceof Error ? error.message : String(error)) }
+      this.host.store.appendEvent({ type: 'terminal.fenced', at: this.isoNow(), data: { address: twin.address, name: twin.name, worker: binding.worker, action, reason } })
+      outcomes.push(`${twin.address} ${action}`)
+    }
+    this.host.log.warn('standing worker %s: %s (%s)', binding.worker, reason, outcomes.join(', '))
+    return `${reason} (${outcomes.join(', ')})`
   }
 
   /** Takes the standing workers down: kills the terminals the floor started (their bindings stay, for a rebuild) and releases adopted ones. */
@@ -216,8 +259,9 @@ export class Standing {
     let action: DownRow['action'] = 'gone'
     let warning: string | undefined
     if (binding.adopted) {
-      if (ours) {
-        await hc.label(binding.address, { [LABEL.id]: '', [LABEL.worker]: '', [LABEL.role]: '', [LABEL.recipe]: '' })
+      if (ours && terminal) {
+        // Every floor label goes, the Assignment's of a loan included.
+        await hc.label(binding.address, Object.fromEntries(Object.keys(terminal.labels).filter(label => label.startsWith(FLOOR_PREFIX)).map(label => [label, ''])))
         action = 'released'
       }
       store.delete(key)
@@ -277,7 +321,7 @@ export class Standing {
       if (other.address === found.address && other.core === core) throw new StandingRefused('conflict', `terminal ${found.address} is bound as ${other.worker} already`)
     }
     const id = standingId(as)
-    const token = await this.token(id)
+    const token = await standingToken(machine.stateDir, as)
     const env = workerEnv({ socket: this.socket(), tokenFile: token.file, worker: as, recipe })
     const mcpConfig = this.host.mcpConfig ? await this.host.mcpConfig(id, env) : undefined
     await hc.label(found.address, floorLabels({ masterId, worker: as, role, recipe }))
@@ -299,7 +343,7 @@ export class Standing {
     if (!recipe) throw new StandingRefused('not_found', `no recipe ${entry.recipe} for the standing worker ${entry.name}`)
     const id = standingId(entry.name)
     const cwd = entry.cwd ?? recipe.cwd ?? machine.cwd
-    const token = await this.token(id)
+    const token = await standingToken(machine.stateDir, entry.name)
     const agency = workerEnv({ socket: this.socket(), tokenFile: token.file, worker: entry.name, recipe: entry.recipe })
     const template = restore === 'rebuilt' ? entry.resume! : recipe.argv ?? []
     const wantsMcp = placeholdersOf(template).includes('mcpConfig')
@@ -340,13 +384,6 @@ export class Standing {
 
   /** The socket a standing helper is handed: the worker-only one. */
   private socket(): string { return this.host.workerSocket ?? this.host.socket }
-
-  /** A fresh launch token for `id`; the one before it stops working. */
-  private async token(id: string) {
-    const dir = join(this.host.machine.stateDir, TOKEN_DIR)
-    await revokeToken(dir, id)
-    return issueToken(dir, id)
-  }
 
   /** Writes `text` to the brief file of `id` (0600 in a 0700 directory), replacing an earlier one. */
   private async writeBrief(id: string, text: string): Promise<string> {

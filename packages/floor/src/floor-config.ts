@@ -63,6 +63,7 @@ export const StandingWorkerSchema: z.ZodType<StandingWorker, unknown> = z.object
   recipe: z.string().min(1),
   cwd: Absolute.optional(),
   resume: z.array(z.string()).min(1).refine(argv => argv.some(arg => arg.includes('{sessionId}')), 'A resume argv holds {sessionId}').optional(),
+  takesTickets: z.boolean().optional(),
 }).strict()
 /** The standing workers: unique names. */
 export const StandingSchema = z.array(StandingWorkerSchema).default([]).superRefine((workers, ctx) => {
