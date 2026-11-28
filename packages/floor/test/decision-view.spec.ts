@@ -1,0 +1,20 @@
+// A Decision's outcome in the views is its kind. A gate-era floor recorded `audit.would_accept` on an ignore Decision; no gate
+// exists now, so such an old Decision reads as the ignore it was.
+import { rmSync } from 'node:fs'
+import { afterEach, expect, it } from 'vitest'
+import type { Decision } from '@factory-floor/core'
+import { decisionView, type Snapshot } from '../src/app/views/records.ts'
+import { floorHost, newDirectory } from './fixture.ts'
+
+const directory = newDirectory()
+afterEach(() => { rmSync(directory, { recursive: true, force: true }) })
+
+const ignored = (audit: Record<string, unknown>): Decision => ({ id: 'd1', evalId: 'e1', threadKey: 'direct:say-1', triggerIds: ['direct:1'], policyVersion: 'v',
+  at: '2026-11-26T01:00:00.000Z', kind: 'ignore', reason: [{ code: 'observed', values: { text: 'fits' } }], strength: 'inferred', audit })
+
+it('reads an old would_accept ignore Decision as the ignore it was', () => {
+  const host = floorHost(directory)
+  const view = { store: host.store, rule: (id: string) => ({ id, name: id }) } as unknown as Snapshot
+  const decision = decisionView(view, ignored({ would_accept: true }))
+  expect(decision).toMatchObject({ kind: 'ignore', outcome: 'ignore' })
+})
