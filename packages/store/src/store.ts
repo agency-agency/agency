@@ -174,16 +174,17 @@ export class Store implements Repositories {
     for (const ref of trigger.threads) insert.run(threadKey(ref), trigger.id, trigger.at, trigger.human ? 1 : 0)
   }
   private depth = 0
-  /** The error of a rollback that failed: from then on every `atomic` refuses, since the database's transaction state is unknown. */
-  private broken: unknown
+  /** Set when a rollback failed: what the database holds is unknown, so every later `atomic` throws it. */
+  private broken: Error | undefined
   /** Callbacks queued to run once the outermost transaction commits, indexed by savepoint level; rolling back a level discards its callbacks. */
   private readonly committed: (() => void)[][] = []
   /**
    * Executes `operation` in a savepoint transaction (nested inside the current transaction if any); a failure rolls back its changes.
-   * A rollback that itself fails makes every later call refuse. Post-commit callbacks run only after the outermost transaction commits, and callback errors are reported without failing the committed transaction.
+   * Post-commit callbacks run only after the outermost transaction commits, and callback errors are reported without failing the committed transaction.
+   * @throws the operation's error; or, when its rollback fails too, an error naming both, which every later call throws again.
    */
   atomic<T>(operation: () => T): T {
-    if (this.broken !== undefined) throw new Error(`The store is unusable: an earlier rollback failed (${String(this.broken)})`, { cause: this.broken })
+    if (this.broken) throw this.broken
     const level = this.depth++
     const name = `orchestrator_atomic_${level}`
     this.committed[level] = []
@@ -191,10 +192,12 @@ export class Store implements Repositories {
     let value: T
     try { value = operation(); this.db.exec(`RELEASE ${name}`) }
     catch (error) {
+      // Some errors (a full disk, an I/O error) make SQLite end the whole transaction itself: at the outermost level nothing is left to undo.
+      if (level === 0 && !this.db.isTransaction) throw error
       try { this.db.exec(`ROLLBACK TO ${name}`); this.db.exec(`RELEASE ${name}`) } catch (rollback) {
-        // The transaction's state is unknown: no later one may run on it.
-        this.broken = rollback
-        this.report(rollback)
+        this.broken = new Error('The store is unusable: a transaction failed and so did its rollback; restart the floor',
+          { cause: new AggregateError([error, rollback], String(rollback)) })
+        throw this.broken
       }
       throw error
     }

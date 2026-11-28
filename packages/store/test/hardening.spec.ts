@@ -11,17 +11,34 @@ let directory: string
 beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'floor-store-hardening-')) })
 afterEach(() => { rmSync(directory, { recursive: true, force: true }) })
 
-it('refuses every later transaction once a rollback has failed, and keeps the reason', () => {
-  const store = new Store(join(directory, 'orchestrator.sqlite'))
+it('refuses every later transaction once a rollback has failed, with both errors, and reports nothing as an after-commit failure', () => {
+  const reported: unknown[] = []
+  const store = new Store(join(directory, 'orchestrator.sqlite'), error => { reported.push(error) })
   const exec = store.db.exec.bind(store.db)
   store.db.exec = (sql: string) => {
     if (sql.startsWith('ROLLBACK TO')) throw new Error('disk I/O error')
     return exec(sql)
   }
-  expect(() => store.atomic(() => { throw new Error('the operation failed') })).toThrow('the operation failed')
+  const failed = (() => { try { store.atomic(() => { throw new Error('the operation failed') }) } catch (error) { return error } })()
   store.db.exec = exec
-  expect(() => store.atomic(() => 1)).toThrow(/earlier rollback failed.*disk I\/O error/)
-  expect(() => store.atomic(() => 1)).toThrow(/earlier rollback failed/)
+  expect(failed).toBeInstanceOf(Error)
+  expect((failed as Error).message).toMatch(/unusable/)
+  expect(((failed as Error).cause as AggregateError).errors.map(error => (error as Error).message)).toEqual(['the operation failed', 'disk I/O error'])
+  // Every later transaction refuses with the same failure, and the after-commit reporter heard of none of it.
+  expect(() => store.atomic(() => 1)).toThrow(failed as Error)
+  expect(() => store.atomic(() => 1)).toThrow(failed as Error)
+  expect(reported).toEqual([])
+  store.close()
+})
+
+it('stays usable after a failure that SQLite ended the whole transaction for itself', () => {
+  const store = new Store(join(directory, 'orchestrator.sqlite'))
+  // A full disk or an I/O error can make SQLite roll the transaction back on its own: nothing is left to undo.
+  expect(() => store.atomic(() => { store.set(KV.runtime.masterId, 'lost'); store.db.exec('ROLLBACK'); throw new Error('disk full') }))
+    .toThrow('disk full')
+  expect(store.get(KV.runtime.masterId)).toBeUndefined()
+  store.atomic(() => { store.set(KV.runtime.masterId, 'kept') })
+  expect(store.get(KV.runtime.masterId)).toBe('kept')
   store.close()
 })
 
