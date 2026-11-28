@@ -44,7 +44,7 @@ Assignment is still that Ticket's current one.
 
 ## Known limitations
 
-- The read-only names (`READ_ONLY_TOOLS`) are kept in the bridge, since the floor's `tools.list` carries no annotations. `packages/floor/test/mcp-bridge.spec.ts` fails when the floor stops defining one of them; a new read-only floor tool is listed here by hand.
+- The read-only names (`READ_ONLY_TOOLS`) are kept in the bridge, since the floor's `tools.list` carries no annotations. `packages/floor/test/mcp-bridge.spec.ts` fails when the floor stops defining one of them; a new read-only floor tool has to be added to the set by hand.
 - The floor's tools have no other annotations, so a harness takes every other tool as possibly destructive (the MCP default).
 
 ## Configuration for `{mcpConfig}`
