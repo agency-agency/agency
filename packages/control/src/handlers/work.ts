@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { ControlError } from '@agency/rpc'
 import type { ControlFloor, HandlerDeps } from './port.ts'
-import { parse, type ControlHandler, type HandlerCall } from './router.ts'
+import { describe, parse, type ControlHandler, type HandlerCall } from './router.ts'
 
 type SourceTool = ReturnType<ControlFloor['sources']['tools']>[number]
 
@@ -16,7 +16,7 @@ const ReportSchema = z.object({
 const RunSchema = z.object({ run: z.string().min(1) }).strict()
 
 /** The workflow methods and the Source tool each one calls, with how its params become the tool's arguments. */
-const WORKFLOW: Record<string, { tool: string; args(params: unknown): unknown }> = {
+const WORKFLOW: Record<string, { tool: string; args(params: unknown, call: HandlerCall): unknown }> = {
   'workflow.start': { tool: 'orchestrator_workflow_start', args: params => params ?? {} },
   'workflow.status': { tool: 'orchestrator_workflow_status',
     args: params => { const { run } = parse(z.object({ run: z.string().min(1).optional() }).strict(), params); return run ? { run_id: run } : {} } },
@@ -24,6 +24,9 @@ const WORKFLOW: Record<string, { tool: string; args(params: unknown): unknown }>
   'workflow.trace': { tool: 'orchestrator_workflow_trace', args: params => ({ run_id: parse(RunSchema, params).run }) },
   'workflow.abort': { tool: 'orchestrator_workflow_abort',
     args: params => { const { run, reason } = parse(RunSchema.extend({ reason: z.string().optional() }), params); return { run_id: run, ...reason ? { reason } : {} } } },
+  'workflow.hold': { tool: 'orchestrator_workflow_hold',
+    args: (params, call) => { const { run, reason } = parse(RunSchema.extend({ reason: z.string().optional() }), params); return { run_id: run, by: describe(call.identity), ...reason ? { reason } : {} } } },
+  'workflow.resume': { tool: 'orchestrator_workflow_resume', args: params => ({ run_id: parse(RunSchema, params).run }) },
 }
 
 export function workHandlers(deps: HandlerDeps): Record<string, ControlHandler> {
@@ -36,7 +39,7 @@ export function workHandlers(deps: HandlerDeps): Record<string, ControlHandler> 
   const workflow = Object.fromEntries(Object.entries(WORKFLOW).map(([method, route]): [string, ControlHandler] => [method,
     async (params, call: HandlerCall) => {
       const found = sourceTool(route.tool)
-      return found.execute(found.schema.parse(route.args(params)), call.signal)
+      return found.execute(found.schema.parse(route.args(params, call)), call.signal)
     }]))
   return {
     ...workflow,

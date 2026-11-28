@@ -129,12 +129,12 @@ return (await parallel(Array.from({ length: 20 }, (_, i) => () => agent('node ' 
     expect(() => h.runs.abort('wf-none')).toThrow(/Unknown workflow run/)
   })
 
-  it('offers start, status, abort and trace as the kind\'s tools', async () => {
+  it('offers start, status, abort, hold, resume and trace as the kind\'s tools', async () => {
     const { h, directory } = start()
     await h.started
     const tools = h.sources.kind('workflow')!.tools!
     expect(tools.map(tool => tool.name)).toEqual(['orchestrator_workflow_start', 'orchestrator_workflow_status', 'orchestrator_workflow_abort',
-      'orchestrator_workflow_trace'])
+      'orchestrator_workflow_hold', 'orchestrator_workflow_resume', 'orchestrator_workflow_trace'])
     const signal = new AbortController().signal
     const tool = (name: string) => tools.find(item => item.name === name)!
     const started = await tool('orchestrator_workflow_start').execute(tool('orchestrator_workflow_start').schema.parse({ script: FIXTURE, cwd: directory }), signal) as { run_id: string }

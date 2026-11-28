@@ -59,6 +59,8 @@ The floor's rows on the core's table, with the roles that may call each (a worke
 | `workflow.ls` | person | The newest runs. |
 | `workflow.trace` | person | One run's journal. |
 | `workflow.abort` | person | End a run: its open node Tickets stop. |
+| `workflow.hold` | person | Hold a run between nodes: running nodes finish, none starts, until it is resumed. |
+| `workflow.resume` | person | Resume a held run from its journal. |
 | `view` | person | A named view (needs-me, running, parked, held, recent) as columns and rows, with its SQL. |
 | `recipe.ls` | person | The recipes workers run under. |
 | `recipe.show` | person | One recipe. |
@@ -470,6 +472,30 @@ End a run: its open node Tickets stop.
 Control method: `workflow.abort`.
 
 - `--reason <text>`: Why.
+
+### `agency workflow hold`
+
+```
+agency workflow hold <run> [--reason <text>]
+```
+
+Hold a run between nodes: running nodes finish, none starts, until it is resumed.
+
+Control method: `workflow.hold`.
+
+A held run stays held across a restart of the floor. `agency workflow status <run>` says who held it, when, and after which node.
+
+- `--reason <text>`: Why.
+
+### `agency workflow resume`
+
+```
+agency workflow resume <run>
+```
+
+Resume a held run from its journal; no finished node runs again.
+
+Control method: `workflow.resume`.
 
 ## Recipes
 

@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-store.ts
-// Changed: a run records its default `recipe` (was `pair`); imports re-pointed; a run that ended takes no more journal lines (WK); a run keeps its token budget (L2).
+// Changed: a run may be on hold (`hold`, S1); a run records its default `recipe` (was `pair`); imports re-pointed; a run that ended takes no more journal lines (WK); a run keeps its token budget (L2).
 /** The workflow Source's records in the Store: its runs, their journals line by line, and the scripts they were started with. */
 import { family, KV } from '@factory-floor/store'
 import { parseJournal, type JournalEvent, type JournalSink, type LoadedJournal } from '@factory-floor/workflow'
@@ -9,6 +9,12 @@ import type { SourceContext } from './host.ts'
 export type JournalLine = JournalEvent
 /** A `workflow()` child a run resolved: the script it read and the SHA-256 it is kept under, so a resumed run reads the same child. */
 export interface NestedPin { path: string; sha256: string }
+/**
+ * A run on hold: no node of it starts until it is resumed; the nodes already running finish and are journaled. `by` is who held
+ * it, `at` when, `after` the node (its label, else its name) the journal had last started then, and `reason` why, when given.
+ * It lives on the run's record, not in the journal, so the journal's format is the interpreter's own and a restart keeps it.
+ */
+export interface RunHold { by: string; at: string; after?: string; reason?: string }
 /**
  * A workflow run: the script it runs, by path and by the SHA-256 of the text it was started with; the directory each node runs
  * in; its arguments, default recipe and token budget; the trigger it was started for; how it ended; and `seq`, the journal lines written so far.
@@ -25,6 +31,8 @@ export interface WorkflowRun {
   /** The run's token ceiling (the interpreter's `budgetTotal`), kept so a resumed run refuses what the first start refused. */
   budgetTotal?: number
   requestedBy?: string
+  /** Present while the run is on hold; the run's `state` stays `running`, so the Tickets it started keep their mandate. */
+  hold?: RunHold
   state: 'running' | 'completed' | 'failed'
   startedAt: string
   endedAt?: string
