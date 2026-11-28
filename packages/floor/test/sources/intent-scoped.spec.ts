@@ -157,16 +157,32 @@ describe('intent Source: scoped files of the agencies the core finds', () => {
     expect(h.offered().map(candidate => candidate.thread.key)).toEqual(['intent:alpha:tidy-docs'])
   })
 
-  it('keeps one slug in two agencies, the master agency included, as two Intents, each with its agency\'s root as cwd', async () => {
+  it('keeps one slug in two agencies, the master agency included, as two Intents, each with its agency\'s root as cwd, except the home folder\'s', async () => {
     const { h, roots, write, reader } = setup(['master', 'alpha'])
     write('master', 'tidy-docs', SCOPED)
     write('alpha', 'tidy-docs', SCOPED)
     const intents = reader([roots.master!, roots.alpha!])
     expect(await intents.poll()).toBe(2)
     expect(h.offered().map(candidate => [candidate.thread.key, candidate.triggers[0]!.meta.cwd]).sort())
-      .toEqual([['intent:alpha:tidy-docs', roots.alpha], ['intent:master:tidy-docs', roots.master]])
+      .toEqual([['intent:alpha:tidy-docs', roots.alpha], ['intent:master:tidy-docs', undefined]])
     utimesSync(join(roots.alpha!, '.agency', 'intent', 'tidy-docs.md'), new Date(), new Date())
     expect(await intents.poll()).toBe(0)
+  })
+
+  it('starts a worker of an agency rooted at the home folder in no folder named by the Intent, and says in its text where the agency\'s folder is', async () => {
+    const { h, home, roots, write, reader } = setup(['master', 'alpha'])
+    write('master', 'tidy-docs', SCOPED)
+    write('alpha', 'tidy-docs', SCOPED)
+    expect(await reader([roots.master!, roots.alpha!]).poll()).toBe(2)
+    const triggers = Object.fromEntries(h.offered().map(candidate => [candidate.triggers[0]!.meta.agency as string, candidate.triggers[0]!]))
+    // The master agency's root is the home folder, where Claude never records trust: the Trigger names no folder, so the
+    // executor gives the worker its Ticket's own folder, and the agency keeps its id and says where its folder is.
+    expect(triggers.master!.meta).not.toHaveProperty('cwd')
+    expect(triggers.master!.meta).toMatchObject({ agency: 'master', agencyRoot: home })
+    expect(triggers.master!.text).toContain(`Agency folder: ${home}`)
+    // Any other agency is unchanged: its worker starts in its root.
+    expect(triggers.alpha!.meta).toMatchObject({ agency: 'alpha', cwd: roots.alpha, agencyRoot: roots.alpha })
+    expect(triggers.alpha!.text).not.toContain('Agency folder:')
   })
 
   it('goes on with the other agencies when one directory cannot be read, and does not take its Intents as gone', async () => {

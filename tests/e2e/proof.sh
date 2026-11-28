@@ -31,6 +31,8 @@
 #      Ticket by rule, and its worker starts in that agency's folder labelled floor.agency=design; beside it, an Intent with no
 #      "Done means" section and a scoped file outside the Intent folder make nothing. Steps 4 and 5b check the agency and the
 #      folder of the Intent of the agency `agency` and of a request of the master agency;
+#   6b2. a scoped file in the master agency's Intent folder (the home folder) becomes a Ticket of the agency `master`, and its
+#      worker starts in a folder of its own under the floor's work root, never in the home folder;
 #   6c. the pull-request path, with tests/e2e/gh-stub.sh as gh (no network): a worker's ready report names pull request 7, the
 #      Ticket follows it, the worker exits and the Ticket stays open, pull 7 turns merged, and the Ticket ends merged. 6d: the
 #      plain path, a ready report with no number ends the Ticket completed (the Ticket of step 5b);
@@ -53,7 +55,7 @@ while [ "$#" -gt 0 ]; do
     --transcript) transcript="$2"; shift 2 ;;
     --keep) keep=1; shift ;;
     --inner) inner=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,39p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,41p' "$self"; exit 0 ;;
     *) echo "proof: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -356,7 +358,7 @@ ended() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.ticket.
 removed() { hc ls --all >"$root/terminals.json" && jq -e --arg a "$address" 'all(.terminals[]; .address != $a)' "$root/terminals.json" >/dev/null; }
 
 # A request that names no agency belongs to the master agency, and its worker starts in an execution directory the floor makes
-# under its state directory (state/work/<ticket name>); an Intent's worker starts in its agency's own folder.
+# under its state directory (state/work/<ticket name>); an Intent's worker starts in its agency's own folder, except the master agency's, whose root is the home folder.
 master_cwd="$floor/state/work/*"
 # assignment_runs AGENCY CWD_GLOB [RECIPE]: the Ticket's worker runs under RECIPE (default fake) as one hc terminal of the
 # agency AGENCY, started in a folder CWD_GLOB matches; then the proof releases it. Sets worker and address.
@@ -594,6 +596,32 @@ intent_health=$(agq status --json | jq -r '.sources[] | select(.id == "intent") 
 [[ "$intent_health" == *'not offered, no "Done means" section (design/sketch.md)'* ]] \
   || fail "the intent Source's health does not name design/sketch.md as not offered: $intent_health"
 note "ok: the sketch without Done means and the plan outside the Intent folder made no Trigger and no Ticket; the intent Source says: $intent_health"
+
+# ---------------------------------------------------------------- 6b2. an Intent in the master agency, whose root is the home folder
+note ""
+note "== step 6b2: a scoped file in the master agency's Intent folder (the home folder): its worker starts in a folder of its own, not in the home folder"
+mkdir -p "$floor/home/.agency/intent"
+cat >"$floor/home/.agency/intent/home-note.md" <<'MD'
+# Home note
+
+Write one note line, and nothing else.
+FAKE:hold until the proof has seen this worker working
+
+## Done means
+
+One note line is written.
+MD
+note "dropped: $floor/home/.agency/intent/home-note.md (the home folder is the master agency's root)"
+until_true "the Ticket of the master Intent" 40 ticket_on '^intent:master:home-note$'
+agq ticket show "$ticket" --json >"$root/show.json"
+[ "$(jq -r .ticket.agency "$root/show.json")" = master ] || fail "the master Intent's Ticket names the agency $(jq -r .ticket.agency "$root/show.json")"
+# The worker is the master agency's, started in the Ticket's own folder under the floor's work root, never in the home folder;
+# assignment_runs checks the label, the Ticket's agency and that the binding and hc's terminal agree on the folder.
+assignment_runs master "$master_cwd"
+[ "$(jq -r .binding.cwd "$root/show.json")" != "$floor/home" ] || fail "the master Intent's worker started in the home folder"
+home_ticket=$ticket
+ticket_ends completed
+note "ok: the master agency's Intent became Ticket $home_ticket, whose worker started in $(jq -r .binding.cwd "$root/show.json"), not in $floor/home"
 
 # ---------------------------------------------------------------- 6c. the pull-request path, with a stub gh
 note ""

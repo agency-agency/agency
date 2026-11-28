@@ -14,8 +14,10 @@
  * `intent:<agency>:<slug>@<sha256 12>`. The agency is its id as the `agencies` service names it (`master` for the home directory,
  * else the path from home to its root), so two agencies' `same-slug.md` never meet. An unchanged file is the same Trigger (the
  * Engine answers `duplicate`), and a changed one is a follow-up on the Intent's Thread, which reaches the Ticket that took the
- * Intent up. A file that vanished is only logged. Every Trigger's meta names its `agency` and its `cwd`, the agency's root,
- * where the Ticket's worker starts.
+ * Intent up. A file that vanished is only logged. Every Trigger's meta names its `agency` and its `agencyRoot`, and its `cwd`, the agency's
+ * root, where the Ticket's worker starts. An agency whose root is the home folder names no `cwd`: Claude never records trust for
+ * a home folder, so a worker started there waits at the trust dialog every time. Its worker starts in its Ticket's own folder
+ * under the floor's work root, like a typed request's, and the Trigger's text says where the agency's folder is.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
@@ -23,7 +25,7 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import type Agencies from '@agency/agencies/service'
 import { MASTER, type Agency } from '@agency/agencies'
@@ -81,8 +83,10 @@ export interface IntentMeta {
   chars: number
   /** The agency the Intent is in, by its id. */
   agency: string
-  /** The agency's root, where a worker of the Intent starts. */
-  cwd: string
+  /** The agency's root: the home folder for the master agency. */
+  agencyRoot: string
+  /** Where a worker of the Intent starts: the agency's root, absent when that is the home folder (the worker gets its own folder). */
+  cwd?: string
   /** Always true: only a scoped Intent becomes a Trigger. */
   scoped: true
 }
@@ -97,6 +101,9 @@ export interface IntentFile {
   agencyRoot: string
   unscoped?: string
 }
+
+/** An agency root is the home folder when it is empty (the master agency) or is that folder. */
+const atHome = (root: string): boolean => root === '' || resolve(root) === resolve(homedir())
 
 const code = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | undefined)?.code
 /** The first level-one Markdown heading of an Intent, which titles its Thread and its estate row. */
@@ -133,8 +140,10 @@ export function intentTrigger(owner: Owner, file: IntentFile): Trigger {
   const cut = file.text.length > INTENT_MAX_CHARS
   const body = cut ? `${file.text.slice(0, INTENT_MAX_CHARS)}\n\n[… ${file.text.length - INTENT_MAX_CHARS} more characters; read the file for the rest]` : file.text
   const thread = intentThread(file.agency, file.slug)
+  const home = atHome(file.agencyRoot), root = file.agencyRoot || homedir()
   const meta: IntentMeta = { slug: file.slug, path: file.path, sha256: file.sha256, chars: file.text.length, agency: file.agency,
-    cwd: file.agencyRoot, scoped: true }
+    agencyRoot: root, ...home ? {} : { cwd: root }, scoped: true }
+  const where = home ? `\nAgency folder: ${root} (you start in a folder of your own, not there; the agency's files are in that folder)` : ''
   return {
     id: `${threadKey(thread)}@${file.sha256.slice(0, 12)}`,
     source: SOURCE,
@@ -143,7 +152,7 @@ export function intentTrigger(owner: Owner, file: IntentFile): Trigger {
     human: true,
     addressed: 'direct',
     at: file.modified,
-    text: `[Intent] ${file.slug} (agency ${file.agency})\nFile: ${file.path} (read-only: an Intent is resolved by its owner, never moved or edited by the work)\n\n${body}`,
+    text: `[Intent] ${file.slug} (agency ${file.agency})\nFile: ${file.path} (read-only: an Intent is resolved by its owner, never moved or edited by the work)${where}\n\n${body}`,
     meta: { ...meta },
   }
 }
