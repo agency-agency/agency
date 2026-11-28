@@ -222,7 +222,13 @@ a person (`agency workflow start`) or a Ticket starts it.
    journal at the next start, and cached calls are not run again (the journal adds a `resumed` line).
 5. `agency workflow abort <run>` disposes the run's Cordis fiber, which cancels the run and stops its open node
    Tickets.
-6. `--max-agents <n>` caps a run's `agent()` calls (default 1000). `--budget <tokens>` is the interpreter's token ceiling
+6. `agency workflow hold <run> [--reason <text>]` holds a run between nodes: nodes already running finish, and none
+   starts, not even one whose Trigger was raised just before the hold. The hold is on the run's record, so it lasts
+   across a restart of the floor; the run's state stays `running`, and `agency workflow status <run>` says who held it,
+   when and after which node. `agency workflow resume <run>` lets it go on from its journal, and no finished node runs
+   again. A run that completes or is aborted drops its hold. `tests/e2e/drills/workflow-hold.sh` proves it on a
+   private floor.
+7. `--max-agents <n>` caps a run's `agent()` calls (default 1000). `--budget <tokens>` is the interpreter's token ceiling
    (`budgetTotal`, read by the script as `budget`; none by default). It counts the output tokens nodes report. Once a
    node's Ticket ends, the workflow Source waits for its workers to end (at most the Source's `usageWaitSeconds`, 30 s),
    asks the `floor/worker-usage` listeners for each worker's tokens, and puts the sum on the node's answer. The chat
