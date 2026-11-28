@@ -20,9 +20,9 @@ describe('recorded conversation model settings', () => {
     ])).toMatchObject({ model: 'current', reasoning_effort: 'xhigh' })
   })
 
-  it.fails('does not carry an old effort into a Codex context that no longer reports one', () => {
+  it('does not carry an old effort into a Codex context that no longer reports one', () => {
     // reader-codex states a missing effort as the string 'undefined' (String(p.effort)); the projection reads that as
-    // no value and keeps 'high'
+    // "none" and clears the effort a context named before
     const j = new J()
     expect(meta([set(j, 'model', 'first'), set(j, 'reasoning_effort', 'high'), set(j, 'model', 'second'), set(j, 'reasoning_effort', 'undefined')]))
       .toMatchObject({ model: 'second', reasoning_effort: null })
@@ -76,8 +76,8 @@ describe('context use', () => {
     expect(small.context).toEqual({ used: 40_702, window: null })
   })
 
-  it.fails("adds up a Claude request's input and cache, skipping subagents, and knows the 1M window once past 200k", () => {
-    // the 1M window inference (a request past 200k tokens means a 1M window) was not ported in C1
+  it("adds up a Claude request's input and cache, skipping subagents, and knows the 1M window once past 200k", () => {
+    // a request past 200k tokens ran in the 1M window, and the window stays once the use is smaller again
     const j = new J()
     const long = meta([
       j.start(1),

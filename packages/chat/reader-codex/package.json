@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@factory-floor/chat-model": "workspace:*",
-    "@factory-floor/chat-reader-dsh": "workspace:*"
+    "@factory-floor/hc-client": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

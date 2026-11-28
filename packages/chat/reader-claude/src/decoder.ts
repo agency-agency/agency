@@ -560,6 +560,14 @@ export class ClaudeJsonlDecoder implements JournalDecoder<ClaudeDecoderState> {
     } else if (single && tur && typeof tur.runId === 'string') {
       link = { turn: turn as number, callId, kind: 'workflow', runId: tur.runId }
     }
+    // Ovis: a TaskStop that succeeded (its result names the background shell it stopped) is that command's `cancelled` end.
+    if (single && tur && tur.task_type === 'shell' && typeof tur.task_id === 'string' && b.is_error !== true) {
+      const key = `${tur.task_id}|cancelled`
+      if (!this.s.tasks.includes(key)) {
+        remember(this.s.tasks, key)
+        this.notice(r, src, { kind: 'task-notification', text: `Background command ${tur.task_id} stopped`, source: 'task', level: 'cancelled' })
+      }
+    }
     const item: BufferedResult = { data, time: this.s.lastTime, id: `${anchor}:tool/result:${callId}`, src, ...(link ? { link } : {}) }
     if (inGroup) {
       (g as OpenGroup).results.push(item)
@@ -667,6 +675,12 @@ export class ClaudeJsonlDecoder implements JournalDecoder<ClaudeDecoderState> {
     this.kind(`attachment.${at}`, 'mapped')
   }
 
+  /** Whether a row names a session other than the one this stream follows; an unbound stream or a row with no session is not foreign. */
+  private foreign(r: Record<string, any>): boolean {
+    const own = this.s.stream.replace(/^claude:/, '').split('/')[0]
+    return typeof r.sessionId === 'string' && r.sessionId !== '' && own !== undefined && own !== '' && own !== 'unbound' && r.sessionId !== own
+  }
+
   private queueOp(r: Record<string, any>, src: SourcePos): void {
     const map: { [k: string]: JournalEventMap['inbox/op']['op'] } = { enqueue: 'enqueue', dequeue: 'dequeue', remove: 'remove', popAll: 'clear' }
     const op = map[String(r.operation)]
@@ -675,8 +689,9 @@ export class ClaudeJsonlDecoder implements JournalDecoder<ClaudeDecoderState> {
       op, ...(typeof r.deliveryId === 'string' ? { deliveryId: r.deliveryId } : {}),
       ...(typeof r.content === 'string' && r.content.length > 0 ? { textKey: textKey(unwrapPastes(r.content)) } : {}),
     }, `@${src.offset}:inbox/op`, src)
-    // Ovis: a background task's completion can arrive only in its enqueue.
-    if (op === 'enqueue') this.taskNotice(r, src, r.content)
+    // Ovis: a background task's completion can arrive only in its enqueue. A row that names another session than this
+    // stream's (a fork or a resume copies them in) is not this session's end (Ovis claude-command-history).
+    if (op === 'enqueue' && !this.foreign(r)) this.taskNotice(r, src, r.content)
     this.kind(`queue-operation.${String(r.operation)}`, 'mapped')
   }
 

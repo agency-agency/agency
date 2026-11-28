@@ -46,6 +46,8 @@ beforeAll(async () => {
     private: true, type: 'module',
     agency: { profile: { bundles: ['@agency/bundle-core', '@factory-floor/bundle-base', '@factory-floor/bundle-web', '@factory-floor/bundle-chat'] } },
   }))
+  // bundle-chat's page row is off; this profile turns it on
+  writeFileSync(join(profile, 'cordis.patch.yml'), '- id: chat-web\n  disabled: false\n')
   writeFileSync(join(root, 'floor.jsonc'), JSON.stringify({
     owner: { id: 'tester', name: 'Tester' },
     defaultRecipe: 'fake-claude',

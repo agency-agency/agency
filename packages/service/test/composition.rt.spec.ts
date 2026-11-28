@@ -152,7 +152,7 @@ describe('the floor composed by its bundles on a private core', () => {
         expect(err, id).not.toMatch(new RegExp(`warning: row ${id} `))
       }
       const manifest = join(dir, 'work', 'profiles', 'floor', 'package.json')
-      expect(JSON.parse(readFileSync(manifest, 'utf8')).agency.profile.bundles).toEqual(['@agency/bundle-core', '@factory-floor/bundle-base'])
+      expect(JSON.parse(readFileSync(manifest, 'utf8')).agency.profile.bundles).toEqual(['@agency/bundle-core', '@factory-floor/bundle-base', '@factory-floor/bundle-chat'])
       expect(existsSync(join(dir, 'state', 'orchestrator.sqlite'))).toBe(true)
       const status = await until('hc connected', async () => {
         const answer = await control.call<StatusResult>('status')

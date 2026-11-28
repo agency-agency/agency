@@ -7,7 +7,7 @@ import { lstat, open, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 import { TRANSCRIPT_WINDOW_BYTES } from '@factory-floor/chat-model/api'
-import { processAlive, processDescriptors, processEnviron, processStartTicks } from './proc.ts'
+import { processAlive, processDescriptors, processEnviron, processStartTicks } from '@factory-floor/chat-model/proc'
 
 /** The log cannot be shown; the page falls back to the terminal. `reason` is for logs and the page header. */
 export class DshTranscriptUnavailable extends Error {

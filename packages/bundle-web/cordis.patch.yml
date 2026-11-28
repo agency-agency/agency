@@ -3,7 +3,7 @@
 # the unit's FACTORY_FLOOR_HOST and FACTORY_FLOOR_PORT onto these), else the webserver's defaults, 127.0.0.1:3082:
 #   AGENCY_FLOOR_WEB_HOST    webserver.host   (a concrete loopback literal; the webserver refuses a wildcard)
 #   AGENCY_FLOOR_WEB_PORT    webserver.port   (0 asks the system for a free port, as specs do)
-# P3's @factory-floor/bundle-chat mounts /chat/<worker> on the same listener; list it after this bundle.
+# @factory-floor/bundle-chat's `chat-web` row (off by default) mounts /chat/<worker> on the same listener once a profile turns it on.
 - insert:
     - id: webserver
       name: '@factory-floor/webserver'

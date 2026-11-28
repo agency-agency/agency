@@ -32,7 +32,7 @@ async function floor(): Promise<Context> {
   const ctx = new Context()
   const standIns = ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('hc', new FakeHcService([terminal('t9', 'w1')])); child.provide('store', { stateDir }) } })
   await standIns.await()
-  const fiber = ctx.plugin(plugin, { web: false, client: false, approvals: false })
+  const fiber = ctx.plugin(plugin, { approvals: false })
   await fiber.await()
   fibers.push(standIns, fiber)
   return ctx

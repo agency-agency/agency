@@ -1,12 +1,10 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/omp-process.ts
 // Changed: processStartTicks (omp-process.ts), with processStartedAt and processAlive from Ovis server/process-start.ts,
 // Linux only, plus plain /proc readers for argv, environ and descriptors. The job lookup (Ovis server/foreground-job.ts)
-// is @factory-floor/hc-client's, re-exported here with its `sameGroup` option (X1, orchestrator resolution 14).
-// Read-only procfs probes for the readers. Nothing here writes, signals or spawns.
+// is @factory-floor/hc-client's, with its `sameGroup` option (X1, orchestrator resolution 14): import it from there.
+// Read-only procfs probes, one copy shared by every reader. Nothing here writes, signals or spawns.
 import { readFileSync } from 'node:fs'
 import { readdir, readFile, readlink } from 'node:fs/promises'
-
-export { jobProcessesBelow, type JobProcess, type JobProcessesOptions } from '@factory-floor/hc-client'
 
 /**
  * A process's start time in clock ticks after boot, /proc/<pid>/stat field 22. stat takes no mm

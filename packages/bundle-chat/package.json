@@ -2,7 +2,7 @@
   "name": "@factory-floor/bundle-chat",
   "version": "0.1.0",
   "private": true,
-  "description": "The chat bundle: the chat plugin (ctx.chat, the launch seam and the /chat page), as one patch layer. A profile that wants chat lists it after bundle-base and bundle-web.",
+  "description": "The chat bundle, one patch layer in the default profile: the headless chat plugin (ctx.chat and the launch seam) and `agency chat ls|read` on, the /chat page row off. A profile that wants the page also lists bundle-web and turns `chat-web` on.",
   "license": "MIT",
   "type": "module",
   "agency": {

@@ -282,7 +282,9 @@ if grep -q 'start_failed' "$floor_log"; then fail "a row failed to start: $(grep
 [ "$(jq -r .hc.core "$root/status.json")" = "$core_id" ] || fail "the floor follows another core than $core_id"
 web_port=$(jq -r '.web.port // empty' "$root/status.json")
 [ "$web_port" != 3082 ] || fail "the floor's web port is 3082 (the live floor's)"
-grep -q 'chat page at /chat/' "$floor_log" || until_true "the chat plugin's start" 30 grep -q 'chat page at /chat/' "$floor_log"
+# bundle-chat's rows are headless (its page row is off): the chat plugin is up once its `agency chat ls` row answers
+chat_up() { agq chat ls >/dev/null; }
+until_true "the chat plugin's start (agency chat ls)" 30 chat_up
 note "ok: floor on core $core_id, web port $web_port, the chat plugin is up (it answers floor/worker-usage)"
 
 script="$root/budget.workflow.js"

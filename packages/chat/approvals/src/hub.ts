@@ -129,6 +129,8 @@ interface Launch {
   key: string;
   worker: string;
   adapter: ApprovalAdapter;
+  /** The nonces of the sealed requests this launch took, oldest first: a request line sent again is refused. */
+  taken: Set<string>;
 }
 
 /** Who asks a held request: the agent kind its card names. */
@@ -152,6 +154,8 @@ export const HELD_MS = 600_000;
 /** Under the shortest limit on a socket's path (104 bytes on macOS), with room for its terminating byte. */
 export const SOCKET_PATH_MAX = 100;
 export const LAUNCHES_MAX = 256;
+/** The nonces one launch remembers; past it the oldest is forgotten (a hook is one request at a time, so this is far more than it sends). */
+export const NONCES_MAX = 1024;
 /** The most of a card's body the card shows. */
 export const CARD_BODY_MAX = 12_000;
 const SOCKET_NAME = "hub.sock";
@@ -347,7 +351,7 @@ export class ApprovalHub {
       this.dropKey(keyDigest(key));
       return unchanged;
     }
-    this.launches.set(keyDigest(key), { key, worker, adapter });
+    this.launches.set(keyDigest(key), { key, worker, adapter, taken: new Set() });
     if (this.launches.size > LAUNCHES_MAX) this.dropLaunch(this.launches.keys().next().value!);
     return hooked;
   }
@@ -376,6 +380,10 @@ export class ApprovalHub {
     if (launch === undefined || !isNonce(nonce)) return void socket.destroy();
     const event = unseal(launch.key, "request", nonce, envelope!["sealed"]);
     if (event === null || Buffer.byteLength(event) > EVENT_MAX) return void socket.destroy();
+    // sealed and genuine, but a line already taken is a replay of it: no second card for the same request
+    if (launch.taken.has(nonce)) return void socket.destroy();
+    launch.taken.add(nonce);
+    if (launch.taken.size > NONCES_MAX) launch.taken.delete(launch.taken.values().next().value!);
     const reply = (decision: ApprovalDecision | null) => {
       if (socket.destroyed) return;
       socket.end(`${JSON.stringify({ sealed: seal(launch.key, "answer", nonce, launch.adapter.toAnswer(decision)) })}\n`);

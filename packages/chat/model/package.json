@@ -19,7 +19,9 @@
     "./paging": "./src/paging.ts",
     "./records": "./src/records.ts",
     "./tool-summary": "./src/tool-summary.ts",
-    "./usage": "./src/usage.ts"
+    "./usage": "./src/usage.ts",
+    "./proc": "./src/proc.ts",
+    "./errors": "./src/errors.ts"
   },
   "scripts": {
     "test": "vitest run",

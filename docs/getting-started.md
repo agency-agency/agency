@@ -16,7 +16,7 @@ here with `…`. Output was taken from a run of the demo on a private floor on 2
 | The floor | `bin/agency-service`, which is `agency serve --profile floor` run from this checkout's source. Run it by hand, or from a user unit of your own. |
 | The hc core | A herdr-core you start (`herdr-core server start`, hc 0.1.22). The floor follows `$XDG_RUNTIME_DIR/herdr-core/default.sock`, or `HC_SOCKET`, and never starts a core. Workers are its terminals, not children of the floor. |
 | Control socket | `$XDG_RUNTIME_DIR/agency-floor/floor.sock` (0600, in a 0700 directory). Every `agency` verb is one call on it. |
-| Web | Off in the default profile. A profile that lists `@factory-floor/bundle-web` serves the panel `/`, `/healthz` and `/api/floor/*` on `127.0.0.1:3082` (the `FACTORY_FLOOR_PORT` variable overrides the port), and `bundle-chat` adds `/chat/`. |
+| Web | Off in the default profile. A profile that lists `@factory-floor/bundle-web` serves the panel `/`, `/healthz` and `/api/floor/*` on `127.0.0.1:3082` (the `FACTORY_FLOOR_PORT` variable overrides the port), and `bundle-chat`'s `chat-web` row (off) adds `/chat/`. |
 | State | `~/.agency/state/master/factory-floor/`: `orchestrator.sqlite`, `briefs/`, `tokens/`, `mcp/`. |
 | Host config | `~/.config/agency/factory-floor/floor.jsonc`: the owner, recipes, `defaultRecipe`, `cwd`, executor tunables. Every block is explained in `packages/service/examples/floor.jsonc`. |
 | Profile | `$AGENCY_FLOOR_HOME/profiles/floor/` (default home `~/.local/state/agency-floor`): `package.json` (`agency.profile.bundles`) and `cordis.patch.yml`. |
@@ -204,8 +204,9 @@ Open `http://127.0.0.1:3082/` in a browser. It is titled `agency floor` and show
 
 ## 6. The chat page
 
-The chat page is on only where the profile lists `@factory-floor/bundle-chat` (`agency plugin --profile floor add
-@factory-floor/bundle-chat` adds it).
+The chat service is in the default profile and has no page. `agency chat ls` lists the workers and `agency chat read
+<worker>` prints the last turns of one. The page is the `chat-web` row of `@factory-floor/bundle-chat`, off by default: a
+profile that lists `bundle-web` turns it on with `- id: chat-web` / `disabled: false` in its `cordis.patch.yml`.
 
 ```sh
 curl -s http://127.0.0.1:3082/chat/api/workers | jq .
@@ -295,7 +296,7 @@ scripts/demo --socket "$XDG_RUNTIME_DIR/agency-floor/floor.sock" --transcript /t
 ```
 
 - **`--private`** runs inside `runtime-test`. It starts its own hc core and its own floor there, with bundle-chat added
-  through `agency plugin add`. It runs steps 1 to 10: step 9 adds `fake-two` to its own `floor.jsonc`, and step 10 stops
+  through `agency plugin add` and its `chat-web` row turned on. It runs steps 1 to 10: step 9 adds `fake-two` to its own `floor.jsonc`, and step 10 stops
   its floor with SIGTERM. Afterwards it checks that the real `/run/user/<uid>/{herdr-core,agency-floor}` did not change.
   It takes about 40 s.
 - **`--socket PATH`** drives an existing floor as its person. That floor needs the `fake` recipe, which the demo names,

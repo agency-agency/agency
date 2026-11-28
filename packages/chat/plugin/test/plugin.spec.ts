@@ -50,7 +50,7 @@ async function floor(config: plugin.ConfigInput = {}, terminals = [terminal('t9'
   const ctx = new Context()
   const standIns = ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('hc', hc); child.provide('store', { stateDir }) } })
   await standIns.await()
-  const fiber = ctx.plugin(plugin, { web: false, client: false, ...config })
+  const fiber = ctx.plugin(plugin, config)
   await fiber.await()
   fibers.push(standIns, fiber)
   const chat = ctx.get('chat') as ChatService | undefined
@@ -90,7 +90,7 @@ describe('the chat plugin', () => {
     expect(plugin.name).toBe('chat')
     expect(plugin.inject).toEqual(['hc', 'store'])
     expect(plugin.Config({})).toEqual({
-      readers: ['claude', 'codex', 'dsh', 'opencode'], approvals: true, caller: 'floor:chat', web: true, base: '/chat', client: true, allowedHosts: [], livePollMs: 1000,
+      readers: ['claude', 'codex'], approvals: true, caller: 'floor:chat', livePollMs: 1000,
     })
   })
 
@@ -110,7 +110,7 @@ describe('the chat plugin', () => {
     const ctx = new Context()
     const standIns = ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('hc', new FakeHcService()); child.provide('store', { stateDir }) } })
     await standIns.await()
-    const fiber = ctx.plugin(plugin, { web: false, client: false, readers: ['claude', 'nope'] })
+    const fiber = ctx.plugin(plugin, { readers: ['claude', 'nope'] })
     await fiber.await().catch(() => {})
     fibers.push(standIns, fiber)
     expect(ctx.get('chat')).toBeUndefined()

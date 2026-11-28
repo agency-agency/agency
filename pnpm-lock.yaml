@@ -685,6 +685,9 @@ importers:
 
   packages/chat/plugin:
     dependencies:
+      '@agency/commands':
+        specifier: workspace:*
+        version: link:../../agency/commands
       '@deepseek-ai/schemastery':
         specifier: 'catalog:'
         version: 3.19.0
@@ -769,9 +772,9 @@ importers:
       '@factory-floor/chat-model':
         specifier: workspace:*
         version: link:../model
-      '@factory-floor/chat-reader-dsh':
+      '@factory-floor/hc-client':
         specifier: workspace:*
-        version: link:../reader-dsh
+        version: link:../../hc-client
     devDependencies:
       '@types/node':
         specifier: 26.1.0
@@ -895,25 +898,19 @@ importers:
       '@factory-floor/chat-reader-codex':
         specifier: workspace:*
         version: link:../reader-codex
-      '@factory-floor/chat-reader-dsh':
-        specifier: workspace:*
-        version: link:../reader-dsh
-      '@factory-floor/chat-reader-opencode':
-        specifier: workspace:*
-        version: link:../reader-opencode
       '@factory-floor/chat-send':
         specifier: workspace:*
         version: link:../send
       '@factory-floor/chat-status':
         specifier: workspace:*
         version: link:../status
-      '@factory-floor/chat-web':
-        specifier: workspace:*
-        version: link:../web
       '@factory-floor/hc-client':
         specifier: workspace:*
         version: link:../../hc-client
     devDependencies:
+      '@factory-floor/chat-web':
+        specifier: workspace:*
+        version: link:../web
       '@types/node':
         specifier: 26.1.0
         version: 26.1.0

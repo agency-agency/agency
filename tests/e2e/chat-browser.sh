@@ -394,6 +394,9 @@ added=$(env -i "${person_env[@]}" AGENCY_FLOOR_HOME="$floor/work" "$repo/bin/age
   || fail "agency plugin add @factory-floor/bundle-chat failed: $added"
 note "\$ AGENCY_FLOOR_HOME=$floor/work agency plugin --profile floor add @factory-floor/bundle-chat"
 note "$(printf '%s\n' "$added" | head -5 | sed 's/^/  /')"
+# The page is bundle-chat's `chat-web` row, off by default, and the headless chat row has no approval hook: this run
+# serves the page, so its profile turns the row on and the hook back on.
+printf '%s\n' '- id: chat-web' '  disabled: false' '- id: chat' '  config: { approvals: true }' >"$floor/work/profiles/floor/cordis.patch.yml"
 env -i PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$MARK=$root" \
   FACTORY_FLOOR_STATE_DIR="$floor/state" FACTORY_FLOOR_CONFIG_DIR="$floor/config" FACTORY_FLOOR_WORK_DIR="$floor/work" \
   FACTORY_FLOOR_HOST=127.0.0.1 FACTORY_FLOOR_PORT=0 HC_SOCKET="$hcdir/run/hc.sock" AGENCY_FLOOR_SOCKET="$floor_socket" \

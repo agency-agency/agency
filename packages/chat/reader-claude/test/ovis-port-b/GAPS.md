@@ -30,10 +30,10 @@ row Claude writes, and the note says why.
    across notices and completed assistant turns"): the same gap as Y14 item 1 (`test/ovis-port-a/GAPS.md`). Here an
    informational notice also sits inside the assistant card rather than in a user turn of its own. Tool parts carry no
    `skill` activity (name, loaded/failed), which chat-model's card model does not have.
-7. **A successful TaskStop is not an end** ("shares accepted notice and successful TaskStop semantics without accepting
+7. **Fixed in T7b: a successful TaskStop result is a `cancelled` task notice.** ~~A successful TaskStop is not an end~~ ("shares accepted notice and successful TaskStop semantics without accepting
    quoted output"). A `tool_result` whose `toolUseResult` is `{ task_type: 'shell', task_id }` stops a background
    shell; Ovis counts it as that command's `cancelled` end, the decoder emits nothing, so the background command looks
    still running on the page.
-8. **A row of another session counts** ("takes no end from a row of another session"). A queue-operation row whose
+8. **Fixed in T7b: a queue-operation row naming another session than the stream's makes no task notice.** ~~A row of another session counts~~ ("takes no end from a row of another session"). A queue-operation row whose
    `sessionId` names another session (copied by a fork or resume) still makes a task notice in this session's
    transcript.

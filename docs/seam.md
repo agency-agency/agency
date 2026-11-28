@@ -76,7 +76,8 @@ composes them in order and fails loudly when a bundle's required row is absent o
   `agencies`, `agencies-commands`, `inventory`. It has no herdr-core row.
 - `@factory-floor/bundle-base` is the floor: `store`, `hc`, `orchestrator`, `control`, the row of standing workers, the
   Sources and the workflow engine. It adds no second `logger` or `timer`. `agency --dump-config` prints every row.
-- `bundle-web` and `bundle-chat` add the panel and the chat page. The default profile lists neither.
+- `bundle-web` adds the panel; the default profile does not list it. `bundle-chat` is in the default profile with the chat
+  service only (`agency chat ls|read`); its page row `chat-web` is off.
 
 `agency tree` shows the rows as the Loader has them (id, package, enabled, phase). `agency plugin ls|add|remove` edits a
 profile's bundle list, and a serving program recomposes on its own.

@@ -1,5 +1,5 @@
 // The one profile: a new profile composes the core's bundle and the floor's, with the logger and the timer
-// once, the command table and its socket before the floor's `control` row that injects them, and no web or chat row.
+// once, the command table and its socket before the floor's `control` row that injects them, the headless chat rows on and no web row.
 // The floor bundle requires the core rows as well: a profile that lists no core bundle stops at start and names them.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -26,8 +26,8 @@ function composed(bundles?: readonly string[]) {
 }
 
 describe('the default profile', () => {
-  it('lists the core bundle, then the floor bundle, and nothing for the web', () => {
-    expect([...DEFAULT_BUNDLES]).toEqual(['@agency/bundle-core', '@factory-floor/bundle-base'])
+  it('lists the core bundle, then the floor bundle, then the headless chat bundle, and nothing for the web', () => {
+    expect([...DEFAULT_BUNDLES]).toEqual(['@agency/bundle-core', '@factory-floor/bundle-base', '@factory-floor/bundle-chat'])
     const { dir } = composed()
     expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).agency.profile.bundles).toEqual([...DEFAULT_BUNDLES])
   })
@@ -43,7 +43,14 @@ describe('the default profile', () => {
     expect(ids.indexOf('commands-socket')).toBeLessThan(ids.indexOf('control'))
     expect(ids).not.toContain('webserver')
     expect(ids).not.toContain('web')
-    expect(rows.some(row => row.name.includes('chat'))).toBe(false)
+    // chat is headless here: its rows run after the rows they inject, and its page row (chat-web) is off
+    expect(ids.indexOf('chat')).toBeGreaterThan(ids.indexOf('hc'))
+    expect(ids.indexOf('chat-commands')).toBeGreaterThan(ids.indexOf('chat'))
+    expect(ids.indexOf('chat-commands')).toBeGreaterThan(ids.indexOf('commands'))
+    expect(rows.find(row => row.id === 'chat')).toMatchObject({ name: '@factory-floor/chat-plugin', config: { approvals: false } })
+    expect(rows.find(row => row.id === 'chat-commands')).toMatchObject({ name: '@factory-floor/chat-plugin/commands' })
+    for (const id of ['chat', 'chat-commands']) expect(rows.find(row => row.id === id)?.disabled, id).not.toBe(true)
+    expect(rows.find(row => row.id === 'chat-web')).toMatchObject({ name: '@factory-floor/chat-plugin/web', disabled: true })
     expect(warnings).toEqual([])
     expect(profile.required).toEqual(['commands', 'commands-socket', 'store', 'hc', 'orchestrator', 'control'])
   })

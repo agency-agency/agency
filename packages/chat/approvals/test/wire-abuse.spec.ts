@@ -123,7 +123,7 @@ describe('a wrong launch hash', () => {
 })
 
 describe('a replayed nonce', () => {
-  it.fails('holds a sealed request once: the same line sent again, after the first was released, is refused', async () => {
+  it('holds a sealed request once: the same line sent again, after the first was released, is refused', async () => {
     const s = setup()
     const line = s.request()
     const first = s.held('w1')

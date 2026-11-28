@@ -23,14 +23,12 @@
     "@factory-floor/chat-model": "workspace:*",
     "@factory-floor/chat-reader-claude": "workspace:*",
     "@factory-floor/chat-reader-codex": "workspace:*",
-    "@factory-floor/chat-reader-dsh": "workspace:*",
-    "@factory-floor/chat-reader-opencode": "workspace:*",
     "@factory-floor/chat-send": "workspace:*",
     "@factory-floor/chat-status": "workspace:*",
-    "@factory-floor/chat-web": "workspace:*",
     "@factory-floor/hc-client": "workspace:*"
   },
   "devDependencies": {
+    "@factory-floor/chat-web": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

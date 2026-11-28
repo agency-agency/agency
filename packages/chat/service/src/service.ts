@@ -48,7 +48,7 @@ import {
   type StatusChange,
   type WorkerState,
 } from '@factory-floor/chat-status'
-import { ChatError, UnknownWorkerError } from '@factory-floor/chat-web'
+import { ChatError, UnknownWorkerError } from '@factory-floor/chat-model/errors'
 
 import { adopt, labelsToWrite, readersFor, type AdoptOptions } from './adopt.ts'
 import { TranscriptFollower, type FollowReason, type FollowerInfo } from './follower.ts'
