@@ -24,7 +24,7 @@ export const REASONS = [
   'inject-missing-service', 'duplicate-command',
   'unowned-resource', 'dispose-listener',
   'forbidden-import', 'forbidden-service',
-  'activation-threw', 'activation-pending', 'service-not-provided', 'service-not-released',
+  'activation-threw', 'activation-pending', 'service-not-provided', 'dispose-pending', 'service-not-released',
 ] as const
 
 export type Reason = typeof REASONS[number]
@@ -75,7 +75,15 @@ export interface CheckOptions {
    * it is not a sandbox. Off by default, and the report then says the activation check did not run.
    */
   readonly activate?: boolean
+  /**
+   * How long activation waits for the import, then for the plugin to settle, then for its dispose, before it reports the step
+   * that did not end. Defaults to {@link SETTLE_MS}.
+   */
+  readonly settleMs?: number
 }
+
+/** How long each activation step may take by default, in ms: a step that never ends is a verdict, never a hang. */
+export const SETTLE_MS = 10_000
 
 /**
  * Packages a plugin may not import. An entry ending in `/` or `-` is a prefix. Any other entry names a package, its
@@ -301,33 +309,59 @@ async function checkActivation(path: string, entry: EntryFacts, options: CheckOp
   if (options.activate !== true) return notRun('activation', 'not requested: loading and disposing runs the package, so it is opt-in')
   if (state === 'unreadable' || state === 'legacy') return notRun('activation', '`inject` cannot be read the way Cordis 4.1 reads it')
   if (services.length > 0) return notRun('activation', `needs ${services.join(', ')} injected; a bare context cannot activate it`)
-  return activate(path, entry.serviceKey ?? undefined)
+  return activate(path, entry.serviceKey ?? undefined, options.settleMs ?? SETTLE_MS)
 }
 
-/** Load the plugin as the Cordis loader would, wait for it to settle, dispose it, and see that its service came and went. */
-async function activate(path: string, serviceKey: string | undefined): Promise<CheckResult> {
+const LATE = Symbol('late')
+
+/** What `work` settles to, or {@link LATE} once `ms` have passed first; a rejection of `work` rejects. */
+async function within<T>(work: PromiseLike<T>, ms: number): Promise<T | typeof LATE> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<typeof LATE>(resolve => { timer = setTimeout(resolve, ms, LATE) })
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Load the plugin as the Cordis loader would, wait for it to settle, dispose it, and see that its service came and went.
+ * Each of the three waits is bounded by `settleMs`.
+ */
+async function activate(path: string, serviceKey: string | undefined, settleMs: number): Promise<CheckResult> {
   const failed = (reason: Reason, message: string): CheckResult => result('activation', [finding('activation', reason, message)])
   const { Context } = await import('@deepseek-ai/cordis')
   const ctx = new Context()
   let fiber: ReturnType<typeof ctx.plugin> | undefined
   let disposing = false
+  let started = true
   try {
-    const module = await import(pathToFileURL(path).href) as Record<string, unknown>
+    const module = await within(import(pathToFileURL(path).href) as Promise<Record<string, unknown>>, settleMs)
+    if (module === LATE) return failed('activation-pending', `importing the entry did not end within ${String(settleMs)} ms`)
     // The loader's unwrapExports: a module's plugin is its default export, or the module itself.
     fiber = ctx.plugin((module.default ?? module) as never, {} as never)
-    await fiber
+    if (await within(fiber, settleMs) === LATE) {
+      started = false
+      return failed('activation-pending', `the plugin did not settle within ${String(settleMs)} ms: its start is still running`)
+    }
     const state: number = fiber.state
     if (state !== ACTIVE) return failed('activation-pending', `the plugin did not start: its fiber is in state ${String(state)}, waiting for a service`)
     if (serviceKey !== undefined && ctx.get(serviceKey as never) === undefined) return failed('service-not-provided', `ctx.${serviceKey} is not visible after the plugin loaded`)
     disposing = true
-    await fiber.dispose()
+    if (await within(Promise.resolve(fiber.dispose()), settleMs) === LATE) return failed('dispose-pending', `dispose did not end within ${String(settleMs)} ms`)
     if (serviceKey !== undefined && ctx.get(serviceKey as never) !== undefined) return failed('service-not-released', `ctx.${serviceKey} is still provided after dispose`)
     return result('activation', [])
   } catch (error) {
     return failed('activation-threw', error instanceof Error ? error.message : String(error))
   } finally {
-    // An early verdict leaves the fiber loaded; unload it so the check leaves nothing behind. Its errors cannot change the verdict.
-    if (fiber !== undefined && !disposing) await Promise.resolve(fiber.dispose()).catch(() => undefined)
+    // An early verdict leaves the fiber loaded; unload it so the check leaves nothing behind. Its errors cannot change the
+    // verdict. Cordis holds the dispose of a start still running until that start ends, so that one is not waited for.
+    if (fiber !== undefined && !disposing) {
+      const loaded = fiber
+      const unloaded = (async () => { await loaded.dispose() })().catch(() => undefined)
+      if (started) await within(unloaded, settleMs)
+    }
   }
 }
 

@@ -150,6 +150,16 @@ const NEGATIVE: Record<string, Negative> = {
     check: 'activation', reason: 'activation-pending', options: { activate: true },
     files: withEntry(edit(FUNCTION_PLUGIN, 'export const inject: string[] = []\n', "export const inject: string[] = []\ninject.push('elsewhere')\n")),
   },
+  // A start that never ends is a verdict, not a hang; the handle keeps the process alive, as a pending socket would.
+  'activation-pending: a start that never settles': {
+    check: 'activation', reason: 'activation-pending', options: { activate: true, settleMs: 100 },
+    files: withEntry(edit(edit(FUNCTION_PLUGIN, '): void {', '): Promise<void> {'), 'export function apply', 'export async function apply')
+      .replace('void ctx\n', 'const keep = setInterval(() => {}, 1000)\n  ctx.effect(() => () => clearInterval(keep))\n  await new Promise<void>(() => {})\n')),
+  },
+  'dispose-pending': {
+    check: 'activation', reason: 'dispose-pending', options: { activate: true, settleMs: 100 },
+    files: withEntry(edit(FUNCTION_PLUGIN, 'void ctx\n', 'const keep = setInterval(() => {}, 1000)\n  ctx.effect(() => () => new Promise<void>(() => { clearInterval(keep) }))\n')),
+  },
   'service-not-provided': {
     check: 'activation', reason: 'service-not-provided', options: { activate: true },
     files: withEntry(edit(SERVICE_PLUGIN, "super(ctx, 'fixtureStore')", "super(ctx.isolate('fixtureStore'), 'fixtureStore')")),
