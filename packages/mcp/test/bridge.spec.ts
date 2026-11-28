@@ -10,7 +10,6 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { ControlError, createControlServer, issueToken, type ControlServer } from '@agency/rpc'
-import type { Ticket } from '@factory-floor/core'
 import { Bridge, WHOAMI, type BridgeOptions } from '../src/bridge.ts'
 import { ALICE, SOURCE, message, restartableHost } from '../../floor/test/fixture.ts'
 import { WORKER_TOOLS, toolsHost, workerOf, type ToolsFixture } from '../../floor/test/tools-host.ts'
@@ -67,7 +66,7 @@ describe('agency mcp bridge', () => {
     cleanup.push(() => { rmSync(directory, { recursive: true, force: true }) })
     const host = restartableHost({ settings: SETTINGS })
     cleanup.push(() => host.remove())
-    const made: Ticket[] = tickets.map(id => {
+    const made = tickets.map(id => {
       host.host.receive(message(id, `@floor please do ${id}`))
       return host.host.accept(`${SOURCE}:${id}`, { title: `Do ${id}`, name: `do-${id}` })
     })

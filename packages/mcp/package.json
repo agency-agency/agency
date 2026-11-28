@@ -13,13 +13,9 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@agency/atomic-write": "workspace:*",
     "@agency/rpc": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:",
     "zod": "catalog:"
-  },
-  "devDependencies": {
-    "@factory-floor/core": "workspace:*",
-    "@factory-floor/floor": "workspace:*",
-    "@factory-floor/store": "workspace:*"
   }
 }

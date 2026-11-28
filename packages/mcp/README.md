@@ -37,7 +37,10 @@ Assignment is still that Ticket's current one.
 | A known caller with no tools (a person, a replaced Assignment) | only `whoami`, which returns the identity and `none` |
 | The floor is not up | `whoami` until it answers, then `notifications/tools/list_changed` |
 | The floor restarts | the last tool list. Calls fail with "Nothing was sent" until it reconnects (backoff 1 s to 30 s). |
+| The harness closes stdin or signals the bridge | calls the floor is still answering finish first (at most `closeWaitMs`, default 10 s); a call that arrives after that is refused as unsent |
 | A call that gets no answer (timeout 120 s, or the connection closes) | `isError`, saying it may have been carried out. It is never repeated. |
+
+`orchestrator_read`, `orchestrator_workflow_status`, `orchestrator_workflow_trace` and `whoami` carry `readOnlyHint`; the server's `instructions` say what the tools are for and that an unanswered call may have run.
 
 ## Configuration for `{mcpConfig}`
 
