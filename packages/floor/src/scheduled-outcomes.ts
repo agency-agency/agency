@@ -7,7 +7,7 @@
  */
 import { reasonText, threadKey, type Trigger } from '@factory-floor/core'
 import { KV, type Store } from '@factory-floor/store'
-import { OCCURRENCE_RUN, SOURCE, type ScheduledMeta } from './sources/scheduled.ts'
+import { itemOf, OCCURRENCE_RUN, SOURCE, type ScheduledMeta } from './sources/scheduled.ts'
 
 /**
  * Where an occurrence stands, the first that holds:
@@ -58,8 +58,14 @@ export interface ScheduledOutcomes {
   more: boolean
 }
 
-/** What the read model needs of the floor: the Store's records and its reads. */
-export type OutcomeStore = Pick<Store, 'get' | 'tickets' | 'decisions' | 'triggers' | 'read'>
+/** What the read model needs of the Store: the reads it makes and nothing else, so it cannot write. */
+export interface OutcomeStore {
+  get: Store['get']
+  tickets: Pick<Store['tickets'], 'get'>
+  decisions: Pick<Store['decisions'], 'byThread'>
+  triggers: Pick<Store['triggers'], 'disposition'>
+  read: Pick<Store['read'], 'triggers'>
+}
 
 export const DEFAULT_LIMIT = 20
 
@@ -68,8 +74,6 @@ function occurrenceMeta(trigger: Trigger | undefined): ScheduledMeta | undefined
   const meta = trigger?.source === SOURCE ? trigger.meta as Partial<ScheduledMeta> : undefined
   return typeof meta?.occurrence === 'string' && typeof meta.item === 'string' ? meta as ScheduledMeta : undefined
 }
-/** An item as the Source tells items apart when it supersedes one record by another (`readInbox`). */
-const itemOf = (meta: ScheduledMeta): string => JSON.stringify([meta.namespace, meta.cwd, meta.item])
 
 /** The identity a workflow run carries of the occurrence that started it, for `workflow status`. */
 export interface OccurrenceRef { occurrence: string; trigger_id: string; agency: string; item: string; kind: ScheduledMeta['kind']; due: string }

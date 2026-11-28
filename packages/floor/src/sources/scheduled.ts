@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/scheduled.ts
-// Changed: the record names a `recipe` (`pair` kept as its alias); `Deployment` is `Machine`; no setup gate; `AGENCY_SCHEDULED_*` variables; the default inbox is beside the state directory, where the heartbeat writes; `agency` in the meta; the receiving row is `OCCURRENCE_ROW`, which the floor's rule admits by; a record may carry a typed `workflow` request in place of `text`, which the Source starts as a run (S2); plugin name and imports re-pointed.
+// Changed: the record names a `recipe` (`pair` kept as its alias); `Deployment` is `Machine`; no setup gate; `AGENCY_SCHEDULED_*` variables; the default inbox is beside the state directory, where the heartbeat writes; `agency` in the meta; the receiving row is `OCCURRENCE_ROW`, which the floor's rule admits by; a record may carry a typed `workflow` request in place of `text`, which the Source starts as a run (S2); the item identity `itemOf` is exported, so the outcome read tells items apart as `readInbox` does; plugin name and imports re-pointed.
 /**
  * Scheduled source kind and Cordis plugin entry: one Trigger per occurrence record a scheduler drops into an inbox directory.
  * The inbox is where the heartbeat writes: `inbox/scheduled` beside the floor's own state directory, in the master agency's
@@ -136,6 +136,11 @@ export interface ScheduledMeta {
  * Ticket follows, a later occurrence would also become an Input of that Ticket. The label groups an item's occurrences.
  */
 export const occurrenceThread = (occurrence: string): ThreadRef => ({ source: SOURCE, id: occurrence })
+/**
+ * What tells one scheduled item from another, of a record or of its Trigger's meta: namespace, `cwd` and item. Only the latest
+ * due record of an item runs (`readInbox`), and the outcome read says which older one a later one stood for by the same key.
+ */
+export const itemOf = (of: Pick<OccurrenceRecord, 'namespace' | 'cwd' | 'item'>): string => JSON.stringify([of.namespace, of.cwd, of.item])
 
 /** A record field on one line: a line break in a name, a path or `by` would otherwise move where the frozen text starts. */
 const line = (value: string): string => value.replace(/[\r\n\u2028\u2029]+/g, ' ')
@@ -281,7 +286,6 @@ export async function readInbox(ctx: Pick<SourceContext, 'receive' | 'threads' |
   }
   // Within one item, only the latest due runs; a record with that same due is the same occurrence and answers duplicate.
   const latest = new Map<string, number>()
-  const itemOf = (record: OccurrenceRecord) => JSON.stringify([record.namespace, record.cwd, record.item])
   for (const { record } of entries) {
     if (record.kind === 'schedule') latest.set(itemOf(record), Math.max(latest.get(itemOf(record)) ?? -Infinity, Date.parse(record.due)))
   }

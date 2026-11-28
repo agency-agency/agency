@@ -106,6 +106,25 @@ describe('scheduled outcomes', () => {
     expect(flows[0]!.missed).toBe(1)
   })
 
+  it('says a run that failed ended failed, with its error, and not that it completed', async () => {
+    const { h, work, drop } = await floor()
+    await drop(record(work, 'nightly-flow', '2026-11-24T02:00', { workflow: { script: 'flows/fixture-3.workflow.js' } }))
+    const [started] = scheduledOutcomes(h.store, { item: 'nightly-flow' }).occurrences
+    expect(started).toMatchObject({ state: 'open', became: { kind: 'run' } })
+    h.runs.abort(started!.became!.id, 'stopped by hand')
+    expect(scheduledOutcomes(h.store, { item: 'nightly-flow' }).occurrences).toMatchObject([
+      { state: 'ended', outcome: 'failed', reason: 'aborted: stopped by hand', ended_at: expect.any(String), became: { kind: 'run', id: started!.became!.id } }])
+  })
+
+  it('never calls a manual run superseded: a later due record of its item does not stand for it', async () => {
+    const { h, work, drop } = await floor()
+    // A manual run whose script cannot be read waits in the inbox; a later due record of its item starts a run of its own.
+    const manual = { kind: 'manual', run: '01JDZ8Q6V0ABCDEFGHJKMNPQRS', workflow: { script: 'flows/none.workflow.js' } }
+    await drop(record(work, 'flow', '2026-11-26T03:00', manual))
+    await drop(record(work, 'flow', '2026-11-27T02:00', { workflow: { script: 'flows/fixture-3.workflow.js' } }))
+    expect(scheduledOutcomes(h.store, { item: 'flow' }).occurrences.map(row => [row.kind, row.state])).toEqual([['schedule', 'open'], ['manual', 'queued']])
+  })
+
   it('keeps the Ticket an occurrence was accepted into when a later Decision on its Trigger ignores it as having started one', async () => {
     const { h, work, drop } = await floor()
     await drop(record(work, 'nightly', '2026-11-24T02:00', { text: 'x' }))

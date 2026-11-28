@@ -29,10 +29,13 @@ describe('against this repository', () => {
     }
   })
 
+  // `commands` and `storage` are services whose constructors take no config, so they declare none.
   it.each([
     ['inventory', '.', 'function'],
     ['agencies', './service', 'service'],
     ['agencies', './commands', 'function'],
+    ['commands', '.', 'service'],
+    ['storage', '.', 'service'],
   ])('passes @agency/%s (%s) on every static check', async (dir, entry, shape) => {
     const report = await checkPlugin(join(packages, dir), { entry, knownServices: await workspaceServices(packages) })
     expect(report.shape).toBe(shape)

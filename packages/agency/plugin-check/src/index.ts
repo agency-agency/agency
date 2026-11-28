@@ -24,7 +24,7 @@ export const REASONS = [
   'inject-missing-service', 'duplicate-command',
   'unowned-resource', 'dispose-listener',
   'forbidden-import', 'forbidden-service',
-  'activation-threw', 'activation-pending', 'service-not-provided', 'service-not-released',
+  'activation-threw', 'activation-pending', 'service-not-provided', 'dispose-pending', 'service-not-released',
 ] as const
 
 export type Reason = typeof REASONS[number]
@@ -75,7 +75,15 @@ export interface CheckOptions {
    * it is not a sandbox. Off by default, and the report then says the activation check did not run.
    */
   readonly activate?: boolean
+  /**
+   * How long activation waits for the import, then for the plugin to settle, then for its dispose, before it reports the step
+   * that did not end. Defaults to {@link SETTLE_MS}.
+   */
+  readonly settleMs?: number
 }
+
+/** How long each activation step may take by default, in ms: a step that never ends is a verdict, never a hang. */
+export const SETTLE_MS = 10_000
 
 /**
  * Packages a plugin may not import. An entry ending in `/` or `-` is a prefix. Any other entry names a package, its
@@ -218,9 +226,14 @@ function checkName(entry: EntryFacts, files: readonly FileFacts[]): CheckResult 
   return result('name', findings)
 }
 
+/** A function plugin exports `Config` (the house form); a service declares one when its constructor takes a config. */
 function checkConfig(entry: EntryFacts): CheckResult {
   const at = { file: entry.file }
-  if (entry.config === 'absent') return result('config', [finding('config', 'config-missing', 'the plugin declares no `Config`', at)])
+  if (entry.config === 'not-taken') return result('config', [], 'the service takes no config: its constructor has no config parameter')
+  if (entry.config === 'absent') {
+    const message = entry.shape === 'service' ? 'the constructor takes a config, but the service declares no static `Config`' : 'the plugin declares no `Config`'
+    return result('config', [finding('config', 'config-missing', message, at)])
+  }
   if (entry.config === 'untyped') return result('config', [finding('config', 'config-untyped', '`Config` is not built from, or annotated with, an imported schema such as Schema.object(…)', at)])
   return result('config', [])
 }
@@ -296,39 +309,66 @@ async function checkActivation(path: string, entry: EntryFacts, options: CheckOp
   if (options.activate !== true) return notRun('activation', 'not requested: loading and disposing runs the package, so it is opt-in')
   if (state === 'unreadable' || state === 'legacy') return notRun('activation', '`inject` cannot be read the way Cordis 4.1 reads it')
   if (services.length > 0) return notRun('activation', `needs ${services.join(', ')} injected; a bare context cannot activate it`)
-  return activate(path, entry.serviceKey ?? undefined)
+  return activate(path, entry.serviceKey ?? undefined, options.settleMs ?? SETTLE_MS)
 }
 
-/** Load the plugin as the Cordis loader would, wait for it to settle, dispose it, and see that its service came and went. */
-async function activate(path: string, serviceKey: string | undefined): Promise<CheckResult> {
+const LATE = Symbol('late')
+
+/** What `work` settles to, or {@link LATE} once `ms` have passed first; a rejection of `work` rejects. */
+async function within<T>(work: PromiseLike<T>, ms: number): Promise<T | typeof LATE> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<typeof LATE>(resolve => { timer = setTimeout(resolve, ms, LATE) })
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Load the plugin as the Cordis loader would, wait for it to settle, dispose it, and see that its service came and went.
+ * Each of the three waits is bounded by `settleMs`.
+ */
+async function activate(path: string, serviceKey: string | undefined, settleMs: number): Promise<CheckResult> {
   const failed = (reason: Reason, message: string): CheckResult => result('activation', [finding('activation', reason, message)])
   const { Context } = await import('@deepseek-ai/cordis')
   const ctx = new Context()
   let fiber: ReturnType<typeof ctx.plugin> | undefined
   let disposing = false
+  let started = true
   try {
-    const module = await import(pathToFileURL(path).href) as Record<string, unknown>
+    const module = await within(import(pathToFileURL(path).href) as Promise<Record<string, unknown>>, settleMs)
+    if (module === LATE) return failed('activation-pending', `importing the entry did not end within ${String(settleMs)} ms`)
     // The loader's unwrapExports: a module's plugin is its default export, or the module itself.
     fiber = ctx.plugin((module.default ?? module) as never, {} as never)
-    await fiber
+    if (await within(fiber, settleMs) === LATE) {
+      started = false
+      return failed('activation-pending', `the plugin did not settle within ${String(settleMs)} ms: its start is still running`)
+    }
     const state: number = fiber.state
     if (state !== ACTIVE) return failed('activation-pending', `the plugin did not start: its fiber is in state ${String(state)}, waiting for a service`)
     if (serviceKey !== undefined && ctx.get(serviceKey as never) === undefined) return failed('service-not-provided', `ctx.${serviceKey} is not visible after the plugin loaded`)
     disposing = true
-    await fiber.dispose()
+    if (await within(Promise.resolve(fiber.dispose()), settleMs) === LATE) return failed('dispose-pending', `dispose did not end within ${String(settleMs)} ms`)
     if (serviceKey !== undefined && ctx.get(serviceKey as never) !== undefined) return failed('service-not-released', `ctx.${serviceKey} is still provided after dispose`)
     return result('activation', [])
   } catch (error) {
     return failed('activation-threw', error instanceof Error ? error.message : String(error))
   } finally {
-    // An early verdict leaves the fiber loaded; unload it so the check leaves nothing behind. Its errors cannot change the verdict.
-    if (fiber !== undefined && !disposing) await Promise.resolve(fiber.dispose()).catch(() => undefined)
+    // An early verdict leaves the fiber loaded; unload it so the check leaves nothing behind. Its errors cannot change the
+    // verdict. Cordis holds the dispose of a start still running until that start ends, so that one is not waited for.
+    if (fiber !== undefined && !disposing) {
+      const loaded = fiber
+      const unloaded = (async () => { await loaded.dispose() })().catch(() => undefined)
+      if (started) await within(unloaded, settleMs)
+    }
   }
 }
 
 /**
  * Service keys declared on Context, in `declare module '@deepseek-ai/cordis'`, by every package under `root`.
  * @param root - a directory of packages, such as the repository's `packages/`.
+ * @returns the keys, for {@link CheckOptions.knownServices}.
  */
 export async function workspaceServices(root: string): Promise<Set<string>> {
   const base = resolve(root)
@@ -346,6 +386,7 @@ export async function workspaceServices(root: string): Promise<Set<string>> {
  * no forbidden runtime. Reads the package's files; never runs them unless `activate` is set.
  * @param dir - the package directory (the one holding package.json).
  * @param options - which plugin of the package, what the program provides, and whether to activate it.
+ * @returns a verdict per check, the files read with their digests, and the overall status; it never throws for a bad package.
  */
 export async function checkPlugin(dir: string, options: CheckOptions = {}): Promise<PluginReport> {
   const root = resolve(dir)

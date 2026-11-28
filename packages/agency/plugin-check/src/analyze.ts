@@ -32,8 +32,11 @@ export interface EntryFacts {
   readonly file: string
   /** Function plugin: `export const name`; `null` when it is not a string. */
   readonly name: string | null | undefined
-  /** `typed`: the Config value is built from, or annotated with, an imported binding (`Schema.object(…)`, `z<T>`). */
-  readonly config: 'absent' | 'typed' | 'untyped'
+  /**
+   * `typed`: the Config value is built from, or annotated with, an imported binding (`Schema.object(…)`, `z<T>`).
+   * `not-taken`: a service declares no Config and its constructor has no config parameter, so there is nothing to validate.
+   */
+  readonly config: 'absent' | 'not-taken' | 'typed' | 'untyped'
   readonly inject: InjectFacts
   /** Service plugin: the key its constructor passes to `super(ctx, key)`; `null` when it is not a string. */
   readonly serviceKey: string | null | undefined
@@ -298,6 +301,8 @@ function readService(resolver: Resolver, sf: ts.SourceFile, node: ts.ClassDeclar
   let config: EntryFacts['config'] = 'absent'
   let inject = ABSENT
   let serviceKey: string | null | undefined
+  // Cordis constructs a service as `new Plugin(ctx, config)`: a constructor without a second parameter never sees the config.
+  let takesConfig = false
   const ctxUses = contextUses(node, undefined, true)
   for (const member of node.members) {
     if (ts.isPropertyDeclaration(member) && hasModifier(member, ts.SyntaxKind.StaticKeyword) && ts.isIdentifier(member.name)) {
@@ -305,6 +310,7 @@ function readService(resolver: Resolver, sf: ts.SourceFile, node: ts.ClassDeclar
       if (member.name.text === 'inject' && member.initializer !== undefined) inject = resolver.inject(sf, member.initializer)
     }
     if (ts.isConstructorDeclaration(member) && member.body !== undefined) {
+      takesConfig = member.parameters.length > 1 || member.parameters.some(parameter => parameter.dotDotDotToken !== undefined)
       ctxUses.push(...contextUses(member.body, firstParameter(member), false))
       const visit = (child: ts.Node): void => {
         if (ts.isCallExpression(child) && child.expression.kind === ts.SyntaxKind.SuperKeyword) {
@@ -316,6 +322,7 @@ function readService(resolver: Resolver, sf: ts.SourceFile, node: ts.ClassDeclar
       visit(member.body)
     }
   }
+  if (config === 'absent' && !takesConfig) config = 'not-taken'
   return { shape: 'service', file: sf.fileName, name: undefined, config, inject, serviceKey, ctxUses }
 }
 

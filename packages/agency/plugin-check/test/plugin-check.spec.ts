@@ -108,6 +108,7 @@ const NEGATIVE: Record<string, Negative> = {
   'service-key-missing': { check: 'name', reason: 'service-key-missing', files: withEntry(edit(SERVICE_PLUGIN, "super(ctx, 'fixtureStore')", 'super(ctx, undefined as never)')) },
   'service-key-undeclared': { check: 'name', reason: 'service-key-undeclared', files: withEntry(edit(SERVICE_PLUGIN, 'fixtureStore: FixtureStore', 'other: FixtureStore')) },
   'config-missing': { check: 'config', reason: 'config-missing', files: withEntry(edit(FUNCTION_PLUGIN, 'export const Config: Schema<Config> = Schema.object({})\n', '')) },
+  'config-missing: a service whose constructor takes a config': { check: 'config', reason: 'config-missing', files: withEntry(edit(SERVICE_PLUGIN, '  static Config = config\n', '')) },
   'config-untyped': { check: 'config', reason: 'config-untyped', files: withEntry(edit(FUNCTION_PLUGIN, 'Schema<Config> = Schema.object({})', '= {}')) },
   'config-untyped: a global type': { check: 'config', reason: 'config-untyped', files: withEntry(edit(FUNCTION_PLUGIN, 'Schema<Config> = Schema.object({})', 'Record<string, never> = {}')) },
   'inject-undeclared': { check: 'wiring', reason: 'inject-undeclared', files: withEntry(edit(FUNCTION_PLUGIN, 'export const inject: string[] = []\n', '')) },
@@ -149,6 +150,16 @@ const NEGATIVE: Record<string, Negative> = {
     check: 'activation', reason: 'activation-pending', options: { activate: true },
     files: withEntry(edit(FUNCTION_PLUGIN, 'export const inject: string[] = []\n', "export const inject: string[] = []\ninject.push('elsewhere')\n")),
   },
+  // A start that never ends is a verdict, not a hang; the handle keeps the process alive, as a pending socket would.
+  'activation-pending: a start that never settles': {
+    check: 'activation', reason: 'activation-pending', options: { activate: true, settleMs: 100 },
+    files: withEntry(edit(edit(FUNCTION_PLUGIN, '): void {', '): Promise<void> {'), 'export function apply', 'export async function apply')
+      .replace('void ctx\n', 'const keep = setInterval(() => {}, 1000)\n  ctx.effect(() => () => clearInterval(keep))\n  await new Promise<void>(() => {})\n')),
+  },
+  'dispose-pending': {
+    check: 'activation', reason: 'dispose-pending', options: { activate: true, settleMs: 100 },
+    files: withEntry(edit(FUNCTION_PLUGIN, 'void ctx\n', 'const keep = setInterval(() => {}, 1000)\n  ctx.effect(() => () => new Promise<void>(() => { clearInterval(keep) }))\n')),
+  },
   'service-not-provided': {
     check: 'activation', reason: 'service-not-provided', options: { activate: true },
     files: withEntry(edit(SERVICE_PLUGIN, "super(ctx, 'fixtureStore')", "super(ctx.isolate('fixtureStore'), 'fixtureStore')")),
@@ -172,6 +183,12 @@ describe('a well-formed plugin', () => {
     const report = await check(withEntry(SERVICE_PLUGIN))
     expect(report.checks.filter(c => c.status === 'fail')).toEqual([])
     expect(report.shape).toBe('service')
+  })
+
+  it('passes a service whose constructor takes no config and that declares none, as most DSH services are', async () => {
+    const report = await check(withEntry(edit(edit(SERVICE_PLUGIN, '  static Config = config\n', ''), 'constructor(ctx: Context, config: Config) {', 'constructor(ctx: Context) {')))
+    expect(report.checks.filter(c => c.status === 'fail')).toEqual([])
+    expect(statusOf(report, 'config')).toMatchObject({ status: 'pass', note: expect.stringContaining('takes no config') })
   })
 
   it('loads and disposes a function plugin when asked to activate', async () => {
