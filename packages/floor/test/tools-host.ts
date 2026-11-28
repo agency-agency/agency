@@ -11,7 +11,7 @@ import type { FloorHost } from './fixture.ts'
 
 /** A worker's tool names. */
 export const WORKER_TOOLS = ['orchestrator_read', 'orchestrator_ack', 'orchestrator_thread_unrelated', 'orchestrator_thread_follow',
-  'orchestrator_trigger_handback', 'orchestrator_report']
+  'orchestrator_trigger_handback', 'orchestrator_inbox_read', 'orchestrator_inbox_ack', 'orchestrator_report']
 
 export const PERSON: CallerIdentity = { role: 'person' }
 /** The worker identity of `ticket`'s latest Assignment. */

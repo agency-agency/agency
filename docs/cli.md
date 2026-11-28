@@ -53,6 +53,10 @@ The floor's rows on the core's table, with the roles that may call each (a worke
 | `ticket.handoff` | person | End the current Assignment and run the Ticket under another recipe. |
 | `ticket.block` | person | Mark a Ticket blocked on something, for a person; its worker is told. |
 | `ticket.resolve` | person | Clear a Ticket's open question, with an answer its worker is told. |
+| `inbox.leave` | person | Leave a message in an open Ticket's inbox: its running worker is typed one doorbell line and reads the message through its tool. |
+| `inbox.ls` | person | The messages left for one Ticket's worker, or for every open Ticket, each with where it stands: queued, rung, read, delivered or superseded. |
+| `inbox.read` | worker | A worker reads the messages left for it (the orchestrator_inbox_read tool). |
+| `inbox.ack` | worker | A worker acknowledges the messages it read (the orchestrator_inbox_ack tool). |
 | `report` | worker | A worker reports on its own Ticket (the orchestrator_report tool). |
 | `workflow.start` | person | Start a workflow run of a script. |
 | `workflow.status` | person | One run's state, or the newest runs. |
@@ -395,6 +399,50 @@ agency ticket resolve <id> [<answer>...]
 Clear a Ticket's open question; an answer is told to its worker.
 
 Control method: `ticket.resolve`.
+
+### `agency inbox leave`
+
+```
+agency inbox leave <id> <text>... [--message <id>]
+```
+
+Leave a message in an open Ticket's inbox; its running worker is typed one doorbell line and reads it through its tool.
+
+Control method: `inbox.leave`.
+
+- `--message <id>`: An id for the message; leaving it again with the same text answers the one kept.
+
+### `agency inbox ls`
+
+```
+agency inbox ls [<id>]
+```
+
+The messages left for a Ticket's worker, or for every open Ticket, with where each stands: queued, rung, read, delivered or superseded.
+
+Control method: `inbox.ls`.
+
+### `agency inbox read`
+
+```
+agency inbox read
+```
+
+A worker reads the messages left for it; they stay until it acknowledges them.
+
+Control method: `inbox.read`.
+
+It says hello with `$HC_TERMINAL_ID` (else `$AGENCY_WORKER`) and the token in `$AGENCY_FLOOR_TOKEN_FILE` first. Outside a worker's terminal it exits 13 without connecting.
+
+### `agency inbox ack`
+
+```
+agency inbox ack [<message-id>...]
+```
+
+A worker acknowledges the messages it read (all of them without ids); the person then sees them as delivered.
+
+Control method: `inbox.ack`.
 
 ### `agency report`
 

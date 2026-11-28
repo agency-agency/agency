@@ -7,6 +7,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { waitsForPerson, type Ticket } from '@factory-floor/core'
 import { KV } from '@factory-floor/store'
 import { DEFAULT_TUNABLES } from './executor/recipes.ts'
+import { MAILBOX } from './mailbox.ts'
 
 /** The built-in views, in the order `agency view` lists them. */
 export const VIEW_NAMES = ['needs-me', 'running', 'parked', 'held', 'recent'] as const
@@ -43,17 +44,22 @@ export interface ViewResult { name: ViewName; columns: string[]; rows: unknown[]
 /** The latest Assignment's hc binding; the key prefix is the store's own constant, so `--sql` shows it spelled out. */
 const BINDING = `LEFT JOIN kv b ON b.key = '${KV.hc.binding.prefix.replaceAll("'", "''")}' || (t.value ->> '$.assignments[#-1].id')`
 
+/** The messages of the Ticket's latest Assignment that its worker has not acknowledged (`mailbox.ts`). */
+const MAIL = `(SELECT COUNT(*) FROM kv m, json_each(m.value, '$.messages') j WHERE m.key = '${MAILBOX.prefix}' || t.id
+  AND j.value ->> '$.assignment' = t.value ->> '$.assignments[#-1].id' AND j.value ->> '$.ackedAt' IS NULL)`
+
 const SQL: Record<ViewName, { description: string; sql: string }> = {
   'needs-me': {
-    description: 'Open Tickets that wait for a person (a question, a blocked or failed report, a blocked terminal, idle nudges used up), newest first.',
+    description: 'Open Tickets that wait for a person (a question, a blocked or failed report, a blocked terminal, idle nudges used up, a message its worker has not acknowledged), newest first.',
     sql: `SELECT 'ticket' AS kind, t.id AS id, t.value ->> '$.title' AS title,
   t.value ->> '$.assignments[#-1].report.state' AS report, t.value ->> '$.attention.question' AS question,
   b.value ->> '$.name' AS worker,
   CASE WHEN b.value ->> '$.state' = 'running' THEN b.value ->> '$.lastStatus' END AS status,
   CASE WHEN b.value ->> '$.state' = 'running' THEN b.value ->> '$.nudges' END AS nudges,
+  ${MAIL} AS mail,
   t.value ->> '$.updatedAt' AS at
 FROM ticket t ${BINDING}
-WHERE t.open = 1 AND (t.value -> '$.attention' IS NOT NULL
+WHERE t.open = 1 AND (t.value -> '$.attention' IS NOT NULL OR ${MAIL} > 0
   OR t.value ->> '$.assignments[#-1].report.state' IN ('blocked', 'failed')
   OR (b.value ->> '$.state' = 'running'
     AND (b.value ->> '$.lastStatus' = 'blocked' OR CAST(b.value ->> '$.nudges' AS INTEGER) >= :nudgeMax)))
@@ -134,6 +140,7 @@ export function runView(db: DatabaseSync, name: ViewName, options: ViewOptions =
       ...row[at('question')] !== null ? ['attention'] : [],
       ...row[at('status')] === 'blocked' ? ['blocked'] : [],
       ...Number(row[at('nudges')] ?? 0) >= nudgeMax ? ['nudgesExhausted'] : [],
+      ...Number(row[at('mail')] ?? 0) > 0 ? ['mailWaiting'] : [],
     ]
     return why.length ? [[...row, why.join(',')]] : []
   })

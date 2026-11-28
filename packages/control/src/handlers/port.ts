@@ -10,7 +10,7 @@ export interface ControlFloor extends Pick<FloorRuntime, 'masterId' | 'machine' 
   /** Pause and resume. */
   readonly settings: Pick<FloorRuntime['settings'], 'pause'>
   /** The workers running, the launches held, and the recipe change of a retry or a handoff. */
-  readonly executor: Pick<ExecutorPort, 'activeCount' | 'workers' | 'reroute'>
+  readonly executor: Pick<ExecutorPort, 'activeCount' | 'workers' | 'reroute' | 'ring'>
   /** The workers by binding; `all` adds the ended ones. */
   readonly workers: { list(options?: { all?: boolean }): WorkerView[]; get(nameOrAddress: string): WorkerView | undefined }
 }

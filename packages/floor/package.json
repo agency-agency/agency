@@ -15,6 +15,7 @@
     "./sources/workflow-admission": "./src/sources/workflow-admission.ts",
     "./agency": "./src/agency.ts",
     "./closure": "./src/closure.ts",
+    "./mailbox": "./src/mailbox.ts",
     "./estate": "./src/estate.ts",
     "./views-sql": "./src/views-sql.ts",
     "./runtime-types": "./src/runtime-types.ts",

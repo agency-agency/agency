@@ -35,4 +35,9 @@ export interface ExecutorPort extends Executor {
    * server calls it in the transaction that starts that Assignment, before `engine.retryTicket`.
    */
   reroute?(ticketId: string, recipe: string): void
+  /**
+   * Queues the doorbell of `ticketId`: one line typed into its running worker's terminal, saying a message waits in its inbox
+   * (`mailbox.ts`). Called in the transaction that keeps the message; an executor whose workers take no input has none.
+   */
+  ring?(ticketId: string): void
 }
