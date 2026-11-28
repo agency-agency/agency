@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/util/plugin-market-index/src/index.ts
-// Changed: package name re-pointed; LocalizedText imported from ./types.ts instead of DSH's package-manifest.
+// Changed: package name re-pointed; LocalizedText imported from ./types.ts instead of DSH's package-manifest; the npm name rule exported as isPackageName.
 /**
  * Plugin market index format 1: JSON validation, relative icon resolution, and install arguments.
  * The format is defined by the plugin market index format Agent Note; readers and generators share this validator.
@@ -45,6 +45,14 @@ export const MAX_INLINE_ICON_BYTES = 32 * 1024
 const MAX_PUBLISH_TIMESTAMP = 1e11
 
 type Json = Record<string, unknown>
+
+/**
+ * Whether `name` is a valid npm package name: the rule plugin names in an index are held to.
+ * @param name - a package name, scoped or not.
+ */
+export function isPackageName(name: string): boolean {
+  return name.length <= PACKAGE_NAME_MAX_LENGTH && PACKAGE_NAME.test(name)
+}
 
 function fail(path: string, reason: string): never {
   throw new MarketIndexError(path, reason)
@@ -274,7 +282,7 @@ function versions(value: unknown, path: string): MarketVersion[] {
 function plugin(value: unknown, path: string, index: MarketIndexMetadata, indexUrl: URL): MarketPlugin {
   const object = objectAt(value, path)
   const name = stringAt(object.name, `${path}.name`)
-  if (name.length > PACKAGE_NAME_MAX_LENGTH || !PACKAGE_NAME.test(name)) fail(`${path}.name`, 'must be a valid npm package name')
+  if (!isPackageName(name)) fail(`${path}.name`, 'must be a valid npm package name')
   const title = optional(object, 'title', path, localizedText)
   const description = optional(object, 'description', path, localizedText)
   const iconUrl = optional(object, 'icon', path, (member, at) => icon(member, at, indexUrl))
