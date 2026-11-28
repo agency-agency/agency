@@ -20,6 +20,7 @@ a header without a row fails, a file row without its file or header fails, and e
 | `herdrdev/herdr-app` | `3e6d564` | Apache-2.0 | herdr-app authors | the hc event reducer only |
 | `mvschwarz/openrig` | `0c9c28241` | Apache-2.0 | 2026 Mike Schwarz | concepts only, no code |
 | `agency-agency/imagine` | `4ad7578` | MIT | 2026 Connor Prussin | the session catalogue's relay frame protocol (`relay --watch`), concept only |
+| `Anmulzhao/DSH-AGINT` | `ed0add8` | MIT | 2026 anmul | plugin conventions, concepts only, no code |
 
 ## Files and concepts
 
@@ -481,3 +482,4 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/agency/README.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/account/deepseek-account/README.md` | concept | KC3: the package-reference front matter form only |
 | `packages/hc/README.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/account/deepseek-account/README.md` | concept | H18: the package-reference front matter form only |
 | `packages/hc-client/README.md` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/account/deepseek-account/README.md` | concept | H18: the package-reference front matter form only |
+| `docs/conventions.md` | `Anmulzhao/DSH-AGINT` | `ed0add8` | `docs/capability-boundary.md`, `patches/dsh-builtin-toggles/README.md`, `presets/agint/agent.cordis.yml` | concept | the plugin shape, service and commands as two rows, groups that do not isolate, the two path rules, retiring a row with a trail, no patching of upstream, no counts in prose, machine facts out of the repository |

@@ -2,7 +2,7 @@
 # scripts/land BRANCH: land a work-package branch (e.g. wp/F3) on main. Run it from any worktree of the repo.
 #  1. Refuses when the worktree that has BRANCH checked out holds uncommitted changes.
 #  2. Takes the land lock (one landing at a time across every worktree).
-#  3. Merges BRANCH onto main in the scratch worktree $FF_LAND_DIR (default /tmp/ff-overnight/land).
+#  3. Merges BRANCH onto main in the scratch worktree $AGENCY_LAND_DIR (default ${TMPDIR:-/tmp}/agency-land).
 #     On a conflict it stops and main is unchanged: rebase BRANCH on main in its worktree and rerun.
 #  4. Runs `pnpm install --frozen-lockfile` and `./check --quick` there, against the old main.
 #  5. Fast-forwards main in the main checkout to the checked merge, then reinstalls there when a manifest changed.
@@ -12,7 +12,7 @@ usage() { echo 'usage: scripts/land BRANCH   (e.g. scripts/land wp/F3)' >&2; exi
 [ $# -eq 1 ] || usage
 case "$1" in -*) usage ;; esac
 branch=${1#refs/heads/}
-land_dir=${FF_LAND_DIR:-/tmp/ff-overnight/land}
+land_dir=${AGENCY_LAND_DIR:-${TMPDIR:-/tmp}/agency-land}
 trailer=${LAND_TRAILER:-'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'}
 say() { echo "land: $*"; }
 die() { echo "land: $*" >&2; exit 1; }
@@ -30,7 +30,7 @@ if [ -n "$branch_wt" ] && [ -n "$(git -C "$branch_wt" status --porcelain)" ]; th
   die "$branch_wt has uncommitted changes; commit them (or stash them) first"
 fi
 
-exec 9>"$common/ff-land.lock"
+exec 9>"$common/agency-land.lock"
 if ! flock -n 9; then
   say 'waiting for another landing to finish'
   flock -w 1800 9 || die 'timed out waiting for the land lock'

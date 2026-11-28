@@ -5,13 +5,13 @@
 #   scripts/demo --socket PATH [--transcript FILE]
 #       Drives the floor that listens at PATH as its person (the live floor: /run/user/<uid>/agency-floor/floor.sock).
 #       There is no default: a run on a real floor names its socket. That floor needs the recipe `fake` (the testkit
-#       fake worker, as packages/service/examples/floor.jsonc has it), must not be paused, and must have no live brain (the
-#       demo decides its own candidate as the person). The demo leaves that floor as it found it: resumed, its config
+#       fake worker, as packages/service/examples/floor.jsonc has it) as its default recipe, and must not be paused. The
+#       demo leaves that floor as it found it: resumed, its config
 #       untouched, no worker of its own. Step 9 only reads recipes there (adding one edits floor.jsonc: a person's act),
 #       and step 10 prints SKIP: the demo never stops a floor it did not start.
 #   scripts/demo --private [--transcript FILE] [--keep] [--as-live]
 #       Runs itself inside ~/.local/bin/runtime-test (a private /run/user, PID and IPC namespaces), starts a private
-#       herdr-core and a private floor there (bin/agency-service, as factory-floor.service does; bundle-chat added with
+#       herdr-core and a private floor there (bin/agency-service, as the floor's unit does; bundle-chat added with
 #       `agency plugin add`), and runs the ten steps on it: step 9 adds a recipe to its floor.jsonc, step 10 stops it.
 #       --as-live runs the steps exactly as on a floor the demo did not start (the live run's path, steps 9 and 10
 #       included), then stops the private floor anyway. --keep leaves the test root (/var/tmp/ff-demo-*) in place.
@@ -23,7 +23,7 @@
 # The steps (each one a section of docs/getting-started.md):
 #    1 status      agency status, agency whoami
 #    2 estate      agency status --estate, agency recipe ls, agency recipe check fake
-#    3 ask         agency say → agency eval ls → agency eval read → agency eval decide --accept --recipe fake → ticket show
+#    3 ask         agency say → the rule admits it as a Ticket (no decision) → ticket show
 #    4 workers     agency ps, agency read, agency send --if working (the fake worker holds until then), ticket ls, view recent
 #    5 panel       GET /healthz, /api/floor/overview, / on the port agency status reports
 #    6 chat        GET /chat/ and /chat/api/workers
@@ -32,7 +32,7 @@
 #    8 pause       agency pause --reason, agency status, agency resume
 #    9 recipes     agency recipe show fake; on its own floor: a new recipe in floor.jsonc, agency recipe reload (a restart
 #                  of the floor where no handler answers it), agency recipe ls, agency recipe check <new>
-#   10 stop        on its own floor: SIGTERM (what systemctl --user stop factory-floor sends), exit 0, socket gone, core empty
+#   10 stop        on its own floor: SIGTERM (what stopping the floor's unit sends), exit 0, socket gone, core empty
 # Exit codes: 0 every step passed or was skipped; 1 a step failed; 2 usage.
 set -euo pipefail
 
@@ -147,7 +147,7 @@ fail() {
 for tool in jq curl node; do command -v "$tool" >/dev/null || { echo "demo: $tool is not on PATH" >&2; exit 1; }; done
 
 # The person at the floor: a cleared environment (no HC_TERMINAL_ID, no launch token), so the floor takes the CLI as its
-# person, as on a NAS shell.
+# person, as in a shell of your own.
 person_env=(PATH="$PATH" HOME="$HOME" LANG=C.UTF-8)
 if [ -n "${XDG_RUNTIME_DIR:-}" ]; then person_env+=(XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"); fi
 sock=()
@@ -248,7 +248,7 @@ TOML
     cat >"$config" <<JSON
 // floor.jsonc of scripts/demo --private: the testkit fake worker as recipe fake.
 {
-  "owner": { "id": "tom", "name": "Tom" },
+  "owner": { "id": "me", "name": "Me" },
   "defaultRecipe": "fake",
   "cwd": "$floor/cwd",
   "passEnv": ["HOME", "PATH"],
@@ -305,11 +305,10 @@ tag="demo-$(date +%H%M%S)"
 
 # ---------------------------------------------------------------- 1. status
 step 1 status
-ag status >/dev/null || fail "agency status exited $? (is the floor up? systemctl --user status factory-floor)"
+ag status >/dev/null || fail "agency status exited $? (is the floor up?)"
 agq status --json >"$work/status.json" || fail "agency status --json failed"
 jq -e '.hc.connected == true' "$work/status.json" >/dev/null || fail "the floor is not connected to hc: $(jq -c .hc "$work/status.json")"
 jq -e '.paused != true' "$work/status.json" >/dev/null || fail "the floor is paused: agency resume first"
-jq -e '(.brain.live // false) != true' "$work/status.json" >/dev/null || fail "a brain is live: the demo decides as the person; agency down --reason … first"
 web_port=$(jq -r .web.port "$work/status.json")
 [[ "$web_port" =~ ^[0-9]+$ ]] || fail "agency status reports no web port ($web_port)"
 role=$(ag whoami --json | jq -r .role) || fail "agency whoami failed"
@@ -325,25 +324,20 @@ agq recipe ls --json | jq -e 'any(.[]; .name == "fake")' >/dev/null || fail "thi
 ag recipe check fake >/dev/null || fail "agency recipe check fake: the recipe has a problem"
 pass "recipes $(agq recipe ls --json | jq -r '[.[].name] | join(", ")'); fake checks"
 
-# ---------------------------------------------------------------- 3. say -> eval -> decide
-step 3 'say, eval, decide'
+# ---------------------------------------------------------------- 3. say -> admitted by rule
+step 3 'say, admitted by rule'
 said=$(ag say "$tag: change nothing. FAKE:hold until scripts/demo has seen this worker working" --json) || fail "agency say failed"
 trigger=$(jq -r .trigger <<<"$said")
-candidate() { agq eval ls --json >"$work/evals.json" && jq -e --arg t "$trigger" 'any(.[]; any(.triggers[]; .id == $t))' "$work/evals.json" >/dev/null; }
-until_true "candidate for Trigger $trigger" 60 candidate
-ag eval ls >/dev/null
-eval_id=$(jq -r --arg t "$trigger" '[.[] | select(any(.triggers[]; .id == $t))][0].evalId' "$work/evals.json")
-ag eval read "$eval_id" >/dev/null || fail "agency eval read $eval_id failed"
-decided=$(ag eval decide "$eval_id" --accept --recipe fake --title "$tag" --scope 'the fake worker changes nothing' \
-  --reason 'scripts/demo step 3' --json) || fail "agency eval decide $eval_id failed"
-ticket=$(jq -r .ticketId <<<"$decided")
-[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the accept made no Ticket: $decided"
+admitted() { agq ticket ls --json >"$work/tickets.json" && jq -e --arg t "$tag" 'any(.[]; .title | startswith($t))' "$work/tickets.json" >/dev/null; }
+until_true "a Ticket for Trigger $trigger, admitted by rule" 60 admitted
+ticket=$(jq -r --arg t "$tag" '[.[] | select(.title | startswith($t))][0].id' "$work/tickets.json")
+[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the rule made no Ticket: $(cat "$work/tickets.json")"
 running() { agq ticket show "$ticket" --json >"$work/show.json" && jq -e '.binding.state == "running" or .ticket.ended != null' "$work/show.json" >/dev/null; }
 until_true "a running Assignment of Ticket $ticket" 30 running
 ag ticket show "$ticket" >/dev/null
 jq -e '.ticket.ended == null' "$work/show.json" >/dev/null || fail "Ticket $ticket ended before its worker ran: $(jq -c .ticket.ended "$work/show.json")"
 worker=$(jq -r .binding.name "$work/show.json")
-pass "Trigger $trigger -> candidate $eval_id -> Ticket $ticket, worker $worker"
+pass "Trigger $trigger -> Ticket $ticket by rule, worker $worker"
 
 # ---------------------------------------------------------------- 4. ps, read, send
 step 4 'ps, read, send'
