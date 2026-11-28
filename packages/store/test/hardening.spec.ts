@@ -51,7 +51,7 @@ it('opens a database written before STRICT tables, keeps its rows and its plain 
 
   const store = new Store(path)
   expect(store.get(KV.store.schema)).toBe(SCHEMA)
-  expect(store.appendEvent({ at: '2026-11-28T00:00:00.000Z', type: 'new' })).toBe(2)
+  expect(store.appendEvent({ at: '2026-11-28T00:00:00.000Z', type: 'new', data: null })).toBe(2)
   store.close()
   const db = new DatabaseSync(path, { readOnly: true })
   const strict = db.prepare("SELECT strict FROM pragma_table_list WHERE schema = 'main' AND name = 'event'").get()
