@@ -101,7 +101,7 @@ with one. The Sources today:
 | `source-intent` | Each scoped version of an Intent file under `<agency>/.agency/intent/`, read-only |
 | `source-scheduled` | Due occurrence records from the heartbeat's inbox |
 | `source-workflow` | Each `agent()` call of a workflow run, as a node |
-| `source-github` | A pull request's lifecycle (off by default) |
+| `source-github` | A pull request's lifecycle (off by default). A profile may list the Source again under another row id with a `name`, to follow another repository: each copy keeps its own health, keys and Triggers (see `bundle-base`'s patch) |
 
 ## What the floor adds
 
