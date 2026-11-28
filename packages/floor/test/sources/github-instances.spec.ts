@@ -32,13 +32,13 @@ function floor(...rows: Partial<GithubConfig>[]) {
     const ctx = h.context(kind)
     return { config, kind, ctx, id: idOf(config) }
   })
-  return { h, copies, commands: copies[0]!.ctx.commands }
+  return { h, copies }
 }
 /**
  * gh, answered by the repository its path names: `routes` maps `owner/name/path` to an answer; a path with no route is a 404,
  * and every notification list is empty. Returns the paths read, as `owner/name/path`, in order.
  */
-function stubGh(_commands: Commands, routes: Record<string, unknown>): string[] {
+function stubGh(routes: Record<string, unknown>): string[] {
   const reads: string[] = []
   vi.spyOn(Commands.prototype, 'run').mockImplementation(async (_program, args) => {
     if (args[1] === 'user') return JSON.stringify({ login: AGENT })
@@ -71,7 +71,7 @@ describe('two copies of the Source', () => {
   it('refuses a second copy under the same ID, and frees an ID when its copy is unregistered', () => {
     const { h } = floor({ repository: WIDGETS, name: 'widgets' })
     const again = githubKind(Config({ repository: DOCS, name: 'widgets' }))
-    expect(() => h.sources.register(again)).toThrow('Source kind already registered: github.widgets')
+    expect(() => h.sources.register(again)).toThrow('Source github.widgets is already registered')
     const other = githubKind(Config({ repository: DOCS, name: 'docs' }))
     const unregister = h.sources.register(other)
     unregister()
@@ -84,7 +84,7 @@ describe('two copies of the Source', () => {
     for (const name of ['', 'docs', 'docs-2', '2fa']) expect(Config({ name }).name).toBe(name)
   })
   it('follows one pull request each, number for number, and neither sees the other\'s', async () => {
-    const { h, copies, commands } = floor({ repository: WIDGETS, name: 'widgets' }, { repository: DOCS, name: 'docs' })
+    const { h, copies } = floor({ repository: WIDGETS, name: 'widgets' }, { repository: DOCS, name: 'docs' })
     const [widgets, docs] = copies as [typeof copies[0], typeof copies[0]]
     h.store.tickets.save(ticket('t1', 'one'))
     h.store.tickets.save(ticket('t2', 'two'))
@@ -97,7 +97,7 @@ describe('two copies of the Source', () => {
     expect(h.store.threads.get('github.widgets:7')?.subscriptions).toEqual(['t1'])
     expect(h.store.threads.get('github.docs:7')?.subscriptions).toEqual(['t2'])
     // The widgets one merges, the docs one stays open.
-    const reads = stubGh(commands, {
+    const reads = stubGh({
       [`${WIDGETS}/pulls/7`]: endedPull(7, '2026-11-28T00:00:00Z'),
       [`${DOCS}/pulls/7`]: agentsPull(7, 'agent/two', DOCS),
       [`${DOCS}/commits/abc/check-runs`]: { check_runs: [] }, [`${DOCS}/commits/abc/statuses`]: [],
@@ -114,9 +114,9 @@ describe('two copies of the Source', () => {
     expect(h.store.keys('github-ci')).toEqual(['github-ci@docs:7'])
   })
   it('keeps each copy\'s keys, health and Threads its own while it polls', async () => {
-    const { h, copies, commands } = floor({ repository: WIDGETS, name: 'widgets' }, { repository: DOCS, name: 'docs' })
+    const { h, copies } = floor({ repository: WIDGETS, name: 'widgets' }, { repository: DOCS, name: 'docs' })
     const [widgets, docs] = copies as [typeof copies[0], typeof copies[0]]
-    stubGh(commands, {})
+    stubGh({})
     await pollRound(widgets.ctx, widgets.config)
     expect(h.store.keys('github-since')).toEqual(['github-since@widgets'])
     expect(h.board.all['github.widgets']).toMatchObject({ state: 'ready' })
@@ -124,12 +124,17 @@ describe('two copies of the Source', () => {
     await pollRound(docs.ctx, docs.config)
     expect(h.store.keys('github-since').sort()).toEqual(['github-since@docs', 'github-since@widgets'])
     expect(h.board.all['github.docs']).toMatchObject({ state: 'ready' })
-    // A copy that is switched off stops at its own switch.
+    // A copy that is switched off stops at its own switch, after its notification list: none of its followed pull requests is read.
     h.store.saveSettings({ sources: { 'github.docs': { enabled: false, config: {} } } })
-    const reads = stubGh(commands, {})
+    h.store.tickets.save({ ...openTicket('t'), follows: [{ thread: 'github.docs:4', own: true }, { thread: 'github.widgets:4', own: true }] })
+    const reads = stubGh({ [`${WIDGETS}/pulls/4`]: agentsPull(4, 'agent/t'), [`${DOCS}/pulls/4`]: agentsPull(4, 'agent/t', DOCS),
+      [`${WIDGETS}/commits/abc/check-runs`]: { check_runs: [] }, [`${WIDGETS}/commits/abc/statuses`]: [] })
+    await pollRound(docs.ctx, docs.config)
+    expect(reads).toEqual([`${DOCS}/notifications`])
+    reads.length = 0
     await pollRound(widgets.ctx, widgets.config)
-    await pollRound(docs.ctx, docs.config).catch(() => {})
-    expect(reads.some(path => path.startsWith(WIDGETS))).toBe(true)
+    expect(reads).toContain(`${WIDGETS}/pulls/4`)
+    expect(reads.some(path => path.startsWith(DOCS))).toBe(false)
   })
   it('gives the same Issue number in two repositories two Triggers, two Threads and two sources', () => {
     const issue = { number: 3, title: 'Login fails', body: 'x', created_at: '2026-11-28T00:00:00Z', html_url: 'https://github.com/acme/widgets/issues/3',
@@ -174,7 +179,7 @@ describe('the pull-request claim among several copies', () => {
   }
   it('lands on the copy whose repository the pull request belongs to', async () => {
     const f = start()
-    const reads = stubGh(f.commands, { [`${DOCS}/pulls/7`]: agentsPull(7, 'agent/shared', DOCS) })
+    const reads = stubGh({ [`${DOCS}/pulls/7`]: agentsPull(7, 'agent/shared', DOCS) })
     expect((await f.report({ pr_number: 7 })).isError).toBeUndefined()
     // Every copy that can read was asked; only the docs copy holds the pull request.
     expect(reads.filter(path => path.includes('/pulls/7')).sort()).toEqual([`${DOCS}/pulls/7`, `${WIDGETS}/pulls/7`])
@@ -185,19 +190,19 @@ describe('the pull-request claim among several copies', () => {
   })
   it('passes over a copy whose pull request of that number is another\'s, and binds through the one that is the Ticket\'s', async () => {
     const f = start()
-    stubGh(f.commands, { [`${WIDGETS}/pulls/7`]: { ...agentsPull(7, 'agent/shared'), user: { login: 'carol' } }, [`${DOCS}/pulls/7`]: agentsPull(7, 'agent/shared', DOCS) })
+    stubGh({ [`${WIDGETS}/pulls/7`]: { ...agentsPull(7, 'agent/shared'), user: { login: 'carol' } }, [`${DOCS}/pulls/7`]: agentsPull(7, 'agent/shared', DOCS) })
     expect((await f.report({ pr_number: 7 })).isError).toBeUndefined()
     expect(f.ticket().follows).toEqual([{ thread: 'github.docs:7', own: true }])
   })
   it('prefers the copy the Ticket came from when the number is the Ticket\'s in two', async () => {
     const f = start('github.widgets')
-    stubGh(f.commands, { [`${WIDGETS}/pulls/7`]: agentsPull(7, 'agent/shared'), [`${DOCS}/pulls/7`]: agentsPull(7, 'agent/shared', DOCS) })
+    stubGh({ [`${WIDGETS}/pulls/7`]: agentsPull(7, 'agent/shared'), [`${DOCS}/pulls/7`]: agentsPull(7, 'agent/shared', DOCS) })
     expect((await f.report({ pr_number: 7 })).isError).toBeUndefined()
     expect(f.ticket().follows).toEqual([{ thread: 'github.widgets:7', own: true }])
   })
   it('refuses, naming the rule, a number that is the Ticket\'s in no copy, and records nothing', async () => {
     const f = start()
-    stubGh(f.commands, { [`${WIDGETS}/pulls/8`]: agentsPull(8, 'agent/another'), [`${DOCS}/pulls/8`]: agentsPull(8, 'agent/another', DOCS) })
+    stubGh({ [`${WIDGETS}/pulls/8`]: agentsPull(8, 'agent/another'), [`${DOCS}/pulls/8`]: agentsPull(8, 'agent/another', DOCS) })
     const answer = await f.report({ pr_number: 8 })
     expect(answer.isError).toBe(true)
     expect(answer.content[0]!.text).toMatch(/PR does not belong to this ticket/)
@@ -208,17 +213,32 @@ describe('the pull-request claim among several copies', () => {
     const f = start()
     const tool = toolsHost(f.h).tools.toolsFor(workerOf(f.ticket())).find(item => item.name === 'orchestrator_report')!
     const run = (error: unknown) => tool.execute(tool.schema.parse({ state: 'ready', summary: 's', pr_number: 9 }), signal).then(() => undefined, (e: unknown) => e as { kind?: string })
-    stubGh(f.commands, {})
+    stubGh({})
     expect(await run(undefined)).toMatchObject({ kind: 'not_found' })
     vi.restoreAllMocks()
     vi.spyOn(Commands.prototype, 'run').mockRejectedValue(refused(502, 'Bad Gateway'))
     expect(await run(undefined)).toMatchObject({ kind: 'unavailable' })
     expect(f.ticket().assignments.at(-1)!.report).toBeUndefined()
   })
+  it('refuses as unavailable, recording nothing, when a copy could not be read and the copies read do not hold the Ticket\'s pull request', async () => {
+    const f = start()
+    vi.spyOn(Commands.prototype, 'run').mockImplementation(async (_program, args) => {
+      if (args[1] === 'user') return JSON.stringify({ login: AGENT })
+      if (args[1]!.startsWith(`repos/${DOCS}/`)) throw refused(502, 'Bad Gateway')
+      return JSON.stringify({ ...agentsPull(7, 'agent/shared'), user: { login: 'carol' } })
+    })
+    const tool = toolsHost(f.h).tools.toolsFor(workerOf(f.ticket())).find(item => item.name === 'orchestrator_report')!
+    const error = await tool.execute(tool.schema.parse({ state: 'ready', summary: 's', pr_number: 7 }), signal).then(() => undefined, (e: unknown) => e as Error & { kind?: string })
+    // The pull request may be the docs copy's, so the worker is told to report again, not that it is another's.
+    expect(error).toMatchObject({ kind: 'unavailable' })
+    expect(error!.message).toMatch(/github\.docs.*where it was read: PR does not belong to this ticket/)
+    expect(f.ticket().follows).toBeUndefined()
+    expect(f.ticket().assignments.at(-1)!.report).toBeUndefined()
+  })
   it('reads no more than the one copy when only one is on', async () => {
     const f = start()
     f.h.store.saveSettings({ ...settings, sources: { 'github.widgets': { enabled: false, config: {} } } })
-    const reads = stubGh(f.commands, { [`${DOCS}/pulls/7`]: agentsPull(7, 'agent/shared', DOCS) })
+    const reads = stubGh({ [`${DOCS}/pulls/7`]: agentsPull(7, 'agent/shared', DOCS) })
     expect((await f.report({ pr_number: 7 })).isError).toBeUndefined()
     expect(reads.filter(path => path.includes('/pulls/'))).toEqual([`${DOCS}/pulls/7`])
   })
@@ -302,7 +322,7 @@ describe('the plugin rows', () => {
     const fibers: ReturnType<Context['plugin']>[] = []
     for (const row of rows) fibers.push(ctx.plugin(github, row))
     await Promise.all(fibers)
-    return { h, fibers, stop: async () => { for (const fiber of fibers) await fiber.dispose(); await h.stop(); rmSync(directory, { recursive: true, force: true }) } }
+    return { h, ctx, fibers, stop: async () => { for (const fiber of fibers) await fiber.dispose(); await h.stop(); rmSync(directory, { recursive: true, force: true }) } }
   }
   it('mounts the same row twice, each with its own name, and disposes one without the other', async () => {
     const p = await plugged([{ repository: WIDGETS, name: 'widgets' }, { repository: DOCS, name: 'docs' }])
@@ -318,6 +338,14 @@ describe('the plugin rows', () => {
   it('lets a row with no name stand beside a named one', async () => {
     const p = await plugged([{ repository: WIDGETS }, { repository: DOCS, name: 'docs' }])
     expect(p.h.sources.instances().map(item => item.id)).toEqual(['github', 'github.docs'])
+    await p.stop()
+  })
+  it('refuses a second row under a name already taken, and the first row keeps its copy', async () => {
+    const p = await plugged([{ repository: WIDGETS, name: 'widgets' }])
+    const again = p.ctx.plugin(github, { repository: DOCS, name: 'widgets' })
+    await expect(again).rejects.toThrow('Source github.widgets is already registered')
+    expect(p.h.sources.instances().map(item => [item.id, item.installed])).toEqual([['github.widgets', true]])
+    await vi.waitFor(() => expect(p.h.board.all['github.widgets']).toMatchObject({ state: 'ready' }))
     await p.stop()
   })
 })

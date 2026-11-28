@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/registry.ts
-// Changed: instances are kept by ID, so one kind registers several named copies (an unnamed one has the kind's own ID); channel links take no deployment input and thread context has no images; lists the kinds' tools (`tools()`); `claim()` finds the enabled kind a report's pull request is claimed through; imports re-pointed.
+// Changed: instances are kept by ID, so one kind registers several named copies (an unnamed one has the kind's own ID); channel links take no deployment input and thread context has no images; lists the kinds' tools (`tools()`); `claim()` binds a report's pull request through the enabled instance it belongs to; imports re-pointed.
 /** Registry of installed Source kinds, their configured instances, and the Engine's SourceScope implementation. */
 import type { ChannelRef, OutboundMessage, ScopeResult, SourceScope, Ticket, Trigger } from '@factory-floor/core'
 import type { Commands } from '../infra/commands.ts'
@@ -21,7 +21,7 @@ export class SourceRegistry implements SourceScope {
   /** Registers a SourceKind (one configured copy of it), claims its health entries on HealthBoard (rejecting `sync:` prefixes owned by Settings), and returns an unregister disposer. */
   register<C extends Record<string, unknown>>(kind: SourceKind<C>): () => void {
     const id = sourceId(kind)
-    if (this.kinds.has(id)) throw new Error(`Source kind already registered: ${id}`)
+    if (this.kinds.has(id)) throw new Error(`Source ${id} is already registered: each configured copy of the ${kind.kind} Source needs a name of its own`)
     const refused = (name: string) => new Error(`Source kind ${id} declares the health entry ${name}, which another part reports`)
     const synced = kind.health.find(name => name.startsWith('sync:'))
     if (synced) throw refused(synced)
@@ -52,29 +52,29 @@ export class SourceRegistry implements SourceScope {
   /** The tools of every registered kind, which the control socket's methods of that kind call while the kind is registered. */
   tools(): SourceTool[] { return [...this.kinds.values()].flatMap(kind => kind.tools ?? []) }
   /**
-   * The claim of the enabled instances that let a report name a pull request, or undefined while none is on. With several, the
-   * claim reads the number from each (`prefer`, the instance the Ticket came from, first) and the transaction's check binds it
-   * through the instance the pull request belongs to: an instance whose repository has no such pull request, or whose check
-   * says it is not this Ticket's, is passed over.
-   * @throws ClaimRefused, from the claim, when no instance could read the number.
+   * The claim of the enabled instances that let a report name a pull request, or undefined while none is on. With several, it
+   * reads the number from each, `prefer` (the instance the Ticket came from) first, and its check binds through the first
+   * instance whose own check accepts: one whose repository has no such pull request, or whose check says it is not this
+   * Ticket's, is passed over.
+   * @throws ClaimRefused from the claim when no instance could read the number (`unavailable` before `not_found`); from the
+   * check, `unavailable`, when no instance that read it accepts and another could not read it, whose it may be.
    */
-  claim(settings = this.settings(), prefer?: string): NonNullable<SourceKind['claim']> | undefined {
+  claim(prefer?: string, settings = this.settings()): NonNullable<SourceKind['claim']> | undefined {
     const claimers = [...this.kinds.entries()].filter(([id, kind]) => kind.claim && this.resolve(kind, settings.sources[id]).enabled)
       .sort(([a], [b]) => Number(b === prefer) - Number(a === prefer) || a.localeCompare(b))
     if (claimers.length <= 1) return claimers[0]?.[1].claim!.bind(claimers[0][1])
     return async (number, signal) => {
       const checks: ClaimCheck[] = []
-      const unread: string[] = []
-      let refused: ClaimRefused | undefined
+      const unread: { id: string; error: ClaimRefused }[] = []
+      let missing: ClaimRefused | undefined
       for (const [id, kind] of claimers) {
         try { checks.push(await kind.claim!(number, signal)) }
         catch (error) {
           if (!(error instanceof ClaimRefused)) throw error
-          if (error.kind === 'unavailable') unread.push(id)
-          if (!refused || (refused.kind === 'not_found' && error.kind === 'unavailable')) refused = error
+          if (error.kind === 'unavailable') unread.push({ id, error }); else missing ??= error
         }
       }
-      if (!checks.length) throw refused!
+      if (!checks.length) throw unread[0]?.error ?? missing!
       return ticketId => {
         let first: string | undefined
         for (const check of checks) {
@@ -82,7 +82,8 @@ export class SourceRegistry implements SourceScope {
           if (why === undefined) return undefined
           first ??= why
         }
-        return unread.length ? `${first} (${unread.join(', ')} could not be read)` : first
+        if (!unread.length) return first
+        throw new ClaimRefused('unavailable', `${unread[0]!.error.message} (${unread.map(item => item.id).join(', ')}); where it was read: ${first}`)
       }
     }
   }
@@ -123,9 +124,9 @@ export class SourceRegistry implements SourceScope {
     const instance = this.resolve(kind, settings.sources[channel.source])
     return instance.enabled && (kind.channel?.allowed?.(channel.address, instance.config) ?? true)
   }
-  /** Environment variable declarations for every installed instance (`kind` is its ID), whether enabled or disabled. */
-  declarations(): { kind: string; variables: readonly VariableSpec[] }[] {
-    return [...this.kinds.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([id, kind]) => kind.environment ? [{ kind: id, variables: kind.environment.variables }] : [])
+  /** Environment variable declarations for every installed instance, by its ID, whether enabled or disabled. */
+  declarations(): { id: string; variables: readonly VariableSpec[] }[] {
+    return [...this.kinds.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([id, kind]) => kind.environment ? [{ id, variables: kind.environment.variables }] : [])
   }
   environments(settings = this.settings()) {
     return [...this.kinds.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([id, kind]) => {

@@ -112,7 +112,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket, assignmen
         let claim: ClaimCheck | undefined
         if (args.pr_number != null) {
           // A Ticket that came from a Source instance claims through it first, among several that read pull requests.
-          const claiming = host.sources.claim(undefined, host.store.triggers.get(live().origin.triggerId)?.source)
+          const claiming = host.sources.claim(host.store.triggers.get(live().origin.triggerId)?.source)
           if (!claiming) throw new ReportRefused('unavailable', 'No Source reads pull requests on this floor: report without pr_number')
           claim = await claiming(args.pr_number, signal)
           // A retry or a handoff may have replaced this Assignment during the read; the Engine would record the report on its successor.

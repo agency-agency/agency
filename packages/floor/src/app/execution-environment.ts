@@ -22,7 +22,7 @@ export const executionRoot = (settings: Settings, stateDir: string): string => s
 export function declaredVariables(sources: SourceRegistry, settings?: Settings): { owner: string; enabled: boolean; variables: readonly VariableSpec[] }[] {
   const on = new Set(sources.environments(settings).map(item => sourceId(item.kind)))
   return [{ owner: 'executor', enabled: true, variables: EXECUTOR_VARIABLES },
-    ...sources.declarations().map(({ kind, variables }) => ({ owner: kind, enabled: on.has(kind), variables }))]
+    ...sources.declarations().map(({ id, variables }) => ({ owner: id, enabled: on.has(id), variables }))]
 }
 
 export function environmentOf(input: { machine: Machine; sources: SourceRegistry; settings: Settings; ticket?: { id: string; name: string; directory: string }; trigger?: Trigger }): Variable[] {

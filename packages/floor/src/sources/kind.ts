@@ -126,6 +126,7 @@ export interface SourceKind<C extends Record<string, unknown> = Record<string, u
 /**
  * The claim of a read item, run inside the report's transaction: it binds the Ticket to the item (an item that is no longer
  * open is not bound) and returns undefined, or returns why the item is not the Ticket's to claim.
+ * @throws ClaimRefused `unavailable` when it cannot tell, because an instance that may hold the item could not read it.
  */
 export type ClaimCheck = (ticketId: string) => string | undefined
 /** A claim whose item could not be read, by the control error kind the worker's report is refused with. */
