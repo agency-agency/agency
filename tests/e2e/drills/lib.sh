@@ -87,8 +87,8 @@ drill_outer() {
   if [ -n "$transcript" ]; then : >"$transcript"; fi
   note "$drill: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?')"
   note "$drill: root $root; the steps run inside $wrapper"
-  local units_before entries_before floor_before live_before units_after entries_after floor_after live_after left code bad=0
-  units_before=$(units) || fail "cannot read the live user units, so 'unchanged' cannot be checked: $(oneline "$units_before")"
+  local units_before entries_before floor_before live_before units_after units_read entries_after floor_after live_after left code bad=0
+  units_before=$(units) || { rmdir -- "$root"; fail "cannot read the live user units, so 'unchanged' cannot be checked: $(oneline "$units_before")"; }
   entries_before=$(entries "$core_dir")
   floor_before=$(entries "$floor_dir")
   live_before=$(live_floor)
@@ -101,12 +101,13 @@ drill_outer() {
   note ""
   note "== $drill outer: after runtime-test (the steps exited $code)"
   left=$(marked "$root" | tr '\n' ' ')
-  units_after=$(units) || fail "cannot read the live user units, so 'unchanged' cannot be checked: $(oneline "$units_after")"
+  units_read=1; units_after=$(units) || units_read=0
   entries_after=$(entries "$core_dir")
   floor_after=$(entries "$floor_dir")
   live_after=$(live_floor)
   if [ -n "$left" ]; then note "LEAK: processes of the test tree still run on the host: $left"; bad=1; else note "ok: no process on the host carries $MARK=$root"; fi
-  if [ "$units_after" = "$units_before" ]; then note "ok: the live user units (hc-*, dshd*, herdr*) are identical before and after"; else
+  if [ "$units_read" = 0 ]; then note "FAIL: cannot read the live user units, so 'unchanged' cannot be checked after the run: $(oneline "$units_after")"; bad=1
+  elif [ "$units_after" = "$units_before" ]; then note "ok: the live user units (hc-*, dshd*, herdr*) are identical before and after"; else
     note "CHANGED: the live user units differ:"; note "$(diff <(printf '%s\n' "$units_before") <(printf '%s\n' "$units_after") || true)"; bad=1; fi
   if [ "$entries_after" = "$entries_before" ]; then note "ok: the real $core_dir entries are identical before and after"; else
     note "CHANGED: the real $core_dir entries differ:"; note "$(diff <(printf '%s\n' "$entries_before") <(printf '%s\n' "$entries_after") || true)"; bad=1; fi

@@ -106,7 +106,7 @@ if [ "$inner" = 0 ] && ! inside; then
   if [ -n "$transcript" ]; then : >"$transcript"; fi
   note "claude-worker: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?')"
   note "claude-worker: root $root; the steps run inside $wrapper"
-  units_before=$(units) || fail "cannot read the live user units, so 'unchanged' cannot be checked: $(oneline "$units_before")"
+  units_before=$(units) || { rmdir -- "$root"; fail "cannot read the live user units, so 'unchanged' cannot be checked: $(oneline "$units_before")"; }
   entries_before=$(entries)
   note "claude-worker: live user units before (hc-*, dshd*, herdr*):"
   note "$(printf '%s\n' "$units_before" | sed 's/^/  /')"
@@ -123,11 +123,12 @@ if [ "$inner" = 0 ] && ! inside; then
   note ""
   note "== outer: after runtime-test (the steps exited $code)"
   left=$(marked "$root" | tr '\n' ' ')
-  units_after=$(units) || fail "cannot read the live user units, so 'unchanged' cannot be checked: $(oneline "$units_after")"
+  units_read=1; units_after=$(units) || units_read=0
   entries_after=$(entries)
   bad=0
   if [ -n "$left" ]; then note "LEAK: processes of the test tree still run on the host: $left"; bad=1; else note "ok: no process on the host carries $MARK=$root"; fi
-  if [ "$units_after" = "$units_before" ]; then note "ok: the live user units are identical before and after"; else
+  if [ "$units_read" = 0 ]; then note "FAIL: cannot read the live user units, so 'unchanged' cannot be checked after the run: $(oneline "$units_after")"; bad=1
+  elif [ "$units_after" = "$units_before" ]; then note "ok: the live user units are identical before and after"; else
     note "CHANGED: the live user units differ:"; note "$(diff <(printf '%s\n' "$units_before") <(printf '%s\n' "$units_after") || true)"; bad=1; fi
   if [ "$entries_after" = "$entries_before" ]; then note "ok: the real /run/user/$uid/{herdr-core,agency-floor} entries are identical before and after"; else
     note "CHANGED: the real /run/user/$uid entries differ:"; note "$(diff <(printf '%s\n' "$entries_before") <(printf '%s\n' "$entries_after") || true)"; bad=1; fi
