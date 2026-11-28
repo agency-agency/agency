@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/kind.ts
-// Changed: `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed; an optional `agencies` hook for the estate; an optional `claim` lets a worker's report bind an item of the kind, such as its pull request, and refuses an unreadable one (`ClaimRefused`).
+// Changed: a kind may name its instance (`id`), so one kind registers several configured copies; `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed; an optional `agencies` hook for the estate; an optional `claim` lets a worker's report bind an item of the kind, such as its pull request, and refuses an unreadable one (`ClaimRefused`).
 /** SourceKind plugin contract: configuration schema, UI form fields, policy integration, channel adapter, and thread context reader. */
 import type { z } from 'zod'
 import type { OutboundMessage, ScopeResult, Ticket, Trigger } from '@factory-floor/core'
@@ -77,8 +77,13 @@ export interface TriggerContext {
 export interface SourceAgency { agency: string; agencyRoot: string; dir: string }
 /** Pluggable source kind descriptor registered with SourceRegistry. */
 export interface SourceKind<C extends Record<string, unknown> = Record<string, unknown>> {
-  /** Stable ID; a default instance with the same ID exists when none is stored. */
+  /** Stable ID of the kind; a default instance with the same ID exists when none is stored. */
   kind: string
+  /**
+   * The ID of this configured copy of the kind, which its Triggers carry as `source`, its Threads as the key's prefix, and its
+   * settings, policy and health entries are filed under. Absent, it is `kind`: a kind with one unnamed copy is as it always was.
+   */
+  id?: string
   title: Localized
   description: Localized
   /** Read-only status facts derived from `machine`, keyed by field key. */
@@ -132,5 +137,10 @@ export interface SourceTool { name: string; description: string; schema: z.ZodTy
 /** Types a kind's tool by its schema, as the host's own tools are typed. */
 export const sourceTool = <S extends z.ZodType>(tool: { name: string; description: string; schema: S; execute(args: z.infer<S>, signal: AbortSignal): Promise<unknown> }):
   SourceTool => tool as unknown as SourceTool
+
+/** The ID of the instance a kind registers: its own `id` when it is one of several copies, else the kind's. */
+export const sourceId = (kind: { kind: string; id?: string | undefined }): string => kind.id ?? kind.kind
+/** The kind an instance ID belongs to: the part before the first `.`, which an instance name never contains. */
+export const kindOfId = (id: string): string => id.split('.')[0]!
 
 export interface SourceInstance<C extends Record<string, unknown> = Record<string, unknown>> { id: string; kind: string; enabled: boolean; config: C }

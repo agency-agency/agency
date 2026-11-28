@@ -30,7 +30,7 @@ export function settingsView(store: Store, sources: SourceRegistry, health: Heal
     blocks: { policy: block('policy', settings.policy), eval: block('eval', settings.eval), executor: block('executor',
       settings.executor) },
     sources: sources.instances(settings).map(instance => {
-      const kind = sources.kind(instance.kind)
+      const kind = sources.kind(instance.id)
       const { id, title } = sourceHealth(sources, instance, health)
       return { id, kind: instance.kind, title, description: kind?.description ?? { zh: '', en: '' }, installed: instance.installed,
         value: { enabled: instance.enabled, config: instance.config }, revision: store.blockRevision(`source:${instance.id}`),

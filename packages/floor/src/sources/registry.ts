@@ -1,29 +1,33 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/registry.ts
-// Changed: channel links take no deployment input and thread context has no images; lists the kinds' tools (`tools()`); `claim()` finds the enabled kind a report's pull request is claimed through; imports re-pointed.
+// Changed: instances are kept by ID, so one kind registers several named copies (an unnamed one has the kind's own ID); channel links take no deployment input and thread context has no images; lists the kinds' tools (`tools()`); `claim()` finds the enabled kind a report's pull request is claimed through; imports re-pointed.
 /** Registry of installed Source kinds, their configured instances, and the Engine's SourceScope implementation. */
 import type { ChannelRef, OutboundMessage, ScopeResult, SourceScope, Ticket, Trigger } from '@factory-floor/core'
 import type { Commands } from '../infra/commands.ts'
 import { HealthBoard, type HealthEntry } from '@factory-floor/store'
 import { AdmissionTableSchema, type Settings } from '../policy.ts'
-import type { ChannelLink, SourceInstance, SourceKind, SourceTool, TriggerContext, VariableSpec } from './kind.ts'
+import { ClaimRefused, kindOfId, sourceId, type ChannelLink, type ClaimCheck, type SourceInstance, type SourceKind, type SourceTool, type TriggerContext, type VariableSpec } from './kind.ts'
 
 /**
  * Manages registered SourceKind plugins, validates their instance and policy configurations, and implements SourceScope for the Engine.
  * Claims each registered kind's health entries on HealthBoard and mediates access to source channels, links, environment variables, and thread context readers for Runtime, Settings, Outbox, and the assessor.
  */
 export class SourceRegistry implements SourceScope {
+  /** The registered instances by ID: a kind with one unnamed copy is under its own ID, a named copy under `<kind>.<name>`. */
   private readonly kinds = new Map<string, SourceKind>()
   private readonly health = new Map<string, HealthEntry>()
   constructor(private readonly settings: () => Settings, private readonly board: Pick<HealthBoard, 'claim'> = new HealthBoard(),
     private readonly registered: (kind: SourceKind) => () => void = () => () => {}) {}
 
-  /** Registers a SourceKind, claims its health entries on HealthBoard (rejecting `sync:` prefixes owned by Settings), and returns an unregister disposer. */
+  /** Registers a SourceKind (one configured copy of it), claims its health entries on HealthBoard (rejecting `sync:` prefixes owned by Settings), and returns an unregister disposer. */
   register<C extends Record<string, unknown>>(kind: SourceKind<C>): () => void {
-    if (this.kinds.has(kind.kind)) throw new Error(`Source kind already registered: ${kind.kind}`)
-    const refused = (name: string) => new Error(`Source kind ${kind.kind} declares the health entry ${name}, which another part reports`)
+    const id = sourceId(kind)
+    if (this.kinds.has(id)) throw new Error(`Source kind already registered: ${id}`)
+    const refused = (name: string) => new Error(`Source kind ${id} declares the health entry ${name}, which another part reports`)
     const synced = kind.health.find(name => name.startsWith('sync:'))
     if (synced) throw refused(synced)
     // The prefix keeps a kind's tools apart from the host's and other kinds', and inside the `orchestrator_` names bridges pass.
+    const clash = kind.tools?.find(tool => this.tools().some(other => other.name === tool.name))
+    if (clash) throw new Error(`Source kind ${id} adds the tool ${clash.name}, which another instance already adds`)
     const unprefixed = kind.tools?.find(tool => !tool.name.startsWith(`orchestrator_${kind.kind}_`))
     if (unprefixed) throw new Error(`Source kind ${kind.kind} adds the tool ${unprefixed.name}, whose name does not start with orchestrator_${kind.kind}_`)
     const entries = new Map<string, HealthEntry>()
@@ -33,9 +37,9 @@ export class SourceRegistry implements SourceScope {
       catch { release(); throw refused(name) }
     }
     for (const [name, entry] of entries) this.health.set(name, entry)
-    this.kinds.set(kind.kind, kind as unknown as SourceKind)
+    this.kinds.set(id, kind as unknown as SourceKind)
     const unregistered = this.registered(kind as unknown as SourceKind)
-    return () => { this.kinds.delete(kind.kind); release(); unregistered() }
+    return () => { this.kinds.delete(id); release(); unregistered() }
   }
   /**
    * Returns the active health entries for `names`. A Source context writes through the entries it received when built,
@@ -47,17 +51,45 @@ export class SourceRegistry implements SourceScope {
   kind(id: string): SourceKind | undefined { return this.kinds.get(id) }
   /** The tools of every registered kind, which the control socket's methods of that kind call while the kind is registered. */
   tools(): SourceTool[] { return [...this.kinds.values()].flatMap(kind => kind.tools ?? []) }
-  /** The claim of the enabled kind that lets a report name a pull request, or undefined while no such kind is on. */
-  claim(settings = this.settings()): NonNullable<SourceKind['claim']> | undefined {
-    for (const kind of this.kinds.values()) {
-      if (kind.claim && this.resolve(kind, settings.sources[kind.kind]).enabled) return kind.claim.bind(kind)
+  /**
+   * The claim of the enabled instances that let a report name a pull request, or undefined while none is on. With several, the
+   * claim reads the number from each (`prefer`, the instance the Ticket came from, first) and the transaction's check binds it
+   * through the instance the pull request belongs to: an instance whose repository has no such pull request, or whose check
+   * says it is not this Ticket's, is passed over.
+   * @throws ClaimRefused, from the claim, when no instance could read the number.
+   */
+  claim(settings = this.settings(), prefer?: string): NonNullable<SourceKind['claim']> | undefined {
+    const claimers = [...this.kinds.entries()].filter(([id, kind]) => kind.claim && this.resolve(kind, settings.sources[id]).enabled)
+      .sort(([a], [b]) => Number(b === prefer) - Number(a === prefer) || a.localeCompare(b))
+    if (claimers.length <= 1) return claimers[0]?.[1].claim!.bind(claimers[0][1])
+    return async (number, signal) => {
+      const checks: ClaimCheck[] = []
+      const unread: string[] = []
+      let refused: ClaimRefused | undefined
+      for (const [id, kind] of claimers) {
+        try { checks.push(await kind.claim!(number, signal)) }
+        catch (error) {
+          if (!(error instanceof ClaimRefused)) throw error
+          if (error.kind === 'unavailable') unread.push(id)
+          if (!refused || (refused.kind === 'not_found' && error.kind === 'unavailable')) refused = error
+        }
+      }
+      if (!checks.length) throw refused!
+      return ticketId => {
+        let first: string | undefined
+        for (const check of checks) {
+          const why = check(ticketId)
+          if (why === undefined) return undefined
+          first ??= why
+        }
+        return unread.length ? `${first} (${unread.join(', ')} could not be read)` : first
+      }
     }
-    return undefined
   }
-  /** Every registered kind's instance ordered by ID, followed by stored instances whose kind is not installed (with their config kept as stored). */
+  /** Every registered instance ordered by ID, followed by stored instances whose kind is not installed (with their config kept as stored). */
   instances(settings = this.settings()): (SourceInstance & { installed: boolean })[] {
-    const installed = [...this.kinds.values()].sort((a, b) => a.kind.localeCompare(b.kind)).map(kind => ({ ...this.resolve(kind, settings.sources[kind.kind]), installed: true }))
-    const orphaned = Object.entries(settings.sources).filter(([id]) => !this.kinds.has(id)).map(([id, stored]) => ({ id, kind: id, enabled: stored.enabled, config: stored.config, installed: false }))
+    const installed = [...this.kinds.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([id, kind]) => ({ ...this.resolve(kind, settings.sources[id]), installed: true }))
+    const orphaned = Object.entries(settings.sources).filter(([id]) => !this.kinds.has(id)).map(([id, stored]) => ({ id, kind: kindOfId(id), enabled: stored.enabled, config: stored.config, installed: false }))
     return [...installed, ...orphaned]
   }
   instance<C extends Record<string, unknown>>(id: string, settings = this.settings()): SourceInstance<C> | undefined {
@@ -91,13 +123,13 @@ export class SourceRegistry implements SourceScope {
     const instance = this.resolve(kind, settings.sources[channel.source])
     return instance.enabled && (kind.channel?.allowed?.(channel.address, instance.config) ?? true)
   }
-  /** Environment variable declarations for every installed kind, whether enabled or disabled. */
+  /** Environment variable declarations for every installed instance (`kind` is its ID), whether enabled or disabled. */
   declarations(): { kind: string; variables: readonly VariableSpec[] }[] {
-    return [...this.kinds.values()].sort((a, b) => a.kind.localeCompare(b.kind)).flatMap(kind => kind.environment ? [{ kind: kind.kind, variables: kind.environment.variables }] : [])
+    return [...this.kinds.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([id, kind]) => kind.environment ? [{ kind: id, variables: kind.environment.variables }] : [])
   }
   environments(settings = this.settings()) {
-    return [...this.kinds.values()].sort((a, b) => a.kind.localeCompare(b.kind)).flatMap(kind => {
-      const instance = this.resolve(kind, settings.sources[kind.kind])
+    return [...this.kinds.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([id, kind]) => {
+      const instance = this.resolve(kind, settings.sources[id])
       return kind.environment && instance.enabled ? [{ kind, environment: kind.environment, config: instance.config }] : []
     })
   }
@@ -125,7 +157,7 @@ export class SourceRegistry implements SourceScope {
     const kind = this.kinds.get(trigger.source)
     const context = kind?.threadContext
     if (!kind || !context) return undefined
-    const { config } = this.resolve(kind, settings.sources[kind.kind])
+    const { config } = this.resolve(kind, settings.sources[trigger.source])
     return {
       messageId: context.messageId(trigger),
       read: (commands, part, cursor) => context.read(commands, trigger, part, cursor, config),
@@ -143,6 +175,6 @@ export class SourceRegistry implements SourceScope {
   /** Falls back to schema defaults and disables the instance when stored configuration fails validation. */
   private resolve(kind: SourceKind, stored: { enabled: boolean; config: Record<string, unknown> } | undefined): SourceInstance {
     const parsed = kind.schema.safeParse(stored?.config ?? {})
-    return { id: kind.kind, kind: kind.kind, enabled: parsed.success && (stored?.enabled ?? true), config: parsed.success ? parsed.data : kind.schema.parse({}) }
+    return { id: sourceId(kind), kind: kind.kind, enabled: parsed.success && (stored?.enabled ?? true), config: parsed.success ? parsed.data : kind.schema.parse({}) }
   }
 }
