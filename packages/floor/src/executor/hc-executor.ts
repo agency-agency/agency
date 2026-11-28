@@ -452,12 +452,24 @@ export class HcExecutor implements ExecutorPort {
     })
     if (terminal.first_message && !terminal.first_message.sent) {
       // The template never took its first message: the worker never had its brief, which is the infrastructure's failure.
-      await this.hc.kill(terminal.address).then(() => this.hc.rm(terminal.address)).catch((error: unknown) => {
-        this.host.log.warn('the floor could not clear worker %s (%s), whose brief was never typed: %s', binding.name, terminal.address, message(error))
-      })
+      await this.clearUnbriefed(binding.name, terminal.address)
       throw new InfraFailure(`hc never typed the brief into worker ${binding.name}: ${terminal.first_message.reason ?? 'its program did not become ready'}`)
     }
     this.bind(ticket.id, assignment.id, binding, terminal)
+  }
+  /**
+   * Kills and removes a worker hc never typed its brief into. `terminal.kill` can answer before the program has ended, and hc
+   * refuses to remove a live terminal: removal is tried only on a terminal the kill reported finished, and one still ending is
+   * said and left, never removed under it.
+   */
+  private async clearUnbriefed(name: string, address: string): Promise<void> {
+    try {
+      const killed = await this.hc.kill(address)
+      if (killed.state === 'live') { this.host.log.warn('worker %s (%s), whose brief was never typed, was still ending after its kill; the floor leaves its terminal in hc', name, address); return }
+      await this.hc.rm(address)
+    } catch (error) {
+      this.host.log.warn('the floor could not clear worker %s (%s), whose brief was never typed: %s', name, address, message(error))
+    }
   }
   /** `terminal.run`, adopting a live terminal of this Assignment that holds the name or that a call with no answer started. */
   private async run(request: HcRunRequest, assignmentId: string): Promise<HcTerminal> {
