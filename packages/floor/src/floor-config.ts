@@ -30,6 +30,9 @@ const PassEnv = z.array(EnvName.superRefine((name, ctx) => {
 })).default([])
 const Env = z.record(EnvName, z.string()).default({})
 
+/** The refusal of a recipe that still carries the cap the floor once had, by name instead of as an unknown key. */
+const RETIRED_MAX_WORKERS = 'maxWorkers is retired: no number limits how many workers run, so delete the line'
+
 /** One recipe as `floor.jsonc` states it (`machine.ts` `Recipe`). */
 export const RecipeSchema: z.ZodType<Recipe, unknown> = z.object({
   harness: z.string().trim().min(1),
@@ -46,6 +49,7 @@ export const RecipeSchema: z.ZodType<Recipe, unknown> = z.object({
   tailLines: z.number().int().min(1).max(2000).optional(),
   use_when: z.string().default(''),
   caveat: z.string().default(''),
+  maxWorkers: z.never({ error: RETIRED_MAX_WORKERS }).optional(),
 }).strict().refine(recipe => recipe.argv !== undefined || recipe.template !== undefined, 'A recipe needs argv or a template')
   .superRefine((recipe, ctx) => {
     for (const problem of stepShapeProblems(recipe)) ctx.addIssue({ code: 'custom', message: problem })
