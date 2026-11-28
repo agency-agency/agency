@@ -30,7 +30,7 @@ serve a profile.
 | `@agency/rpc` | The socket protocol: newline-delimited JSON-RPC over a Unix socket, server and client, taken from this repository's `packages/control`, which now imports it. `controlSocketPath` names the one socket and `workerSocketPath` the workers' socket beside it; `ENV` names the environment the program and its workers share. |
 | `@agency/commands-socket` | Serves `ctx.commands` on the core socket (`ctx.commandsSocket`). |
 | `@agency/cmdline` | `ctx.cmdlineArgs`, `ctx.appExit`, `ctx.appReady` (DSH `boot/cmdline`), for a later one-shot mode. |
-| `@agency/protocols` | The read side of an agency's `.agency/protocols/`: `protocol ls`, `protocol show`, `receipt check`, `proposal ls`. Reads files; writes none. |
+| `@agency/protocols` | The read side of an agency's `.agency/protocols/`: `protocol ls`, `protocol show`, `protocol proposals`, `receipt check`, each given an agency id. Reads files, follows no link, writes nothing. |
 | `@agency/inventory` | The `tree` command: the running plugin tree as the Cordis Loader has it. |
 | `@agency/storage` | The storage hub (`ctx.storage`) and the test suite every backend must pass (DSH). |
 | `@agency/storage-json` | Storage in files you can read (DSH). |

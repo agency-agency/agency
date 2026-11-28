@@ -1,10 +1,21 @@
-// The read side of an agency's protocols as four commands: protocol.ls, protocol.show, receipt.check, proposal.ls. Each is
-// scoped to one agency by its id, as `agencies.show` is, and answers from files: nothing is written, run or filed.
+// The read side of an agency's protocols as four commands: protocol.ls, protocol.show, protocol.proposals and receipt.check.
+// Each is scoped to one agency by its id, as `agencies.show` is, and answers from files: nothing is written, run or filed.
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import type {} from '@agency/agencies'
-import { CommandError, type TableResult } from '@agency/commands'
-import { checkReceipts, isSegment, listProtocols, readProposals, showProtocol, type AgencyDir } from './read.ts'
+import type {} from '@agency/agencies/service'
+import { CommandError, type ParamSpec, type TableResult } from '@agency/commands'
+import {
+  checkReceipt,
+  checkReceipts,
+  findProtocol,
+  findProtocols,
+  listProtocols,
+  readProposals,
+  showProtocol,
+  type AgencyDir,
+  type ProtocolDir,
+  type ReceiptCheck,
+} from './read.ts'
 
 export const name = 'protocols'
 export const inject = ['agencies', 'commands'] as const
@@ -16,101 +27,105 @@ export interface Config {}
 
 export const Config: Schema<Config> = Schema.object({})
 
-const AGENCY = { type: 'string', required: true, positional: true, description: 'Agency id (see `agency agencies ls`).' } as const
+const AGENCY: ParamSpec = { type: 'string', required: true, positional: true, description: 'Agency id (see `agency agencies ls`).' }
+const PROTOCOL: ParamSpec = { type: 'string', required: true, positional: true, description: 'Protocol name (see `agency protocol ls`).' }
+const ANY_PROTOCOL: ParamSpec = { type: 'string', positional: true, description: 'Protocol name; every protocol of the agency when absent.' }
+
+/** The findings of one check as one cell, with the hashes it did not check last. */
+function findingsText(receipt: ReceiptCheck): string {
+  const text = receipt.findings.map((f) => f.message)
+  if (receipt.unchecked.length > 0) text.push(`not checked, outside the protocol: ${receipt.unchecked.join(', ')}`)
+  return text.join('; ')
+}
 
 export function apply(ctx: Context): void {
-  async function agencyOf(params: Record<string, unknown>): Promise<AgencyDir> {
+  /** Runs `read` on the agency `params.agency` names. A folder this program may not read answers `unavailable`, as in `agencies.show`. */
+  async function inAgency<T>(params: Record<string, unknown>, read: (agency: AgencyDir) => Promise<T>): Promise<T> {
     const id = params.agency as string
     const agency = await ctx.agencies.get(id)
     if (!agency) throw new CommandError('not_found', `agency "${id}" not found`)
-    return agency
+    try {
+      return await read(agency)
+    } catch (error) {
+      if (error instanceof CommandError || typeof (error as NodeJS.ErrnoException | null)?.syscall !== 'string') throw error
+      throw new CommandError('unavailable', `agency "${id}": ${(error as Error).message}`, { cause: error })
+    }
   }
 
-  async function protocolOf(agency: AgencyDir, params: Record<string, unknown>): Promise<string> {
-    const protocol = params.protocol as string
-    if (!isSegment(protocol)) throw new CommandError('invalid_params', `"${protocol}" is not a protocol name`)
-    if (!(await showProtocol(agency, protocol))) throw new CommandError('not_found', `no protocol "${protocol}" in agency "${params.agency as string}"`)
+  async function protocolOf(agency: AgencyDir, params: Record<string, unknown>): Promise<ProtocolDir> {
+    const protocol = await findProtocol(agency, params.protocol as string)
+    if (!protocol) throw new CommandError('not_found', `no protocol "${params.protocol as string}" in agency "${params.agency as string}"`)
     return protocol
+  }
+
+  /** The protocol `params.protocol` names, or every protocol of the agency when it names none. */
+  async function protocolsOf(agency: AgencyDir, params: Record<string, unknown>): Promise<ProtocolDir[]> {
+    return params.protocol === undefined ? findProtocols(agency) : [await protocolOf(agency, params)]
   }
 
   ctx.commands.register({
     name: 'protocol.ls',
-    summary: "List an agency's protocols and the newest receipt outcome of each.",
+    summary: "List an agency's protocols and the outcome of each one's newest receipt.",
     roles: ROLES,
     params: { agency: AGENCY },
-    handler: async (params) => {
-      const protocols = await listProtocols(await agencyOf(params))
-      return {
+    handler: (params) =>
+      inAgency(params, async (agency): Promise<TableResult> => ({
         columns: ['protocol', 'playbook', 'steps', 'workflows', 'receipts', 'latest', 'proposals', 'open'],
-        rows: protocols.map((p) => [
+        rows: (await listProtocols(agency)).map((p) => [
           p.name,
           p.playbook,
           p.steps.length,
           p.workflows.length,
-          p.receipts,
+          p.receipts.length,
           p.latest ? `${p.latest.key}: ${p.latest.outcome ?? 'invalid first line'}` : '',
           p.proposals,
           p.openProposals,
         ]),
-      } satisfies TableResult
-    },
+      })),
   })
 
   ctx.commands.register({
     name: 'protocol.show',
-    summary: 'Show one protocol: its PLAYBOOK, steps with their hashes, workflows, versions and receipts.',
+    summary: 'Show one protocol: its PLAYBOOK, workflows and steps with their hashes now, its versions and its receipts.',
     roles: ROLES,
-    params: {
-      agency: AGENCY,
-      protocol: { type: 'string', required: true, positional: true, description: 'Protocol name.' },
-    },
-    handler: async (params) => {
-      const agency = await agencyOf(params)
-      const protocol = await protocolOf(agency, params)
-      return await showProtocol(agency, protocol)
-    },
+    params: { agency: AGENCY, protocol: PROTOCOL },
+    handler: (params) => inAgency(params, async (agency) => showProtocol(await protocolOf(agency, params))),
+  })
+
+  ctx.commands.register({
+    name: 'protocol.proposals',
+    summary: "List an agency's proposals as each protocol's PROPOSALS.md has them, with the state its Status line gives.",
+    roles: ROLES,
+    params: { agency: AGENCY, protocol: ANY_PROTOCOL },
+    handler: (params) =>
+      inAgency(params, async (agency): Promise<TableResult> => {
+        const rows: unknown[][] = []
+        for (const protocol of await protocolsOf(agency, params)) {
+          for (const p of await readProposals(protocol)) rows.push([protocol.name, p.id, p.title, p.state, p.dateRun, p.status])
+        }
+        return { columns: ['protocol', 'id', 'title', 'state', 'date, run', 'status'], rows }
+      }),
   })
 
   ctx.commands.register({
     name: 'receipt.check',
-    summary: "Check receipts against the protocol they claim to follow: first line, hashes, named steps. Structure only.",
+    summary: 'Check receipts against the protocol they claim to follow: first line, hashes, named steps. Structure only.',
     roles: ROLES,
     params: {
       agency: AGENCY,
-      protocol: { type: 'string', positional: true, description: 'Protocol name; every protocol of the agency when absent.' },
+      protocol: ANY_PROTOCOL,
       key: { type: 'string', positional: true, description: 'Receipt key (its file name without .md); every receipt when absent.' },
     },
-    handler: async (params) => {
-      const agency = await agencyOf(params)
-      const named = params.protocol as string | undefined
-      if (params.key !== undefined && named === undefined) throw new CommandError('invalid_params', 'a receipt key needs its protocol')
-      const protocols = named === undefined ? (await listProtocols(agency)).map((p) => p.name) : [await protocolOf(agency, params)]
-      const rows: unknown[][] = []
-      for (const protocol of protocols) {
-        for (const receipt of (await checkReceipts(agency, protocol, params.key as string | undefined)).receipts) {
-          rows.push([protocol, receipt.key, receipt.outcome ?? '', receipt.ok ? 'ok' : 'fail', receipt.findings.map((f) => f.message).join('; ')])
+    handler: (params) => {
+      if (params.key !== undefined && params.protocol === undefined) throw new CommandError('invalid_params', 'a receipt key needs its protocol')
+      return inAgency(params, async (agency): Promise<TableResult> => {
+        const rows: unknown[][] = []
+        for (const protocol of await protocolsOf(agency, params)) {
+          const checks = params.key === undefined ? await checkReceipts(protocol) : [await checkReceipt(protocol, params.key as string)]
+          for (const r of checks) rows.push([protocol.name, r.key, r.outcome ?? '', r.ok ? 'ok' : 'fail', findingsText(r)])
         }
-      }
-      return { columns: ['protocol', 'receipt', 'outcome', 'check', 'findings'], rows } satisfies TableResult
-    },
-  })
-
-  ctx.commands.register({
-    name: 'proposal.ls',
-    summary: "List an agency's proposals, as each protocol's PROPOSALS.md has them.",
-    roles: ROLES,
-    params: {
-      agency: AGENCY,
-      protocol: { type: 'string', positional: true, description: 'Protocol name; every protocol of the agency when absent.' },
-    },
-    handler: async (params) => {
-      const agency = await agencyOf(params)
-      const protocols = params.protocol === undefined ? (await listProtocols(agency)).map((p) => p.name) : [await protocolOf(agency, params)]
-      const rows: unknown[][] = []
-      for (const protocol of protocols) {
-        for (const p of await readProposals(agency, protocol)) rows.push([protocol, p.id, p.title, p.state, p.dateRun, p.status])
-      }
-      return { columns: ['protocol', 'id', 'title', 'state', 'date, run', 'status'], rows } satisfies TableResult
+        return { columns: ['protocol', 'receipt', 'outcome', 'check', 'findings'], rows }
+      })
     },
   })
 }
