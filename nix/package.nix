@@ -78,7 +78,7 @@ stdenv.mkDerivation (finalAttrs: {
     inherit (finalAttrs) pname version src;
     inherit pnpm;
     fetcherVersion = 4;
-    hash = "sha256-w7cc4Qe6st5vDMOiKftitJREg9cGql0tZ7+YR9iJCfw=";
+    hash = "sha256-+6ywH4/nP51K6QNb35cZDeRAWDY5DekYO8O4ynqNWcg=";
   };
 
   # The whole workspace install, as in a checkout. Not `--prod`: the plugin packages keep @deepseek-ai/cordis as a
