@@ -22,7 +22,7 @@ export class FakeStreams {
   private stalled = false
   private draining = false
 
-  /** @param terminals the records of every terminal the core holds now */
+  /** @param terminals - the records of every terminal the core holds now. */
   constructor(private readonly terminals: () => Iterable<HcTerminal>) {}
 
   /** The sequence number of the last event. */

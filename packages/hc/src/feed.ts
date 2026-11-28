@@ -138,28 +138,28 @@ export class HcFeed {
     this.current = { connected: false, core: null, coreChanged: false, why: 'connecting', since: Date.now(), endpoint: options.endpoint }
   }
 
-  /** @returns a copy of what the feed knows of its core now */
+  /** @returns a copy of what the feed knows of its core now. */
   get state(): HcConnectionState {
     return { ...this.current }
   }
 
   /**
    * The terminals as the stream has them (live and kept-finished ones), empty while no core is followed.
-   * @returns a fresh array, in the order the stream gave them
+   * @returns a fresh array, in the order the stream gave them.
    */
   terminals(): HcTerminal[] {
     return [...this.table.values()]
   }
 
   /**
-   * @param address the terminal's hc address
-   * @returns that terminal as the stream has it, or undefined when it is not in the table
+   * @param address - the terminal's hc address.
+   * @returns that terminal as the stream has it, or undefined when it is not in the table.
    */
   terminal(address: string): HcTerminal | undefined {
     return this.table.get(address)
   }
 
-  /** @returns the refusal every port call gets while the core is incompatible, else undefined */
+  /** @returns the refusal every port call gets while the core is incompatible, else undefined. */
   gate(): HcPortError | undefined {
     return this.refused === null ? undefined : new HcPortError('incompatible', this.refused, { hint: 'update herdr-core to a version the floor supports' })
   }
@@ -185,8 +185,8 @@ export class HcFeed {
   /**
    * One consumer of the shared stream (the chat track's HcLike.subscribe): a snapshot as soon as a core is followed,
    * then its events; after a gap `lost`, then a fresh snapshot.
-   * @param on the consumer's handlers; one that throws goes to `onListenerError` and never ends the feed
-   * @returns the unsubscribe
+   * @param on - the consumer's handlers; one that throws goes to `onListenerError` and never ends the feed.
+   * @returns the unsubscribe.
    */
   subscribe(on: HcFeedHandlers): () => void {
     const consumer: Consumer = { on, ready: false, gone: false }
