@@ -3,7 +3,7 @@
  * tools take an HcPort; the `hc` service (service.ts) implements it over `@factory-floor/hc-client` (adapter.ts), and
  * FakeHc (fake.ts) implements it in memory for specs. Shapes follow the hc 0.1.22 OpenRPC schema (Terminal, Status,
  * FirstMessage, WaitResult, SendResult, SubscribeResult and the `event`/`missed`/`heartbeat` notifications); see
- * LINEAGE.md. adapter.ts converts the generated records of `hc-api.generated.ts` into these, so a schema change that
+ * LINEAGE.md. records.ts converts the generated records of `hc-api.generated.ts` into these, so a schema change that
  * breaks a field here fails the typecheck there.
  * @module @factory-floor/hc/port
  */
@@ -239,61 +239,71 @@ export interface HcSubscription {
 }
 
 export interface HcPort {
-  /** @returns what the core said of itself: its version, id, methods and features */
+  /** @returns what the core said of itself: its version, id, methods and features. */
   hello(): Promise<HcHello>
   /**
-   * Starts one program as a terminal. Errors: invalid_params name_taken spawn_failed unavailable invalid_template not_found machine_unknown config.
-   * @param req the program, its directory, environment, labels and name
-   * @returns the new terminal's record
+   * Starts one program as a terminal. Errors: invalid_params name_taken spawn_failed unavailable invalid_template
+   * not_found machine_unknown config.
+   * @param req - the program, its directory, environment, labels and name.
+   * @returns the new terminal's record.
    */
   run(req: HcRunRequest): Promise<HcTerminal>
   /**
-   * @param terminal an address or a name
-   * @returns the record, or undefined for `not_found`
+   * @param terminal - an address or a name.
+   * @returns the record, or undefined for `not_found`.
    */
   get(terminal: string): Promise<HcTerminal | undefined>
   /**
    * Live terminals, or finished ones too with `all`. Label filters AND together.
-   * @param query the label filter and `all`
-   * @returns the matching records
+   * @param query - the label filter and `all`.
+   * @returns the matching records.
    */
   list(query: { labels?: Record<string, string>; all?: boolean }): Promise<HcTerminal[]>
   /**
-   * @param terminal an address or a name
-   * @param timeoutS the check-in, in seconds
-   * @returns how it ended; `ended: false` on timeout (a check-in)
+   * @param terminal - an address or a name.
+   * @param timeoutS - the check-in, in seconds.
+   * @returns how it ended; `ended: false` on timeout (a check-in).
    */
   wait(terminal: string, timeoutS: number): Promise<HcWaitResult>
   /**
    * Types text into the terminal. Errors: finished blocked status_mismatch not_found unavailable cancelled.
-   * @param terminal an address or a name
-   * @param text what to type
-   * @param options the status guard `if`, `force`, and `wait` with its `timeout` in seconds
-   * @returns what hc answered (SendResult)
+   * @param terminal - an address or a name.
+   * @param text - what to type.
+   * @param options - the status guard `if`, `force`, and `wait` with its `timeout` in seconds.
+   * @returns what hc answered (SendResult).
    */
   send(terminal: string, text: string, options?: HcSendOptions): Promise<HcSendResult>
   /**
    * Hangup, then terminate, then kill. hc may answer before the program has ended.
-   * @returns the record as hc has it then
+   * @param terminal - an address or a name.
+   * @returns the record as hc has it then.
    */
   kill(terminal: string): Promise<HcTerminal>
-  /** Finished terminals only: a live one raises `HcLive`. */
+  /**
+   * Finished terminals only: a live one raises `HcLive`.
+   * @param terminal - an address or a name.
+   */
   rm(terminal: string): Promise<void>
   /**
-   * @param lines how many of the last lines; hc's default when absent
-   * @returns the screen text
+   * @param terminal - an address or a name.
+   * @param lines - how many of the last lines; hc's default when absent.
+   * @returns the screen text.
    */
   read(terminal: string, lines?: number): Promise<string>
-  /** `key: ""` removes a label. */
+  /**
+   * @param terminal - an address or a name.
+   * @param labels - the labels to set; `key: ""` removes that label.
+   */
   label(terminal: string, labels: Record<string, string>): Promise<void>
   /**
-   * The shared reader of hc's events (facets/stream.ts): the snapshot is returned, then the events follow, held until the caller has taken it.
-   * @param filter labels and a terminal
-   * @param on every event, heartbeat, `missed` and the one `closed` that ends the stream; a throw is logged, not fatal
-   * @returns hc's snapshot and `close()`
+   * hc's events on a stream of their own: the snapshot is returned, then the items follow, held until the caller has
+   * taken it. A listener that throws never ends the stream.
+   * @param filter - labels and a terminal.
+   * @param on - every event, heartbeat, `missed`, and the one `closed` that ends the stream.
+   * @returns hc's snapshot and `close()`.
    */
   subscribe(filter: HcSubscribeFilter, on: (item: HcStreamItem) => void): Promise<HcSubscription>
-  /** @returns the program templates the core knows */
+  /** @returns the program templates the core knows. */
   templates(): Promise<HcTemplate[]>
 }
 
@@ -449,15 +459,51 @@ const ERROR_CLASSES: Record<string, new (message: string, options?: HcErrorOptio
   uncertain: HcUncertain,
 }
 
-/** The typed error for an hc `data.kind` (or `HcPortError` for a kind the floor does not single out). */
+/**
+ * The typed error for an hc `data.kind`: its class where the floor singles the kind out, else `HcPortError`.
+ * @param kind - hc's `data.kind`, or one of this side's own.
+ * @param message - what went wrong.
+ * @param options - the hint, method, cause and whether the outcome is uncertain.
+ * @returns the error; a kind this port does not know (a newer hc's) is `unknown`, with the word kept in the message.
+ */
 export function hcError(kind: string, message: string, options: HcErrorOptions = {}): HcPortError {
   const Class = ERROR_CLASSES[kind]
   if (Class) return new Class(message, options)
-  // hc may send a kind newer than this port: it is kept in the message, not in `kind`
   if (!isErrorKind(kind)) return new HcPortError('unknown', `${message} (hc kind ${kind})`, options)
   return new HcPortError(kind, message, options)
 }
 
+/**
+ * The port error for what a call through `method` threw. hc's refusals keep their `data.kind` (HcBlocked, HcNotFound,
+ * …). A call that may have been carried out is HcUncertain. This side's own kinds: `no_core` is HcNoCore; a line that
+ * ended or timed out before the request was written is HcUnavailable (nothing happened: try later).
+ * @param error - what the hc-client call threw.
+ * @param method - the hc method it called, for the message and `method`.
+ * @returns the port error; an HcPortError as it is, and anything that is not an HcError (a bug) as it is.
+ */
+export function portError(error: unknown, method: string): unknown {
+  if (error instanceof HcPortError) return error
+  if (!(error instanceof HcError)) return error
+  const options = { method, cause: error, ...(error.hint !== undefined ? { hint: error.hint } : {}) }
+  if (error.uncertain) return new HcUncertain(`hc ${method}: ${error.message} (${error.kind}); it may have been carried out`, options)
+  switch (error.kind) {
+    case 'no_core':
+      return new HcNoCore(error.message, options)
+    case 'closed':
+    case 'timeout':
+    case 'bad_frame':
+    case 'bad_hello':
+      return new HcUnavailable(`hc ${method} was not sent: ${error.message} (${error.kind})`, options)
+    default:
+      return hcError(error.kind, error.message, options)
+  }
+}
+
+/**
+ * @param error - anything caught.
+ * @param kind - the kind it must carry; any kind when absent.
+ * @returns whether it is an HcPortError (of that kind).
+ */
 export function isHcError(error: unknown, kind?: HcErrorKind): error is HcPortError {
   return error instanceof HcPortError && (kind === undefined || error.kind === kind)
 }
@@ -477,29 +523,3 @@ export const HC_PORT_METHODS = {
   subscribe: 'events.subscribe',
   templates: 'templates.list',
 } as const satisfies Record<keyof HcPort, HcMethod>
-
-// ---- errors -------------------------------------------------------------------------------------------------------
-
-/**
- * The port error for what a call through `method` threw. hc's refusals keep their `data.kind` (HcBlocked, HcNotFound,
- * …). A call that may have been carried out is HcUncertain. This side's own kinds: `no_core` is HcNoCore; a line that
- * ended or timed out before the request was written is HcUnavailable (nothing happened: try later). Anything that is
- * not an HcError is a bug and is thrown as it is.
- */
-export function portError(error: unknown, method: string): unknown {
-  if (error instanceof HcPortError) return error
-  if (!(error instanceof HcError)) return error
-  const options = { method, cause: error, ...(error.hint !== undefined ? { hint: error.hint } : {}) }
-  if (error.uncertain) return new HcUncertain(`hc ${method}: ${error.message} (${error.kind}); it may have been carried out`, options)
-  switch (error.kind) {
-    case 'no_core':
-      return new HcNoCore(error.message, options)
-    case 'closed':
-    case 'timeout':
-    case 'bad_frame':
-    case 'bad_hello':
-      return new HcUnavailable(`hc ${method} was not sent: ${error.message} (${error.kind})`, options)
-    default:
-      return hcError(error.kind, error.message, options)
-  }
-}
