@@ -205,7 +205,7 @@ export class Standing {
     const outcomes: string[] = []
     for (const twin of twins) {
       let action: string
-      try { action = (await this.host.hc.kill(twin.address)).state === 'live' ? 'stop-sent' : 'stopped' }
+      try { action = await removeKilled(this.host.hc, await this.host.hc.kill(twin.address)) === 'live' ? 'stop-sent' : 'stopped' }
       catch (error) { action = 'stop-failed'; this.host.log.warn('could not stop %s, a duplicate of standing worker %s: %s', twin.address, binding.worker, error instanceof Error ? error.message : String(error)) }
       this.host.store.appendEvent({ type: 'terminal.fenced', at: this.isoNow(), data: { address: twin.address, name: twin.name, worker: binding.worker, action, reason } })
       outcomes.push(`${twin.address} ${action}`)

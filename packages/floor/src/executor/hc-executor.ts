@@ -1095,9 +1095,8 @@ export class HcExecutor implements ExecutorPort {
         continue
       }
       try {
-        const stopped = await this.hc.kill(terminal.address)
-        // A kill that answers before the program ended is not an end: said, so nobody reads it as one.
-        const action = stopped.state === 'live' ? 'stop-sent' : 'stopped'
+        // A kill that answers before the program ended is not an end (hc refuses to remove a live terminal): said, so nobody reads it as one.
+        const action = await removeKilled(this.hc, await this.hc.kill(terminal.address)) === 'live' ? 'stop-sent' : 'stopped'
         const reason = `${verdict.reason}; ${action === 'stopped' ? 'it was stopped' : 'its stop was sent but its program was still ending'}`
         record(action, reason)
         this.host.log.warn('terminal %s: %s', terminal.address, reason)

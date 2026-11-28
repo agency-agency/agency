@@ -15,6 +15,8 @@ const DRILLS: [name: string, what: string][] = [
   ['closure', 'a person closes a Ticket only with a valid closure reason and target'],
   ['restart', 'a killed floor adopts its running worker on the next boot, and relaunches one lost meanwhile'],
   ['clean-restart', 'a floor stopped with a worker mid-work adopts that same worker on the next boot; counted after it, nothing is lost or doubled'],
+  ['standing', 'a standing worker brought up once takes two Tickets in a row in the one terminal, and is its own again between them'],
+  ['fence', 'a floor killed while a worker runs, with a second terminal carrying the same labels, adopts the bound worker and stops the second with a reason on the Ticket'],
   ['exit', 'a worker that exits before it reports fails its task and waits for a person'],
   ['blocked', 'a blocked worker refuses a guarded send (exit 9) and is never killed'],
   ['silence', 'a silent worker gets idleNudgeMax reminders, then waits in needs-me'],

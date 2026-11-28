@@ -11,7 +11,7 @@
 //   FAKE:crash           write to stderr and exit 1
 //   FAKE:summary=<text>  use <text> as the report summary (up to the end of its line)
 // FAKE_WORKER_MODE=serve (a standing worker that takes Tickets): ignore the argv brief, and report `ready` for each line the floor
-// types, with that line's FAKE:summary=<text> (or the default), so one program works Ticket after Ticket.
+// types (the lines that arrive together), with its FAKE:summary=<text> (or the default), so one program works Ticket after Ticket.
 // A brief that holds JSON (the floor's brief, in argv or in its file) is read as its string values, each starting a line.
 //
 // Environment:
@@ -65,6 +65,20 @@ function nextLine() {
   if (lines.length > 0) return Promise.resolve(lines.shift())
   if (closed) return Promise.resolve(undefined)
   return new Promise((resolve) => waiters.push(resolve))
+}
+
+function nextLineWithin(ms) {
+  if (lines.length > 0) return Promise.resolve(lines.shift())
+  if (closed) return Promise.resolve(undefined)
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      const at = waiters.indexOf(waiter)
+      if (at >= 0) waiters.splice(at, 1)
+      resolve(undefined)
+    }, ms)
+    const waiter = (line) => { clearTimeout(timer); resolve(line) }
+    waiters.push(waiter)
+  })
 }
 
 function template(raw, fallback) {
@@ -194,11 +208,14 @@ async function serve() {
   process.stdout.write(`fake-worker serving terminal=${process.env.HC_TERMINAL_ID ?? '?'}\n`)
   osc(`state=idle:app=${APP}`)
   while (true) {
-    const line = await nextLine()
-    if (line === undefined || line === 'quit') return
+    const first = await nextLine()
+    if (first === undefined || first === 'quit') return
+    // The floor types a brief of many lines: they arrive as lines, and one message ends where they stop for a moment.
+    const batch = [first]
+    for (let more = await nextLineWithin(400); more !== undefined; more = await nextLineWithin(400)) batch.push(more)
     osc('state=working')
     await sleep(STEP)
-    const text = briefText(line)
+    const text = batch.map(briefText).join('\n')
     const ok = report('ready', SUMMARY.exec(text)?.[1] ?? 'fake worker finished')
     osc(ok ? 'state=done' : 'state=error')
   }

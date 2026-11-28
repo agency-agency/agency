@@ -121,7 +121,7 @@ describe('recovery: every terminal the floor finds', () => {
     const g = hcFloor({ directory, hc, clock })
     floors.push(g)
     await g.settle()
-    expect(g.hc.peek(stray.address).state).toBe('finished')
+    expect(await g.hc.get(stray.address)).toBeUndefined()
     expect(g.hc.peek(bound.address!).state).toBe('live')
     expect(g.binding(ticket.id)).toMatchObject({ state: 'running', address: bound.address })
     const fenced = () => g.store.db.prepare('SELECT type, value FROM event WHERE ticket = ? AND type = ?').all(ticket.id, 'terminal.fenced') as { type: string; value: string }[]
@@ -170,7 +170,7 @@ describe('agency up: a second terminal that carries a standing worker\'s labels'
     const [kept] = await standing.up('existing')
     expect(kept).toMatchObject({ action: 'kept', address: bound.address })
     expect(kept!.why).toContain(`${twin.address} stopped`)
-    expect(f.hc.peek(twin.address).state).toBe('finished')
+    expect(await f.hc.get(twin.address)).toBeUndefined()
     expect(f.hc.peek(bound.address).state).toBe('live')
     const row = f.store.db.prepare('SELECT value FROM event WHERE type = ?').get('terminal.fenced') as { value: string }
     expect(JSON.parse(row.value)).toMatchObject({ address: twin.address, worker: 'helper', action: 'stopped' })
