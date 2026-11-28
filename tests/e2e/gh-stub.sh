@@ -1,6 +1,6 @@
 #!/bin/sh
-# tests/e2e/gh-stub.sh: a stand-in for `gh` that never reaches the network, for the pull-request path of tests/e2e/proof.sh
-# and scripts/demo --walk. Copy it into a folder of its own as `gh` and name that copy as the GitHub Source's `cli`: it keeps
+# tests/e2e/gh-stub.sh: a stand-in for `gh` that never reaches the network, for the pull-request path of tests/e2e/proof.sh,
+# tests/e2e/drills/workflow-merged.sh and scripts/demo --walk. Copy it into a folder of its own as `gh` and name that copy as the GitHub Source's `cli`: it keeps
 # what GitHub would hold beside itself, one pull-<number>.json per pull request, and appends every call to calls.log.
 #
 #   gh api <path> [flags]                 what the GitHub Source asks: the account (agent-bot), a pull request from its file

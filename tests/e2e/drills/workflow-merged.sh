@@ -5,7 +5,7 @@
 #   tests/e2e/drills/workflow-merged.sh [--transcript FILE] [--keep]
 #
 #   The workflow (tests/e2e/fixture-merged.workflow.js) runs three nodes in sequence: a, b, c. The GitHub Source is on, with
-#   tests/e2e/drills/stub-gh.sh as its `cli`, so nothing reaches the network. Node b runs on the recipe `prgated`: once the
+#   a copy of tests/e2e/gh-stub.sh as its `cli`, so nothing reaches the network. Node b runs on the recipe `prgated`: once the
 #   drill opens its gate, its worker runs `agency report ready "<summary>" --pr 7`, so b's Ticket follows pull request 7 and
 #   stays open. The drill then has the stub answer merged, and the Source's next poll (pollSeconds, 60 at the least) ends b's
 #   Ticket `merged`.
@@ -23,10 +23,9 @@ drill_init workflow-merged "$@"
 repository=acme/widgets
 stub="$root/gh"
 mkdir -p "$stub"
-# The floor starts from a cleared environment, so the stub's directory and repository are written into the `gh` it runs.
-printf '#!/bin/sh\nSTUB_GH_DIR=%q STUB_GH_REPO=%q exec %q "$@"\n' "$stub" "$repository" "$drills/stub-gh.sh" >"$stub/gh"
-chmod 0700 "$stub/gh"
-: >"$stub/calls"
+# The stub keeps what GitHub holds beside itself (pull-<n>.json, calls.log), so the floor's cleared environment does not matter.
+install -m 0755 "$repo/tests/e2e/gh-stub.sh" "$stub/gh"
+: >"$stub/calls.log"
 cat >"$root/github.patch.yml" <<YAML
 - id: source-github
   disabled: false
@@ -68,7 +67,7 @@ assignment_runs 1
 branch=$(jq -r '.ticket.execution.name // empty' "$root/show.json")
 [ -n "$branch" ] || fail "Ticket $ticket names no execution: $(jq -c '.ticket | keys' "$root/show.json")"
 # The pull request is the worker's when its head branch ends in the Ticket's AGENCY_TICKET_NAME (github-pull.ts).
-printf 'agent/%s\n' "$branch" >"$stub/ref"
+"$stub/gh" stub-pull 7 open "agent/$branch" "$repository"
 open_gate
 follows() { show && jq -e '(.ticket.follows // []) | any(.thread == "github:7")' "$root/show.json" >/dev/null; }
 until_true "Ticket $ticket following pull request 7" 40 follows
@@ -77,8 +76,8 @@ until_true "Ticket $ticket following pull request 7" 40 follows
 note "ok: b's report is ready with its summary, and Ticket $ticket follows $(jq -c '.ticket.follows' "$root/show.json"), still open"
 
 step "3. the pull request merges; the next poll ends the Ticket merged"
-printf 'merged\n' >"$stub/state"
-note "stub gh: pull request 7 is merged ($(wc -l <"$stub/calls") calls so far)"
+"$stub/gh" stub-pull 7 merged
+note "stub gh: pull request 7 is merged ($(wc -l <"$stub/calls.log") calls so far)"
 merged_ends() { show && jq -e '.ticket.ended.outcome == "merged"' "$root/show.json" >/dev/null; }
 until_true "Ticket $ticket ended merged" 150 merged_ends
 note "ok: Ticket $ticket ended $(jq -c .ticket.ended "$root/show.json")"
