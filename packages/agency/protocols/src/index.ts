@@ -89,7 +89,7 @@ export function apply(ctx: Context): void {
     summary: 'Show one protocol: its PLAYBOOK, workflows and steps with their hashes now, its versions and its receipts.',
     roles: ROLES,
     params: { agency: AGENCY, protocol: PROTOCOL },
-    handler: (params) => inAgency(params, async (agency) => showProtocol(await protocolOf(agency, params))),
+    handler: (params, call) => inAgency(params, async (agency) => showProtocol(await protocolOf(agency, params), call.signal)),
   })
 
   ctx.commands.register({
@@ -116,12 +116,14 @@ export function apply(ctx: Context): void {
       protocol: ANY_PROTOCOL,
       key: { type: 'string', positional: true, description: 'Receipt key (its file name without .md); every receipt when absent.' },
     },
-    handler: (params) => {
+    handler: (params, call) => {
       if (params.key !== undefined && params.protocol === undefined) throw new CommandError('invalid_params', 'a receipt key needs its protocol')
       return inAgency(params, async (agency): Promise<TableResult> => {
         const rows: unknown[][] = []
         for (const protocol of await protocolsOf(agency, params)) {
-          const checks = params.key === undefined ? await checkReceipts(protocol) : [await checkReceipt(protocol, params.key as string)]
+          const checks = params.key === undefined
+            ? await checkReceipts(protocol, call.signal)
+            : [await checkReceipt(protocol, params.key as string, call.signal)]
           for (const r of checks) rows.push([protocol.name, r.key, r.outcome ?? '', r.ok ? 'ok' : 'fail', findingsText(r)])
         }
         return { columns: ['protocol', 'receipt', 'outcome', 'check', 'findings'], rows }

@@ -61,12 +61,16 @@ async function withFileIn<T>(dir: string, parts: readonly string[], use: (file: 
 
 const readFileIn = (dir: string, ...parts: string[]): Promise<Buffer | undefined> => withFileIn(dir, parts, (file) => file.readFile())
 
-/** The sha256 of a file as `withFileIn` finds it, read in chunks: a protocol folder may hold files of a gigabyte. */
-function hashFileIn(dir: string, ...parts: string[]): Promise<string | undefined> {
-  return withFileIn(dir, parts, async (file) => {
+/**
+ * The sha256 of the file at `path` (by `/`) below `dir`, found as `withFileIn` finds it and read in chunks: a protocol folder
+ * may hold files of a gigabyte. `signal` stops it between chunks, when the caller has gone.
+ */
+function hashFileIn(dir: string, path: string, signal?: AbortSignal): Promise<string | undefined> {
+  return withFileIn(dir, path.split('/'), async (file) => {
     const hash = createHash('sha256')
     const chunk = Buffer.allocUnsafe(1 << 16)
     for (let read = 1; read > 0; ) {
+      signal?.throwIfAborted()
       read = (await file.read(chunk, 0, chunk.length, null)).bytesRead
       hash.update(chunk.subarray(0, read))
     }
@@ -181,12 +185,13 @@ export interface ProtocolDetail extends Protocol {
   hashes: Hashed[]
 }
 
-export async function showProtocol(protocol: ProtocolDir): Promise<ProtocolDetail> {
+/** The protocol described, with the hashes a receipt would record now; `signal` stops the hashing when the caller has gone. */
+export async function showProtocol(protocol: ProtocolDir, signal?: AbortSignal): Promise<ProtocolDetail> {
   const base = await describeProtocol(protocol)
   const playbook = base.playbook ? await readFileIn(protocol.dir, 'PLAYBOOK.md') : undefined
   const hashes: Hashed[] = playbook ? [{ path: 'PLAYBOOK.md', sha256: sha256(playbook) }] : []
   for (const path of [...base.workflows, ...base.steps.map((s) => `steps/${s}`)]) {
-    const hash = await hashFileIn(protocol.dir, ...path.split('/'))
+    const hash = await hashFileIn(protocol.dir, path, signal)
     if (hash) hashes.push({ path, sha256: hash })
   }
   const title = playbook?.toString('utf8').split('\n').find((l) => /^#\s/.test(l))?.replace(/^#\s+/, '').trim()
@@ -327,11 +332,11 @@ interface Procedure {
   hashNow(path: string): Promise<string | undefined>
 }
 
-async function procedureOf(protocol: ProtocolDir): Promise<Procedure> {
+async function procedureOf(protocol: ProtocolDir, signal?: AbortSignal): Promise<Procedure> {
   const [files, steps] = await Promise.all([names(protocol.dir, 'file'), names(join(protocol.dir, 'steps'), 'file')])
   const hashes = new Map<string, Promise<string | undefined>>()
   const hashNow = (path: string): Promise<string | undefined> => {
-    if (!hashes.has(path)) hashes.set(path, hashFileIn(protocol.dir, ...path.split('/')))
+    if (!hashes.has(path)) hashes.set(path, hashFileIn(protocol.dir, path, signal))
     return hashes.get(path)!
   }
   return { playbook: files.includes('PLAYBOOK.md'), steps, hashNow }
@@ -382,20 +387,26 @@ async function check(protocol: ProtocolDir, procedure: Procedure, key: string): 
   return { key, outcome, findings, unchecked: [...unchecked], ok: findings.length === 0 }
 }
 
-/** Check the receipt `key` of the protocol. A key it has no receipt for is a `no_receipt` finding, never a pass. */
-export async function checkReceipt(protocol: ProtocolDir, key: string): Promise<ReceiptCheck> {
-  const [keys, procedure] = await Promise.all([receiptKeys(protocol), procedureOf(protocol)])
+/**
+ * Check the receipt `key` of the protocol. A key it has no receipt for is a `no_receipt` finding, never a pass. `signal`
+ * stops the hashing when the caller has gone.
+ */
+export async function checkReceipt(protocol: ProtocolDir, key: string, signal?: AbortSignal): Promise<ReceiptCheck> {
+  const [keys, procedure] = await Promise.all([receiptKeys(protocol), procedureOf(protocol, signal)])
   return keys.includes(key) ? check(protocol, procedure, key) : noReceipt(key, `no receipt "${key}" for protocol "${protocol.name}"`)
 }
 
 /**
- * Check every receipt of the protocol, by key, one after another: each file is hashed once for all of them. A protocol with
- * none answers one `no_receipt` finding.
+ * Check every receipt of the protocol, by key, one after another: each file is hashed once for all of them, and `signal`
+ * stops the work when the caller has gone. A protocol with none answers one `no_receipt` finding.
  */
-export async function checkReceipts(protocol: ProtocolDir): Promise<ReceiptCheck[]> {
-  const [keys, procedure] = await Promise.all([receiptKeys(protocol), procedureOf(protocol)])
+export async function checkReceipts(protocol: ProtocolDir, signal?: AbortSignal): Promise<ReceiptCheck[]> {
+  const [keys, procedure] = await Promise.all([receiptKeys(protocol), procedureOf(protocol, signal)])
   if (keys.length === 0) return [noReceipt('', `protocol "${protocol.name}" has no receipt`)]
   const checks: ReceiptCheck[] = []
-  for (const key of keys) checks.push(await check(protocol, procedure, key))
+  for (const key of keys) {
+    signal?.throwIfAborted()
+    checks.push(await check(protocol, procedure, key))
+  }
   return checks
 }

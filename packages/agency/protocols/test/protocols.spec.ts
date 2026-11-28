@@ -139,6 +139,15 @@ describe('protocol.ls and protocol.show', () => {
     expect(await checked('big')).toEqual(['tidy', 'big', 'done', 'ok', ''])
   })
 
+  it('stops hashing when the caller has gone', async () => {
+    fixture()
+    const { ctx } = await boot()
+    const gone = { ...call(), signal: AbortSignal.abort() }
+    await expect(ctx.commands.dispatch('protocol.show', { agency: 'master', protocol: 'tidy' }, gone)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(ctx.commands.dispatch('receipt.check', { agency: 'master' }, gone)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(ctx.commands.dispatch('receipt.check', { agency: 'master', protocol: 'tidy', key: '2026-01-02' }, gone)).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
   it('refuses an unknown agency, an unknown protocol and a name that is a path', async () => {
     fixture()
     const { ctx } = await boot()
