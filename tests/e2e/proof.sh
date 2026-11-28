@@ -406,6 +406,7 @@ assignment_runs() {
   note "ok: agency send typed the release into $worker while hc showed it working"
 }
 
+# ticket_ends OUTCOME [SECONDS]: the Ticket ends with OUTCOME within SECONDS (default 60), and its terminal goes.
 ticket_ends() {
   local outcome=$1
   until_true "the end of Ticket $ticket" "${2:-60}" ended

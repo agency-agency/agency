@@ -100,7 +100,7 @@ marked() {
 
 # ---------------------------------------------------------------- --private, outside: around runtime-test
 if [ "$private" = 1 ] && [ "$inner" = 0 ]; then
-  inside && { echo 'demo: already inside runtime-test; run scripts/demo --private from a host shell' >&2; exit 2; }
+  inside && { echo 'demo: already inside runtime-test; run scripts/demo --private or --walk from a host shell' >&2; exit 2; }
   wrapper="$HOME/.local/bin/runtime-test"
   [ -x "$wrapper" ] || { echo "demo: $wrapper is missing; --private never runs against the live runtime" >&2; exit 1; }
   # The live floor owns the real agency-floor/ entries and may be restarted by its manager meanwhile: its InvocationID says so.
