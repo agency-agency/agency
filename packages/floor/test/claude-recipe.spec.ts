@@ -12,12 +12,15 @@ const example = readFileSync(fileURLToPath(new URL('../../service/examples/floor
 let floors: HcFloor[] = []
 afterEach(async () => { for (const f of floors) { await f.stop().catch(() => {}); f.remove() } floors = [] })
 
+/** The example's claude program (argv[0], a HOST path). */
+const claudeProgram = floorConfig(example, '/tmp/ff-state', 'examples/floor.jsonc').machine.recipes.claude!.argv![0]!
+
 function claudeFloor(source: string) {
   const { machine } = floorConfig(source, '/tmp/ff-state', 'examples/floor.jsonc')
   const f = hcFloor({ recipes: { claude: machine.recipes.claude! }, defaultRecipe: 'claude',
     extra: { mcpConfig: async ({ worker }) => { const file = join(f.directory, `${worker}.mcp.json`); writeFileSync(file, '{}'); return file } } })
   floors.push(f)
-  f.hc.program('/etc/profiles/per-user/tom/bin/claude', reportingAgent())
+  f.hc.program(claudeProgram, reportingAgent())
   return f
 }
 const launched = (f: HcFloor) => f.hc.calls.filter(call => call.method === 'run').map(call => call.args[0] as { argv: string[]; cwd: string; env: Record<string, string> })
@@ -29,7 +32,7 @@ describe('the shipped claude recipe', () => {
     const [request] = launched(f)
     const execution = f.get(ticket.id).execution!
     expect(request!.cwd).toBe(execution.directory)
-    expect(request!.argv).toEqual(['/etc/profiles/per-user/tom/bin/claude', expect.stringContaining(`Ticket ${ticket.id} (attempt 1)`), '--model', 'opus',
+    expect(request!.argv).toEqual([claudeProgram, expect.stringContaining(`Ticket ${ticket.id} (attempt 1)`), '--model', 'opus',
       '--dangerously-skip-permissions', '--mcp-config', join(f.directory, `${f.binding(ticket.id)!.name}.mcp.json`), '--strict-mcp-config'])
     // The brief is the Markdown lane brief: goal, boundaries in the Ticket's folder, Done means, how to report, when blocked.
     const brief = request!.argv[1]!
@@ -40,10 +43,13 @@ describe('the shipped claude recipe', () => {
   })
 
   it('changes model in the config alone, and launches every admitted Ticket (no number of workers)', async () => {
-    const f = claudeFloor(example.replace('"model": "opus"', '"model": "sonnet"'))
+    // A model named nowhere else in the example, so only the recipe's own "model" can bring it into argv.
+    const changed = example.replace('"model": "opus"', '"model": "claude-test-model"')
+    expect(changed).not.toBe(example)
+    const f = claudeFloor(changed)
     const tickets = await Promise.all(['1', '2', '3', '4', '5'].map(id => f.ticket(id, { name: `job-${id}` })))
     const requests = launched(f)
     expect(requests).toHaveLength(tickets.length)
-    for (const request of requests) expect(request.argv.slice(2, 4)).toEqual(['--model', 'sonnet'])
+    for (const request of requests) expect(request.argv.slice(2, 4)).toEqual(['--model', 'claude-test-model'])
   })
 })

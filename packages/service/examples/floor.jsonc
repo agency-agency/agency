@@ -39,11 +39,11 @@
   },
 
   // One recipe per way of running a worker. argv placeholders: {brief} (the brief text, or "Read your brief at
-  // <file>" when it is long), {briefFile}, {worker} (the terminal name), {mcpConfig} (a per-worker MCP config whose
-  // one server, `orchestrator`, runs `agency mcp`). {sessionId} needs a floor/worker-launch listener that sets one
-  // (P3's bundle-chat): without it every launch of that recipe fails, so no recipe here uses it. An argv that names
-  // neither {brief} nor {briefFile} gets the brief as its last argument. No number limits how many workers of a recipe
-  // run: every admitted Ticket launches, first come, first served.
+  // <file>" when it is long), {briefFile}, {worker} (the terminal name), {model} (the recipe's own "model"),
+  // {mcpConfig} (a per-worker MCP config whose one server, `orchestrator`, runs `agency mcp`). {sessionId} needs a
+  // floor/worker-launch listener that sets one (P3's bundle-chat): without it every launch of that recipe fails, so no
+  // recipe here uses it. An argv that names neither {brief} nor {briefFile} gets the brief as its last argument. No
+  // number limits how many workers of a recipe run: every admitted Ticket launches, first come, first served.
   "recipes": {
     "fake": {
       "harness": "fake",
