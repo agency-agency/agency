@@ -61,8 +61,9 @@ helper_ready() {
     seen_status=$now; note "+$((SECONDS - accepted))s hc status of $address: $now"
     note "$(screen_text | tail -12 | sed 's/^/  | /')"
   fi
-  # Measured: a turn that ended leaves hc's word `done` (a program that has not run a turn shows idle).
-  case "$(jq -r '.state // "none"' <<<"$now")" in idle|done) ;; *) return 1 ;; esac
+  # Measured: Claude shows idle before it takes its first prompt (the brief it was started with), and `done` once that turn ended:
+  # only then is it at rest; a Ticket that came earlier would find it at work and get a terminal of its own.
+  [ "$(jq -r '.state // "none"' <<<"$now")" = done ]
 }
 until_true "the standing worker idle at its prompt" 180 helper_ready
 note "ok: helper is idle at its prompt; its screen:"
