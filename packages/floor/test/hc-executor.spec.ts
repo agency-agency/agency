@@ -3,6 +3,7 @@
 // executor: report-based ending, guarded delivery and its ownership check, no count of workers (rules R3 and R5),
 // name_taken adoption, a core id change and the boot sweep.
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { latestAssignment } from '@factory-floor/core'
 import { LABEL } from '@factory-floor/hc'
@@ -326,6 +327,20 @@ describe('hc executor: no count of workers', () => {
     expect(f.binding(t.id, 3)).toMatchObject({ state: 'running', recipe: 'other' })
     expect(() => { f.executor.reroute(t.id, 'nope') }).toThrow(/no recipe nope/)
     expect(f.store.get(KV.hc.recipe(t.id))).toBe('other')
+  })
+
+  it('briefs a worker with the directory its terminal starts in, after a reroute to a recipe with a cwd of its own', async () => {
+    const f = floor({ recipes: { agent: AGENT, elsewhere: { ...AGENT, argv: ['other-agent', '--print'], cwd: tmpdir() } } })
+    const t = await f.ticket('27c')
+    f.hc.terminal(f.binding(t.id)!.address!).exit(1)
+    await f.settle()
+    f.store.atomic(() => { f.executor.reroute(t.id, 'elsewhere'); f.engine.retryTicket(t.id) })
+    await f.advance(10_000)
+    // The Ticket's own directory stays where its accept put it; the rerouted worker starts in its recipe's cwd and is told so.
+    expect(f.get(t.id).execution!.directory).not.toBe(tmpdir())
+    const request = runs(f).at(-1)!.args[0] as { argv: string[]; cwd: string }
+    expect(request.cwd).toBe(tmpdir())
+    expect(request.argv.at(-1)).toContain(`- Work in ${tmpdir()}, the directory you were started in.`)
   })
 })
 
