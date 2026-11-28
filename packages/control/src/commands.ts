@@ -103,7 +103,7 @@ export function floorMethods(deps: HandlerDeps): { method: string; handler: Cont
   })
 }
 
-/** The floor's errors as the table's: a refusal keeps its kind, hint, data and uncertain flag. */
+/** The floor's errors as the table's: a refusal keeps its kind, hint, data, uncertain flag and JSON-RPC code. */
 export function mapFloorError(error: unknown): CommandError | undefined {
   const mapped = controlErrorOf(error)
   if (!(mapped instanceof ControlError)) return undefined
@@ -111,6 +111,7 @@ export function mapFloorError(error: unknown): CommandError | undefined {
     ...mapped.hint !== undefined ? { hint: mapped.hint } : {},
     ...Object.keys(mapped.data).length ? { data: mapped.data } : {},
     ...mapped.uncertain ? { uncertain: true } : {},
+    rpcCode: mapped.rpcCode,
     cause: error,
   })
 }
