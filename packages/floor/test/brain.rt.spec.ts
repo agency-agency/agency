@@ -39,6 +39,7 @@ describe('the brain on a private core', () => {
   let directory: string
   let ctx: Context
   const fibers: Fiber[] = []
+  let socketFiber: Fiber | undefined
   let stopped: StopReport | null = null
 
   beforeAll(async () => {
@@ -69,10 +70,12 @@ describe('the brain on a private core', () => {
     await plug(store, { stateDir: join(directory, 'state'), lockWaitMs: 0 })
     await plug(HcService, { socket: core.socket, backoffMinMs: 50, backoffMaxMs: 250 })
     await until('hc connected', () => ctx.hc.state.connected)
-    await plug(orchestrator, { configPath, engine: true, passSeconds: 1, admission: 'queue' })
-    // The floor's control rows go on the core's command table and its socket (the `commands` and `commands-socket` rows).
+    // The core's command table and its socket (the `commands` and `commands-socket` rows): the floor hands its workers the
+    // worker-only socket beside this one, and its control rows go on the table.
     await plug(Commands)
     await plug(commandsSocket, { path: join(directory, 'control.sock') })
+    socketFiber = fibers.at(-1)
+    await plug(orchestrator, { configPath, engine: true, passSeconds: 1, admission: 'queue' })
     await plug(controlPlugin, {})
     await plug(brainPlugin, {})
     // The owner may ask on the direct Source (the composition also admits the machine owner once withOwner is wired).
@@ -80,6 +83,9 @@ describe('the brain on a private core', () => {
   })
 
   afterAll(async () => {
+    // The socket goes first, as in this spec's older order: the brain's terminal loses it before the floor stops (measured: 12 of 12
+    // runs stop the core cleanly this way; with the floor stopped first, about 1 in 10 left the core to be killed).
+    await socketFiber?.dispose()
     for (const fiber of fibers.reverse()) await fiber.dispose()
     if (core) stopped = await core.stop()
     rmSync(directory, { recursive: true, force: true })
