@@ -36,6 +36,9 @@ quick_targets() {
   local path dirs=() others=()
   while IFS= read -r path; do
     case "$path" in
+      # The core's packages sit one level deeper: packages/agency/<name> is the package, packages/agency is none.
+      packages/agency/*/*) dirs+=("$(cut -d/ -f1-3 <<<"$path")") ;;
+      packages/agency/*.md) ;;
       packages/*/*|experimental/*/*) dirs+=("$(cut -d/ -f1-2 <<<"$path")") ;;
       scripts/*) others+=(scripts) ;;
       tests/*) others+=(tests) ;;
