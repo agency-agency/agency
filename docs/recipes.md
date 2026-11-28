@@ -39,7 +39,7 @@ A recipe name is lowercase words joined by `-`. Unknown keys are refused.
 | `{worker}` | The terminal name, such as `fl-readme-a1` |
 | `{model}` | The recipe's own `model`. A recipe that reads `{model}` and names no model is refused when the file loads. |
 | `{mcpConfig}` | A per-worker MCP config, `<stateDir>/mcp/<id>.json` (0600). Its one server, `orchestrator`, runs `agency mcp`, so the harness gets the worker's `orchestrator_*` tools. |
-| `{sessionId}` | A harness session id that a `floor/worker-launch` listener sets. The chat plugin (`bundle-chat`) sets one for Claude. Without such a listener, every launch of a recipe that names it fails, which is why no example recipe uses it. |
+| `{sessionId}` | A harness session id that a `floor/worker-launch` listener sets. The chat plugin (`bundle-chat`, in the default profile) sets one for every launch that names it, and for Claude puts the transcript on the binding. In a profile without such a listener every launch of a recipe that names it fails, which is why no example recipe uses it. |
 
 An argv that names neither `{brief}` nor `{briefFile}` gets the brief as its last argument, unless it is a step. An
 unknown placeholder is an error at launch and in `agency recipe check`.
