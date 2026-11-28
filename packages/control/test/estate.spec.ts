@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Estate } from '@factory-floor/floor/estate'
 import { intentDir, intentKind } from '@factory-floor/floor/sources/intent'
-import { readRoots } from '../../floor/test/intent-agencies.ts'
+import { agenciesAt, readRoots } from '../../floor/test/intent-agencies.ts'
 import { newDirectory } from '../../floor/test/fixture.ts'
 import { ControlError } from '../src/index.ts'
 import { controlFloor, type ControlFixture } from './floor.ts'
@@ -76,8 +76,10 @@ describe('estate', () => {
     f.h.sources.register(intentKind(readRoots([design, humanities])))
     const person = await f.connect()
     const answer = await person.call<Estate>('estate')
-    expect(answer.intents.agencies.map(item => item.directory)).toEqual([intentDir({ agencyRoot: design }), intentDir({ agencyRoot: humanities })])
-    expect(answer.intents.open.map(row => [row.agency, row.slug]).sort()).toEqual(answer.intents.agencies.map(item => [item.agency, item.directory.includes(design) ? 'new-logo' : 'essay']).sort())
+    const [d, h] = agenciesAt([design, humanities])
+    expect(answer.intents.agencies).toEqual([{ agency: d!.agency, directory: d!.dir, worked: 0, skipped: 0 },
+      { agency: h!.agency, directory: h!.dir, worked: 0, skipped: 0 }])
+    expect(answer.intents.open.map(row => [row.agency, row.slug]).sort()).toEqual([[d!.agency, 'new-logo'], [h!.agency, 'essay']].sort())
   })
 
   it('gives the brain the same answer as orchestrator_estate over tools.call; a worker has no such tool', async () => {

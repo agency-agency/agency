@@ -1,6 +1,7 @@
 /**
  * The intent Source: reads the owner's Intents, `<agency root>/.agency/intent/<slug>.md`, of the agencies the core's `agencies`
- * service finds (its row's `agencies` only narrows which, by id) and of no other folder, and gives each version of each scoped file one Trigger, so the floor can take an Intent up as a Ticket. It
+ * service finds (its row's `agencies` only narrows which, by id) and of no other folder, and gives each version of each
+ * scoped file one Trigger, so the floor can take an Intent up as a Ticket. It
  * only reads: every file is opened read-only and nothing under the directory is ever written, moved or deleted (an Intent is
  * fulfilled, and resolved by its owner, never by a run). `README.md` and the `resolved/` folder are not Intents.
  *
@@ -243,7 +244,9 @@ export class IntentReader {
     this.seen.clear()
     for (const key of present) this.seen.add(key)
     this.stored += stored
-    this.ctx.report(SOURCE, { state: unreadable.size ? 'error' : 'ready', at: new Date().toISOString(),
+    // A directory that cannot be read and an agency the row names that the core does not find are both the Source failing to read
+    // what it should, so either makes it an error.
+    this.ctx.report(SOURCE, { state: unreadable.size || missing.length ? 'error' : 'ready', at: new Date().toISOString(),
       detail: this.detail(agencies.length, missing, scoped, unscoped, skipped, unreadable) })
     return stored
   }

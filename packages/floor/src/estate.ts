@@ -2,9 +2,9 @@
  * The estate (Tom's R15, 25 Nov: "what compute is idle vs what intent is unaddressed"): what runs under each recipe
  * beside the open Intents that no live Ticket works on. It is a read: nothing here writes the store, starts a worker or
  * touches the intent directory, whose files are opened read-only by `readIntents`. No number limits how many workers
- * run, so a recipe has no idle capacity to report, only its work in process. An open Intent is a file in the intent
- * directory of any of the agencies the intent Source reads (not `README.md`, not `resolved/`): it stays open until its owner resolves it, so one whose Ticket completed is
- * still listed, with that Ticket as `last`.
+ * run, so a recipe has no idle capacity to report, only its work in process. An open Intent is a file in the Intent
+ * directory of an agency the intent Source reads (not `README.md`, not `resolved/`): it stays open until its owner resolves
+ * it, so one whose Ticket completed is still listed, with that Ticket as `last`.
  */
 import { MASTER } from '@agency/agencies'
 import { liveTicket, threadKey, type DecisionKind, type Ticket } from '@factory-floor/core'
@@ -138,9 +138,9 @@ export async function estate(input: EstateInput): Promise<Estate> {
       agencies.push({ agency, directory: dir, worked: 0, skipped: 0, error: String(error) })
       continue
     }
-    const rows = round.files.map(file => standing(file, input.store, open))
-    listed.push(...rows.filter((row): row is EstateIntent => row !== undefined))
-    agencies.push({ agency, directory: dir, worked: rows.length - rows.filter(row => row !== undefined).length, skipped: round.skipped.length })
+    const rows = round.files.map(file => standing(file, input.store, open)).filter((row): row is EstateIntent => row !== undefined)
+    listed.push(...rows)
+    agencies.push({ agency, directory: dir, worked: round.files.length - rows.length, skipped: round.skipped.length })
   }
   listed.sort((a, b) => a.modified.localeCompare(b.modified) || a.agency.localeCompare(b.agency) || a.slug.localeCompare(b.slug))
   return {

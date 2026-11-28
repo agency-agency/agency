@@ -1,11 +1,12 @@
-// The intent Source reads the Intent directories of the agencies the core's `agencies` service finds (its row only narrows which),
-// offers only scoped Intents (this user's
-// file with a "Done means" section), and gives each a Trigger carrying its agency; an unscoped file is listed with its reason.
+// The intent Source reads the Intent directories of the agencies the core's `agencies` service finds (its row only narrows
+// which), offers only scoped Intents (this user's file with a "Done means" section), and gives each a Trigger carrying its
+// agency; an unscoped file is listed with its reason.
 // HOME is a temporary directory in every case, so the master agency's folder is never the person's own.
 import { chmodSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
+import { discoverAgencies } from '@agency/agencies'
 import Agencies from '@agency/agencies/service'
 import * as intent from '../../src/sources/intent.ts'
 import { doneMeans, IntentReader, intentKind, intentThread, NOT_SCOPED, readAgencies, readIntents } from '../../src/sources/intent.ts'
@@ -95,7 +96,8 @@ describe('intent Source: scoped files of the agencies the core finds', () => {
     fibers.push(ctx.plugin(Agencies, { home }))
     const fiber = ctx.plugin(intent, { pollSeconds: 2, ...config }); fibers.push(fiber)
     await fiber
-    await until(() => h.board.all.intent?.state === 'ready')
+    // After the first poll: `ready`, or `error` when the row names an agency the core does not find.
+    await until(() => ['ready', 'error'].includes(h.board.all.intent?.state ?? ''))
   }
 
   it('with its default row reads every agency the core\'s agencies service finds, the master agency\'s included', async () => {
@@ -115,7 +117,7 @@ describe('intent Source: scoped files of the agencies the core finds', () => {
     write('beta', 'beta-work', SCOPED)
     await plugin(h, home, { agencies: ['alpha', 'nowhere'] })
     expect(h.offered().map(candidate => candidate.thread.key)).toEqual(['intent:alpha:tidy-docs'])
-    expect(h.board.all.intent!.detail).toContain('1 agency; 1 scoped intents')
+    expect(h.board.all.intent).toMatchObject({ state: 'error', detail: expect.stringContaining('1 agency; 1 scoped intents') })
     expect(h.board.all.intent!.detail).toContain('not found by the core: nowhere')
   })
 
@@ -126,7 +128,21 @@ describe('intent Source: scoped files of the agencies the core finds', () => {
     expect(h.board.all.intent!.detail).toBe('The core finds no agency, so no Intent directory is read')
   })
 
-  it('reads the agencies its row names and no other', async () => {
+  it('asks the core again on each poll: an agency made after the Source started is read on the next poll, with no remount', async () => {
+    const { h, home, roots, write, logger } = setup(['alpha'])
+    write('alpha', 'tidy-docs', SCOPED)
+    const read = () => readAgencies({ list: async () => (await discoverAgencies({ home })).agencies }, { agencies: [] })
+    h.sources.register(intentKind(read))
+    const intents = new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), read, logger)
+    expect(await intents.poll()).toBe(1)
+    mkdirSync(join(home, 'design', '.agency', 'intent'), { recursive: true })
+    writeFileSync(join(home, 'design', '.agency', 'intent', 'new-logo.md'), SCOPED)
+    expect(await intents.poll()).toBe(1)
+    expect(h.offered().map(candidate => [candidate.thread.key, candidate.triggers[0]!.meta.cwd]).sort())
+      .toEqual([['intent:alpha:tidy-docs', roots.alpha], ['intent:design:new-logo', join(home, 'design')]])
+  })
+
+  it('reads the agencies its read names and no other', async () => {
     const { h, roots, write, reader } = setup(['master', 'alpha', 'beta'])
     write('master', 'home-work', SCOPED)
     write('alpha', 'tidy-docs', SCOPED)
