@@ -58,7 +58,17 @@ message="Also create a file named $extra in the current directory whose whole co
 left=$(ag inbox leave "$ticket" "$message" --json)
 msg_id=$(jq -r .message <<<"$left")
 [ -n "$msg_id" ] && [ "$msg_id" != null ] || fail "inbox leave named no message: $left"
-note "ok: message $msg_id left at +$((SECONDS - accepted))s, state $(jq -r .state <<<"$left")"
+left_at=$((SECONDS - accepted))
+note "ok: message $msg_id left at +${left_at}s, state $(jq -r .state <<<"$left")"
+# ring_effect: the waiting hc-ring row of the floor's store (attempts, the last error, when it is due), read-only.
+ring_effect() {
+  "$node" --no-warnings -e '
+    const { DatabaseSync } = require("node:sqlite")
+    const db = new DatabaseSync(process.argv[1], { readOnly: true })
+    const row = db.prepare("SELECT attempts, error, due FROM effect WHERE kind = ?").get("hc-ring")
+    process.stdout.write(row ? JSON.stringify({ attempts: row.attempts, error: String(row.error).slice(0, 160), dueInMs: row.due - Date.now() }) : "no row (done)")
+  ' "$floor/state/orchestrator.sqlite" 2>&1 | head -3
+}
 ls_state() { agq inbox ls "$ticket" --json | jq -r --arg id "$msg_id" '[.[] | select(.id == $id)][0].state // "none"'; }
 [ ! -e "$cwd/$base" ] || fail "the worker had finished its command before the message was left"
 
@@ -72,6 +82,10 @@ while :; do
     line_seen=$((SECONDS - accepted)); note "+${line_seen}s the doorbell line is on the worker's screen (record then: $(ls_state))"
   fi
   st=$(ls_state)
+  if [ "$st" = queued ] && [ $((SECONDS - accepted)) -ge $((left_at + 3)) ] && [ "$((SECONDS % 5))" = 0 ]; then
+    # Still queued some seconds after the leave: what the ring effect says (the floor retries a refused ring, 2 s then doubling).
+    note "+$((SECONDS - accepted))s still queued; the ring effect: $(ring_effect)"
+  fi
   if [ "$st" != "$last" ]; then
     note "+$((SECONDS - accepted))s agency inbox ls: message $msg_id is $st"
     states+="$st "; last=$st
