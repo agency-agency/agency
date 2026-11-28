@@ -291,20 +291,21 @@ drill_done() {
 }
 
 # ---------------------------------------------------------------- one Ticket's life
+# ticket_on THREAD: the Ticket a rule opened on THREAD, as the event log records it (the accept's thread.subscribed row): one
+# call, however many Tickets the floor holds. Sets ticket; false while there is none yet.
+ticket_on() {
+  ticket=$(agq view recent --limit 500 --json | jq -r --arg thread "$1" 'first(.rows[]
+    | if type == "array" then {type: .[2], ticket: .[3], thread: .[4]} else . end
+    | select(.type == "thread.subscribed" and .thread == $thread) | .ticket) // empty') && [ -n "$ticket" ]
+}
 # request TEXT RECIPE LABEL: a person says TEXT under RECIPE; a rule admits it, and the Ticket appears with no decision. LABEL
 # only names the step in the transcript. Sets ticket.
 request() {
-  local text=$1 recipe=$2 label=$3 said trigger id found=''
+  local text=$1 recipe=$2 label=$3 said trigger
   said=$(ag say "$text" --recipe "$recipe" --json)
   trigger=$(jq -r .trigger <<<"$said")
-  ticket_of_trigger() {
-    agq ticket ls --json >"$root/tickets.json" || return 1
-    for id in $(jq -r '.[].id' "$root/tickets.json"); do
-      if [ "$(agq ticket show "$id" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$trigger" ]; then ticket=$id; return 0; fi
-    done
-    return 1
-  }
-  until_true "the Ticket of $trigger" 40 ticket_of_trigger
+  until_true "the Ticket of $trigger" 40 ticket_on "$(jq -r .thread <<<"$said")"
+  show && [ "$(jq -r '.ticket.origin.triggerIds[0]' "$root/show.json")" = "$trigger" ] || fail "Ticket $ticket is not the one $trigger asked for"
   note "ok: '$label' admitted by rule as Ticket $ticket under recipe $recipe (Trigger $trigger)"
 }
 # show [TICKET]: `agency ticket show --json` into $root/show.json.

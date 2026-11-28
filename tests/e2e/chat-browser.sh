@@ -433,20 +433,20 @@ else
 fi
 said=$(ag say "$task" --recipe claude-i2 --json)
 say_trigger=$(jq -r .trigger <<<"$said")
+thread=$(jq -r .thread <<<"$said")
 ticket=''
+# The Ticket a rule opened on the say's Thread, from the event log in one call (a live floor holds many Tickets).
 admitted() {
-  local id
-  agq ticket ls --json >"$root/tickets.json" || return 1
-  for id in $(jq -r '.[].id' "$root/tickets.json"); do
-    if [ "$(agq ticket show "$id" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$say_trigger" ]; then ticket=$id; return 0; fi
-  done
-  return 1
+  ticket=$(agq view recent --limit 500 --json | jq -r --arg thread "$thread" 'first(.rows[]
+    | if type == "array" then {type: .[2], ticket: .[3], thread: .[4]} else . end
+    | select(.type == "thread.subscribed" and .thread == $thread) | .ticket) // empty') && [ -n "$ticket" ]
 }
 until_true "the Ticket of the say" 60 admitted
 accepted_at=$SECONDS
 note "ok: Trigger $say_trigger admitted by rule as Ticket $ticket at $(date +%T)"
 bound() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding.address != null or .ticket.ended != null' "$root/show.json" >/dev/null; }
 until_true "a bound worker for $ticket" 60 bound
+jq -e --arg t "$say_trigger" '.ticket.origin.triggerIds[0] == $t' "$root/show.json" >/dev/null || fail "Ticket $ticket is not the one $say_trigger asked for"
 jq -e '.ticket.ended == null' "$root/show.json" >/dev/null || fail "Ticket $ticket ended before its worker ran: $(jq -c .ticket.ended "$root/show.json")"
 worker=$(jq -r .binding.name "$root/show.json")
 address=$(jq -r .binding.address "$root/show.json")

@@ -328,19 +328,19 @@ pass "recipes $(agq recipe ls --json | jq -r '[.[].name] | join(", ")'); fake ch
 step 3 'say, admitted by rule'
 said=$(ag say "$tag: change nothing. FAKE:hold until scripts/demo has seen this worker working" --recipe fake --json) || fail "agency say failed"
 trigger=$(jq -r .trigger <<<"$said")
+thread=$(jq -r .thread <<<"$said")
 ticket=''
+# The Ticket a rule opened on the say's Thread, from the event log in one call (a live floor holds many Tickets).
 admitted() {
-  local id
-  agq ticket ls --json >"$work/tickets.json" || return 1
-  for id in $(jq -r '.[].id' "$work/tickets.json"); do
-    if [ "$(agq ticket show "$id" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$trigger" ]; then ticket=$id; return 0; fi
-  done
-  return 1
+  ticket=$(agq view recent --limit 500 --json | jq -r --arg thread "$thread" 'first(.rows[]
+    | if type == "array" then {type: .[2], ticket: .[3], thread: .[4]} else . end
+    | select(.type == "thread.subscribed" and .thread == $thread) | .ticket) // empty') && [ -n "$ticket" ]
 }
 until_true "the Ticket of Trigger $trigger" 60 admitted
 running() { agq ticket show "$ticket" --json >"$work/show.json" && jq -e '.binding.state == "running" or .ticket.ended != null' "$work/show.json" >/dev/null; }
 until_true "a running Assignment of Ticket $ticket" 30 running
 ag ticket show "$ticket" >/dev/null
+jq -e --arg t "$trigger" '.ticket.origin.triggerIds[0] == $t' "$work/show.json" >/dev/null || fail "Ticket $ticket is not the one $trigger asked for"
 jq -e '.ticket.ended == null' "$work/show.json" >/dev/null || fail "Ticket $ticket ended before its worker ran: $(jq -c .ticket.ended "$work/show.json")"
 worker=$(jq -r .binding.name "$work/show.json")
 pass "Trigger $trigger -> Ticket $ticket (admitted by rule), worker $worker"

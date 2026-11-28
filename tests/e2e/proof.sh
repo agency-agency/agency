@@ -16,14 +16,15 @@
 #   2. writes a host: floor.jsonc with the testkit fake worker as recipe `fake`, an agency root holding
 #      .agency/intent/hello.md, and the profile patch that turns the intent Source on; starts bin/agency-service exactly as
 #      factory-floor.service does (FACTORY_FLOOR_* only, web on port 0, the core's HC_SOCKET) and waits for `agency status`;
-#   3. the Intent is admitted by rule, with no decision: a Ticket for it appears on its own, `agency commands ls` lists no
-#      eval command, and `agency status` prints the one honest screen;
+#   3. the Intent is admitted by rule, with no decision: a Ticket for it appears on its own, and `agency commands ls` lists no
+#      eval command;
 #   4. the Ticket's Assignment runs: one terminal on the private core carries the floor.* labels and an fl-… name, and
 #      `agency ps` shows its worker working. Each such worker's text carries FAKE:hold, so it stays working until the proof
 #      has seen all of that and releases it with `agency send <worker> … --if working`: no step races a worker's clock;
 #   5. the fake worker runs the real `agency report ready …` with its launch token; the Ticket completes, the terminal is
 #      removed, and `agency view recent` holds trigger.received … ticket.ended. Then the same for `agency say --recipe fake`,
-#      admitted by rule, and a person's closure (`agency ticket close --reason canceled`) of a worker that never reports;
+#      admitted by rule; a person's closure (`agency ticket close --reason canceled`) of a worker that never reports; and the
+#      one honest `agency status` screen, with no brain line;
 #   6. `agency workflow start tests/e2e/fixture-3.workflow.js --recipe fake`: three node Tickets and never a candidate,
 #      the run completed with each node's reply carried into the next wave, and no `tokens` of 0 in its journal;
 #   7. the panel, /healthz and /api/floor/overview answer on the port `agency status` reports;
@@ -45,7 +46,7 @@ while [ "$#" -gt 0 ]; do
     --transcript) transcript="$2"; shift 2 ;;
     --keep) keep=1; shift ;;
     --inner) inner=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,30p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$self"; exit 0 ;;
     *) echo "proof: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -312,15 +313,13 @@ ag ticket ls --json >/dev/null
 note "ok: agency status, commands ls, tree, recipe check and ticket ls answered by one process on $floor_socket"
 
 # ---------------------------------------------------------------- 3..5. one Ticket's whole life
-# A request is admitted by rule: nothing is decided, so the Ticket of a Trigger just appears. ticket_of PATTERN looks for the
-# Ticket whose first Trigger id matches the jq regex PATTERN, and sets ticket.
-ticket_of() {
-  local want=$1 id
-  agq ticket ls --json >"$root/tickets.json" || return 1
-  for id in $(jq -r '.[].id' "$root/tickets.json"); do
-    if agq ticket show "$id" --json | jq -e --arg want "$want" '.ticket.origin.triggerIds | any(.[]; test($want))' >/dev/null; then ticket=$id; return 0; fi
-  done
-  return 1
+# A request is admitted by rule: nothing is decided, so the Ticket of a Thread just appears. ticket_on THREAD_REGEX finds the
+# Ticket a rule opened on the Thread the jq regex matches, as the event log records it (the accept's thread.subscribed row),
+# in one call; sets ticket.
+ticket_on() {
+  ticket=$(agq view recent --limit 500 --json | jq -r --arg want "$1" 'first(.rows[]
+    | if type == "array" then {type: .[2], ticket: .[3], thread: .[4]} else . end
+    | select(.type == "thread.subscribed" and ((.thread // "") | test($want))) | .ticket) // empty') && [ -n "$ticket" ]
 }
 running() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding.state == "running" or (.ticket.ended != null)' "$root/show.json" >/dev/null; }
 working() { agq ps --json >"$root/ps.json" && jq -e --arg w "$worker" 'any(.[]; .worker == $w and .hc.status == "working")' "$root/ps.json" >/dev/null; }
@@ -374,10 +373,10 @@ ticket_ends() {
 
 note ""
 note "== step 3: the Intent is admitted by rule: no decision, a Ticket on its own"
-intent_ticket_found() { ticket_of '^intent:'; }
-until_true "the Ticket of the Intent" 40 intent_ticket_found
+until_true "the Ticket of the Intent" 40 ticket_on '^intent:.+:hello$'
 ag ticket show "$ticket" >/dev/null
 agq ticket show "$ticket" --json >"$root/show.json"
+jq -e '.ticket.origin.triggerIds[0] | startswith("intent:")' "$root/show.json" >/dev/null || fail "Ticket $ticket is not the Intent's: $(jq -c .ticket.origin "$root/show.json")"
 [ "$(jq -r '.ticket.mandate.strength' "$root/show.json")" = explicit ] || fail "the Intent's Ticket is not explicit: $(jq -c '.ticket.mandate' "$root/show.json")"
 [ "$(jq -r '.ticket.title' "$root/show.json")" = 'Say hello' ] || fail "the Intent's Ticket is titled '$(jq -r .ticket.title "$root/show.json")', not by the Intent's heading"
 agq view recent --limit 200 --json | jq -e '[.rows[] | if type == "array" then {type: .[2], thread: .[4]} else . end]
@@ -412,8 +411,7 @@ note ""
 note "== step 5b: agency say --recipe fake, admitted by rule; the same life"
 said=$(ag say 'write the second hello line. FAKE:hold until the proof has seen it working' --recipe fake --json)
 say_trigger=$(jq -r .trigger <<<"$said")
-say_ticket_found() { ticket_of "^${say_trigger}\$"; }
-until_true "the Ticket of the say" 40 say_ticket_found
+until_true "the Ticket of the say" 40 ticket_on "^$(jq -r .thread <<<"$said")\$"
 [ "$(agq ticket show "$ticket" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$say_trigger" ] || fail "Ticket $ticket is not the say's"
 note "ok: Ticket $ticket for Trigger $say_trigger, admitted by rule"
 assignment_runs
@@ -425,8 +423,8 @@ note ""
 note "== step 5c: a person's closure of a worker that never reports"
 said=$(ag say 'FAKE:silent hold this terminal until a person closes the Ticket' --json)
 silent_trigger=$(jq -r .trigger <<<"$said")
-silent_ticket_found() { ticket_of "^${silent_trigger}\$"; }
-until_true "the Ticket of the silent say" 40 silent_ticket_found
+until_true "the Ticket of the silent say" 40 ticket_on "^$(jq -r .thread <<<"$said")\$"
+[ "$(agq ticket show "$ticket" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$silent_trigger" ] || fail "Ticket $ticket is not the silent say's"
 running_silent() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding.state == "running"' "$root/show.json" >/dev/null; }
 until_true "the silent worker running" 30 running_silent
 address=$(jq -r .binding.address "$root/show.json")

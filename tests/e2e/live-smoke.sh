@@ -76,7 +76,7 @@ else
   root=$(mktemp -d "${TMPDIR:-/tmp}/ff-live-smoke-XXXXXX")
   trap 'rm -rf -- "$root"' EXIT
   floor_pid=''
-  # Copied from tests/e2e/drills/lib.sh (never sourced in this mode): the log, the person, the poll.
+  # Copied from tests/e2e/drills/lib.sh (never sourced in this mode): the log, the person, the poll, the Ticket of a Thread.
   note() {
     printf '%s\n' "$*" >&2
     if [ -n "$transcript" ]; then printf '%s\n' "$*" >>"$transcript"; fi
@@ -111,6 +111,12 @@ else
       sleep 0.2
     done
   }
+  # The Ticket a rule opened on a Thread, from the event log in one call (a live floor holds many Tickets). Sets ticket.
+  ticket_on() {
+    ticket=$(agq view recent --limit 500 --json | jq -r --arg thread "$1" 'first(.rows[]
+      | if type == "array" then {type: .[2], ticket: .[3], thread: .[4]} else . end
+      | select(.type == "thread.subscribed" and .thread == $thread) | .ticket) // empty') && [ -n "$ticket" ]
+  }
   hc_line="the core at ${hc_socket:-the hc default under XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}}"
   note "live-smoke: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?'), floor at $socket"
 fi
@@ -136,16 +142,8 @@ step "2. a person's say is admitted by rule as a Ticket under $recipe"
 tag="live-smoke-$(date +%H%M%S)"
 said=$(ag say "$tag: one fake worker writes one line and reports. FAKE:hold until the smoke has seen this worker on the core" --recipe "$recipe" --json) || fail "agency say failed"
 trigger=$(jq -r .trigger <<<"$said")
-ticket=''
-admitted() {
-  local id
-  agq ticket ls --json >"$root/tickets.json" || return 1
-  for id in $(jq -r '.[].id' "$root/tickets.json"); do
-    if [ "$(agq ticket show "$id" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$trigger" ]; then ticket=$id; return 0; fi
-  done
-  return 1
-}
-until_true "the Ticket of $trigger" 40 admitted
+until_true "the Ticket of $trigger" 40 ticket_on "$(jq -r .thread <<<"$said")"
+[ "$(agq ticket show "$ticket" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$trigger" ] || fail "Ticket $ticket is not the one $trigger asked for"
 note "ok: Trigger $trigger -> Ticket $ticket (admitted by rule; no person and no agent decided it)"
 
 # ---------------------------------------------------------------- 3. the worker on the core, by its labels
