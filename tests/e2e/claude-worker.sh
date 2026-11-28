@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# tests/e2e/claude-worker.sh: one real Claude Code worker (haiku) through the floor, on a private hc core (plan P2 F21).
+# tests/e2e/claude-worker.sh: one real Claude Code worker through the floor, on a private hc core: the shipped `claude` recipe
+# (every permission open, the floor's MCP bridge, the model from the recipe), admitted by rule from one `agency say`.
 #
 #   tests/e2e/claude-worker.sh [--transcript FILE] [--keep] [--seconds N] [--cwd DIR]
 #
@@ -7,16 +8,17 @@
 #                      floor's own log beside it as <FILE without .txt>-floor.log. E2E_TRANSCRIPT=FILE does the same.
 #   --keep             leave the test root (/var/tmp/ff-e2e-claude-*) in place.
 #   --seconds N        how long the worker may take, from its accept to its Ticket's end (default 600).
-#   --cwd DIR          run the worker in DIR, a directory the account already trusts (no folder-trust dialog, no new
-#                      trust entry in the account's .claude.json); it writes hello-<ts>.txt there. E2E_CLAUDE_CWD=DIR does
+#   --cwd DIR          run the worker in DIR, a directory the account already trusts, itself or (outside a git
+#                      repository) through a folder above it: Claude 2.1.331 counts a trusted ancestor; the run records
+#                      whether the folder-trust dialog still showed. It writes hello-<ts>.txt there. E2E_CLAUDE_CWD=DIR does
 #                      the same. Without it the worker gets a fresh /tmp/ff-overnight/e2e/claude-<ts> and the script
 #                      answers the trust dialog.
 #
 # One run is one attempt: run it at most twice (an attempt and one retry). Each run spends one short session of the Claude
 # account that E2E_CLAUDE_CONFIG_DIR names (default ~/.claude-work). The account is used in place: this script never
 # copies, prints or edits anything there; Claude itself writes its new session there. That is why no spec runs this script
-# and ./check-runtime never reaches it. E2E_CLAUDE_BIN (default: claude on PATH) and E2E_CLAUDE_MODEL (default haiku) pick
-# the program and the model; E2E_STOP_GRACE (default 5) is the floor's executor.stopGraceSeconds.
+# and ./check-runtime never reaches it. E2E_CLAUDE_BIN (default: claude on PATH) and E2E_CLAUDE_MODEL (default: the shipped
+# recipe's own model) pick the program and the model; E2E_STOP_GRACE (default 5) is the floor's executor.stopGraceSeconds.
 #
 # Outside ~/.local/bin/runtime-test it records the live user units (hc-*, dshd*, herdr*) and the entries of the real
 # /run/user/<uid>/{herdr-core,agency-floor}, runs itself inside the wrapper (through scripts/with-node), and afterwards
@@ -26,10 +28,11 @@
 #      its events (`hc events`) from the start, so every OSC 7501 report hc parses is on record;
 #   2. the gates: claude --version is at least 2.1.286, the account dir holds its credentials file (checked by name only),
 #      and the worker's directory is a fresh /tmp/ff-overnight/e2e/claude-<ts>;
-#   3. writes a host whose recipe claude-tiny runs Claude with the floor's {mcpConfig} and starts bin/agency-service as
-#      factory-floor.service does;
-#   4. `agency say` the task (write hello.txt, or hello-<ts>.txt in a given --cwd, then orchestrator_report ready) and a
-#      person's accept with that recipe;
+#   3. writes a host whose default recipe `claude` is the shipped one, read from packages/service/examples/floor.jsonc
+#      itself (the brief first, `--model {model}`, `--dangerously-skip-permissions`, `--mcp-config {mcpConfig}
+#      --strict-mcp-config`) with this run's paths, and starts bin/agency-service as factory-floor.service does;
+#   4. `agency say` the task (write hello.txt, or hello-<ts>.txt in a given --cwd, then orchestrator_report ready): the floor
+#      admits it by rule under the default recipe, with no `eval decide` and no person's accept;
 #   5. watches the worker: when its screen shows the folder-trust dialog the script, as the person, answers it once
 #      through the private core (`hc keys`: down to "Yes, I trust this folder", whose cursor starts on "No, exit", then
 #      Enter); it records each status hc holds for the terminal, and the environment names of the Claude process and of
@@ -149,7 +152,16 @@ hcbin=$(readlink -f "${FLOOR_TEST_HC_BIN:-/etc/profiles/per-user/$(id -un)/bin/h
 case "$hcbin" in "$HOME"/bin/*|"$HOME"/.local/share/herdr-core/*) fail "refusing the hand-installed hc at $hcbin" ;; esac
 # A profile link, not its store path: the floor keeps no /nix/store entry for a worker (executor/brief.ts `inherited`).
 claude=${E2E_CLAUDE_BIN:-$(command -v claude || true)}
-model=${E2E_CLAUDE_MODEL:-haiku}
+# The shipped default recipe, read from the example itself (jsonc-parser, as floor-config.ts reads it), so this run follows it.
+shipped=$(cd "$repo/packages/floor" && "$node" -e '
+  const { parse } = require("jsonc-parser")
+  const config = parse(require("node:fs").readFileSync(process.argv[1], "utf8"), [], { allowTrailingComma: true })
+  process.stdout.write(JSON.stringify({ defaultRecipe: config.defaultRecipe, recipe: config.recipes?.[config.defaultRecipe] ?? null }))
+' "$repo/packages/service/examples/floor.jsonc") || fail "could not read packages/service/examples/floor.jsonc"
+[ "$(jq -r '.defaultRecipe + " " + (.recipe.harness // "none")' <<<"$shipped")" = "claude claude" ] \
+  || fail "the shipped default recipe is not the claude recipe: $(jq -c '{defaultRecipe, harness: .recipe.harness}' <<<"$shipped")"
+model=${E2E_CLAUDE_MODEL:-$(jq -r '.recipe.model // empty' <<<"$shipped")}
+[ -n "$model" ] || fail "the shipped claude recipe names no model and E2E_CLAUDE_MODEL is unset"
 account=${E2E_CLAUDE_CONFIG_DIR:-$HOME/.claude-work}
 grace=${E2E_STOP_GRACE:-5}
 [[ "$grace" =~ ^[0-9]+$ ]] || fail "E2E_STOP_GRACE is '$grace', not a number of seconds"
@@ -260,15 +272,23 @@ note "ok: $claude is $claude_version (at least 2.1.286); the model is $model"
 [ -f "$account/.credentials.json" ] || fail "the account dir $account holds no .credentials.json (checked by name only)"
 note "ok: CLAUDE_CONFIG_DIR=$account holds .credentials.json (not read, not copied)"
 if [ -n "$given_cwd" ]; then
-  # A directory the account already trusts (C12, C16): Claude starts with no dialog and writes no new trust entry.
+  # A directory the account already trusts (C12, C16), itself or through a folder above it: outside a git repository Claude
+  # (2.1.331, read in its own code) walks up from its cwd to the first trusted folder; inside one it stops at the
+  # repository's root. The trust entries are read by key, never printed.
   cwd=$(readlink -f "$given_cwd")
   [ -d "$cwd" ] || fail "--cwd $given_cwd is not a directory"
   hello=hello-$(date +%Y%m%d-%H%M%S).txt
   [ ! -e "$cwd/$hello" ] || fail "$cwd/$hello exists already"
   project=$(sed 's/[^A-Za-z0-9]/-/g' <<<"$cwd")
-  trusted=$(jq -r --arg c "$cwd" '.projects[$c].hasTrustDialogAccepted // false' "$account/.claude.json" 2>/dev/null || echo '?')
-  [ "$trusted" = true ] || fail "--cwd $cwd is not trusted in $account/.claude.json (hasTrustDialogAccepted: $trusted)"
-  note "ok: the worker's directory is $cwd, given and trusted in the account; it writes $hello; its Claude project dir is projects/$project"
+  top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || echo /)
+  trusted_at='' dir=$cwd
+  while :; do
+    if [ "$(jq -r --arg c "$dir" '.projects[$c].hasTrustDialogAccepted // false' "$account/.claude.json" 2>/dev/null)" = true ]; then trusted_at=$dir; break; fi
+    if [ "$dir" = "$top" ] || [ "$dir" = / ]; then break; fi
+    dir=$(dirname "$dir")
+  done
+  [ -n "$trusted_at" ] || fail "--cwd $cwd is not trusted in $account/.claude.json, itself or through a folder above it up to $top"
+  note "ok: the worker's directory is $cwd, given and trusted in the account $([ "$trusted_at" = "$cwd" ] && echo itself || echo "through $trusted_at"); it writes $hello; its Claude project dir is projects/$project"
 else
   mkdir -p /tmp/ff-overnight/e2e
   cwd=/tmp/ff-overnight/e2e/claude-$(date +%Y%m%d-%H%M%S)
@@ -283,43 +303,26 @@ fi
 
 # ---------------------------------------------------------------- 3. host and floor
 note ""
-note "== step 3: a host with the claude-tiny recipe, and bin/agency-service"
-# claude-tiny is P2's recipe with three changes, each measured or needed for the record:
-# - {brief} comes right after the program: --allowedTools and --mcp-config take several values each, so a brief after
-#   them is read as one more tool name and Claude starts with no task (2.1.331 says so itself in --print mode);
-# - no --session-id {sessionId}: no floor/worker-launch listener sets one without bundle-chat (CHECKIN drift 4);
+note "== step 3: a host whose default recipe is the shipped claude recipe, and bin/agency-service"
+# The recipe is the shipped one, as read above, with these changes, each needed for the record:
+# - argv[0] is this run's claude, CLAUDE_CONFIG_DIR this run's account, model E2E_CLAUDE_MODEL (default: the shipped one),
+#   and cwd this run's directory;
 # - AGENCY_MCP_LOG: Claude keeps the bridge's stderr to itself, so the bridge also writes its link lines to this file
 #   (Claude passes its own environment, the recipe's env included, to the stdio server);
-# - --session-id: a uuid this script made, so the transcript is the account's projects/<cwd>/<uuid>.jsonl, found by name.
+# - --session-id: a uuid this script made, so the transcript is the account's projects/<cwd>/<uuid>.jsonl, found by name
+#   (no floor/worker-launch listener sets {sessionId} without bundle-chat).
 # HOME is the floor's own (passEnv), under the test root: Claude writes its MCP logs (~/.cache/claude-cli-nodejs), browser
 # native-messaging manifests and a URL handler there, none of which belong in a real home.
-cat >"$floor/config/floor.jsonc" <<JSON
-// floor.jsonc of the real-Claude e2e run: one recipe, Claude Code on the floor's MCP config.
-{
-  "owner": { "id": "tom", "name": "Tom" },
-  "defaultRecipe": "claude-tiny",
-  "cwd": "$cwd",
-  "passEnv": ["HOME", "PATH"],
-  "executor": { "watchSeconds": 2, "resumeDelaySeconds": 0, "infraAttempts": 1, "stopGraceSeconds": $grace },
-  "recipes": {
-    "claude-tiny": {
-      "harness": "claude",
-      "model": "$model",
-      "cwd": "$cwd",
-      "argv": ["$claude", "{brief}", "--model", "$model",
-               "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
-               "--session-id", "$session_id",
-               "--allowedTools", "mcp__orchestrator__orchestrator_report,Write"],
-      "env": { "CLAUDE_CONFIG_DIR": "$account", "AGENCY_MCP_LOG": "$mcp_log" },
-      "reportsStatus": false,
-      "use_when": "the real-Claude end-to-end run",
-      "caveat": "one short haiku session of the account CLAUDE_CONFIG_DIR names"
-    }
-  }
-}
-JSON
-note "host: $floor/config/floor.jsonc"
-note "$(sed -n '/"argv"/,/"env"/p' "$floor/config/floor.jsonc" | sed 's/^/  /')"
+recipe=$(jq -c --arg claude "$claude" --arg model "$model" --arg cwd "$cwd" --arg account "$account" --arg log "$mcp_log" \
+  --arg session "$session_id" '.recipe | .argv[0] = $claude | .argv += ["--session-id", $session] | .model = $model | .cwd = $cwd
+  | .env.CLAUDE_CONFIG_DIR = $account | .env.AGENCY_MCP_LOG = $log' <<<"$shipped")
+jq -n --arg cwd "$cwd" --argjson grace "$grace" --argjson recipe "$recipe" '{
+  owner: { id: "tom", name: "Tom" }, defaultRecipe: "claude", cwd: $cwd, passEnv: ["HOME", "PATH"],
+  executor: { watchSeconds: 2, resumeDelaySeconds: 0, infraAttempts: 1, stopGraceSeconds: $grace },
+  recipes: { claude: $recipe } }' >"$floor/config/floor.jsonc"
+note "host: $floor/config/floor.jsonc, recipe claude (the shipped one with this run's paths):"
+note "  argv $(jq -c .recipes.claude.argv "$floor/config/floor.jsonc")"
+note "  model $(jq -c .recipes.claude.model "$floor/config/floor.jsonc"), env names $(jq -c '.recipes.claude.env | keys' "$floor/config/floor.jsonc")"
 env -i PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$MARK=$root" \
   FACTORY_FLOOR_STATE_DIR="$floor/state" FACTORY_FLOOR_CONFIG_DIR="$floor/config" FACTORY_FLOOR_WORK_DIR="$floor/work" \
   FACTORY_FLOOR_HOST=127.0.0.1 FACTORY_FLOOR_PORT=0 HC_SOCKET="$hcdir/run/hc.sock" \
@@ -330,27 +333,28 @@ status_ready() { agq status --json >"$root/status.json" && jq -e '.hc.connected 
 until_true "agency status with hc connected" 60 status_ready
 if grep -q 'start_failed' "$floor_log"; then fail "a row failed to start: $(grep -m1 start_failed "$floor_log")"; fi
 [ "$(jq -r .hc.core "$root/status.json")" = "$core_id" ] || fail "the floor follows another core than $core_id"
-ag recipe check --json >/dev/null || fail "agency recipe check refused claude-tiny"
+ag recipe check --json >/dev/null || fail "agency recipe check refused the claude recipe"
 floor_id=$(agq whoami --json | jq -r .floor.id)
-note "ok: floor $floor_id follows core $core_id; recipe claude-tiny passes agency recipe check"
+note "ok: floor $floor_id follows core $core_id; recipe claude passes agency recipe check"
 
 # ---------------------------------------------------------------- 4. the task, accepted by a person
 note ""
-note "== step 4: agency say the task; a person accepts it with --recipe claude-tiny"
+note "== step 4: agency say the task; the floor admits it by rule under the default recipe (no eval decide)"
 task="Create a file named $hello in the current directory whose whole content is the single line: hello from claude. "
 task+="Then call the orchestrator_report tool with state ready and summary: wrote $hello. Do nothing else."
+touch "$root/claude-start"
 said=$(ag say "$task" --json)
 say_trigger=$(jq -r .trigger <<<"$said")
-candidate_for() { agq eval ls --json >"$root/evals.json" && jq -e --arg want "$1" '[.[] | select(any(.triggers[]; .id == $want))] | length == 1' "$root/evals.json" >/dev/null; }
-until_true "the say candidate" 30 candidate_for "$say_trigger"
-eval_id=$(jq -r --arg want "$say_trigger" '.[] | select(any(.triggers[]; .id == $want)) | .evalId' "$root/evals.json")
-touch "$root/claude-start"
-decided=$(ag eval decide "$eval_id" --accept --title 'claude hello' --scope "write $hello with one line, then report ready" \
-  --reason 'the F21 real-Claude run' --recipe claude-tiny --json)
-ticket=$(jq -r .ticketId <<<"$decided")
-[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the accept made no Ticket"
+ticket=''
+admitted() {
+  agq ticket ls --json >"$root/tickets.json" || return 1
+  ticket=$(jq -r '.[0].id // empty' "$root/tickets.json")
+  [ -n "$ticket" ]
+}
+until_true "the Ticket the floor admits for trigger $say_trigger" 60 admitted
+[ "$(jq -r 'length' "$root/tickets.json")" = 1 ] || fail "more than one Ticket after one say: $(jq -c '[.[] | {id, title}]' "$root/tickets.json")"
 accepted_at=$SECONDS
-note "ok: candidate $eval_id accepted as Ticket $ticket at $(date +%T)"
+note "ok: trigger $say_trigger was admitted by rule as Ticket $ticket at $(date +%T)"
 
 # ---------------------------------------------------------------- 5. watch the worker
 note ""

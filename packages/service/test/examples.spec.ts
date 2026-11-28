@@ -29,9 +29,11 @@ const temp = () => { const dir = mkdtempSync(join(tmpdir(), 'ff-service-')); scr
 describe('examples/floor.jsonc', () => {
   const { machine, raw } = floorConfig(readFileSync(example('floor.jsonc'), 'utf8'), '/tmp/ff-state', 'examples/floor.jsonc')
 
-  it('is a floor config with the seven recipes, each one launchable as written', () => {
-    expect(Object.keys(machine.recipes).sort()).toEqual(['chats-link-check', 'claude', 'codex', 'dsh', 'fake', 'opencode', 'shell'])
+  it('is a floor config with the four recipes, each one launchable as written, and the Claude recipe the default', () => {
+    expect(Object.keys(machine.recipes).sort()).toEqual(['chats-link-check', 'claude', 'fake', 'shell'])
+    expect(machine.defaultRecipe).toBe('claude')
     expect(machine.recipes[machine.defaultRecipe]).toBeDefined()
+    expect(machine.standing).toEqual([])
     expect(executorTunables(raw)).toMatchObject({ resumeDelaySeconds: 300, idleNudgeMax: 2, infraAttempts: 5 })
     for (const [name, recipe] of Object.entries(machine.recipes)) {
       expect(recipeProblems(name, recipe, machine)).toEqual([])
@@ -41,38 +43,27 @@ describe('examples/floor.jsonc', () => {
       expect(recipe.argv?.join(' ') ?? '', name).not.toContain('{sessionId}')
       // The floor drops /nix/store from the PATH it passes on, so each program is named by an absolute path.
       expect(recipe.argv?.[0], name).toMatch(/^\//)
+      // No number of workers is declared by a recipe.
+      expect(Object.keys(recipe), name).not.toContain('maxWorkers')
     }
-    expect(machine.recipes.claude!.argv).toContain('{mcpConfig}')
-    // Claude's --allowedTools and --mcp-config take several values: a {brief} after them is read as one more (F21).
-    const claudeArgv = machine.recipes.claude!.argv!
-    const firstMany = claudeArgv.findIndex(arg => arg === '--allowedTools' || arg === '--mcp-config')
-    expect(claudeArgv.indexOf('{brief}')).toBeGreaterThan(0)
-    expect(claudeArgv.indexOf('{brief}')).toBeLessThan(firstMany)
     expect(machine.recipes.fake!.env).toHaveProperty('AGENCY_NODE')
-    // No recipe is a brain's: nothing in the floor reads one.
+    // No recipe is a brain's, and no standing worker is on in the example: nothing in the floor reads a brain.
     expect(Object.keys(machine.recipes).join(' ')).not.toMatch(/brain/)
     expect(machine.standing).toEqual([])
-    // dsh on Gufo (H1): the fleet wrapper refuses `tui`; headless answers no approval prompt; the model row ships here.
-    const dshArgv = machine.recipes.dsh!.argv!
-    expect(dshArgv.slice(0, 4)).toEqual(['/run/current-system/sw/bin/env', 'DSH_KEY_SLOT=99', expect.stringMatching(/\/dsh$/), 'headless'])
-    expect(dshArgv).not.toContain('tui')
-    expect(dshArgv.join(' ')).toContain('--approval-policy never')
-    const patch = dshArgv[dshArgv.indexOf('--patch') + 1]!
-    expect(patch).toMatch(/\/packages\/service\/examples\/dsh-gufo\.patch\.yml$/)
-    expect(readFileSync(example('dsh-gufo.patch.yml'), 'utf8')).toMatch(/id: agent-default-model\n {2}config:\n {4}model: qwen3\.8-flash-next\n {4}provider: gufo\n {4}reasoningEffort: !!js undefined/)
-    expect(machine.recipes.dsh!.env).toHaveProperty('AGENCY_NODE')
-    // opencode on Gufo (I3): `opencode run {brief}`, the shipped provider config (no key), its own XDG dirs, never a seat.
-    const opencode = machine.recipes.opencode!
-    expect(opencode.argv).toEqual([expect.stringMatching(/\/opencode$/), 'run', '{brief}'])
-    const ocConfig = opencode.env!['OPENCODE_CONFIG']!
-    expect(ocConfig).toMatch(/\/packages\/service\/examples\/opencode-gufo\.json$/)
-    const shipped = JSON.parse(readFileSync(example('opencode-gufo.json'), 'utf8')) as Record<string, any>
-    expect(shipped['model']).toBe(`gufo/${opencode.model}`)
-    expect(shipped['provider']['gufo']['options']).toEqual({ baseURL: 'http://strix-coordinator:8731/v1' })
-    expect(JSON.stringify(shipped)).not.toMatch(/apiKey|token|secret|password/i)
-    for (const kind of ['DATA', 'CONFIG', 'STATE', 'CACHE']) expect(opencode.env![`XDG_${kind}_HOME`]).toMatch(/\/agency-floor\/opencode\//)
-    expect(JSON.stringify(opencode.env)).not.toMatch(/seats|\.local\/share\/opencode/)
-    expect(opencode.env).toHaveProperty('AGENCY_NODE')
+    // The Claude recipe: the harness in the Ticket's folder (no cwd of its own), every permission open, the floor's MCP
+    // bridge and no other MCP server, the model from the recipe's own `model` (Opus), and no cap.
+    const claude = machine.recipes.claude!
+    expect(claude).toMatchObject({ harness: 'claude', model: 'opus', reportsStatus: true })
+    expect(claude.cwd).toBeUndefined()
+    expect(claude.argv).toEqual([expect.stringMatching(/\/claude$/), '{brief}', '--model', '{model}', '--dangerously-skip-permissions',
+      '--mcp-config', '{mcpConfig}', '--strict-mcp-config'])
+    // --mcp-config takes several values: a {brief} after it is read as one more (F21).
+    expect(claude.argv!.indexOf('{brief}')).toBeLessThan(claude.argv!.indexOf('--mcp-config'))
+    // Nothing keeps a tool list or a permission mode that would stop on a dialog.
+    expect(claude.argv).not.toContain('--allowedTools')
+    expect(claude.argv).not.toContain('--permission-mode')
+    // Only the claude and the generic recipes remain: the brain's, codex, dsh and opencode examples are gone.
+    for (const gone of ['claude-brain', 'codex', 'dsh', 'opencode']) expect(machine.recipes, gone).not.toHaveProperty(gone)
     // The step recipe runs a promoted protocol step (F33).
     expect(machine.recipes['chats-link-check']).toMatchObject({ step: true, argv: [expect.stringMatching(/\/steps\/link$/), '--check'] })
   })

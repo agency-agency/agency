@@ -11,6 +11,7 @@ import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import type { RecipeSnapshot } from '@factory-floor/store'
 import type { Machine, Recipe } from '../machine.ts'
+import { inherited } from './brief.ts'
 import { isStep, stepShapeProblems } from './step.ts'
 
 /** An environment name that looks like a credential: no recipe copies one into a worker, whose environment hc records. */
@@ -71,8 +72,11 @@ export function executorTunables(raw: unknown): ExecutorTunables {
   return parsed.data
 }
 
-/** The placeholders an argv element may hold. `{sessionId}` is filled after the `floor/worker-launch` waterfall. */
-export const PLACEHOLDERS = ['brief', 'briefFile', 'sessionId', 'mcpConfig', 'worker'] as const
+/**
+ * The placeholders an argv element may hold. `{sessionId}` is filled after the `floor/worker-launch` waterfall; `{model}` is
+ * the recipe's own `model`, so the model of a harness is written once and changes in `floor.jsonc` alone.
+ */
+export const PLACEHOLDERS = ['brief', 'briefFile', 'sessionId', 'mcpConfig', 'worker', 'model'] as const
 export type Placeholder = (typeof PLACEHOLDERS)[number]
 const PLACEHOLDER = /\{([A-Za-z]+)\}/g
 
@@ -107,11 +111,11 @@ export interface BriefArg {
 /**
  * The argv of a recipe's worker before the launch waterfall: a template's `[template, brief]` (hc types the template body
  * and the brief once the program is ready), else the recipe's argv with `{brief}`, `{briefFile}`, `{worker}` and
- * `{mcpConfig}` filled, and the brief appended when the argv names neither brief placeholder and the recipe is not a step
+ * `{mcpConfig}` and `{model}` filled, and the brief appended when the argv names neither brief placeholder and the recipe is not a step
  * (whose argv is its whole command). `{sessionId}` is left for `finishArgv`.
  * @throws when the recipe has neither argv nor template, names an unknown placeholder, or needs a file it was not given.
  */
-export function recipeArgv(recipe: Pick<Recipe, 'template' | 'argv' | 'step'>, brief: BriefArg, values: { worker: string; mcpConfig?: string }): string[] {
+export function recipeArgv(recipe: Pick<Recipe, 'template' | 'argv' | 'step' | 'model'>, brief: BriefArg, values: { worker: string; mcpConfig?: string }): string[] {
   if (recipe.argv === undefined) {
     if (recipe.template === undefined) throw new Error('a recipe needs argv or a template')
     return [recipe.template, brief.text]
@@ -119,7 +123,8 @@ export function recipeArgv(recipe: Pick<Recipe, 'template' | 'argv' | 'step'>, b
   const used = placeholdersOf(recipe.argv)
   if (used.includes('briefFile') && brief.file === undefined) throw new Error('the recipe reads {briefFile}, but the brief was not written to a file')
   if (used.includes('mcpConfig') && values.mcpConfig === undefined) throw new Error('the recipe reads {mcpConfig}, but no MCP config was written for the worker')
-  const filled = fillArgv(recipe.argv, { brief: brief.text, worker: values.worker,
+  if (used.includes('model') && recipe.model === undefined) throw new Error('the recipe reads {model}, but names no model')
+  const filled = fillArgv(recipe.argv, { brief: brief.text, worker: values.worker, ...recipe.model !== undefined ? { model: recipe.model } : {},
     ...brief.file !== undefined ? { briefFile: brief.file } : {}, ...values.mcpConfig !== undefined ? { mcpConfig: values.mcpConfig } : {} })
   return used.includes('brief') || used.includes('briefFile') || isStep(recipe) ? filled : [...filled, brief.text]
 }
@@ -142,6 +147,16 @@ export function passEnvOf(machine: Pick<Machine, 'passEnv'>, recipe: Pick<Recipe
   return names
 }
 
+/**
+ * The PATH a worker of `recipe` starts with, as the executor builds its environment: an `env` PATH (the recipe's, else the
+ * host's) as written, else the floor's own `env` PATH when `passEnv` names it, without its Nix store entries (`inherited`);
+ * none when neither gives one.
+ */
+export function workerPath(machine: Pick<Machine, 'env' | 'passEnv'>, recipe: Pick<Recipe, 'env' | 'passEnv'>, env: NodeJS.ProcessEnv): string | undefined {
+  if (recipe.env.PATH !== undefined || machine.env.PATH !== undefined) return recipe.env.PATH ?? machine.env.PATH
+  return [...machine.passEnv, ...recipe.passEnv].includes('PATH') ? inherited(['PATH'], env).PATH : undefined
+}
+
 /** What a recipe was when an Assignment launched: the argv it ran and the names (never the values) of its environment. */
 export function snapshotOf(recipe: Pick<Recipe, 'model' | 'effort'>, argv: readonly string[], env: Record<string, string>): RecipeSnapshot {
   return { argv: [...argv], env: Object.keys(env).sort(), ...recipe.model ? { model: recipe.model } : {}, ...recipe.effort ? { effort: recipe.effort } : {} }
@@ -157,7 +172,9 @@ export function recipeProblems(name: string, recipe: Recipe, machine: Pick<Machi
   if (recipe.argv !== undefined && recipe.template !== undefined) problems.push(`${name}: names both argv and a template; give one`)
   if (recipe.argv !== undefined && recipe.argv.length === 0) problems.push(`${name}: argv is empty`)
   if (recipe.argv !== undefined) {
-    try { placeholdersOf(recipe.argv) } catch (error) { problems.push(`${name}: ${(error as Error).message}`) }
+    try {
+      if (placeholdersOf(recipe.argv).includes('model') && recipe.model === undefined) problems.push(`${name}: argv reads {model}, but the recipe names no model`)
+    } catch (error) { problems.push(`${name}: ${(error as Error).message}`) }
   }
   if (recipe.template !== undefined && templates !== undefined && !templates.includes(recipe.template)) {
     problems.push(`${name}: hc has no template ${recipe.template} (it has ${templates.join(', ') || 'none'})`)

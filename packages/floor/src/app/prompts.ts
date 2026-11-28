@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { UserError, key } from '@factory-floor/core'
 import { policyVersion, type Settings, type SettingsOrigin } from '../policy.ts'
 import { masterPrompt, workerPrompt, sharedPrompt, guides, mainAdmissionPolicy, handoffPolicy, teamDefaults } from './context.ts'
+import { fillTemplate } from './skill-files.ts'
 import { environmentLines, type Variable } from './execution-environment.ts'
 import type { Store } from '@factory-floor/store'
 import { Versions } from '@factory-floor/store'
@@ -73,12 +74,9 @@ export const builtInPart = (part: string): BuiltInPart | undefined =>
 /** The text of a built-in part: the team's override, else the built-in one. */
 const builtIn = (config: PromptConfig, part: PartKey): string =>
   (config.overrides && Object.hasOwn(config.overrides, part) ? config.overrides[part]!.text : undefined) ?? builtInParts()[part].text
-/** Fill a template's placeholders in one pass, so text filled in is not read for placeholders again. */
-const fill = (template: string, values: Record<string, string>): string =>
-  template.replace(/\{(\w+)\}/g, (match, name: string) => Object.hasOwn(values, name) ? values[name]! : match)
 /** The execution environment part: its template with the variables. */
 export function environmentSection(config: PromptConfig, variables: Variable[]): string {
-  return fill(builtIn(config, 'runtime/environment'), { variables: environmentLines(variables) })
+  return fillTemplate(builtIn(config, 'runtime/environment'), { variables: environmentLines(variables) })
 }
 /**
  * The brain's Policy section: the Policy version and accept mode it judges proactive candidates by, and every enabled
@@ -89,7 +87,7 @@ export function policySection(settings: Settings, config: PromptConfig = default
   const line = (text: string) => text.replace(/\s*\n\s*/g, ' ')
   const rules = settings.policy.rules.filter(rule => rule.enabled).map(({ id, name, instruction }) => `- ${line(name)} (${id}): ${line(instruction)}`)
   const part = rules.length ? 'runtime/policy' : 'runtime/policy/none'
-  return { key: part, text: fill(builtIn(config, part), { version: policyVersion(settings), mode: settings.eval.mode, rules: rules.join('\n') }) }
+  return { key: part, text: fillTemplate(builtIn(config, part), { version: policyVersion(settings), mode: settings.eval.mode, rules: rules.join('\n') }) }
 }
 /**
  * Assemble a role's system prompt sections in order from fixed templates, team sections, the generated execution environment

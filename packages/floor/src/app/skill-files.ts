@@ -30,3 +30,18 @@ export function promptFile(name: string): string {
   const paragraphs = packaged('prompts', `${name}.md`).text.trim().split(/\n(?:[ \t]*\n)+/)
   return paragraphs.map(paragraph => paragraph.split('\n').map(line => line.trim()).join(' ')).join('\n')
 }
+/**
+ * Reads a packaged prompt template (`prompts/<name>.md`) with its lines as written: unlike `promptFile`, which joins a
+ * paragraph's lines into one, a template holds headings and lists whose line breaks matter. `fillTemplate` fills its
+ * `{name}` placeholders.
+ */
+export function promptTemplate(name: string): string {
+  return packaged('prompts', `${name}.md`).text.trim()
+}
+/**
+ * `template` with each `{name}` that `values` holds replaced, in one pass, so text filled in is not read for placeholders
+ * again; a placeholder without a value stays as written.
+ */
+export function fillTemplate(template: string, values: Readonly<Record<string, string>>): string {
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => Object.hasOwn(values, name) ? values[name]! : match)
+}

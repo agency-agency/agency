@@ -3,12 +3,12 @@
 // executor: report-based ending, guarded delivery and its ownership check, no count of workers (rules R3 and R5),
 // name_taken adoption, a core id change and the boot sweep.
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { latestAssignment } from '@factory-floor/core'
 import { LABEL } from '@factory-floor/hc'
 import { reportingAgent } from '@factory-floor/hc/fake'
 import { KV } from '@factory-floor/store'
-import { WORKER_NOTE } from '../src/executor/brief.ts'
 import { workerName } from '../src/executor/names.ts'
 import { AGENT, MASTER, hcFloor, type HcFloor } from './hc-harness.ts'
 
@@ -38,8 +38,9 @@ describe('hc executor: launch to report', () => {
     const [request] = runs(f).map(call => call.args[0] as { argv: string[]; env: Record<string, string>; cwd: string; outlive_parent: boolean; no_parent: boolean; no_notify: boolean })
     expect(request).toMatchObject({ outlive_parent: true, no_parent: true, no_notify: true })
     expect(request!.argv.slice(0, 2)).toEqual(['fake-agent', '--print'])
-    const brief = JSON.parse(request!.argv[2]!) as { note: string; ticket_id: string; attempt: number }
-    expect(brief).toMatchObject({ note: WORKER_NOTE, ticket_id: ticket.id, attempt: 1 })
+    const brief = request!.argv[2]!
+    expect(brief).toContain(`Ticket ${ticket.id} (attempt 1)`)
+    expect(brief).toContain(`Work in ${f.get(ticket.id).execution!.directory}`)
     // PATH loses its Nix store entries; the AGENCY_* names reach the worker; the recipe's env is added.
     expect(request!.env.PATH).toBe('/run/current-system/sw/bin')
     expect(request!.env).toMatchObject({ AGENCY_TICKET: ticket.id, AGENCY_ASSIGNMENT: assignment.id, AGENCY_WORKER: binding.name,
@@ -82,7 +83,7 @@ describe('hc executor: launch to report', () => {
     const request = runs(f)[0]!.args[0] as { argv: string[]; env: Record<string, string> }
     expect(request.argv.slice(0, 3)).toEqual(['fake-agent', '--session', 'sess-1'])
     expect(request.argv[4]).toMatch(/briefs\/.+\.json$/)
-    expect(JSON.parse(readFileSync(request.argv[4]!, 'utf8')).ticket_id).toBe(ticket.id)
+    expect(readFileSync(request.argv[4]!, 'utf8')).toContain(`Ticket ${ticket.id} (attempt 1)`)
     expect(request.argv[6]).toBe(binding.name)
     expect(request.env.FROM_LISTENER).toBe('1')
     expect(binding.sessionId).toBe('sess-1')
@@ -325,6 +326,20 @@ describe('hc executor: no count of workers', () => {
     expect(f.binding(t.id, 3)).toMatchObject({ state: 'running', recipe: 'other' })
     expect(() => { f.executor.reroute(t.id, 'nope') }).toThrow(/no recipe nope/)
     expect(f.store.get(KV.hc.recipe(t.id))).toBe('other')
+  })
+
+  it('briefs a worker with the directory its terminal starts in, after a reroute to a recipe with a cwd of its own', async () => {
+    const f = floor({ recipes: { agent: AGENT, elsewhere: { ...AGENT, argv: ['other-agent', '--print'], cwd: tmpdir() } } })
+    const t = await f.ticket('27c')
+    f.hc.terminal(f.binding(t.id)!.address!).exit(1)
+    await f.settle()
+    f.store.atomic(() => { f.executor.reroute(t.id, 'elsewhere'); f.engine.retryTicket(t.id) })
+    await f.advance(10_000)
+    // The Ticket's own directory stays where its accept put it; the rerouted worker starts in its recipe's cwd and is told so.
+    expect(f.get(t.id).execution!.directory).not.toBe(tmpdir())
+    const request = runs(f).at(-1)!.args[0] as { argv: string[]; cwd: string }
+    expect(request.cwd).toBe(tmpdir())
+    expect(request.argv.at(-1)).toContain(`- Work in ${tmpdir()}, the directory you were started in.`)
   })
 })
 

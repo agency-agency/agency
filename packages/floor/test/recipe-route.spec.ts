@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Recipe } from '../src/machine.ts'
 import { CREDENTIAL_ENV, DEFAULT_TUNABLES, executorTunables, finishArgv, passEnvOf, placeholdersOf, recipeArgv,
-  recipeProblems, snapshotOf } from '../src/executor/recipes.ts'
+  recipeProblems, snapshotOf, workerPath } from '../src/executor/recipes.ts'
 import { selectRecipe } from '../src/executor/route.ts'
 
 const recipe = (overrides: Partial<Recipe> = {}): Recipe => ({ harness: 'claude', argv: ['claude'], env: {}, passEnv: [], reportsStatus: true,
@@ -56,6 +56,29 @@ describe('recipes.ts', () => {
     expect(() => finishArgv(filled, undefined)).toThrow(/no floor\/worker-launch listener set a session id/)
     expect(() => recipeArgv(recipe({ argv: ['x', '{briefFile}'] }), brief, { worker: 'w' })).toThrow(/briefFile/)
     expect(() => placeholdersOf(['{secret}'])).toThrow(/unknown placeholder \{secret\}/)
+  })
+  it('fills {model} from the recipe\'s own model, so a harness\'s model is written once', () => {
+    const brief = { text: 'do it' }
+    const claude = recipe({ model: 'opus', argv: ['claude', '{brief}', '--model', '{model}'] })
+    expect(recipeArgv(claude, brief, { worker: 'w' })).toEqual(['claude', 'do it', '--model', 'opus'])
+    // Another model in the config reaches the argv with no code change.
+    expect(recipeArgv({ ...claude, model: 'sonnet' }, brief, { worker: 'w' }).at(-1)).toBe('sonnet')
+    expect(() => recipeArgv(recipe({ argv: ['claude', '--model', '{model}'] }), brief, { worker: 'w' })).toThrow(/reads \{model\}, but names no model/)
+    expect(recipeProblems('m', recipe({ argv: ['claude', '--model', '{model}'] }), { passEnv: [] })).toEqual(['m: argv reads {model}, but the recipe names no model'])
+    expect(recipeProblems('m', claude, { passEnv: [] })).toEqual([])
+  })
+  it('says which PATH a worker starts with: an env PATH as written, else the floor\'s through passEnv without its store entries', () => {
+    const floorEnv = { PATH: '/nix/store/abc-node/bin:/run/current-system/sw/bin' }
+    const host = { env: {}, passEnv: ['PATH'] }
+    // The floor's own PATH through passEnv loses its Nix store entries, as the executor's `inherited` drops them.
+    expect(workerPath(host, recipe(), floorEnv)).toBe('/run/current-system/sw/bin')
+    expect(workerPath({ env: {}, passEnv: [] }, recipe({ passEnv: ['PATH'] }), floorEnv)).toBe('/run/current-system/sw/bin')
+    expect(workerPath(host, recipe(), { PATH: '/nix/store/abc-node/bin' })).toBeUndefined()
+    // An env PATH is the worker's as written, a store entry included; the recipe's wins over the host's.
+    expect(workerPath({ env: { PATH: '/nix/store/abc-node/bin' }, passEnv: ['PATH'] }, recipe(), floorEnv)).toBe('/nix/store/abc-node/bin')
+    expect(workerPath({ env: { PATH: '/host/bin' }, passEnv: [] }, recipe({ env: { PATH: '/recipe/bin' } }), floorEnv)).toBe('/recipe/bin')
+    // No env PATH and no passEnv PATH: the worker starts with none.
+    expect(workerPath({ env: {}, passEnv: ['HOME'] }, recipe(), floorEnv)).toBeUndefined()
   })
   it('refuses credential-shaped passEnv names and reports every problem of a recipe', () => {
     expect(passEnvOf({ passEnv: ['HOME'] }, { passEnv: ['PATH', 'HOME'] })).toEqual(['HOME', 'PATH'])

@@ -493,7 +493,8 @@ export class HcExecutor implements ExecutorPort {
     const earlier = ticket.assignments.slice(0, k - 1).flatMap(previous => previous.deliveredAt ? store.get(BINDING(previous.id))?.inputIds ?? [] : [])
     const restarts = new Set(ticket.assignments.map(item => key('input', ticket.id, 'restart', item.id)))
     const carried = [...new Set(earlier)].filter(id => !inputIds.includes(id) && !restarts.has(id))
-    const text = composeBrief(ticket, k, sourceTrigger(this.host, ticket), batchOf(this.host, ticket), messages(inputIds), messages(carried))
+    const text = composeBrief(ticket, k, { origin: sourceTrigger(this.host, ticket), batch: batchOf(this.host, ticket),
+      inputs: messages(inputIds), earlier: messages(carried), directory: cwd })
     const toFile = Buffer.byteLength(text) > this.tunables.briefArgvMaxChars || (recipe.argv !== undefined && placeholdersOf(recipe.argv).includes('briefFile'))
     let brief: BriefArg = { text }
     if (toFile) {

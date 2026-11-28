@@ -1,10 +1,10 @@
 # Recipes
 
-A **recipe** is one way to run a worker. It names the argv of an hc terminal, its environment, the harness it runs,
-and how many may run at once. Every Assignment runs under exactly one recipe. The floor reads its recipes from the
+A **recipe** is one way to run a worker. It names the argv of an hc terminal, its environment and the harness it runs.
+No number limits how many workers of a recipe run. Every Assignment runs under exactly one recipe. The floor reads its recipes from the
 `recipes` block of the host config, `~/.config/agency/factory-floor/floor.jsonc`.
 [`packages/service/examples/floor.jsonc`](../packages/service/examples/floor.jsonc) has every block, with the recipes
-`fake`, `shell`, `chats-link-check` (a step), `claude`, `codex` and `dsh`. A spec checks that the example parses and
+`fake`, `shell`, `chats-link-check` (a step) and `claude`, the default. A spec checks that the example parses and
 launches as written.
 
 Nothing in `floor.jsonc` may be a secret. hc records every environment value with the worker's terminal. A harness
@@ -22,7 +22,7 @@ A recipe name is lowercase words joined by `-`. Unknown keys are refused.
 | `cwd` | absolute path | The worker's directory. A Trigger's own absolute `cwd` (`agency workflow start --cwd`) wins over it. Absent: the Ticket's execution directory (under settings `executor.directory`, else `<stateDir>/work`), else the top-level `cwd`. The directory must exist. |
 | `env` | object | Added to the worker's environment, after the top-level `env` |
 | `passEnv` | string[] | Names copied from the floor's own environment, added to the top-level `passEnv` |
-| `model`, `effort` | string | Routing metadata: a workflow node's `agent(prompt, {model, effort})` picks a recipe by them. Recorded in the launch snapshot. |
+| `model`, `effort` | string | Routing metadata: a workflow node's `agent(prompt, {model, effort})` picks a recipe by them. Recorded in the launch snapshot. An argv reads `model` as `{model}`, so the model is written once. |
 | `keep` | boolean | Keep the terminal after its Ticket ended, whatever `executor.removeEnded` says |
 | `reportsStatus` | boolean | Whether the harness reports its turn state over OSC 7501 (Claude does, as `app claude-code`). It is recorded, and the floor reads hc's status for every worker either way. |
 | `step` | boolean | The program is a promoted protocol step, not a harness (see [Step recipes](#step-recipes)) |
@@ -36,6 +36,7 @@ A recipe name is lowercase words joined by `-`. Unknown keys are refused.
 | `{brief}` | The brief text. A brief longer than `executor.briefArgvMaxChars` (64 000 bytes) goes to `<stateDir>/briefs/<assignment>.json`, and `{brief}` becomes `Read your brief at <file>`. |
 | `{briefFile}` | The brief file's path. The brief is then always written to a file. |
 | `{worker}` | The terminal name, such as `fl-readme-a1` |
+| `{model}` | The recipe's own `model`. A recipe that reads `{model}` and names no model is refused when the file loads. |
 | `{mcpConfig}` | A per-worker MCP config, `<stateDir>/mcp/<id>.json` (0600). Its one server, `orchestrator`, runs `agency mcp`, so the harness gets the worker's `orchestrator_*` tools. |
 | `{sessionId}` | A harness session id that a `floor/worker-launch` listener sets. The chat plugin (`bundle-chat`) sets one for Claude. Without such a listener, every launch of a recipe that names it fails, which is why no example recipe uses it. |
 
@@ -106,7 +107,7 @@ The `executor` block holds the rest of the tunables. Every key is optional:
 ## Checking and reloading
 
 ```sh
-agency recipe ls             # every recipe, its harness and cap
+agency recipe ls             # every recipe, its harness and model
 agency recipe show claude    # one recipe as the floor read it
 agency recipe check          # each recipe against hc (its template) and the host (its cwd; a step's program)
 agency recipe reload         # read the recipes from floor.jsonc again
@@ -200,24 +201,43 @@ floors that use it.
 
 ### claude
 
+The default recipe: Claude Code started in the Ticket's folder with every permission open, the model the recipe names
+(Opus), and the floor's MCP bridge, so the worker ends its Ticket with the `orchestrator_report` tool.
+
 ```jsonc
-"argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "sonnet",
-         "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
-         "--allowedTools", "mcp__orchestrator__orchestrator_report"],
+"model": "opus",
+"argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "{model}", "--dangerously-skip-permissions",
+         "--mcp-config", "{mcpConfig}", "--strict-mcp-config"],
 "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" }
 ```
 
-Measured on Claude Code 2.1.331 under hc 0.1.22:
-- **Put `{brief}` first.** `--allowedTools` and `--mcp-config` take several values, so a brief after them is read as
-  one more value, and Claude starts with no task.
+To change the model, edit `model` and run `agency recipe reload`; the next launch uses it. A running worker keeps its own.
+
+The worker's first message is its brief, built from the Ticket by `packages/floor/prompts/brief.md`: the goal in the
+requester's words (who wrote it, when, and the Trigger id the worker's tools take), the directory the worker was started
+in, what done means (the request's own "Done means" section, else the default), how to report (`ready` with a summary,
+and the pull-request number as `pr_number` when the work is a code change) and what to do when blocked (report
+`blocked`, with the question as `human_action`).
+
+`agency recipe check claude` says plainly when the harness is missing (`the harness program <path> is not installed (no
+such file); install it there, or point argv[0] at it`). A bare program name is looked up on the PATH the worker gets.
+
+Measured on Claude Code 2.1.331 under hc 0.1.22 (`tests/e2e/claude-worker.sh`):
+- **Put `{brief}` first.** `--mcp-config` takes several values, so a brief after it is read as one more value, and
+  Claude starts with no task.
+- **Every permission is open.** With `--dangerously-skip-permissions` the transcript records permission mode
+  `bypassPermissions`, and the worker ran Bash without a prompt. Give it only work you would hand a person with your
+  shell. The account's `skipDangerousModePermissionPrompt` setting spares the one-time bypass dialog.
 - **Set `CLAUDE_CONFIG_DIR`.** It picks the account, and the floor never copies its credentials. The chat plugin also
   reads it to find the transcript.
 - **A new cwd stops on the folder-trust dialog.** It shows as `blocked:permission` and lands in needs-me. Its cursor
-  starts on "No, exit", so a person presses down, then Enter (`agency attach`). A recipe `cwd` that Claude already
-  trusts avoids it.
-- **`--allowedTools` pre-approves, it does not restrict.** The account's own permission mode decides the rest (with
-  `auto`, Bash ran although only Write and the report tool were listed). Add `--permission-mode` or
-  `--disallowedTools` when that is unwanted.
+  starts on "No, exit", so a person presses down, then Enter (`agency attach`). The permission flag does not skip this
+  dialog.
+- **A trusted folder above the cwd counts**, when the cwd is not in a git repository (in one, Claude looks up only to
+  the repository's root). So trust the floor's work root once (`<stateDir>/work`, or settings `executor.directory`): run
+  `claude` there and answer the dialog, and every Ticket's folder under it starts with no dialog. A fresh folder under a
+  trusted one started without it (28 Nov). The trusted folder's project settings, hooks and MCP servers then apply to
+  the sessions below it.
 - **`--strict-mcp-config` drops the account's MCP servers**, but Claude's built-in claude-in-chrome and plugin servers
   still start.
 - **The report tool** is `mcp__orchestrator__orchestrator_report`. Claude loads it through ToolSearch once the
@@ -227,17 +247,15 @@ Measured on Claude Code 2.1.331 under hc 0.1.22:
 
 With `bundle-chat` in the profile, the chat plugin adds `--session-id` and a private `--settings` approval hook to
 every Claude launch, so the worker shows at `/chat/<worker>` with its permission dialogs as cards.
-`tests/e2e/claude-worker.sh` runs one such worker (haiku) through the floor on a private core.
+`tests/e2e/claude-worker.sh` runs one worker of this recipe, read from the example, through the floor on a private
+core (without `bundle-chat`), admitted by rule from one `agency say`; `--cwd` runs it in a folder the account trusts.
 
-### codex
+### Other harnesses
 
-`codex --no-daemon {brief}` with `CODEX_HOME` picking the account. Codex runs without its daemon under hc. It has no
-MCP config in the example, so it reports only if its brief tells it to run `agency report`. Not yet run under hc.
-
-### dsh
-
-`dsh tui {brief}`: the DeepSeek harness's interactive tui profile, with the brief as its first prompt. It reports by
-running `agency report`. Not yet measured: that `tui` takes the brief as its first prompt.
+The example ships no recipe for Codex, dsh or opencode. Codex has no way to read the floor's MCP config
+(`{mcpConfig}` is Claude's JSON form; Codex reads TOML), so a Codex recipe would report only if its brief told it to run
+`agency report`; it has never run as a floor worker. A recipe for another harness is the same shape as `claude`: an
+absolute program, `{brief}`, and an `env` that picks its account.
 
 ## Profiles
 
