@@ -8,7 +8,6 @@ import {
   EVENT_LINE_BYTES,
   type FirstMessage,
   type HcConnection,
-  HcError,
   type HcMethod,
   type HcMethods,
   type HelloInfo,
@@ -27,6 +26,7 @@ import {
   type HcHello,
   type HcPort,
   HcPortError,
+  portError,
   type HcSendResult,
   type HcStatus,
   type HcStreamItem,
@@ -35,10 +35,6 @@ import {
   type HcTemplate,
   type HcTerminal,
   type HcWaitResult,
-  HcNoCore,
-  HcUncertain,
-  HcUnavailable,
-  hcError,
 } from './port.ts'
 
 /** What the port needs of a connection: HcConnection, or a stand-in in specs. */
@@ -136,32 +132,6 @@ export function eventOf(params: { seq: number; type: string; terminal?: string; 
     ...(params.machine !== undefined ? { machine: params.machine } : {}),
     data,
   } as HcEvent
-}
-
-// ---- errors -------------------------------------------------------------------------------------------------------
-
-/**
- * The port error for what a call through `method` threw. hc's refusals keep their `data.kind` (HcBlocked, HcNotFound,
- * …). A call that may have been carried out is HcUncertain. This side's own kinds: `no_core` is HcNoCore; a line that
- * ended or timed out before the request was written is HcUnavailable (nothing happened: try later). Anything that is
- * not an HcError is a bug and is thrown as it is.
- */
-export function portError(error: unknown, method: string): unknown {
-  if (error instanceof HcPortError) return error
-  if (!(error instanceof HcError)) return error
-  const options = { method, cause: error, ...(error.hint !== undefined ? { hint: error.hint } : {}) }
-  if (error.uncertain) return new HcUncertain(`hc ${method}: ${error.message} (${error.kind}); it may have been carried out`, options)
-  switch (error.kind) {
-    case 'no_core':
-      return new HcNoCore(error.message, options)
-    case 'closed':
-    case 'timeout':
-    case 'bad_frame':
-    case 'bad_hello':
-      return new HcUnavailable(`hc ${method} was not sent: ${error.message} (${error.kind})`, options)
-    default:
-      return hcError(error.kind, error.message, options)
-  }
 }
 
 // ---- the port -----------------------------------------------------------------------------------------------------

@@ -2,7 +2,8 @@
 // Changed: typed attach wrapper returning HcAttachment over Channel without xterm, focus-report, or cursor-mode parsing, and without resize notifications.
 
 import type { Display, HcMethods } from '@factory-floor/hc-client'
-import { type HcCaller, portError } from '../adapter.ts'
+import type { HcCaller } from '../adapter.ts'
+import { portError } from '../port.ts'
 import { hcError } from '../port.ts'
 import type { FacetOptions } from './call.ts'
 

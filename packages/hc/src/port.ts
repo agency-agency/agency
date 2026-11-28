@@ -5,7 +5,7 @@
 // LINEAGE.md. adapter.ts converts the generated records of `hc-api.generated.ts` into these, so a schema change that
 // breaks a field here fails the typecheck there.
 
-import type { HcMethod } from '@factory-floor/hc-client'
+import { HcError, type HcMethod } from '@factory-floor/hc-client'
 
 /** The status words a program reports through OSC 7501. Words are the program's own; hc translates nothing. */
 export type HcStatusWord = 'idle' | 'working' | 'done' | 'blocked' | 'error'
@@ -418,3 +418,29 @@ export const HC_PORT_METHODS = {
   subscribe: 'events.subscribe',
   templates: 'templates.list',
 } as const satisfies Record<keyof HcPort, HcMethod>
+
+// ---- errors -------------------------------------------------------------------------------------------------------
+
+/**
+ * The port error for what a call through `method` threw. hc's refusals keep their `data.kind` (HcBlocked, HcNotFound,
+ * …). A call that may have been carried out is HcUncertain. This side's own kinds: `no_core` is HcNoCore; a line that
+ * ended or timed out before the request was written is HcUnavailable (nothing happened: try later). Anything that is
+ * not an HcError is a bug and is thrown as it is.
+ */
+export function portError(error: unknown, method: string): unknown {
+  if (error instanceof HcPortError) return error
+  if (!(error instanceof HcError)) return error
+  const options = { method, cause: error, ...(error.hint !== undefined ? { hint: error.hint } : {}) }
+  if (error.uncertain) return new HcUncertain(`hc ${method}: ${error.message} (${error.kind}); it may have been carried out`, options)
+  switch (error.kind) {
+    case 'no_core':
+      return new HcNoCore(error.message, options)
+    case 'closed':
+    case 'timeout':
+    case 'bad_frame':
+    case 'bad_hello':
+      return new HcUnavailable(`hc ${method} was not sent: ${error.message} (${error.kind})`, options)
+    default:
+      return hcError(error.kind, error.message, options)
+  }
+}

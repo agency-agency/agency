@@ -1,5 +1,6 @@
 import { openEventStream } from '@factory-floor/hc-client'
-import { type HcCaller, portError } from '../adapter.ts'
+import type { HcCaller } from '../adapter.ts'
+import { portError } from '../port.ts'
 import { HcPortError } from '../port.ts'
 import { type FacetOptions, facetCall } from './call.ts'
 

@@ -2,8 +2,8 @@
 // the port's, how hc-client errors become the port's typed errors, and how the port's own subscribe reads a stream.
 import { HcError, HcReplyError } from '@factory-floor/hc-client'
 import { describe, expect, it } from 'vitest'
-import { createHcPort, portError } from '../src/adapter.ts'
-import { HcBlocked, HcNoCore, HcNotFound, HcPortError, type HcStreamItem, HcUncertain, HcUnavailable } from '../src/port.ts'
+import { createHcPort } from '../src/adapter.ts'
+import { HcBlocked, HcNoCore, HcNotFound, HcPortError, type HcStreamItem, HcUncertain, HcUnavailable, portError } from '../src/port.ts'
 import { scripted } from './scripted.ts'
 
 /** A bare Terminal as hc may send it: optional fields left out. */
