@@ -199,7 +199,7 @@ An **Eval** judges one batch of Triggers on a Thread, in two layers. At most one
 |---|---|
 | `off` | Only explicit requests pass the gate. Inferred candidates are dropped. |
 | `observe` (default) | Explicit candidates can be accepted. An inferred one reaches the rule, which ignores it with its reason (`agency view held`). |
-| `auto` | Inferred candidates can be accepted too |
+| `auto` | The same as `observe` for what is accepted: the rule accepts only an explicit request, so an inferred candidate is ignored in every mode. |
 
 Workflow nodes skip the Eval (section 7). An Eval holds no state. A Policy change is delivered to the Tickets it
 concerns as a notice, and it never cancels them.
