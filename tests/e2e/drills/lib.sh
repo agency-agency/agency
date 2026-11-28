@@ -7,6 +7,7 @@
 #                              re-run the drill inside the wrapper, check both are unchanged and no process is left, exit.
 #                              Inside it: make the test root, the helpers below and the EXIT trap.
 #   drill_floor_json='{…}'     optional: a JSON object merged (jq `*`) over the base floor.jsonc before start_floor.
+#   floor_serve_args=(…)       optional: more arguments for bin/agency-service, such as `--patch FILE`, before start_floor.
 #   start_core; write_host; start_floor
 #   …the drill, asserting through `agency` verbs…
 #   drill_done                 SIGTERM (exit 0, the control socket gone), no [E] line in the floor's log, no terminal left,
@@ -24,7 +25,6 @@ drills=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 repo=$(cd "$drills/../../.." && pwd)
 uid=$(id -u)
 drill_floor_json='{}'
-# Extra arguments for bin/agency-service (agency serve), such as --patch <file>: a drill sets them before start_floor.
 floor_serve_args=()
 
 note() {

@@ -1,10 +1,10 @@
-// The workflow of tests/e2e/drills/proof-workflow-merged.sh: three nodes in sequence. `a` answers at once. `b` runs on the
-// recipe `prgated`, whose worker names a pull request in its report, so its Ticket stays open on that pull request and ends
-// merged when the drill merges it; the node still succeeds and its reply is the worker's report summary. `c` is asked after
-// `b` and carries b's reply, which proves the run went on after a merged node.
+// The workflow of tests/e2e/drills/workflow-merged.sh: three nodes in sequence. `a` answers at once. `b` runs on the recipe
+// `prgated`, whose worker names a pull request in its report, so its Ticket follows that pull request and ends merged once
+// the drill merges it; the node still succeeds, and its answer is the worker's report summary. `c` is asked after `b` with
+// the length of b's answer in its marker, which shows the run went on with that answer after a merged node.
 export const meta = {
-  name: 'e2e-workflow-merged',
-  description: 'a, then b (its Ticket ends merged), then c carrying b\'s reply',
+  name: 'e2e-fixture-merged',
+  description: 'a, then b (its Ticket ends merged), then c carrying b\'s answer',
   phases: [{ title: 'a' }, { title: 'b' }, { title: 'c' }],
 }
 phase('a')
