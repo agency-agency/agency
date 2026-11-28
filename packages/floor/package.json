@@ -34,6 +34,7 @@
   },
   "dependencies": {
     "@agency/agencies": "workspace:*",
+    "@agency/atomic-write": "workspace:*",
     "@agency/commands-socket": "workspace:*",
     "@agency/rpc": "workspace:*",
     "@deepseek-ai/schemastery": "catalog:",
@@ -45,7 +46,6 @@
     "@factory-floor/workflow": "workspace:*",
     "@factory-floor/workflow-engine": "workspace:*",
     "jsonc-parser": "catalog:",
-    "proper-lockfile": "catalog:",
     "zod": "catalog:"
   },
   "peerDependencies": {
@@ -58,6 +58,7 @@
     "@factory-floor/hc-client": "workspace:*",
     "@factory-floor/testkit": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:",
-    "@types/proper-lockfile": "catalog:"
+    "@types/proper-lockfile": "catalog:",
+    "proper-lockfile": "catalog:"
   }
 }

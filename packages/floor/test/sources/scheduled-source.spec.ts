@@ -726,7 +726,7 @@ describe('scheduled plugin entry', () => {
     const release = lockSync(h.inbox, { stale: 30_000 })
     try {
       const stop = mount(h)
-      await vi.waitFor(() => { expect(h.board.all.scheduled).toMatchObject({ state: 'error', detail: expect.stringContaining('already being held') }) }, { timeout: 4_000 })
+      await vi.waitFor(() => { expect(h.board.all.scheduled).toMatchObject({ state: 'error', detail: expect.stringContaining(`The inbox ${h.inbox} is held by another floor`) }) }, { timeout: 4_000 })
       await stop()
     } finally { release() }
     expect(h.waiting()).toEqual(['a.json'])
@@ -778,7 +778,7 @@ describe('scheduled plugin entry', () => {
       drop(h.inbox, 'a.json', record(h.work))
       // The other process still holds the lock when the stale time and lockWaitMs are up: one process reads one directory.
       await vi.advanceTimersByTimeAsync(LOCK_STALE_MS)
-      await vi.waitFor(() => { expect(h.board.all.scheduled).toMatchObject({ state: 'error', detail: expect.stringContaining('already being held') }) }, { timeout: 4_000 })
+      await vi.waitFor(() => { expect(h.board.all.scheduled).toMatchObject({ state: 'error', detail: expect.stringContaining(`The inbox ${h.inbox} is held by another floor`) }) }, { timeout: 4_000 })
       expect(h.waiting()).toEqual(['a.json'])
       expect(h.receive).not.toHaveBeenCalled()
       await stop()

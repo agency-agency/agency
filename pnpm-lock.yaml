@@ -1219,6 +1219,9 @@ importers:
       '@agency/agencies':
         specifier: workspace:*
         version: link:../agency/agencies
+      '@agency/atomic-write':
+        specifier: workspace:*
+        version: link:../agency/atomic-write
       '@agency/commands-socket':
         specifier: workspace:*
         version: link:../agency/commands-socket
@@ -1252,9 +1255,6 @@ importers:
       jsonc-parser:
         specifier: 'catalog:'
         version: 3.3.1
-      proper-lockfile:
-        specifier: 'catalog:'
-        version: 4.1.2
       zod:
         specifier: 'catalog:'
         version: 4.4.3
@@ -1277,6 +1277,9 @@ importers:
       '@types/proper-lockfile':
         specifier: 'catalog:'
         version: 4.1.4
+      proper-lockfile:
+        specifier: 'catalog:'
+        version: 4.1.2
 
   packages/hc:
     dependencies:
