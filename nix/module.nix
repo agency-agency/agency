@@ -5,8 +5,9 @@
 # Home Manager module: factory-floor.service, the user unit that runs the floor (`agency serve --profile floor`
 # through bin/agency-service). Its unit is the one dotfiles declares in home/factory-floor.nix (D13, 26 Nov 2026):
 # the same FACTORY_FLOOR_* and HC_BIN environment, the same UnsetEnvironment list, the same launcher text, exit 78 as
-# RestartPreventExitStatus, keep-old on switch. With `package = null` and the same pkgs it renders the same unit,
-# launcher store path included. Three additions, each inert at its default:
+# RestartPreventExitStatus, keep-old on switch. With `package = null`, the same pkgs and `checkout` set to the old
+# repository's path it renders the same unit, launcher store path included; the default `checkout` is this repository's
+# own clone, ~/agency/agency-agency/agency. Three additions, each inert at its default:
 #   overlay   a read-only patch layer from the store, passed as `--patch <file>` after the profile's own patch;
 #   require   more row ids the boot audit requires (`--require <id>`);
 #   bundles   the profile's package.json (agency.profile.bundles), written by the launcher before every start.
@@ -163,8 +164,8 @@ in
 
     checkout = mkOption {
       type = types.str;
-      default = "${home}/mecattaf/factory-floor";
-      defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/mecattaf/factory-floor"'';
+      default = "${home}/agency/agency-agency/agency";
+      defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/agency/agency-agency/agency"'';
       description = "The local checkout of the floor repository (local-checkout mode; the unit names it either way).";
     };
 
@@ -269,7 +270,7 @@ in
 
     documentation = mkOption {
       type = types.listOf types.str;
-      default = [ "https://github.com/agency-agency/factory-floor/blob/main/packages/service/README.md" ];
+      default = [ "https://github.com/agency-agency/agency/blob/main/packages/service/README.md" ];
       description = "The unit's Documentation= URLs.";
     };
 

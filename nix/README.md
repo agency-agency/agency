@@ -30,7 +30,7 @@
 
 ## The module
 
-**Checkout mode.** With `package = null` and the same `pkgs`, the module renders the `factory-floor.service` unit of the author's own home configuration:
+**Checkout mode.** With `package = null`, the module runs `bin/agency-service` from `checkout` (default `~/agency/agency-agency/agency`, this repository's clone). Given the old repository's path as `checkout` and the same `pkgs`, it renders the `factory-floor.service` unit of the author's own home configuration as it was before the switch:
 - the same `FACTORY_FLOOR_*` and `HC_BIN` environment;
 - the same `UnsetEnvironment` list;
 - `RestartPreventExitStatus=78` and `X-SwitchMethod=keep-old`;
