@@ -8,7 +8,7 @@ import { isNoAnswer } from '../executor/summary.ts'
 import type { TokenUsage } from '../executor/usage.ts'
 import type { SourceContext } from './host.ts'
 import type { WorkflowRun } from './workflow-store.ts'
-import { nodeOf, nodeThread, nodeTrigger, SOURCE } from './workflow-trigger.ts'
+import { nodeOf, nodeThread, nodeTrigger, nodeTriggerId, SOURCE } from './workflow-trigger.ts'
 
 /** Every failure a node's Ticket gives starts with this, so a resumed run answers it from the journal as the same null. */
 export const NODE_FAILURE = 'workflow node '
@@ -172,15 +172,18 @@ export class TicketBackend implements Backend {
     const { source, run, waiter, signal } = this.host
     // A stopped Source parks the call: it never answers, so its run writes nothing more and resumes from its journal.
     if (signal.aborted) return new Promise(() => {})
-    const trigger = nodeTrigger(run, call)
     const node = nodeOf(call)
     const thread = threadKey({ source: SOURCE, id: nodeThread(run.id, node) })
     // A run on hold starts no node: a call whose Trigger does not exist yet waits for the release. One that has its Trigger (it
-    // started before the hold, or before a restart that kept the hold) goes on, so its result is journaled.
-    for (let gate = this.host.held?.(); gate && !source.triggers.get(trigger.id); gate = this.host.held?.()) {
+    // started before the hold, or before a restart that kept the hold) goes on, so its result is journaled; the run's admission
+    // holds it if it was not admitted yet.
+    const raised = nodeTriggerId(run.id, node, call.attempt)
+    for (let gate = this.host.held?.(); gate && !source.triggers.get(raised); gate = this.host.held?.()) {
       await gate
       if (signal.aborted) return new Promise(() => {})
     }
+    // Made after the hold, so the Trigger is dated when the node was raised.
+    const trigger = nodeTrigger(run, call)
     const received = await source.receive(trigger)
     // A filtered Trigger has no Thread: the Source was off when it arrived, now or before a resume.
     if (received === 'filtered' || !source.threads.get(thread)) {

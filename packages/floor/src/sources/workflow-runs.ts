@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-runs.ts
-// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK); `hold` and `resume` between nodes, the hold kept on the run's record (S1); the engine run's `dispose` is awaited only by its holder and the agent budget is read from the start request, like the token budget (S1); a node of an ended run whose Ticket ended reads `stopped` (H3); a run's token `budget`, kept on its record and passed through the engine's start request to the interpreter's `budgetTotal` (L2); a settled node is charged the tokens its workers' transcripts report (`workerUsage`, N4); no `concurrency` of the Source's passed to the interpreter.
+// Changed: `recipe` for `pair` (alias kept on start); no setup gate; usage read from the hc bindings; `abort` and `trace` added; per-run stop signals; imports re-pointed; runs start through the `workflowEngine` with the Source as its provider, each under a Cordis fiber whose disposal cancels it (WK); `hold` and `resume` between nodes, the hold kept on the run's record until the run resumes or ends (S1); the agent budget read from the start request, like the token budget (S1); a node of an ended run whose Ticket ended reads `stopped` (H3); a run's token `budget`, kept on its record and passed through the engine's start request to the interpreter's `budgetTotal` (L2); a settled node is charged the tokens its workers' transcripts report (`workerUsage`, N4); no `concurrency` of the Source's passed to the interpreter.
 /**
  * Starts, drives, resumes and reports workflow runs: each run is the interpreter over its pinned script and a `TicketBackend`.
  * The runs go through the floor's workflow contract, the `workflowEngine` service: the Source is its provider, and a run
@@ -73,6 +73,13 @@ const STATUS_RUNS = 20
 const span = (seconds: number): string => seconds % 3600 === 0 ? `${seconds / 3600} h` : seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
+/** A node's name from the content identity its journal line carries, as its Triggers name it (`nodeOf`); undefined for a line without one. */
+function nodeName(cid: string | undefined): string | undefined {
+  const match = cid === undefined ? undefined : /^c1:([0-9a-f]{16})[0-9a-f]*#(\d+)$/.exec(cid)
+  return match ? `${match[1]!}-o${match[2]!}` : undefined
+}
+/** The run's record without its hold, as a resume or the run's end leaves it. */
+const unheld = ({ hold: _hold, ...run }: WorkflowRun): WorkflowRun => run
 /** Why a run that is not aborted is cancelled: its interpreter is parked, and it resumes from its journal at the Source's next start. */
 export const PARKED = 'parked: the workflow Source stopped driving it; it resumes from its journal at the next start'
 /** What the provider answers the engine for a run. */
@@ -173,7 +180,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
   private readonly stopped = new AbortController()
   /** The runs this process drives, each with the controller that parks it alone and the fiber that cancels it. */
   private readonly driving = new Map<string, Driven>()
-  /** The held runs this process drives, each with the gate its nodes wait at before they start. The Store's `hold` is the truth. */
+  /** The held runs this process drives, each with the gate its nodes wait at before they raise a Trigger. The record's `hold` is the truth. */
   private readonly gates = new Map<string, Gate>()
   /**
    * `cordis` is the Cordis context the runs live under: its `workflowEngine` starts them, and each run's fiber is plugged under
@@ -278,7 +285,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
     this.driving.delete(runId)
     this.waiter?.forget(`wf:${runId}:`)
     const ended = source.atomic(() => {
-      const updated: WorkflowRun = { ...run, state: 'failed', result: null, error, endedAt: new Date().toISOString() }
+      const updated: WorkflowRun = { ...unheld(run), state: 'failed', result: null, error, endedAt: new Date().toISOString() }
       source.state.set(KV.workflow.run(runId), updated)
       return updated
     })
@@ -293,8 +300,9 @@ export class WorkflowRuns implements WorkflowToolRuns {
   }
   /**
    * Holds a running run between nodes: the nodes already running finish and their results are journaled, and no node of the run
-   * starts until `resume`. The hold is on the run's record, so it survives a restart: the run is driven again as held. A run
-   * already held keeps its first hold; a run that ended is left as it is.
+   * starts until `resume`, neither one the script asks for next nor one whose admission is still to run. The hold is on the
+   * run's record, so it survives a restart: the run is driven again as held. `after` names the node the journal had last
+   * started. A run already held keeps its first hold; a run that ended is left as it is.
    * @throws UserError when the Source is not running or `runId` names no run.
    */
   hold(runId: string, by = 'the person', reason?: string): RunStatus {
@@ -303,14 +311,10 @@ export class WorkflowRuns implements WorkflowToolRuns {
     if (!run) throw new UserError('unknownWorkflowRun', { run: runId })
     if (run.state !== 'running' || run.hold) return this.runStatus(source, run)
     const last = KvJournal.load(source, runId).startOrder.at(-1)
-    const after = last === undefined ? undefined : last.label ?? this.nodeName(last.cid)
-    const held = source.atomic(() => {
-      const latest = source.state.get(KV.workflow.run(runId))!
-      const updated: WorkflowRun = { ...latest, hold: { by, at: new Date().toISOString(), ...after !== undefined && { after }, ...reason !== undefined && { reason } } }
-      source.state.set(KV.workflow.run(runId), updated)
-      return updated
-    })
-    this.close(runId)
+    const after = last && (last.label ?? nodeName(last.cid))
+    const held: WorkflowRun = { ...run, hold: { by, at: new Date().toISOString(), ...after !== undefined && { after }, ...reason !== undefined && { reason } } }
+    source.atomic(() => { source.state.set(KV.workflow.run(runId), held) })
+    if (this.driving.has(runId)) this.close(runId)
     this.logger.info('workflow: run %s held by %s%s', runId, by, reason ? ` (${reason})` : '')
     this.reportHealth()
     return this.runStatus(source, held)
@@ -325,14 +329,12 @@ export class WorkflowRuns implements WorkflowToolRuns {
     const run = source.state.get(KV.workflow.run(runId))
     if (!run) throw new UserError('unknownWorkflowRun', { run: runId })
     if (run.state !== 'running' || !run.hold) return this.runStatus(source, run)
-    const { hold: _hold, ...rest } = run
-    source.atomic(() => { source.state.set(KV.workflow.run(runId), rest) })
+    const resumed = unheld(run)
+    source.atomic(() => { source.state.set(KV.workflow.run(runId), resumed) })
     this.open(runId)
-    // A run the process stopped driving (its fiber could not be plugged) is driven again.
-    if (!this.driving.has(runId)) this.drive(rest)
     this.logger.info('workflow: run %s resumed', runId)
     this.reportHealth()
-    return this.runStatus(source, rest)
+    return this.runStatus(source, resumed)
   }
   /**
    * The journal of a run, line by line.
@@ -348,12 +350,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
   /** How many runs this process drives now. */
   get active(): number { return this.driving.size }
 
-  /** A node's name from its content identity, as `runStatus` and the Triggers name it. */
-  private nodeName(cid: string | undefined): string | undefined {
-    const match = cid === undefined ? undefined : /^c1:([0-9a-f]{16})[0-9a-f]*#(\d+)$/.exec(cid)
-    return match ? `${match[1]!}-o${match[2]!}` : undefined
-  }
-  /** Closes a run's gate: its nodes that have no Trigger yet wait at it. */
+  /** Closes the gate of a run this process drives: its nodes that have no Trigger yet wait at it. */
   private close(runId: string): void {
     if (this.gates.has(runId)) return
     let release!: () => void
@@ -386,8 +383,6 @@ export class WorkflowRuns implements WorkflowToolRuns {
     try { meta = engineMeta(script) } catch (error) { this.finish(run.id, { status: 'failed', result: null, error: String(error) }); return }
     const driven: Driven = { own: new AbortController() }
     this.driving.set(run.id, driven)
-    // A run held when the floor stopped is driven again held: nothing of it starts until it is resumed.
-    if (run.hold) this.close(run.id)
     try {
       driven.fiber = this.cordis.plugin(RunFiber, { run: run.id, disposed: () => { this.cancel(run.id, driven) } })
     } catch {
@@ -395,6 +390,8 @@ export class WorkflowRuns implements WorkflowToolRuns {
       this.driving.delete(run.id)
       return
     }
+    // A run held when the floor stopped is driven again held: nothing of it starts until it is resumed.
+    if (run.hold) this.close(run.id)
     const handle = driven.handle = this.cordis.workflowEngine.start({ id: run.id, script, meta, parent: {},
       ...run.args !== undefined && { args: run.args }, ...run.recipe !== undefined && { recipe: run.recipe },
       ...run.maxAgents !== undefined && { maxTotalAgents: run.maxAgents },
@@ -485,7 +482,7 @@ export class WorkflowRuns implements WorkflowToolRuns {
       const run = source.state.get(KV.workflow.run(id))
       if (!run || run.state !== 'running') return
       const endedAt = new Date().toISOString()
-      const updated: WorkflowRun = { ...run, state: result.status, result: result.result ?? null,
+      const updated: WorkflowRun = { ...unheld(run), state: result.status, result: result.result ?? null,
         ...result.error !== undefined && { error: result.error }, endedAt }
       source.state.set(KV.workflow.run(id), updated)
     })
@@ -541,9 +538,8 @@ export class WorkflowRuns implements WorkflowToolRuns {
     const journal = KvJournal.load(source, run.id)
     const usage: RunUsage = { measured_nodes: 0, unmeasured_nodes: 0 }
     const nodes = journal.startOrder.flatMap((started): NodeStatus[] => {
-      const match = started.cid === undefined ? undefined : /^c1:([0-9a-f]{16})[0-9a-f]*#(\d+)$/.exec(started.cid)
-      if (!match) return []
-      const node = `${match[1]!}-o${match[2]!}`
+      const node = nodeName(started.cid)
+      if (node === undefined) return []
       const head = { node, ...started.label !== undefined && { label: started.label }, ...started.phase !== undefined && { phase: started.phase } }
       const latest = latestAttempt(source, run.id, node)
       const ticket = latest && ticketOf(source, latest.trigger, latest.thread)
@@ -587,7 +583,8 @@ export class WorkflowRuns implements WorkflowToolRuns {
     const held = this.waiter?.count('held') ?? 0, unassessed = this.waiter?.count('unavailable') ?? 0, overdue = this.waiter?.count('offered') ?? 0
     const decided = [...held ? [`${held} held`] : [], ...unassessed ? [`${unassessed} not assessed`] : [],
       ...overdue ? [`${overdue} offered for more than ${span(this.config.offeredWarnSeconds.get())}`] : []]
-    const onHold = this.gates.size
+    // A held run's gate outlives its driving by a moment once it ends; only the runs under way count.
+    const onHold = [...this.gates.keys()].filter(id => this.driving.has(id)).length
     const detail = `${running} runs under way${onHold ? ` (${onHold} on hold)` : ''}, ${waiting} nodes waiting for their tickets${decided.length ? `: ${decided.join(', ')}` : ''}`
     this.source?.report(SOURCE, { state: 'ready', detail, at: new Date().toISOString() })
   }

@@ -11,7 +11,7 @@
  *   must never call `decide` itself). Every other candidate goes to the inner Assessor.
  */
 import { said, type Assessor, type Candidate, type Decision, type Engine, type GateResult, type Mandate, type Policy, type Trigger } from '@factory-floor/core'
-import { KV, type Effects, type Store } from '@factory-floor/store'
+import { KV, Later, type Effects, type Store } from '@factory-floor/store'
 import type {} from '../store-types.ts'
 import type { WorkflowRun } from './workflow-store.ts'
 import { SOURCE } from './workflow-trigger.ts'
@@ -31,7 +31,7 @@ export const RUN_NODE_RULE = 'run-node'
 export const RUN_NODE_ROW = 'run'
 
 /** The run a node Trigger belongs to, by its id, or undefined for an unknown run. */
-export type RunLookup = (runId: string) => Pick<WorkflowRun, 'state'> | undefined
+export type RunLookup = (runId: string) => Pick<WorkflowRun, 'state' | 'hold'> | undefined
 /** The runs as the Store keeps them: the lookup the composition gives `withRunNodes` and `RunNodeAssessor`. */
 export const storedRuns = (store: Pick<Store, 'get'>): RunLookup => runId => store.get(KV.workflow.run(runId))
 /** Whether a Trigger is a node of a workflow run, as `nodeTrigger` makes it. */
@@ -87,7 +87,9 @@ export function nodeTicketName(label: string): string {
 
 /**
  * The Assessor in front of the rule assessor: node candidates are accepted by the `node-admit` effect, every other candidate goes
- * to `inner`. A node of a run that no longer runs is ignored instead, so an aborted or failed run starts no new Ticket.
+ * to `inner`. A node of a run that no longer runs is ignored instead, so an aborted or failed run starts no new Ticket. A node of
+ * a run on hold waits: the effect is tried again until the run is resumed, so no node starts under a hold, not even one whose
+ * Trigger came before it. A held run's mandate is untouched (`withRunNodes` revalidates on `state` only), so its running nodes go on.
  */
 export class RunNodeAssessor implements Assessor, NodeAdmissions {
   private deciding = false
@@ -111,9 +113,11 @@ export class RunNodeAssessor implements Assessor, NodeAdmissions {
     if (!candidate || candidate.evalId !== evalId) return undefined
     const meta = candidate.triggers[0]!.meta
     const run = String(meta.run)
-    if (this.runs(run)?.state !== 'running') {
+    const found = this.runs(run)
+    if (found?.state !== 'running') {
       return engine.decide(triggerId, { kind: 'ignore', evalId, reason: said(`The workflow run ${run} no longer runs, so its node starts no Ticket.`) })
     }
+    if (found.hold) throw new Later(`the workflow run ${run} is on hold`)
     const label = String(meta.label ?? meta.node)
     this.deciding = true
     try {
