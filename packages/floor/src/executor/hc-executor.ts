@@ -2,7 +2,8 @@
 // Changed: each Assignment runs as one hc terminal on HcPort instead of a dshd unit: it takes Inputs (guarded sends), ends
 // on the worker's own report, watches from hc events with a terminal.get poll as fallback, nudges an idle worker, admits
 // launches with no count of workers (a launch waits only while hc is unreachable), spends a separate infrastructure budget, and sweeps at boot; a
-// step recipe's worker (`step.ts`) ends on its exit instead, with its output tail as the report.
+// step recipe's worker (`step.ts`) ends on its exit instead, with its output tail as the report; a worker's exit after its
+// last word to a person (DSH's `handedOff`, from src/executor/dsh.ts) leaves that report standing.
 /**
  * The hc executor: every Assignment is one worker, an hc terminal that runs a recipe's harness in the Ticket's directory
  * with the brief as its first message. Launches, deliveries, watches, nudges, stops and removals are durable effects, so a
@@ -150,11 +151,16 @@ const current = (ticket: Ticket, assignmentId: string): boolean => {
   return liveTicket(ticket) && latest?.id === assignmentId && latest.state === 'running'
     && ticket.assignments.filter(assignment => assignment.state === 'running').length === 1
 }
-/** Whether the Assignment's worker handed off its result: its last report is `ready`, and no Input reached it after that report. */
+/**
+ * Whether the Assignment's worker handed off with its last word, as DSH's `handedOff` reads it: its result (`ready`) or a
+ * question for a person, with no Input delivered after it, or a blocked or failed report no person has answered
+ * (`waitsForPerson`). Its exit after that is no failure of its own.
+ */
 const handedOff = (ticket: Ticket, assignmentId: string): boolean => {
   const assignment = ticket.assignments.find(item => item.id === assignmentId)
   const report = assignment?.report
-  return report?.state === 'ready' && !(assignment?.deliveredAt && assignment.deliveredAt >= report.at)
+  const since = !!assignment?.deliveredAt && !!report && assignment.deliveredAt >= report.at
+  return ((report?.state === 'ready' || !!ticket.attention) && !since) || waitsForPerson(ticket)
 }
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
@@ -829,8 +835,9 @@ export class HcExecutor implements ExecutorPort {
       // A worker that ran to a verdict of its own resets the infrastructure budget.
       store.delete(INFRA(ticketId))
       if (settlement.kind !== 'report') return
-      // A ready report that left the Ticket open waits on a Thread it follows, such as its pull request: the worker's exit after
-      // it is no failure, and the Thread's merge or close ends the Ticket. An Input delivered after the report was new work.
+      // A ready report that left the Ticket open waits on a Thread it follows, such as its pull request, and a question or a
+      // blocked or failed report waits on a person: the worker's exit after it is no failure, and the report stands. An Input
+      // delivered after a result or a question was new work.
       if (handedOff(ticket, assignmentId)) return
       this.report(ticketId, { state: 'failed', summary: settlement.summary })
     })

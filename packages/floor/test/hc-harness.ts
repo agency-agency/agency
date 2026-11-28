@@ -124,9 +124,9 @@ export function hcFloor(options: HcFloorOptions = {}) {
     const assignment = k === undefined ? latestAssignment(t) : t.assignments[k - 1]
     return assignment && store.get(KV.hc.binding(assignment.id))
   }
-  /** The worker's own report, as `agency report` makes it through the control socket. */
-  async function report(ticketId: string, state: WorkerReport['state'], summary: string): Promise<Ticket> {
-    const result = engine.report(ticketId, { state, summary })
+  /** The worker's own report, as `agency report` makes it through the control socket; `extra` carries its question. */
+  async function report(ticketId: string, state: WorkerReport['state'], summary: string, extra: Partial<WorkerReport> = {}): Promise<Ticket> {
+    const result = engine.report(ticketId, { state, summary, ...extra })
     await settle()
     return result
   }

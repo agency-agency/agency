@@ -232,6 +232,39 @@ describe('hc executor: verdicts on the running Assignment', () => {
     expect(f.get(t.id).ended).toBeUndefined()
   })
 
+  it('keeps a blocked, a failed and a waiting report with a question when the worker then exits: each is its last word to a person', async () => {
+    const f = floor()
+    const blocked = await f.ticket('9c')
+    const failed = await f.ticket('9d')
+    const asking = await f.ticket('9e')
+    await f.report(blocked.id, 'blocked', 'Needs the deploy key.')
+    await f.report(failed.id, 'failed', 'The migration cannot run on this schema.')
+    await f.report(asking.id, 'waiting', 'Two ways to go.', { question: 'Rename the table or add a view?' })
+    for (const t of [blocked, failed, asking]) f.hc.terminal(f.binding(t.id)!.address!).exit(0)
+    await f.settle()
+    expect(latestAssignment(f.get(blocked.id))!.report).toMatchObject({ state: 'blocked', summary: 'Needs the deploy key.' })
+    expect(latestAssignment(f.get(failed.id))!.report).toMatchObject({ state: 'failed', summary: 'The migration cannot run on this schema.' })
+    expect(latestAssignment(f.get(asking.id))!.report).toMatchObject({ state: 'waiting', summary: 'Two ways to go.' })
+    expect(f.get(asking.id).attention?.question).toBe('Rename the table or add a view?')
+    for (const t of [blocked, failed, asking]) {
+      expect(f.binding(t.id)!.ended?.verdict).toBe('completed')
+      expect(f.get(t.id).ended).toBeUndefined()
+    }
+  })
+
+  it('fails a waiting report with a question when an Input reached the worker after it, and it then exits', async () => {
+    const f = floor()
+    const t = await f.ticket('9f')
+    await f.report(t.id, 'waiting', 'Two ways to go.', { question: 'Rename the table or add a view?' })
+    f.clock.now += 1000
+    f.engine.note(t.id, 'the table is shared')
+    await f.settle()
+    expect(latestAssignment(f.get(t.id))!.deliveredAt).toBeDefined()
+    f.hc.terminal(f.binding(t.id)!.address!).exit(0)
+    await f.settle()
+    expect(latestAssignment(f.get(t.id))!.report).toMatchObject({ state: 'failed', summary: `Worker ${f.binding(t.id)!.name} exited without a report.` })
+  })
+
   it('fails an Assignment whose worker someone else killed', async () => {
     const f = floor()
     const t = await f.ticket('8')
