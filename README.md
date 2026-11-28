@@ -2,20 +2,20 @@
 
 factory-floor is a work floor for coding agents. It runs on [herdr-core](https://github.com/herdrdev/herdr-core)
 (`hc`), the terminal server. Work reaches the floor as **Triggers**: something you said, an Intent file, a workflow
-node, a scheduled occurrence. A person or the **brain** decides each candidate. An accepted candidate becomes a
-**Ticket**. Each **Assignment** of a Ticket runs as a **worker**, an hc terminal that runs a native agent (Claude
+node, a scheduled occurrence. A rule decides each candidate: no agent and no person gates admission. A request a rule
+admits becomes a **Ticket**. Each **Assignment** of a Ticket runs as a **worker**, an hc terminal that runs a native agent (Claude
 Code, Codex, dsh, opencode) or a plain program. The worker ends its own Ticket with `agency report`, either from its
 shell or through the `orchestrator_report` MCP tool.
 
 The floor is one Cordis service (`agency serve`) with one state directory and one writer. You drive it with `agency`,
 one verb per call on a local control socket. A read-only web panel and a `/chat/<worker>` page sit on one loopback
-port. People, workers and the brain all use the same commands. The floor decides who the caller is from the hc
+port. People and workers use the same commands. The floor decides who the caller is from the hc
 terminal and its launch token.
 
 ```
-Source ─Trigger─▶ Thread ─▶ Eval ─(person: agency eval decide │ brain: orchestrator_eval_decide)─▶ Ticket
-                                                                                                    │ Assignment
-             agency report / orchestrator_report ◀── worker = hc terminal running a recipe ◀───────┘ (admitted by rule)
+Source ─Trigger─▶ Thread ─▶ Eval ─(a rule admits it)─▶ Ticket
+                                                        │ Assignment
+ agency report / orchestrator_report ◀── worker = hc terminal running a recipe ◀──┘
 ```
 
 ## Quick start
@@ -26,10 +26,8 @@ through `nix shell`.
 
 ```sh
 alias agency=~/mecattaf/factory-floor/bin/agency
-agency status                                    # hc, the brain, the web port, Ticket counts, workers, health
-agency say "write PONG into /tmp/pong.txt"       # a direct Trigger from the floor's owner
-agency eval ls                                   # the candidate it made, with its Eval id
-agency eval decide <eval> --accept --recipe fake --title pong --scope 'one file' --reason 'first try'
+agency status                                    # running or paused, hc, the Sources, workers, what needs you
+agency say "write PONG into /tmp/pong.txt" --recipe fake   # a direct Trigger from the floor's owner: a rule admits it
 agency ps                                        # the worker: its hc address, state and recipe
 ```
 
@@ -79,14 +77,14 @@ Several packages have a README of their own: `boot`, `hc`, `hc-client`, `mcp`, `
 |---|---|
 | `core` | The domain engine: Evals, Tickets, Assignments, Intake, Replies, the model, ports, reasons. It is lifted verbatim from the superagent. |
 | `store` | SQLite store (`floor-1`), the event log, durable effects, kv, the state-directory lock, health |
-| `floor` | The `orchestrator` service: policy, settings, the assessor, the hc executor, the four Sources, the `orchestrator_*` tools, views, the brain plugin |
+| `floor` | The `orchestrator` service: policy, settings, the assessor, the hc executor, the four Sources, the worker tools, views, the `standing` plugin |
 | `hc-client`, `hc` | The herdr-core wire client (ripped from Ovis), `HcPort`, `FakeHc`, the `floor.*` labels, the `hc` service |
 | `control`, `cli`, `mcp` | The control socket (JSON-RPC wire, server, handlers), the `agency` verbs, the stdio MCP bridge `agency mcp` |
 | `workflow`, `workflow-engine` | The vendored Substrate interpreter and the `workflowEngine` service with its `workflow/*` events |
 | `webserver`, `web` | One loopback listener with route discipline; the floor's JSON API and its server-rendered panel |
 | `boot` | The launcher: profiles, ordered patch layers, the required-row audit, fail-loud exit, the profile watch, `agency plugin` |
 | `bundle-base`, `bundle-web`, `bundle-chat`, `service` | Patch layers a profile lists; what the unit runs; the example host config and profile |
-| `testkit` | OSC 7501 encoder, the fake worker, the fake brain |
+| `testkit` | OSC 7501 encoder, the fake worker |
 | `chat/*` | The chat page and its parts: one reader per harness (claude, codex, dsh, pi, grok, opencode, agy), OSC 7501 status, the send queue, the approval hub, `ChatService`, the Cordis plugin, the `/chat` page |
 | `experimental/*` | The workflow-on-Cordis spike (variants V1 to V5, Y7). Nothing in the floor imports them. |
 
@@ -96,9 +94,9 @@ Several packages have a README of their own: `boot`, `hc`, `hc-client`, `mcp`, `
 |---|---|
 | `./check` | `scripts/lineage-check`, one typecheck over the workspace, every unit spec. `./check --quick` runs only changed packages. |
 | `./check-runtime` | Every `*.rt.spec.ts` and `tests/e2e`, one file at a time, inside `~/.local/bin/runtime-test`. Each starts a private hc core and never touches the live one. |
-| `tests/e2e/proof.sh` | The whole floor through the CLI on a private core: Intent → candidate → accept → hc terminal with `floor.*` labels → the worker's own `agency report ready` → Ticket completed. Then `say`, a person's closure, the standing fake brain deciding a card, a 3-node workflow with no Eval per node, the panel, and a clean SIGTERM. |
+| `tests/e2e/proof.sh` | The whole floor through the CLI on a private core: Intent → admitted by rule → hc terminal with `floor.*` labels → the worker's own `agency report ready` → Ticket completed. Then `say --recipe`, a person's closure, the one status screen, a 3-node workflow with no Eval per node, the panel, and a clean SIGTERM. |
 | `tests/e2e/drills/run.sh` | Six drills: core restart and holder loss (cut), the closure reasons, a floor `kill -9` (restart), exits without a report, a blocked worker, silence and nudges |
-| `tests/e2e/lifecycle.sh` | A person's verbs after the accept: `ticket retry` (and `--recipe`), `ticket handoff`, `ticket block` and `resolve`, `workflow abort` of a run whose nodes never report, and `ps --all` listing every ended worker. |
+| `tests/e2e/lifecycle.sh` | A person's verbs once a rule admitted a request: `ticket retry` (and `--recipe`), `ticket handoff`, `ticket block` and `resolve`, `workflow abort` of a run whose nodes never report, and `ps --all` listing every ended worker. |
 | `tests/e2e/claude-worker.sh` | One real Claude Code (haiku) worker through the floor on a private core. It is manual: it spends a model turn, so no spec runs it. |
 
 What was run on 26 Nov 2026, the night of the first build:
@@ -109,8 +107,6 @@ What was run on 26 Nov 2026, the night of the first build:
 
 ## Known gaps
 
-- **Brain.** A real Claude brain (haiku) has decided a candidate through its MCP tool, on a private core only
-  (`tests/e2e/claude-brain.sh`). The live floor has no standing brain, so a person decides with `agency eval decide`.
 - **Unbuilt verbs.** `agency discover` and `agency handover` call methods that no handler answers yet (exit 3).
 - **Live preview (opt-in).** A Claude worker labelled `floor.chat.live=1` (`hc label <t> floor.chat.live=1`) shows its
   answer on `/chat/<worker>` while it streams, read from the terminal screen once a second. Unlabelled workers are never

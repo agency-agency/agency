@@ -74,7 +74,7 @@
 #      bundle-chat to the floor's profile with `agency plugin add`, and starts bin/agency-service as factory-floor.service
 #      does, on web port 0;
 #   4. `agency say` the brief (answer READY, then follow the page's messages; never report before the last one asks) and
-#      a person's accept with that recipe; waits for the bound worker;
+#      admission by rule under that recipe; waits for the bound worker;
 #   5. runs packages/chat/web/test/browser/chat-buttons.mjs: headless Chromium over the DevTools protocol on a pipe opens
 #      http://127.0.0.1:<port>/chat/<worker> and, by real clicks: Send (the reply appears), Steer while the turn runs
 #      (agent-queued, then delivered), Queue then Cancel before it is typed (the text comes back into the box), Interrupt
@@ -388,13 +388,6 @@ cat >"$floor/config/floor.jsonc" <<JSON
 JSON
 note "host: $floor/config/floor.jsonc"
 note "$(sed -n '/"argv"/,/"env"/p' "$floor/config/floor.jsonc" | sed 's/^/  /')"
-# The orchestrator's queue admission, so the accept below has a candidate to decide (the default admits by rule).
-cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
-- id: orchestrator
-  config:
-    configPath: $floor/config/floor.jsonc
-    admission: queue
-YAML
 added=$(env -i "${person_env[@]}" AGENCY_FLOOR_HOME="$floor/work" "$repo/bin/agency" plugin --profile floor add @factory-floor/bundle-chat 2>&1) \
   || fail "agency plugin add @factory-floor/bundle-chat failed: $added"
 note "\$ AGENCY_FLOOR_HOME=$floor/work agency plugin --profile floor add @factory-floor/bundle-chat"
@@ -418,9 +411,9 @@ got=$(http /chat/api/workers)
 note "\$ curl -s http://127.0.0.1:$web_port/chat/api/workers   -> $got $(head -c 200 "$root/body")"
 note "ok: floor $floor_id follows core $core_id on web port $web_port; recipe claude-i2 passes agency recipe check; /chat/ is mounted"
 
-# ---------------------------------------------------------------- 4. the brief, accepted by a person
+# ---------------------------------------------------------------- 4. the brief, admitted by rule
 note ""
-note "== step 4: agency say the brief; a person accepts it with --recipe claude-i2"
+note "== step 4: agency say --recipe claude-i2 the brief; a rule admits it"
 if [ "$only" = live ]; then
   # N3: a long text answer and no tool, so the turn streams for a while in the foreground; LIVEEND says it landed.
   task='N3 live preview proof. Use no tool at all in this session. Reply directly in the chat with a numbered list '
@@ -438,17 +431,20 @@ else
   task+='For now, reply with exactly the word READY and nothing else, and use no tools. Then follow each later message exactly. '
   task+='The work is done only when a later message asks you to call orchestrator_report: never report before that.'
 fi
-said=$(ag say "$task" --json)
+said=$(ag say "$task" --recipe claude-i2 --json)
 say_trigger=$(jq -r .trigger <<<"$said")
-candidate_for() { agq eval ls --json >"$root/evals.json" && jq -e --arg want "$1" '[.[] | select(any(.triggers[]; .id == $want))] | length == 1' "$root/evals.json" >/dev/null; }
-until_true "the say candidate" 30 candidate_for "$say_trigger"
-eval_id=$(jq -r --arg want "$say_trigger" '.[] | select(any(.triggers[]; .id == $want)) | .evalId' "$root/evals.json")
-decided=$(ag eval decide "$eval_id" --accept --title 'I2 page buttons' --scope 'answer the messages the chat page types; report only when asked' \
-  --reason 'the I2 browser run' --recipe claude-i2 --json)
-ticket=$(jq -r .ticketId <<<"$decided")
-[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the accept made no Ticket"
+ticket=''
+admitted() {
+  local id
+  agq ticket ls --json >"$root/tickets.json" || return 1
+  for id in $(jq -r '.[].id' "$root/tickets.json"); do
+    if [ "$(agq ticket show "$id" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$say_trigger" ]; then ticket=$id; return 0; fi
+  done
+  return 1
+}
+until_true "the Ticket of the say" 60 admitted
 accepted_at=$SECONDS
-note "ok: candidate $eval_id accepted as Ticket $ticket at $(date +%T)"
+note "ok: Trigger $say_trigger admitted by rule as Ticket $ticket at $(date +%T)"
 bound() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding.address != null or .ticket.ended != null' "$root/show.json" >/dev/null; }
 until_true "a bound worker for $ticket" 60 bound
 jq -e '.ticket.ended == null' "$root/show.json" >/dev/null || fail "Ticket $ticket ended before its worker ran: $(jq -c .ticket.ended "$root/show.json")"

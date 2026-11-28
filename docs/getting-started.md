@@ -1,8 +1,8 @@
 # Getting started with the floor
 
 The floor (`agency`) is a Cordis service on herdr-core. A Source records a **Trigger** (you said something, an Intent
-file, a workflow node). The floor opens an **Eval**, and a person or the brain decides it. An accepted candidate becomes a
-**Ticket**. Each **Assignment** of a Ticket runs as a **worker**: an hc terminal that runs a **recipe** (the fake worker, a
+file, a workflow node). The floor opens an **Eval**, and a rule decides it: no agent and no person stands in front of a
+request. A request a rule admits becomes a **Ticket**. Each **Assignment** of a Ticket runs as a **worker**: an hc terminal that runs a **recipe** (the fake worker, a
 shell, Claude Code). The worker reports `ready`, and the Ticket ends.
 
 This page gives ten steps you can paste, each with what it prints. `scripts/demo` runs the same ten steps with the fake
@@ -45,23 +45,28 @@ agency status
 agency whoami
 ```
 
-`agency status` names the core, the brain, the web port, the Ticket counts, the workers running and one health row per part:
+`agency status` is one screen: running or paused, whether herdr-core is connected, the Sources that are on with their
+health, the counts of open Tickets and running workers, each held launch with why, and what needs you.
 
 ```text
-paused   no
-hc       connected, core 6c0e891de46f7a9460b47ac347407adb (hc 0.1.22)
-brain    none
-web      port 3082
-tickets  0 open, 0 running, 0 evaluating, 0 need me
-workers  0 running
-health   runtime ready: The floor is ready
-health   reply ready: Nothing waiting
-…
-health   workflow ready: 0 runs under way, 0 nodes waiting for their tickets
+state      running
+hc         connected, core 6c0e891de46f7a9460b47ac347407adb (hc 0.1.22)
+web        port 3082
+sources
+           direct unreported
+           intent ready: 1 agency; 1 scoped intents; 1 new versions taken in
+           scheduled ready: Read 0; superseded 0; invalid 0
+           workflow ready: 0 runs under way, 0 nodes waiting for their tickets
+tickets    0 open
+workers    0 running
+needs you  nothing
 ```
 
+A held launch adds a `held` line with its reason; a Ticket that needs you adds a line under `needs you` with why; a part
+that is not ready adds a `problem` line.
+
 `agency whoami` prints `role person`. In a shell of your own the CLI is the floor's person. Inside a terminal the floor
-launched, it is that worker, or the brain.
+launched, it is that worker.
 
 No floor answers `agency: status: unavailable: no floor listens at …` (exit 5). Then run `systemctl --user start
 factory-floor` and read `journalctl --user -u factory-floor -n 50`.
@@ -92,45 +97,42 @@ prints `RECIPE OK PROBLEMS`, one row per recipe, and exits 1 when any recipe has
 A floor booted before F34 (`dc1a35c`) answers `--estate` with `not_found: no control method estate` (exit 3). Restart
 it at the current main to get the estate.
 
-## 3. Ask for work, and decide it
+## 3. Ask for work
 
-`agency say` records a Trigger as you. The floor makes it a candidate and waits for a decision: yours, since the live
-floor has no brain. The text below carries the fake worker's `FAKE:hold` marker: the worker then stays `working` until
-it is typed one line (step 4).
+`agency say` records a Trigger as you, the floor's owner. A rule admits it: a typed request from the owner is explicit,
+so the floor opens a Ticket with no decision to make, and the Ticket launches. The text below carries the fake worker's
+`FAKE:hold` marker: the worker then stays `working` until it is typed one line (step 4).
 
 ```sh
-agency say "change nothing. FAKE:hold until I say go"
-agency eval ls
-EVAL=$(agency eval ls --json | jq -r '.[-1].evalId')
-agency eval read $EVAL
-TICKET=$(agency eval decide $EVAL --accept --recipe fake --title demo --scope 'the fake worker changes nothing' --reason 'getting started' --json | jq -r .ticketId)
+agency say "change nothing. FAKE:hold until I say go" --recipe fake
+agency ticket ls --open
+TICKET=$(agency ticket ls --open --json | jq -r '.[0].id')
 agency ticket show $TICKET
 ```
 
 ```text
-EVAL                              STRENGTH  STARTED                   TRIGGERS  TEXT
-f160d6132be87ba72ae7ac5ace5d8498  explicit  2026-11-26T02:09:31.451Z  1         change nothing. FAKE:hold until I say go
+TICKET                            STAGE    ASSIGNMENT                              REPORT  UPDATED                   TITLE
+a335e99edeb4fc9e56d2429de5939e8c  working  af5cf4fa479ec0db617275add7878eb4 running  -       2026-11-26T02:09:34.570Z  change nothing. FAKE:hold until I say go
 
 ticket      a335e99edeb4fc9e56d2429de5939e8c
-title       demo
+title       change nothing. FAKE:hold until I say go
 assignment  af5cf4fa479ec0db617275add7878eb4 running (1 in all)
-worker      fl-demo-a335e99edeb4-a1 t1 running
+worker      fl-change-nothing-a335e99e-a1 t1 running
 recipe      fake
 ```
 
-`eval ls` lists the oldest first, so `.[-1]` is the newest. `eval decide` also takes `--ignore`, `--unavailable` and
-`--stop <ticket>`, each with `--reason`. Without `--reason` it exits 6, and nothing is sent.
+`--recipe` runs the request under that recipe instead of the floor's default. A request that no rule admits (a message
+from someone who is not the owner, an unscoped Intent) is ignored, with the reason the rule recorded: `agency view held`
+lists what was turned away in the last day, and why. Nobody decides a request, so there is no `eval` command.
 
 **The same with a real Claude (haiku).** One turn, under the live recipe `claude-haiku`. Its cwd is
 `/tmp/ff-overnight/real-claude-cwd-2` (see [Traps](#traps)).
 
 ```sh
-agency say "Write the word PONG into a file named pong.txt in your current working directory, using the Write tool. Then call the orchestrator_report tool with state ready and summary: wrote pong.txt. Do nothing else."   # live only
-EVAL=$(agency eval ls --json | jq -r '.[-1].evalId')   # live only
-agency eval decide $EVAL --accept --recipe claude-haiku --title pong --scope 'one file in the recipe cwd' --reason 'first real worker'   # live only
+agency say "Write the word PONG into a file named pong.txt in your current working directory, using the Write tool. Then call the orchestrator_report tool with state ready and summary: wrote pong.txt. Do nothing else." --recipe claude-haiku   # live only
 ```
 
-C16 ran exactly this twice. Each Ticket ended `completed`, about 9 s after the accept, on Claude's own
+C16 ran exactly this twice. Each Ticket ended `completed`, about 9 s after the request, on Claude's own
 `orchestrator_report ready`.
 
 ## 4. Watch the worker, and let it finish
@@ -234,7 +236,7 @@ agency workflow ls
 
 `workflow start` answers `{"run_id":"wf-…","state":"started","name":"e2e-fixture-3"}`. A few seconds later, `workflow
 status` shows the run `completed`, with three nodes (a1, a2, b1). Each node is a Ticket that its run admitted: none
-waits in `eval ls`. `workflow trace` prints the run's journal. b1's reply is `{"a1":"alpha-tom","a2":"beta-tom"}`: the
+waits for anyone. `workflow trace` prints the run's journal. b1's reply is `{"a1":"alpha-tom","a2":"beta-tom"}`: the
 first wave's replies reached the second. `--cwd` is the directory every node works in. `agency workflow abort <run>
 --reason …` ends a run, and its open node Tickets stop.
 
@@ -314,14 +316,14 @@ scripts/demo --socket /run/user/1000/agency-floor/floor.sock --transcript /tmp/d
   `floor.jsonc`, and step 10 stops its floor with SIGTERM. Afterwards it checks that the real
   `/run/user/1000/{herdr-core,agency-floor}` did not change. It takes about 40 s.
 - **`--socket PATH`** drives an existing floor as its person. That floor needs the `fake` recipe, must not be paused,
-  and must have no live brain.
+  and nobody decides its request: a rule admits it.
   - It makes one fake Ticket and one 3-node workflow, and pauses the floor for about a second.
   - Step 9 only reads the recipes there, and step 10 prints `SKIP`: the demo never edits a config or stops a floor it
     did not start.
   - `--private --as-live` runs that exact path on a private floor.
 - **There is no default.** Plain `scripts/demo` exits 2 and asks for a target.
 
-Each step prints one line (`PASS 3 say, eval, decide: Trigger direct:… -> candidate … -> Ticket …, worker …`), and the
+Each step prints one line (`PASS 3 say, admitted by rule: Trigger direct:… -> Ticket … (admitted by rule), worker …`), and the
 run ends with `DEMO OK`. A failing step prints `FAIL <n> <step>: <why>`, followed by the log's tail, and the run exits
 1.
 
@@ -357,5 +359,7 @@ The second group is about the floor itself.
 8. **`herdr-core ls --json` rows carry no labels.** Find a floor worker with `herdr-core ls --label floor.ticket=<id>`,
    then read its labels with `herdr-core get <address>`. `tests/e2e/live-smoke.sh --socket <floor.sock>` does that for
    one fake Ticket on a running floor (`--private` runs it on a core and floor of its own).
-9. **No brain stands on the live floor.** Every candidate waits for `agency eval decide`. `standing` in `floor.jsonc` and
-   `agency up` bring one up (the commented `standing` block in `packages/service/examples/floor.jsonc`).
+9. **No agent gates admission.** There is no brain and no `eval` command: rules admit a typed request from the owner, an
+   Intent and a scheduled occurrence, and ignore the rest with the reason (`agency view held`). `standing` in `floor.jsonc`
+   and `agency up` keep helpers a person or a worker types to (the commented `standing` block in
+   `packages/service/examples/floor.jsonc`); they decide nothing.
