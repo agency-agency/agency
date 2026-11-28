@@ -92,11 +92,11 @@ export function estateText(answer: Estate): string {
 /** What an occurrence became, for one table cell: `ticket t7`, `run wf-ab12`, or `-`. */
 const becameCell = (row: OccurrenceOutcome): string => row.became ? `${row.became.kind} ${row.became.id}` : '-'
 
-/** `scheduled outcomes`: each occurrence with what it became and how that ended, newest due first. */
+/** `scheduled outcomes`: each occurrence with the earlier due ones it stands for, what it became and how that ended, newest due first. */
 export function scheduledOutcomesText(answer: ScheduledOutcomes): string {
   if (!answer.occurrences.length) return answer.item === undefined ? 'no scheduled occurrence' : `no occurrence of ${answer.item}`
-  const rows = table(['DUE', 'AGENCY', 'ITEM', 'STATE', 'OUTCOME', 'BECAME', 'WHY'], answer.occurrences.map(row => [row.due, row.agency, row.item, row.state,
-    cell(row.outcome), becameCell(row), oneLine(row.reason ?? '', 60) || '-']))
+  const rows = table(['DUE', 'AGENCY', 'ITEM', 'MISSED', 'STATE', 'OUTCOME', 'BECAME', 'WHY'], answer.occurrences.map(row => [row.due, row.agency, row.item,
+    String(row.missed), row.state, cell(row.outcome), becameCell(row), oneLine(row.reason ?? '', 60) || '-']))
   return answer.more ? `${rows}\n\nolder occurrences exist; --limit shows more` : rows
 }
 

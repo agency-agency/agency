@@ -59,7 +59,7 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   'scheduled.outcomes': () => ({ at: '2026-11-29T00:00:00.000Z', item: 'nightly', more: true, occurrences: [
     { occurrence: 'a~nightly@20261128T0200Z', trigger_id: 'x1', agency: 'master', item: 'nightly', kind: 'schedule', due: '2026-11-28T02:00:00.000Z', missed: 0, state: 'ended',
       outcome: 'completed', ended_at: '2026-11-28T02:10:00.000Z', became: { kind: 'ticket', id: 't4', title: 'master:nightly' } },
-    { occurrence: 'a~nightly@20261127T0200Z', trigger_id: 'x0', agency: 'master', item: 'nightly', kind: 'schedule', due: '2026-11-27T02:00:00.000Z', missed: 0, state: 'refused',
+    { occurrence: 'a~nightly@20261127T0200Z', trigger_id: 'x0', agency: 'master', item: 'nightly', kind: 'schedule', due: '2026-11-27T02:00:00.000Z', missed: 2, state: 'refused',
       reason: 'not now' }] }),
   pause: () => ({ paused: true }),
   resume: () => ({ paused: false }),
@@ -304,12 +304,12 @@ describe('human output', () => {
     expect(out.split('\n').every(line => line === line.trimEnd())).toBe(true)
   })
 
-  it('scheduled outcomes is a table of each occurrence with what it became and how it ended, and says older ones exist', async () => {
+  it('scheduled outcomes is a table of each occurrence with the due ones it missed, what it became and how it ended, and says older ones exist', async () => {
     const { out, code } = await agency(['scheduled', 'outcomes', 'nightly'])
     expect(code).toBe(0)
-    expect(out).toMatch(/^DUE +AGENCY +ITEM +STATE +OUTCOME +BECAME +WHY$/m)
-    expect(out).toMatch(/^2026-11-28T02:00:00\.000Z +master +nightly +ended +completed +ticket t4 +-$/m)
-    expect(out).toMatch(/^2026-11-27T02:00:00\.000Z +master +nightly +refused +- +- +not now$/m)
+    expect(out).toMatch(/^DUE +AGENCY +ITEM +MISSED +STATE +OUTCOME +BECAME +WHY$/m)
+    expect(out).toMatch(/^2026-11-28T02:00:00\.000Z +master +nightly +0 +ended +completed +ticket t4 +-$/m)
+    expect(out).toMatch(/^2026-11-27T02:00:00\.000Z +master +nightly +2 +refused +- +- +not now$/m)
     expect(out).toContain('older occurrences exist; --limit shows more')
     expect(out.split('\n').every(line => line === line.trimEnd())).toBe(true)
   })
