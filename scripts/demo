@@ -28,7 +28,8 @@
 #
 #   --transcript FILE  every command with its answer, and the PASS lines, also go to FILE (with --private, the private
 #                      floor's own log goes beside it as <FILE without .txt>-floor.log). Without it they go to a
-#                      temporary file whose tail is printed when a step fails.
+#                      temporary file whose tail is printed when a step fails. With --walk, FILE holds the demo's own
+#                      lines and the floor's log; what is typed in the shell stays on the terminal.
 #
 # The steps (each one a section of docs/getting-started.md):
 #    1 status      agency status, agency whoami
@@ -71,7 +72,7 @@ while [ "$#" -gt 0 ]; do
     --as-live) as_live=1; shift ;;
     --walk) walk=1; private=1; shift ;;
     --inner) inner=1; private=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,44p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,47p' "$self"; exit 0 ;;
     *) echo "demo: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -284,30 +285,14 @@ JSON
   }
   # --walk: what the walk-through's floor has beyond the ten steps' floor (the demo's own pieces, written before the floor starts):
   # a joined agency folder of the floor's own (~/agency, an agency of the private home), the GitHub Source on a made-up repository
-  # with a stub `gh` (no network), and a recipe `pr` whose worker names pull request 7 in its ready report.
+  # with tests/e2e/gh-stub.sh as gh (no network), and a recipe `pr` whose worker names pull request 7 in its ready report.
   walk_extra=''
   if [ "$walk" = 1 ]; then
     [ ! -e "$XDG_RUNTIME_DIR/agency-floor" ] || { echo "demo: $XDG_RUNTIME_DIR/agency-floor exists: a floor already listens here; the walk starts only where none does" >&2; exit 1; }
     gh="$floor/gh"
     inbox="$floor/inbox/scheduled"
     mkdir -p "$gh" "$inbox" "$floor/home/agency/.agency/intent"
-    cat >"$gh/gh" <<'SH'
-#!/bin/sh
-# The stub gh of the walk-through: no network. It answers the account, pull request 7 from pull.json (a 404 while that file is
-# empty), no notifications, no checks and no comments; `demo-pr` writes pull.json. Every call is logged to calls.log.
-dir=$(dirname "$0")
-echo "$*" >>"$dir/calls.log"
-[ "$1" = api ] || { echo "gh stub: only api calls: $*" >&2; exit 1; }
-case "$2" in
-  user) echo '{"login":"agent-bot"}' ;;
-  repos/demo/repo/pulls/7)
-    if [ -s "$dir/pull.json" ]; then cat "$dir/pull.json"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
-  repos/demo/repo/notifications*) printf 'HTTP/2.0 200 OK\r\nX-Poll-Interval: 60\r\n\r\n[]\n' ;;
-  *check-runs*) echo '[{"check_runs":[]}]' ;;
-  *) case " $* " in *" --slurp "*) echo '[[]]' ;; *) echo '{}' ;; esac ;;
-esac
-SH
-    chmod 0755 "$gh/gh"
+    install -m 0755 "$repo/tests/e2e/gh-stub.sh" "$gh/gh"
     cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
 # scripts/demo --walk: the intent Source polls fast, and the GitHub Source reads a made-up repository through the stub gh.
 - id: source-intent
@@ -365,17 +350,7 @@ YAML
   walk_session() {
     local bin="$root/bin" shell_env
     mkdir -p "$bin"
-    # What the helpers (and the shell) need to know, as one file they read.
-    {
-      printf 'DEMO_ROOT=%q\n' "$root"
-      printf 'DEMO_REPO=%q\n' "$repo"
-      printf 'DEMO_FLOOR=%q\n' "$floor"
-      printf 'DEMO_GH=%q\n' "$gh"
-      printf 'DEMO_INBOX=%q\n' "$inbox"
-      printf 'DEMO_PATH=%q\n' "$PATH"
-      printf 'DEMO_HC_SOCKET=%q\n' "$hcdir/run/hc.sock"
-    } >"$root/demo.env"
-    # A bare `agency` is bin/agency: the CLI's default socket is $XDG_RUNTIME_DIR/agency-floor/floor.sock, and AGENCY_FLOOR_SOCKET
+    # The helpers below read the DEMO_* variables the shell hands them (shell_env). A bare `agency` is bin/agency: the CLI's default socket is $XDG_RUNTIME_DIR/agency-floor/floor.sock, and AGENCY_FLOOR_SOCKET
     # names the same private path, so nothing but this floor is ever reached.
     cat >"$bin/agency" <<'SH'
 #!/bin/sh
@@ -386,7 +361,6 @@ SH
 # demo-floor restart: SIGKILL the demo floor and start it again on the same state, as a crash and a restart would.
 set -eu
 [ "${1:-}" = restart ] || { echo 'usage: demo-floor restart' >&2; exit 2; }
-. "$DEMO_ROOT/demo.env"
 old=$(cat "$DEMO_ROOT/floor.pid")
 kill -KILL "$old" 2>/dev/null || true
 while kill -0 "$old" 2>/dev/null; do sleep 0.1; done
@@ -404,26 +378,17 @@ echo "demo-floor: the floor is back (pid $(cat "$DEMO_ROOT/floor.pid")), on the 
 SH
     cat >"$bin/demo-pr" <<'SH'
 #!/bin/sh
-# demo-pr open TICKET | merge: the stand-in for GitHub's side of the pull-request step (the stub gh reads what it writes).
+# demo-pr open TICKET | merge: GitHub's side of the pull-request step, written through the stub gh the floor reads.
 set -eu
-pull() { # STATE MERGED REF
-  jq -n --arg state "$1" --argjson merged "$2" --arg ref "$3" --arg at "$(date -u +%FT%TZ)" '{
-    number: 7, title: "Demo pull request", state: $state, merged: $merged, html_url: "https://example.invalid/demo/repo/pull/7",
-    created_at: $at, user: {login: "agent-bot", type: "User"}, body: "",
-    head: {sha: "abc123", ref: $ref, repo: {full_name: "demo/repo"}}
-  } + (if $merged then {merged_at: $at} else {} end)'
-}
 case "${1:-}" in
   open)
     ticket=${2:?usage: demo-pr open TICKET}
     name=$(agency ticket show "$ticket" --json | jq -r '.ticket.execution.name // empty')
-    [ -n "$name" ] || { echo "demo-pr: Ticket $ticket has no branch name yet: wait until its worker runs (agency ticket show $ticket)" >&2; exit 1; }
-    pull open false "agent/$name" >"$DEMO_GH/pull.json"
+    [ -n "$name" ] || { echo "demo-pr: Ticket $ticket has no branch name (agency ticket show $ticket)" >&2; exit 1; }
+    "$DEMO_GH/gh" stub-pull 7 open "agent/$name" demo/repo
     echo "demo-pr: pull request 7 is open, by the floor's account, on branch agent/$name" ;;
   merge)
-    [ -s "$DEMO_GH/pull.json" ] || { echo 'demo-pr: no pull request 7 yet: demo-pr open TICKET first' >&2; exit 1; }
-    pull closed true "$(jq -r .head.ref "$DEMO_GH/pull.json")" >"$DEMO_GH/pull.json.new"
-    mv "$DEMO_GH/pull.json.new" "$DEMO_GH/pull.json"
+    "$DEMO_GH/gh" stub-pull 7 merged
     echo 'demo-pr: pull request 7 is merged; the floor reads it on its next poll of the repository (within about a minute)' ;;
   *) echo 'usage: demo-pr open TICKET | demo-pr merge' >&2; exit 2 ;;
 esac
@@ -499,6 +464,7 @@ TXT
 # A system-wide bashrc may rewrite PATH (NixOS does): the shell's own is put back, with the demo's commands first.
 PATH=$DEMO_SHELL_PATH
 PS1='(demo floor) \w \$ '
+# With the commands read from a file in place of a person's terminal, each is echoed, so the output reads as a transcript.
 [ -t 0 ] || set -v
 RC
     shell_env=(PATH="$bin:$PATH" DEMO_SHELL_PATH="$bin:$PATH" HOME="$floor/home" LANG=C.UTF-8 TERM="${TERM:-dumb}" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
@@ -522,7 +488,7 @@ RC
     [ ! -e "$XDG_RUNTIME_DIR/agency-floor/floor.sock" ] || fail "the control socket is still there after the floor stopped"
     hc server stop >/dev/null
     note "\$ herdr-core server stop"
-    say_line "demo: the floor exited 0 and removed its socket; the core is stopped; the host's runtime was not touched (the demo checks it as it exits)"
+    say_line "demo: the floor stopped on SIGTERM and removed its socket; the core is stopped (the outer check below says whether the host's runtime was touched)"
   }
   start_floor
   sock=(--socket "$XDG_RUNTIME_DIR/agency-floor/floor.sock")
