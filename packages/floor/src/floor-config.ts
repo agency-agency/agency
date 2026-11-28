@@ -30,7 +30,7 @@ const PassEnv = z.array(EnvName.superRefine((name, ctx) => {
 })).default([])
 const Env = z.record(EnvName, z.string()).default({})
 
-/** The refusal of a recipe that still carries the cap the floor once had, by name instead of as an unknown key. */
+/** Why a recipe's `maxWorkers`, the per-recipe worker cap the floor no longer has, is refused. */
 const RETIRED_MAX_WORKERS = 'maxWorkers is retired: no number limits how many workers run, so delete the line'
 
 /** One recipe as `floor.jsonc` states it (`machine.ts` `Recipe`). */

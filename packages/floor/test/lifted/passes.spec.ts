@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/passes.spec.ts
-// Changed: no `configured` gate; no timer case (`Passes.start` is dropped) in the host (the floor has no setup step); the Trigger comes from the `direct` Source; imports re-pointed.
+// Changed: no `configured` gate in the host (the floor has no setup step); no timer case (`Passes.start` is dropped); the Trigger comes from the `direct` Source; imports re-pointed.
 /** Pass scheduling, coalescing, and runtime health reporting. */
 import { expect, it, vi } from 'vitest'
 import type { Trigger } from '@factory-floor/core'
