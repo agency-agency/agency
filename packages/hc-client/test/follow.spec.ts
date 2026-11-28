@@ -2,6 +2,7 @@
 // ones dropped, early ones held), a gap is told and followed by a fresh subscription and snapshot.
 import { describe, expect, it } from 'vitest'
 import { HcConnection } from '../src/connection.ts'
+import { HcError } from '../src/errors.ts'
 import { followEvents } from '../src/follow.ts'
 import { FakeCore, tick } from './fake-core.ts'
 
@@ -60,6 +61,27 @@ describe('followEvents', () => {
     await core.until(() => told.length === 3)
     expect(told).toEqual([['snapshot', ['t1'], 3, 'c0ffee'], ['lost', 'resync'], ['snapshot', [], 0, 'c0ffee']])
     follower.stop()
+  })
+
+  it('a hello that fails after the subscribe was answered is a gap, never an unhandled rejection', async () => {
+    let opens = 0
+    let closes = 0
+    const hc = {
+      open: async () => {
+        opens++
+        return { result: { seq: 0, terminals: [] }, channel: { close: async () => { closes++ } } }
+      },
+      hello: async () => { throw new HcError('no_core', 'nothing listens') },
+    } as unknown as HcConnection
+    const told: string[] = []
+    const follower = followEvents(hc, { snapshot: () => told.push('snapshot'), event: () => {}, lost: (why) => told.push(`lost ${why}`) }, { backoffMs: { min: 5, max: 5 } })
+    const deadline = Date.now() + 1_000
+    while (opens < 2 && Date.now() < deadline) await tick(5)
+    follower.stop()
+    expect(opens).toBeGreaterThanOrEqual(2)
+    expect(told[0]).toBe('lost no_core')
+    expect(told).not.toContain('snapshot')
+    expect(closes).toBeGreaterThanOrEqual(1)
   })
 
   it('silence past the watchdog is a gap; a core that went away is retried with backoff', async () => {
