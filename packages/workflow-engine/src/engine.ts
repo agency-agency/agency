@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/workflow/workflow/src/index.ts
-// Changed: the abstract WorkflowEngine made concrete over a pluggable WorkflowProvider (one per context); emitWorkflowEvent and the listener-error rendering kept; a caller-supplied run id, and a repeated start of an open run returns that run (WK); a run's dispose cancels it when it has not settled, as the donor's contract says.
+// Changed: the abstract WorkflowEngine made concrete over a pluggable WorkflowProvider (one per context); emitWorkflowEvent and the listener-error rendering kept; a caller-supplied run id, and a repeated start of an open run returns that run (WK); a run's dispose cancels it when it has not settled, as the donor's contract says (X3).
 import { randomUUID } from 'node:crypto'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type {

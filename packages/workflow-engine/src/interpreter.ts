@@ -3,7 +3,7 @@
  * script's meta as the engine's `WorkflowMeta`. A provider that runs `runWorkflow` passes `engineSink(info, emit)` as the
  * run's `events`; the sink only observes, so keys, cids and the journal are the interpreter's own.
  *
- * Moved from `@factory-floor/wfc-y7` (WJ), where the judge settled these rules by running code:
+ * The mapping (`test/interpreter.spec.ts` runs it on the interpreter):
  * - One `agent-start` per logical `agent()` call (its first attempt) and one `agent-end` when it settles, `ok` for a value
  *   and `failed` for a null or a failure. A resume hit, a replayed failure or a budget refusal starts no agent and emits
  *   neither.
