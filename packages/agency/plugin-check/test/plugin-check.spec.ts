@@ -28,6 +28,22 @@ export function apply(ctx: Context, config: Config): void {
 }
 `
 
+/** Imports nothing at run time, so a fixture in a temp directory can be loaded from anywhere. */
+const BARE_PLUGIN = `import type { Context } from '@deepseek-ai/cordis'
+import type Schema from '@deepseek-ai/schemastery'
+
+export const name = 'bare'
+export const inject: string[] = []
+
+export interface Config {}
+
+export const Config = { '~standard': { validate: (value: unknown) => ({ value }) } } as unknown as Schema<Config>
+
+export function apply(ctx: Context): void {
+  void ctx
+}
+`
+
 const SERVICE_PLUGIN = `import { type Context, Service } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 
@@ -130,7 +146,7 @@ describe('a well-formed plugin', () => {
   })
 
   it('loads and disposes a function plugin when asked to activate', async () => {
-    const report = await checkPlugin(await make('activate-ok', withEntry(FUNCTION_PLUGIN)), { activate: true })
+    const report = await checkPlugin(await make('activate-ok', withEntry(BARE_PLUGIN)), { activate: true })
     expect(report.checks.find(c => c.id === 'activation')?.status).toBe('pass')
     expect(report.status).toBe('pass')
   })
@@ -153,7 +169,7 @@ describe('a malformed plugin fails for one named reason', () => {
   })
 
   it('reports an activation that throws', async () => {
-    const throwing = FUNCTION_PLUGIN.replace('void ctx\n', "throw new Error('boom')\n")
+    const throwing = BARE_PLUGIN.replace('void ctx\n', "throw new Error('boom')\n")
     const report = await checkPlugin(await make('activate-throws', withEntry(throwing)), { activate: true })
     expect(report.checks.find(c => c.id === 'activation')?.findings[0]).toMatchObject({ reason: 'activation-threw', message: 'boom' })
   })
