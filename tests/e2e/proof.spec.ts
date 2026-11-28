@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 const script = fileURLToPath(new URL('./proof.sh', import.meta.url))
 
 describe('the floor end to end on a private core, through the agency CLI', () => {
-  it('admits an Intent and a say by rule, runs them and a workflow to closure, then stops clean', async () => {
+  it('admits Intents of two agencies and a say by rule, follows a pull request to its merge, runs a workflow, then stops clean', async () => {
     const uid = process.getuid?.()
     expect(readFileSync('/proc/1/comm', 'utf8').trim()).toBe('bwrap')
     expect(process.env['XDG_RUNTIME_DIR']).toBe(`/run/user/${uid}`)
