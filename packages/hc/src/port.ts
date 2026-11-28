@@ -5,7 +5,7 @@
 // LINEAGE.md. adapter.ts converts the generated records of `hc-api.generated.ts` into these, so a schema change that
 // breaks a field here fails the typecheck there.
 
-import { HcError, type HcMethod } from '@factory-floor/hc-client'
+import { HcError, type HcMethod, type HcMethods } from '@factory-floor/hc-client'
 
 /** The status words a program reports through OSC 7501. Words are the program's own; hc translates nothing. */
 export type HcStatusWord = 'idle' | 'working' | 'done' | 'blocked' | 'error'
@@ -263,37 +263,55 @@ export interface HcPort {
 // `HcPortError` for the rest. `uncertain` is true when the outcome is unknown (a timeout or a lost connection after
 // the request was written): such a call is never retried, and its effect is learnt from evidence.
 
-/** Kinds in the hc 0.1.22 schema, plus `no_core` (nothing listens on the socket) and `uncertain` (no answer). */
-export type HcErrorKind =
-  | 'already_added'
-  | 'blocked'
-  | 'cancelled'
-  | 'config'
-  | 'conflict'
-  | 'edit_failed'
-  | 'finished'
-  | 'hc_missing'
-  | 'incompatible'
-  | 'internal'
-  | 'invalid_params'
-  | 'invalid_template'
-  | 'io'
-  | 'live'
-  | 'machine_unknown'
-  | 'name_taken'
-  | 'needs_framed'
-  | 'needs_target'
-  | 'needs_update'
-  | 'not_found'
-  | 'not_text'
-  | 'spawn_failed'
-  | 'status_mismatch'
-  | 'unavailable'
-  | 'unreachable'
-  | 'unsupported_generation'
-  | 'unknown_method'
-  | 'no_core'
-  | 'uncertain'
+/**
+ * Every kind an HcPortError carries: those in the hc 0.1.22 schema, this side's own (`no_core`, `aborted`,
+ * `live_core_refused`; `incompatible` is both), `uncertain` (no answer came), `unknown_method` (the JSON-RPC level) and
+ * `unknown`, for a kind a newer hc sent that this port does not name (the message then carries it).
+ */
+export const HC_ERROR_KINDS = [
+  'aborted',
+  'already_added',
+  'blocked',
+  'cancelled',
+  'config',
+  'conflict',
+  'edit_failed',
+  'finished',
+  'hc_missing',
+  'incompatible',
+  'internal',
+  'invalid_params',
+  'invalid_template',
+  'io',
+  'live',
+  'live_core_refused',
+  'machine_unknown',
+  'name_taken',
+  'needs_framed',
+  'needs_target',
+  'needs_update',
+  'no_core',
+  'not_found',
+  'not_text',
+  'spawn_failed',
+  'status_mismatch',
+  'uncertain',
+  'unavailable',
+  'unknown',
+  'unknown_method',
+  'unreachable',
+  'unsupported_generation',
+] as const
+
+export type HcErrorKind = (typeof HC_ERROR_KINDS)[number]
+
+// a kind the schema adds to a method's errors, and the list above lacks, fails the typecheck here
+type AllListed<Kinds extends HcErrorKind> = Kinds
+export type HcSchemaErrorKind = AllListed<HcMethods[HcMethod]['errors']>
+
+function isErrorKind(kind: string): kind is HcErrorKind {
+  return (HC_ERROR_KINDS as readonly string[]).includes(kind)
+}
 
 export interface HcErrorOptions {
   hint?: string
@@ -303,12 +321,12 @@ export interface HcErrorOptions {
 }
 
 export class HcPortError extends Error {
-  readonly kind: HcErrorKind | (string & {})
+  readonly kind: HcErrorKind
   readonly hint: string | undefined
   readonly method: string | undefined
   readonly uncertain: boolean
 
-  constructor(kind: HcErrorKind | (string & {}), message: string, options: HcErrorOptions = {}) {
+  constructor(kind: HcErrorKind, message: string, options: HcErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause })
     this.name = new.target.name
     this.kind = kind
@@ -396,10 +414,12 @@ const ERROR_CLASSES: Record<string, new (message: string, options?: HcErrorOptio
 export function hcError(kind: string, message: string, options: HcErrorOptions = {}): HcPortError {
   const Class = ERROR_CLASSES[kind]
   if (Class) return new Class(message, options)
+  // hc may send a kind newer than this port: it is kept in the message, not in `kind`
+  if (!isErrorKind(kind)) return new HcPortError('unknown', `${message} (hc kind ${kind})`, options)
   return new HcPortError(kind, message, options)
 }
 
-export function isHcError(error: unknown, kind?: HcErrorKind | (string & {})): error is HcPortError {
+export function isHcError(error: unknown, kind?: HcErrorKind): error is HcPortError {
   return error instanceof HcPortError && (kind === undefined || error.kind === kind)
 }
 

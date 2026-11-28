@@ -85,6 +85,13 @@ describe('createHcPort calls', () => {
     expect(portError(bug, 'terminal.get')).toBe(bug)
   })
 
+  it('names a kind a newer hc sent as `unknown`, and keeps the word in the message', () => {
+    const error = portError(new HcReplyError('quota_exceeded', 'no room'), 'terminal.run')
+    expect(error).toBeInstanceOf(HcPortError)
+    expect(error).toMatchObject({ kind: 'unknown', message: 'no room (hc kind quota_exceeded)' })
+    expect(portError(new HcError('aborted', 'cancelled by the caller'), 'terminal.run')).toMatchObject({ kind: 'aborted' })
+  })
+
   it('refuses every call unsent while the gate says so', async () => {
     const { connection, script } = scripted(() => RAW)
     const port = createHcPort(connection, { gate: () => new HcPortError('incompatible', 'hc 0.1.21 is older than 0.1.22') })
