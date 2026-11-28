@@ -219,4 +219,19 @@ describe('agencyId and agencyOf', () => {
     expect(agencyOf('/tmp/home/notes/readme.txt', agencies)?.id).toBe('master')
     expect(agencyOf('/tmp/elsewhere/file.ts', agencies)).toBeUndefined()
   })
+
+  it('compares resolved paths, so another spelling of a root is the same agency', () => {
+    const home = join('/tmp', 'home-root')
+    expect(agencyId(`${home}/`, home)).toBe('master')
+    expect(agencyId(join(home, 'work', 'widgets'), `${home}/.`)).toBe('work/widgets')
+
+    const agencies = [
+      { id: 'master', root: '/tmp/home', dir: '/tmp/home/.agency' },
+      { id: 'work/widgets', root: '/tmp/home/work/widgets', dir: '/tmp/home/work/widgets/.agency' },
+    ]
+    // `..` leaves the agency it passes through; a doubled or trailing separator does not.
+    expect(agencyOf('/tmp/home/work/widgets/../../notes/readme.txt', agencies)?.id).toBe('master')
+    expect(agencyOf('/tmp/home//work/widgets/src', agencies)?.id).toBe('work/widgets')
+    expect(agencyOf('/tmp/home/work/widgets/', agencies)?.id).toBe('work/widgets')
+  })
 })
