@@ -67,8 +67,8 @@ describe('conversation history', () => {
     expect(JSON.stringify([...older.turns, ...latest.turns])).not.toContain('old ')
   })
 
-  it.fails('reset scanning crosses chunk boundaries, excludes pre-clear full outputs and pending tools', () => {
-    // chat-model draws the late result of a call made before the /clear as an orphan tool card ("an earlier call")
+  it('reset scanning crosses chunk boundaries, excludes pre-clear full outputs and pending tools', () => {
+    // the late result of a call made before the /clear is that history's: no card in the new one (GAPS.md item 1)
     const j = new J()
     const entries = [
       j.start(1), j.user(1, 'read it'),

@@ -15,7 +15,8 @@
 //   tool parts (pending) for its tool-use blocks, images. Its texts become final_answer when it ends the turn: its
 //   stopReason is end_turn or stop with no tool-use, or turn/end completed (or unterminated) follows it.
 // - tool/call fills the tool part of its call id (name, summary, input), making one when no tool-use block did.
-//   tool/result sets the output (trimOutput), the state ok or error, and edits for Edit, MultiEdit and Write.
+//   tool/result sets the output (trimOutput), the state ok or error, and edits for Edit, MultiEdit and Write; the
+//   result of a call the /clear envelope dropped is dropped too.
 //   subagent/link adds what it links to the call's summary.
 // - compaction/end and compaction/summary make one compact part (a user-role turn, as Ovis draws it).
 // - notice (when it has text, or a known kind), approval/asked and approval/decided become notice parts: inline in an
@@ -71,6 +72,8 @@ export interface FoldState extends Projection {
   shell: PartLoc | null
   /** The compact part waiting for its other half (compaction/end or compaction/summary). */
   compact: { at: PartLoc; end: boolean; summary: boolean } | null
+  /** The calls the last /clear envelope dropped, by `c:<callId>`: a result after the clear is that history's, not a card. */
+  cleared: { [key: string]: true }
   /** The context window when a setting named it. */
   window: number | null
   /** Lowest turn index changed since the caller last set this to null (the Projector's diff uses it). */
@@ -80,7 +83,7 @@ export interface FoldState extends Projection {
 export function emptyFold(): FoldState {
   return {
     turns: [], anchors: [], metadata: { model: null, reasoning_effort: null }, title: null, clears: 0,
-    journalTurn: 0, open: null, last: null, calls: {}, edits: {}, shell: null, compact: null, window: null, touched: null,
+    journalTurn: 0, open: null, last: null, calls: {}, edits: {}, shell: null, compact: null, cleared: {}, window: null, touched: null,
   }
 }
 
@@ -185,6 +188,7 @@ function setPhase(s: FoldState, texts: readonly PartLoc[], phase: 'commentary' |
 }
 
 function clear(s: FoldState): void {
+  s.cleared = Object.fromEntries(Object.keys(s.calls).map((key) => [key, true]))
   s.turns = []
   s.anchors = []
   s.calls = {}
@@ -416,6 +420,7 @@ export function foldEvent(s: FoldState, ev: JournalEvent): void {
       const d = ev.data
       const key = `c:${d.callId}`
       let at = s.calls[key]
+      if (at === undefined && s.cleared[key]) return
       if (at === undefined) {
         // A call this window never saw (before it, or written by a process the reader did not follow).
         const made = addParts(s, ev, [{ ...toolPart('tool', d.callId), summary: 'an earlier call' }])[0] as PartLoc
