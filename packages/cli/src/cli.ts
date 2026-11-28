@@ -12,47 +12,32 @@
 import { spawnSync } from 'node:child_process'
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util'
 import { ControlClient, ControlError, EXIT_CODES, controlSocketPath, exitCode, workerHello, type Env } from '@agency/rpc'
-import { splitGlobals, watchProcessReader } from '@agency/cli'
+import { processIo as genericProcessIo, splitGlobals, UsageError, type CliIo as GenericCliIo } from '@agency/cli'
 
-/** Everything a verb touches outside the floor, so a spec can run the CLI in-process. */
-export interface CliIo {
-  readonly env: Env
-  readonly cwd: string
-  out(text: string): void
-  err(text: string): void
+/**
+ * Everything a verb touches outside the floor, so a spec can run the CLI in-process: the generic client's streams,
+ * environment and reader watch (`relay --watch`), and a foreground run for `attach`.
+ */
+export interface CliIo extends GenericCliIo {
   /** Runs `command` in the foreground on this terminal and waits for it (`attach`). */
   run(command: string, args: readonly string[], env: Record<string, string>): RunResult
-  /**
-   * Calls `onGone` once whoever reads `out` has gone away (`relay --watch`): stdin, when it is a pipe or a socket, reached
-   * its end, or stdout broke. Returns the disposer. Without it a stream runs until the floor ends it.
-   */
-  watchReader?(onGone: () => void): () => void
 }
 
 export interface RunResult { status: number | null; signal: NodeJS.Signals | null; error?: NodeJS.ErrnoException }
 
-/** The process's own streams and environment. */
+/** The process's own streams and environment, as the generic client's, with the foreground run. */
 export function processIo(): CliIo {
   return {
-    env: process.env,
-    cwd: process.cwd(),
-    out: text => { process.stdout.write(text) },
-    err: text => { process.stderr.write(text) },
+    ...genericProcessIo(),
     run: (command, args, env) => {
       const result = spawnSync(command, [...args], { stdio: 'inherit', env })
       return { status: result.status, signal: result.signal, ...result.error ? { error: result.error as NodeJS.ErrnoException } : {} }
     },
-    watchReader: watchProcessReader,
   }
 }
 
-/** A command line the CLI cannot run as given: exit 2, with the verb's usage. */
-export class UsageError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'UsageError'
-  }
-}
+/** A command line the CLI cannot run as given: exit 2, with the verb's usage. The generic client's, so both programs refuse alike. */
+export { UsageError }
 
 /** One option of a verb, as `node:util` `parseArgs` takes it, with its help text. */
 export interface OptionSpec {
