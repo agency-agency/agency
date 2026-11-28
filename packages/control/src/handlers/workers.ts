@@ -112,9 +112,18 @@ export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler
       }
       const keys = Object.hasOwn(ANSWER_KEYS, found.harness) ? ANSWER_KEYS[found.harness]![decision] : undefined
       if (!keys) throw new ControlError('unavailable', `no known keys answer a ${found.harness || 'this'} harness's permission prompt`, { hint: 'answer it in its terminal' })
-      if (decision === 'approve' && !NUMBERED_CHOICE.test(await hc.port.read(found.address))) {
-        throw new ControlError('conflict', `worker ${found.worker}'s prompt numbers no choices, so a digit would not answer it`, {
-          hint: 'worker.read shows it; answer it in its terminal (Claude\'s folder-trust dialog: down, then Enter)' })
+      if (decision === 'approve') {
+        if (!NUMBERED_CHOICE.test(await hc.port.read(found.address))) {
+          throw new ControlError('conflict', `worker ${found.worker}'s prompt numbers no choices, so a digit would not answer it`, {
+            hint: 'worker.read shows it; answer it in its terminal (Claude\'s folder-trust dialog: down, then Enter)' })
+        }
+        // The screen was read after the status was: Claude shows its queued dialogs one after another, so the prompt may have
+        // changed while it was read. The digit answers whatever is on the screen then, so it is pressed only for the prompt
+        // that was looked at.
+        const now = hc.terminal(found.address)?.status
+        if (now?.state !== 'blocked' || now.kind !== 'permission' || now.msg !== status.msg) {
+          throw new ControlError('conflict', `worker ${found.worker}'s prompt changed while it was being read; nothing was pressed`, { hint: 'look again: `agency view needs-me`' })
+        }
       }
       const sent = await hc.input.keys(found.address, keys)
       return { worker: found.worker, address: found.address, decision, keys, turn: sent.turn, ...status.msg ? { asked: status.msg } : {} }

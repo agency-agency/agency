@@ -2,7 +2,7 @@
 // reports only on its own Ticket, closure reasons, the views (needs-me lists a blocked worker), status with a held launch,
 // the guarded send, and the event stream.
 import { basename, dirname } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { KV } from '@factory-floor/store'
 import { METHODS } from '../src/index.ts'
@@ -334,6 +334,22 @@ describe('requests, workers, tools', () => {
     expect(await person.call('approval.answer', { worker: w.name, decision: 'approve' })).toMatchObject({ worker: w.name, decision: 'approve', keys: ['1'], asked: 'Bash: git push' })
     expect(await person.call('approval.answer', { worker: w.name, decision: 'deny' })).toMatchObject({ keys: ['esc'] })
     expect(f.pressed).toEqual([{ terminal: w.address, keys: ['1'] }, { terminal: w.address, keys: ['esc'] }])
+    // The answer is for the prompt it looked at: one that changes while the screen is read is not pressed into. The status is read,
+    // then the screen (an await), then the keys; Claude can show its next queued dialog in between (a real worker does).
+    f.fake.print(w.address, 'Do you want to proceed?\n❯ 1. Yes\n  2. No')
+    f.fake.reportStatus(w.address, 'blocked', { kind: 'permission', msg: 'Bash: echo one' })
+    const read = f.fake.read.bind(f.fake)
+    const reading = vi.spyOn(f.fake, 'read').mockImplementationOnce(async (...args) => {
+      const text = await read(...args)
+      f.fake.reportStatus(w.address, 'blocked', { kind: 'permission', msg: 'Bash: git push --force' })
+      return text
+    })
+    expect(await failure(person.call('approval.answer', { worker: w.name, decision: 'approve' }))).toMatchObject({ kind: 'conflict', message: expect.stringContaining('changed') })
+    reading.mockRestore()
+    expect(f.pressed).toHaveLength(2)
+    // Looking again answers the prompt that is there now, and says which.
+    expect(await person.call('approval.answer', { worker: w.name, decision: 'approve' })).toMatchObject({ asked: 'Bash: git push --force', keys: ['1'] })
+    f.pressed.pop()
     // A harness with no known answer keys is refused, not guessed at.
     const other = await f.worker(await f.ticket('another', 'another'), { harness: 'codex' })
     f.fake.reportStatus(other.address, 'blocked', { kind: 'permission' })
