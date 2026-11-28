@@ -31,6 +31,7 @@ note() {
   printf '%s\n' "$*" >&2
   if [ -n "${transcript:-}" ]; then printf '%s\n' "$*" >>"$transcript"; fi
 }
+oneline() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-200; }
 fail() { note "FAIL: $*"; exit 1; }
 inside() { [ "$(cat /proc/1/comm 2>/dev/null)" = bwrap ]; }
 step() { note ""; note "== $drill: $*"; }
@@ -75,7 +76,7 @@ drill_init() {
 drill_outer() {
   local wrapper="$HOME/.local/bin/runtime-test"
   [ -x "$wrapper" ] || { echo "$drill: $wrapper is missing; a drill never runs against the live runtime" >&2; exit 1; }
-  units() { systemctl --user list-units 'hc-*' 'dshd*' 'herdr*' --all --no-legend --plain --no-pager 2>&1 || true; }
+  units() { systemctl --user list-units 'hc-*' 'dshd*' 'herdr*' --all --no-legend --plain --no-pager 2>&1; }  # a failure is the caller's: an unreadable list is not an empty one
   entries() { find "$@" -maxdepth 1 -printf '%p %y %i %T@\n' 2>/dev/null | sort || true; }
   # The live floor (factory-floor.service) owns the real agency-floor dir: its entries are compared only while the same
   # live process ran throughout, as its own restart replaces its socket.
@@ -86,8 +87,8 @@ drill_outer() {
   if [ -n "$transcript" ]; then : >"$transcript"; fi
   note "$drill: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?')"
   note "$drill: root $root; the steps run inside $wrapper"
-  local units_before entries_before floor_before live_before units_after entries_after floor_after live_after left code bad=0
-  units_before=$(units)
+  local units_before entries_before floor_before live_before units_after units_read entries_after floor_after live_after left code bad=0
+  units_before=$(units) || { rmdir -- "$root"; fail "cannot read the live user units, so 'unchanged' cannot be checked: $(oneline "$units_before")"; }
   entries_before=$(entries "$core_dir")
   floor_before=$(entries "$floor_dir")
   live_before=$(live_floor)
@@ -100,12 +101,13 @@ drill_outer() {
   note ""
   note "== $drill outer: after runtime-test (the steps exited $code)"
   left=$(marked "$root" | tr '\n' ' ')
-  units_after=$(units)
+  units_read=1; units_after=$(units) || units_read=0
   entries_after=$(entries "$core_dir")
   floor_after=$(entries "$floor_dir")
   live_after=$(live_floor)
   if [ -n "$left" ]; then note "LEAK: processes of the test tree still run on the host: $left"; bad=1; else note "ok: no process on the host carries $MARK=$root"; fi
-  if [ "$units_after" = "$units_before" ]; then note "ok: the live user units (hc-*, dshd*, herdr*) are identical before and after"; else
+  if [ "$units_read" = 0 ]; then note "FAIL: cannot read the live user units, so 'unchanged' cannot be checked after the run: $(oneline "$units_after")"; bad=1
+  elif [ "$units_after" = "$units_before" ]; then note "ok: the live user units (hc-*, dshd*, herdr*) are identical before and after"; else
     note "CHANGED: the live user units differ:"; note "$(diff <(printf '%s\n' "$units_before") <(printf '%s\n' "$units_after") || true)"; bad=1; fi
   if [ "$entries_after" = "$entries_before" ]; then note "ok: the real $core_dir entries are identical before and after"; else
     note "CHANGED: the real $core_dir entries differ:"; note "$(diff <(printf '%s\n' "$entries_before") <(printf '%s\n' "$entries_after") || true)"; bad=1; fi

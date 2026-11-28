@@ -88,7 +88,7 @@ default-exports itself. Whatever it registers goes through `ctx.effect`, so disp
 ## A Source
 
 A Source is how work enters the floor. It is a function plugin that injects `orchestrator` and, while it lives,
-registers a **source kind** on it: `ctx.effect(() => orchestratorOf(ctx).sources.register(kind))`. The kind is the
+registers a **source kind** on it: `ctx.effect(() => ctx.orchestrator.sources.register(kind))`. The kind is the
 contract of `packages/floor/src/sources/kind.ts`: its id, a config schema, the names of the health entries it owns, how
 a Trigger's scope is judged (`scope`), and optionally a reply channel, a thread-context reader and extra tools.
 
@@ -101,7 +101,7 @@ with one. The Sources today:
 | `source-intent` | Each scoped version of an Intent file under `<agency>/.agency/intent/`, read-only |
 | `source-scheduled` | Due occurrence records from the heartbeat's inbox |
 | `source-workflow` | Each `agent()` call of a workflow run, as a node |
-| `source-github` | A pull request's lifecycle (off by default) |
+| `source-github` | A pull request's lifecycle (off by default). A profile may list the Source again under another row id with a `name`, to follow another repository: each copy keeps its own health, keys and Triggers (see `bundle-base`'s patch) |
 
 ## What the floor adds
 

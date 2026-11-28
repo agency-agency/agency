@@ -54,9 +54,11 @@ below names `fake` instead, which does no work.
 ```sh
 herdr-core server start
 mkdir -p ~/.config/agency/factory-floor
-cp packages/service/examples/floor.jsonc ~/.config/agency/factory-floor/floor.jsonc   # then edit it, as above
+cp -n packages/service/examples/floor.jsonc ~/.config/agency/factory-floor/floor.jsonc   # then edit it, as above
 bin/agency-service &
 ```
+
+`cp -n` never overwrites a `floor.jsonc` you already have; to start again from the example, move the old file away first.
 
 `bin/agency-service` is `bin/agency serve --profile floor` with its settings read from `FACTORY_FLOOR_*` variables (see
 its header). `scripts/demo --private` does all of this inside `runtime-test`, in a private core and floor, and runs the

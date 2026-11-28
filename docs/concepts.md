@@ -135,8 +135,11 @@ How a launch goes:
 4. The floor calls hc `terminal.run` with the labels.
 5. The executor follows hc's events and polls `terminal.get` as a fallback.
 
-The normal end is the worker's own report. The terminal is then stopped once that turn ends (at most
-`stopGraceSeconds` later) and removed, unless the recipe sets `keep`.
+The normal end is the worker's own report. When it ends the Ticket, the terminal is stopped once that turn ends (at
+most `stopGraceSeconds` later) and removed, unless the recipe sets `keep`. A ready report that claims a pull request
+does not end the Ticket, so nothing stops its worker then: it stays at its prompt, still answering messages, until
+the pull request merges or closes and the Ticket ends. Then it is stopped at once, with no grace, and removed unless
+the recipe sets `keep`.
 
 **Standing workers** are helpers that live with no Ticket and decide nothing. `agency up` restores them honestly:
 - A bound terminal still running the same program is `resumed`.

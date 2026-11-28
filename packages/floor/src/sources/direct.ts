@@ -13,7 +13,7 @@ import type { Owner } from '../machine.ts'
 import type { FloorRuntime } from '../runtime-types.ts'
 import { SOURCE as INTENT } from './intent.ts'
 import type { SourceKind } from './kind.ts'
-import { orchestratorOf, SOURCE_INJECT } from './plugin.ts'
+import { SOURCE_INJECT } from './plugin.ts'
 
 export const SOURCE = 'direct'
 /** The Sources whose Triggers carry the owner's own words. */
@@ -110,5 +110,5 @@ export const inject = SOURCE_INJECT
 /** The direct Source has no configuration. */
 export const Config = s.object({})
 export function apply(ctx: Context): void {
-  ctx.effect(() => orchestratorOf(ctx).sources.register(directKind()), 'direct: source kind')
+  ctx.effect(() => ctx.orchestrator.sources.register(directKind()), 'direct: source kind')
 }

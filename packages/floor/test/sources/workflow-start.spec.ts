@@ -325,13 +325,13 @@ describe('the plugin entry', () => {
       waiter.stop()
     } finally { vi.useRealTimers() }
   })
-  it('refuses configuration keys it does not use before registering anything: start_failed and exit 1, so a misspelt key never runs on the default', () => {
+  it('refuses configuration keys it does not use before registering anything: start_failed and a rejected start, never a process exit, so a misspelt key never runs on the default', () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
     const begin = vi.spyOn(WorkflowRuns.prototype, 'start')
     const ctx = new Context()
     try {
       expect(() => workflowPlugin.apply(ctx, workflowPlugin.Config({ pollMS: 500, maxAttempt: 2 } as never))).toThrow('keys it does not use: pollMS, maxAttempt')
-      expect(exit).toHaveBeenCalledWith(1)
+      expect(exit).not.toHaveBeenCalled()
       expect(begin).not.toHaveBeenCalled()
     } finally { exit.mockRestore(); begin.mockRestore() }
   })
@@ -339,7 +339,7 @@ describe('the plugin entry', () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
     try {
       expect(() => workflowPlugin.apply(new Context(), workflowPlugin.Config({ concurrency: 16 } as never))).toThrow('keys it does not use: concurrency')
-      expect(exit).toHaveBeenCalledWith(1)
+      expect(exit).not.toHaveBeenCalled()
     } finally { exit.mockRestore() }
   })
 })

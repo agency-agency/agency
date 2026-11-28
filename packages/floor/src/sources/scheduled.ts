@@ -18,7 +18,7 @@ import { family, LOCK_STALE_MS, lockReleased } from '@factory-floor/store'
 import type { Machine } from '../machine.ts'
 import { health, sourceContext, type Health, type SourceContext } from './host.ts'
 import type { SourceKind } from './kind.ts'
-import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
+import { knownKeys, SOURCE_INJECT } from './plugin.ts'
 import { pause } from './poll.ts'
 import type { SourceRegistry } from './registry.ts'
 import type { WorkflowStart } from './workflow-tools.ts'
@@ -536,9 +536,9 @@ export const inject = SOURCE_INJECT
 export function apply(ctx: Context, config: ScheduledConfig): void {
   // A misspelt `inbox` fails the load instead of reading the default inbox.
   const kind = scheduledKind(knownKeys(ctx, name, config, Config.dict))
-  ctx.effect(() => orchestratorOf(ctx).sources.register(kind), 'scheduled: source kind')
+  ctx.effect(() => ctx.orchestrator.sources.register(kind), 'scheduled: source kind')
   ctx.effect(() => {
-    const floor = orchestratorOf(ctx)
+    const floor = ctx.orchestrator
     const source = sourceContext(floor, kind)
     const controller = new AbortController()
     // An unhandled rejection would end the floor, so a failure escaping the loop is reported as source health instead.

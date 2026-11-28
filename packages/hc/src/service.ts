@@ -132,11 +132,12 @@ function configProblem(config: Config, socket: string): string | null {
   return socketPathProblem(socket)
 }
 
-/** Fail loud (the communications pattern): Cordis alone would only log it, and leave a floor that cannot reach hc. */
+/**
+ * A start that cannot go on: logs `start_failed` and throws, so the row fails. The launcher's audit decides what that
+ * means: hc is a required row, so at startup it reports the row and exits 1.
+ */
 function failStart(ctx: Context, why: string): never {
   ctx.logger.error('start_failed: %s', why)
-  process.exit(1)
-  // a mocked exit (a spec) returns: the constructor must still not go on
   throw new Error(why)
 }
 

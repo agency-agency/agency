@@ -50,6 +50,10 @@ const ESTATE = {
 }
 const LIVE = { worker: 'fl-hello-t1-a1', role: 'worker', agency: 'design', address: 'term-1', core: 'core-1', recipe: 'fake', harness: 'fake', cwd: '/w',
   ticket: 't1', assignment: 'a1', state: 'running', hc: { state: 'live', status: 'working', turn: 2 } }
+const RUN = { run_id: 'r1', name: 'three', state: 'running', cwd: '/w', started_at: '2026-11-28T00:00:00.000Z',
+  hold: { by: 'the person', at: '2026-11-28T00:05:00.000Z', after: 'plan' }, budget: 1000,
+  nodes: [{ node: 'n1', label: 'plan', state: 'done' }, { node: 'n2', state: 'ticket', ticket_id: 't7' }],
+  usage: { total: { inputTokens: 120, outputTokens: 404 }, measured_nodes: 1, unmeasured_nodes: 1 } }
 const GONE = { ...LIVE, worker: 'fl-old-t0-a1', address: 'term-0', ticket: 't0', assignment: 'a0', hc: null }
 
 /** The stand-in floor's answers, by method; a spec may replace one for its own run. */
@@ -78,9 +82,10 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   'ticket.resolve': () => ({ ticket: 't1', resolved: 'Blocked on keys: no access', trigger: 'direct:2' }),
   report: params => ({ ticket: 't1', state: (params as { state: string }).state, ok: true }),
   'workflow.start': () => ({ run_id: 'r1', state: 'running' }),
-  'workflow.status': () => ({ runs: [{ run_id: 'r1', state: 'running' }] }),
-  'workflow.ls': () => ({ runs: [{ run_id: 'r1', state: 'running' }] }),
-  'workflow.trace': () => ({ records: ['{"type":"start"}'] }),
+  'workflow.status': () => ({ runs: [RUN] }),
+  'workflow.ls': () => ({ runs: [RUN, { run_id: 'r0', name: 'old', state: 'failed', started_at: '2026-11-27T09:00:00.000Z', error: 'aborted: wrong', nodes: [] }] }),
+  'workflow.trace': () => ({ run_id: 'r1', lines: [{ type: 'launched' }, { type: 'started', key: 'k1', agentId: 'n1', label: 'plan' },
+    { type: 'result', key: 'k1', agentId: 'n1', result: { ok: true } }, { type: 'failed', key: 'k2', agentId: 'n2', error: 'boom' }] }),
   'workflow.abort': () => ({ run: { run_id: 'r1', state: 'failed' } }),
   'workflow.hold': () => ({ run: { run_id: 'r1', state: 'running', hold: { by: 'the person', at: '2026-11-28T00:00:00.000Z' } } }),
   'workflow.resume': () => ({ run: { run_id: 'r1', state: 'running' } }),
@@ -300,10 +305,34 @@ describe('human output', () => {
   it('ps is an aligned table; a worker hc no longer shows reads gone', async () => {
     const { out } = await agency(['ps'])
     const lines = out.trimEnd().split('\n')
-    expect(lines[0]).toMatch(/^WORKER\s+AGENCY\s+ROLE\s+STATE\s+HC\s+TICKET\s+RECIPE\s+ADDRESS$/)
-    expect(lines[1]).toMatch(/^fl-hello-t1-a1\s+design\s+worker\s+running\s+working\s+t1\s+fake\s+term-1$/)
-    expect(lines[2]).toMatch(/^fl-old-t0-a1\s+design\s+worker\s+running\s+gone\s+t0\s+fake\s+term-0$/)
+    expect(lines[0]).toMatch(/^WORKER\s+AGENCY\s+ROLE\s+STATE\s+HC\s+TICKET\s+RECIPE\s+FOLDER\s+ADDRESS$/)
+    expect(lines[1]).toMatch(/^fl-hello-t1-a1\s+design\s+worker\s+running\s+working\s+t1\s+fake\s+\/w\s+term-1$/)
+    expect(lines[2]).toMatch(/^fl-old-t0-a1\s+design\s+worker\s+running\s+gone\s+t0\s+fake\s+\/w\s+term-0$/)
     expect(lines.every(line => line === line.trimEnd())).toBe(true)
+  })
+
+  it('workflow ls, status and trace print tables and text, and --json keeps the answer', async () => {
+    const ls = (await agency(['workflow', 'ls'])).out.trimEnd().split('\n')
+    expect(ls[0]).toMatch(/^RUN\s+NAME\s+STATE\s+NODES\s+STARTED\s+ERROR$/)
+    expect(ls[1]).toMatch(/^r1\s+three\s+held\s+2\s+2026-11-28T00:00:00\.000Z\s+-$/)
+    expect(ls[2]).toMatch(/^r0\s+old\s+failed\s+0\s+2026-11-27T09:00:00\.000Z\s+aborted: wrong$/)
+    expect((await agency(['workflow', 'status'])).out).toMatch(/^RUN +NAME +STATE/)
+    const one = (await agency(['workflow', 'status', 'r1'])).out
+    expect(one).toMatch(/^run +r1$/m)
+    expect(one).toMatch(/^held +by the person at 2026-11-28T00:05:00\.000Z after plan$/m)
+    expect(one).toMatch(/^budget +1000 output tokens$/m)
+    expect(one).toMatch(/^tokens +404 output and 120 input tokens over 1 node; 1 node not measured$/m)
+    expect(one).toMatch(/^NODE +LABEL +STATE +TICKET +WHY$/m)
+    expect(one).toMatch(/^n2 +- +ticket +t7 +-$/m)
+    const trace = (await agency(['workflow', 'trace', 'r1'])).out.trimEnd().split('\n')
+    expect(trace[0]).toMatch(/^TYPE\s+KEY\s+AGENT\s+DETAIL$/)
+    expect(trace[1]).toMatch(/^launched\s+-\s+-\s+-$/)
+    expect(trace[2]).toMatch(/^started\s+k1\s+n1\s+plan$/)
+    expect(trace[3]).toMatch(/^result\s+k1\s+n1\s+\{"ok":true\}$/)
+    expect(trace[4]).toMatch(/^failed\s+k2\s+n2\s+boom$/)
+    for (const [argv, method] of [[['workflow', 'ls'], 'workflow.ls'], [['workflow', 'status', 'r1'], 'workflow.status'], [['workflow', 'trace', 'r1'], 'workflow.trace']] as const) {
+      expect(JSON.parse((await agency([...argv, '--json'])).out), method).toEqual(ANSWERS[method]!(undefined))
+    }
   })
 
   it('view --sql prints the query; there is no eval verb: a request is admitted by rule', async () => {

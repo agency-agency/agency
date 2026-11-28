@@ -842,11 +842,11 @@ describe('scheduled plugin entry', () => {
     } finally { vi.useRealTimers() }
   })
 
-  it('refuses configuration keys it does not use before registering anything: start_failed and exit 1', () => {
+  it('refuses configuration keys it does not use before registering anything: start_failed and a rejected start, never a process exit', () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
     const h = host({ registered: false })
     expect(() => mount(h, Config({ inbox: '', dir: '/srv/drop' } as never))).toThrow('dir')
-    expect(exit).toHaveBeenCalledWith(1)
+    expect(exit).not.toHaveBeenCalled()
     expect(h.sources.kind('scheduled')).toBeUndefined()
   })
 

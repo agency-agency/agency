@@ -56,7 +56,7 @@ it('registers each kind on the orchestrator while plugged in, and lets it go on 
   expect(checkSync(inbox)).toBe(false)
 })
 
-it('fails the start on a configuration key a Source does not use: start_failed, exit 1', async () => {
+it('fails the start on a configuration key a Source does not use: start_failed, a rejected start, never a process exit', async () => {
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
   const ctx = new Context()
   const errors: unknown[] = []
@@ -66,7 +66,7 @@ it('fails the start on a configuration key a Source does not use: start_failed, 
   ctx.plugin({ name: 'orchestrator-stand-in', apply: (child: Context) => { child.provide('orchestrator', h) } })
   await ctx.plugin(scheduled, { inbx: '/tmp/x' })
   expect(h.sources.kind('scheduled')).toBeUndefined()
-  expect(exit).toHaveBeenCalledWith(1)
+  expect(exit).not.toHaveBeenCalled()
   expect(errors).toContain('start_failed: %s')
   expect(JSON.stringify(errors)).toContain('inbx')
   exit.mockRestore()

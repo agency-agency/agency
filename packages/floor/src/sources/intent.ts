@@ -31,7 +31,7 @@ import { threadKey, type ThreadRef, type Trigger } from '@factory-floor/core'
 import type { Owner } from '../machine.ts'
 import { health, sourceContext, type SourceContext } from './host.ts'
 import type { SourceAgency, SourceKind } from './kind.ts'
-import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
+import { knownKeys, SOURCE_INJECT } from './plugin.ts'
 import { pause } from './poll.ts'
 
 export const SOURCE = 'intent'
@@ -320,9 +320,9 @@ export function apply(ctx: Context, config: IntentConfig): void {
   knownKeys(ctx, name, config, Config.dict)
   const read: AgencyRead = () => readAgencies(ctx.agencies, config)
   const kind = intentKind(read)
-  ctx.effect(() => orchestratorOf(ctx).sources.register(kind), 'intent: source kind')
+  ctx.effect(() => ctx.orchestrator.sources.register(kind), 'intent: source kind')
   ctx.effect(() => {
-    const source = sourceContext(orchestratorOf(ctx), kind)
+    const source = sourceContext(ctx.orchestrator, kind)
     const controller = new AbortController()
     // An unhandled rejection would end the floor, so a failure escaping the loop is reported as source health instead.
     const running = watch(source, config, read, ctx.logger(name), controller.signal)
