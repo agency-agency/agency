@@ -9,9 +9,9 @@ import type {} from '../index.ts'
 /** The services a Source plugin waits for. */
 export const SOURCE_INJECT = ['orchestrator']
 /**
- * Refuses configuration keys a plugin does not use, so a misspelt key fails the start instead of running on the default: as
- * `control` and the store do, it logs one `start_failed` line and rejects, so the row fails and the launcher's audit
- * reports it (a Source row is not required: the audit warns, and the other rows keep running).
+ * Refuses configuration keys a plugin does not use, so a misspelt key fails the start instead of running on the default. It
+ * logs one `start_failed` line and throws, so the row fails; no bundle requires a Source row, so the launcher's audit
+ * prints a warning for it and the other rows keep running.
  * @throws naming the unknown keys.
  */
 export function knownKeys<C extends object>(ctx: Context, plugin: string, config: C, keys: Record<string, unknown> | undefined): C {

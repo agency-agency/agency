@@ -133,8 +133,8 @@ function configProblem(config: Config, socket: string): string | null {
 }
 
 /**
- * A start that cannot go on: logs `start_failed` and throws, so the row fails and the launcher's audit (hc is a required
- * row) reports it and exits. The process is not exited here, as `control` and the store do not.
+ * A start that cannot go on: logs `start_failed` and throws, so the row fails. The launcher's audit decides what that
+ * means: hc is a required row, so at startup it reports the row and exits 1.
  */
 function failStart(ctx: Context, why: string): never {
   ctx.logger.error('start_failed: %s', why)
