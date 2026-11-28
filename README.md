@@ -76,6 +76,19 @@ with report `ready`. Also try `agency tree` (the running plugin tree), `agency r
 this machine: a missing folder, harness program or step program is a problem) and `agency agencies ls`. The Claude
 recipe and how to write one for another harness are in [`docs/recipes.md`](docs/recipes.md).
 
+To try the floor by hand without starting a core or a floor of your own, run the walk-through:
+
+```sh
+scripts/demo --walk
+```
+
+Like `--private`, it runs inside `runtime-test` and starts a private herdr-core and a private floor. It prints six short
+steps with their exact commands, then opens a shell in the same sandbox, where `agency` reaches that floor and no other.
+The steps cover one program on one socket, a typed request and an Intent file admitted as Tickets by rule, a Ticket that
+follows its pull request (a stub `gh` stands in for GitHub), a workflow, a scheduled record, and a restart that adopts a
+running worker. Leave the shell, and the floor and the core stop. See
+[`docs/getting-started.md`](docs/getting-started.md#walk-through-it-by-hand).
+
 ## Where the docs are
 
 | Page | What it covers |
