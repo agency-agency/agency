@@ -47,6 +47,8 @@ async function lockReleased(path: string, waitMs: number, signal: AbortSignal): 
 /**
  * Hold the directory `path` (which must exist): the one place that takes a directory lock. It waits within `waitMs` for a lock a
  * killed process left, then takes the lock, so one process works in the directory.
+ * @param path - the directory to hold.
+ * @param options - what the directory is called in a refusal, the wait, its abort and the lost-lock callback.
  * @returns the release, or undefined when `signal` aborted during the wait.
  * @throws {DirectoryHeld} when a live process still holds it; the message names the directory. Any other failure of the lock passes through.
  */

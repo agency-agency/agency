@@ -438,11 +438,11 @@ async function watch(ctx: SourceContext, config: ScheduledConfig, signal: AbortS
   const inbox = inboxOf(config, ctx.machine)
   const total: InboxTotal = { read: 0, superseded: 0, invalid: 0, started: 0 }
   while (!signal.aborted) {
-    // A process killed before its shutdown leaves the inbox lock until it goes stale, possibly later than the state directory's: wait for
-    // that within the entry's `lockWaitMs`. A process that still holds it then is a second reader: `holdDirectory` throws, and the Source
-    // reports it and reads nothing.
     prepareInbox(inbox)
-    // A lock lost or taken over may mean two readers: report it and stop reading at once, as the Runtime does for its state directory.
+    // A process killed before its shutdown leaves the inbox lock until it goes stale, possibly later than the state directory's:
+    // `holdDirectory` waits for that within the entry's `lockWaitMs`. A process that still holds it then is a second reader:
+    // `holdDirectory` throws, and the Source reports it and reads nothing. A lock lost or taken over later may mean two readers:
+    // report it and stop reading at once, as the Runtime does for its state directory.
     const lost = new AbortController()
     const release = await holdDirectory(inbox, { what: 'inbox', waitMs: ctx.machine.lockWaitMs, signal,
       onCompromised: error => { ctx.report(SOURCE, { state: 'error', detail: `The inbox lock was lost: ${error.message}` }); lost.abort() } })

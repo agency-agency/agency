@@ -1,8 +1,8 @@
 /**
  * The `store` Cordis service: the floor database in its state directory (0700, the file 0600), opened while the plugin
  * holds the directory's lock, and closed with the lock released when the plugin goes. A row names it
- * `@factory-floor/store/plugin`. A start that fails (a foreign database, a lock another live process holds) fails the
- * plugin, with a message that names the directory when another floor holds it; the launcher lists `store` among the rows that must be active, so it exits 1
+ * `@factory-floor/store/plugin`. A start that fails (a foreign database, a lock another live process holds, which
+ * `DirectoryHeld` names) fails the plugin; the launcher lists `store` among the rows that must be active, so it exits 1
  * (`packages/boot` audit). A lock lost while running is thrown from proper-lockfile's own timer: that is an uncaught
  * exception, which the launcher's fail-loud handler turns into exit 1 (`packages/boot/src/fail-loud.ts`).
  */
