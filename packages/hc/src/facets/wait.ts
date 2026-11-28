@@ -1,5 +1,6 @@
 import type { WaitResult } from '@factory-floor/hc-client'
-import { type HcCaller, waitOf } from '../adapter.ts'
+import type { HcCaller } from '../adapter.ts'
+import { waitOf } from '../records.ts'
 import type { HcWaitResult } from '../port.ts'
 import { type FacetOptions, facetCall } from './call.ts'
 

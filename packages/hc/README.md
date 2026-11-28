@@ -59,7 +59,7 @@ Named typed methods for the rest of hc's schema, each over the same connection, 
 - `stream(filter, on): Promise<HcSubscription>` — `events.subscribe` with all four filters (`labels`, `terminal`, `children_of`, `docs`) on a channel of its own (`hc.stream`; `facets/stream.ts`).
 - `runProgram(port: HcPort, spec: ProgramSpec): Promise<ProgramOutcome>` — `packages/hc/src/program.ts`: one program as a labelled terminal, to its end, in DSH's job words (`completed` / `failed` / `killed`), over `port`.
 
-A handler given to `subscribe`, `stream`, `docs.watch` or `attach` that throws is logged (`an hc listener failed`) and never reaches the shared connection, where it would end the line for every consumer.
+A handler given to `subscribe`, `stream`, `docs.watch` or `attach` that throws is logged (`an hc listener failed`), and the facet that called it goes on. The service also hands the connection that log as `onHandlerError`, so no consumer's throw ends the shared line.
 
 ## Events
 
@@ -84,7 +84,7 @@ All 16 Cordis events the feed tells, each right after the `hc/event` that carrie
 
 ## Errors
 
-`HcPortError` (`kind`, `hint`, `method`, `uncertain`) and its subclasses; `hcError(kind, message, options)` maps any hc `data.kind` to its class, else to `HcPortError`. `uncertain` is true when the outcome is unknown (a timeout, or a lost connection after the request was written); such a call is never retried.
+`HcPortError` (`kind`, `hint`, `method`, `uncertain`) and its subclasses; `hcError(kind, message, options)` maps any hc `data.kind` to its class, else to `HcPortError`. `kind` is `HcErrorKind`, the closed list `HC_ERROR_KINDS`: every kind the 0.1.22 schema names (the typecheck fails when the schema adds one the list lacks), this side's own, and `unknown` for a kind a newer hc sends, whose word is then kept in the message. `portError(error, method)` turns what an hc-client call threw into the port's error. `uncertain` is true when the outcome is unknown (a timeout, or a lost connection after the request was written); such a call is never retried.
 
 - `HcNameTaken` — a live terminal already has this name (`name_taken`).
 - `HcBlocked` — the program shows a dialog (`permission`, `question` or `auth`); nothing was typed (`blocked`).
@@ -151,7 +151,7 @@ The 9 raw-only methods have no facet: the floor reaches them through `ctx.hc.cal
 
 Level 1 unit specs (`test/*.spec.ts`, vitest) run with no core at all:
 
-- `FakeHc` (`packages/hc/src/fake.ts`): an in-memory `HcPort` that keeps hc's rules — addresses never reused on one core, names only among live terminals, `blocked` checked before `if` (and `if` holds even under `force`), `turn` rising each time the status leaves `working`, `seq` rising per event and restarting with each core process. Specs drive the programs inside through `FakeTerminal` and script failures, core restarts, a dropped connection and a stalled subscriber (`missed`).
+- `FakeHc` (`packages/hc/src/fake.ts`, over `fake-types.ts`, `fake-program.ts`, `fake-streams.ts` and `fake-waiters.ts`): an in-memory `HcPort` that keeps hc's rules — addresses never reused on one core, names only among live terminals, `blocked` checked before `if` (and `if` holds even under `force`), `turn` rising each time the status leaves `working`, `seq` rising per event and restarting with each core process. Specs drive the programs inside through `FakeTerminal` and script failures, core restarts, a dropped connection and a stalled subscriber (`missed`).
 - `FakeHcCaller` (`packages/hc/src/fake-caller.ts`): an in-memory `HcCaller` answering doc, file, exec, machine, terminal, server and `rpc.discover` calls; everything else is `unavailable`.
 - `scripted` (`packages/hc/test/scripted.ts`): an `HcCaller` that records every call and answers from a script, for the facets' parameter surface.
 

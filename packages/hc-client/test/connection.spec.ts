@@ -1,6 +1,6 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/connection.test.ts
 // Changed: vitest; the S1 §12 probe cases (early frames, timeout kills only a silent line, abandoned channel CLOSE) as specs, plus uncertain outcomes, $/cancelRequest, per-method timeouts and the event-channel bonus credit.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   encodeFrame,
   EVENT_BONUS_CREDIT,
@@ -196,6 +196,51 @@ describe('HcConnection', () => {
     core.reply(request.id!, { turn: 1 })
     await tick(5)
     await expect(hc.call('terminal.list', {}, { signal: AbortSignal.abort() })).rejects.toMatchObject({ kind: 'aborted', uncertain: false })
+  })
+
+  it('a channel handler that throws is handed to onHandlerError and the line stays up', async () => {
+    const errors: unknown[] = []
+    const { core, hc, spawned } = connection({ onHandlerError: (error) => errors.push(error) })
+    core.sendHello()
+    const reasons: unknown[] = []
+    const opened = hc.open('events.subscribe', {}, { onData: () => { throw new Error('consumer bug') }, onClose: (r) => { reasons.push(r); throw new Error('close bug') } })
+    core.reply((await core.request('events.subscribe')).id!, { channel: 1, seq: 0, terminals: [] })
+    await opened
+    core.line(1, { jsonrpc: '2.0', method: 'event', params: { seq: 1 } })
+    core.frame(1, FRAME_CLOSE, '')
+    await tick(5)
+    expect(errors.map((e) => (e as Error).message)).toEqual(['consumer bug', 'close bug'])
+    expect(reasons).toHaveLength(1)
+    // the same line still answers a call
+    const call = hc.call('terminal.list', {})
+    core.reply((await core.request('terminal.list')).id!, { terminals: [] })
+    await expect(call).resolves.toBeDefined()
+    expect(spawned()).toBe(1)
+  })
+
+  it('without onHandlerError, a throwing channel handler is rethrown from a microtask, not swallowed, and the line stays up', async () => {
+    const { core, hc, spawned } = connection()
+    core.sendHello()
+    const opened = hc.open('events.subscribe', {}, { onData: () => { throw new Error('consumer bug') }, onClose: () => {} })
+    core.reply((await core.request('events.subscribe')).id!, { channel: 1, seq: 0, terminals: [] })
+    await opened
+    // every microtask still runs; a throw from one is kept here instead of failing the run as an uncaught error
+    const rethrown: unknown[] = []
+    const queue = globalThis.queueMicrotask
+    const spy = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((callback) => queue(() => {
+      try { callback() } catch (error) { rethrown.push(error) }
+    }))
+    try {
+      core.line(1, { jsonrpc: '2.0', method: 'event', params: { seq: 1 } })
+      await tick(5)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(rethrown.map((e) => (e as Error).message)).toEqual(['consumer bug'])
+    const call = hc.call('terminal.list', {})
+    core.reply((await core.request('terminal.list')).id!, { terminals: [] })
+    await expect(call).resolves.toBeDefined()
+    expect(spawned()).toBe(1)
   })
 
   it('close() ends every channel with connection_lost', async () => {

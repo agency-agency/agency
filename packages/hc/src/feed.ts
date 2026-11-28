@@ -1,8 +1,11 @@
-// The floor's one unfiltered view of hc's event stream (plan P2 F11, §3): it follows the stream across gaps with
-// `followEvents` (snapshot, then newer events; any doubt → lost, resubscribe with backoff, fresh snapshot), checks each
-// core it meets against the floor's compatibility gate, keeps the terminals as the stream has them, and tells the
-// service what happened as named changes (the service emits them as `hc/*` Cordis events). Consumers filter; nobody
-// opens a second unfiltered subscription. It never starts a core: with none, it waits and tries again.
+/**
+ * The floor's one unfiltered view of hc's event stream (plan P2 F11, §3): it follows the stream across gaps with
+ * `followEvents` (snapshot, then newer events; any doubt → lost, resubscribe with backoff, fresh snapshot), checks each
+ * core it meets against the floor's compatibility gate, keeps the terminals as the stream has them, and tells the
+ * service what happened as named changes (the service emits them as `hc/*` Cordis events). Consumers filter; nobody
+ * opens a second unfiltered subscription. It never starts a core: with none, it waits and tries again.
+ * @module @factory-floor/hc/feed
+ */
 
 import {
   assertCompatible,
@@ -15,7 +18,7 @@ import {
   type HelloInfo,
   type Terminal,
 } from '@factory-floor/hc-client'
-import { eventOf, terminalOf } from './adapter.ts'
+import { eventOf, terminalOf } from './records.ts'
 import { HC_PORT_METHODS, type HcEvent, type HcEventData, HcPortError, type HcTerminal } from './port.ts'
 
 /** Every hc method the floor calls: the client's FLOOR_USES and the port's methods. A core lacking one is refused. */
@@ -108,6 +111,11 @@ interface Consumer {
   gone: boolean
 }
 
+/**
+ * The one shared view of herdr-core's event stream: it follows the core (hc-client's `followEvents`), holds the
+ * terminal table, checks the core against the floor's compatibility gate, and tells each change to its owner (`emit`) and
+ * to every consumer. It never starts a core.
+ */
 export class HcFeed {
   private readonly connection: Pick<HcConnection, 'open' | 'hello' | 'close'>
   private readonly options: HcFeedOptions
@@ -130,30 +138,40 @@ export class HcFeed {
     this.current = { connected: false, core: null, coreChanged: false, why: 'connecting', since: Date.now(), endpoint: options.endpoint }
   }
 
+  /** @returns a copy of what the feed knows of its core now. */
   get state(): HcConnectionState {
     return { ...this.current }
   }
 
-  /** The terminals as the stream has them (live and kept-finished ones), empty while no core is followed. */
+  /**
+   * The terminals as the stream has them (live and kept-finished ones), empty while no core is followed.
+   * @returns a fresh array, in the order the stream gave them.
+   */
   terminals(): HcTerminal[] {
     return [...this.table.values()]
   }
 
+  /**
+   * @param address - the terminal's hc address.
+   * @returns that terminal as the stream has it, or undefined when it is not in the table.
+   */
   terminal(address: string): HcTerminal | undefined {
     return this.table.get(address)
   }
 
-  /** The refusal every port call gets while the core is incompatible, else undefined. */
+  /** @returns the refusal every port call gets while the core is incompatible, else undefined. */
   gate(): HcPortError | undefined {
     return this.refused === null ? undefined : new HcPortError('incompatible', this.refused, { hint: 'update herdr-core to a version the floor supports' })
   }
 
+  /** Begins following the core; a second call does nothing. */
   start(): void {
     if (this.running) return
     this.running = true
     this.follow()
   }
 
+  /** Stops following, and drops every consumer without telling it. A second call does nothing more. */
   stop(): void {
     this.running = false
     if (this.recheck) clearTimeout(this.recheck)
@@ -166,7 +184,9 @@ export class HcFeed {
 
   /**
    * One consumer of the shared stream (the chat track's HcLike.subscribe): a snapshot as soon as a core is followed,
-   * then its events; after a gap `lost`, then a fresh snapshot. Returns the unsubscribe.
+   * then its events; after a gap `lost`, then a fresh snapshot.
+   * @param on - the consumer's handlers; one that throws goes to `onListenerError` and never ends the feed.
+   * @returns the unsubscribe.
    */
   subscribe(on: HcFeedHandlers): () => void {
     const consumer: Consumer = { on, ready: false, gone: false }

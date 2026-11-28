@@ -12,7 +12,6 @@ import {
   HcNameTaken,
   HcNoCore,
   HcNotFound,
-  HcPortError,
   HcStatusMismatch,
   HcUnavailable,
   HC_PORT_METHODS,
@@ -28,7 +27,6 @@ import type {
   HcRunRequest,
   HcSendOptions,
   HcSendResult,
-  HcStatus,
   HcStatusWord,
   HcStreamItem,
   HcSubscribeFilter,
@@ -37,151 +35,40 @@ import type {
   HcTerminal,
   HcWaitResult,
 } from './port.ts'
+import { FakeTerminal, type FakeProgram } from './fake-program.ts'
+import { FakeStreams } from './fake-streams.ts'
+import {
+  clone,
+  failureError,
+  HC_0_1_22_FEATURES,
+  HC_0_1_22_METHODS,
+  type FakeCall,
+  type FakeFailure,
+  type FakeHcOptions,
+  type FakeMethod,
+  type FakeStatusOptions,
+  type FakeTemplate,
+  labelsMatch,
+  type Rec,
+  statusRecord,
+} from './fake-types.ts'
+import { FakeWaiters, waitResult, waitResultNow } from './fake-waiters.ts'
 
-/** The 36 methods an hc 0.1.22 core lists in its `hello`. */
-export const HC_0_1_22_METHODS: readonly string[] = [
-  'hello', 'server.status', 'server.stop', 'server.restart', 'terminal.run', 'templates.list', 'terminal.list',
-  'terminal.get', 'terminal.kill', 'terminal.rm', 'terminal.keep', 'terminal.label', 'terminal.read',
-  'terminal.attach', 'terminal.send', 'terminal.wait', 'terminal.keys', 'terminal.interrupt', 'terminal.put',
-  'terminal.put_begin', 'terminal.put_chunk', 'terminal.put_finish', 'terminal.put_abort', 'machine.exec',
-  'file.read', 'file.write', 'file.edit', 'doc.get', 'doc.set', 'events.subscribe', 'machine.add', 'machine.list',
-  'machine.connect', 'machine.rename', 'machine.rm', 'rpc.discover',
-]
-
-export const HC_0_1_22_FEATURES: readonly string[] = [
-  'framed', 'attach', 'events', 'status', 'shell', 'resize_notifications', 'automatic_input', 'restart_environment',
-  'put_chunks',
-]
-
-/** The program inside a fake terminal. Both hooks run synchronously inside the call that triggers them. */
-export interface FakeProgram {
-  /** After `run` created the terminal (and its `created` event). */
-  start?(terminal: FakeTerminal, request: HcRunRequest): void
-  /** Text typed by `send`, or a template's first message. */
-  input?(terminal: FakeTerminal, text: string): void
-}
-
-export interface FakeTemplate extends HcTemplate {
-  /** What `run` reports as `first_message`. Default: sent, and typed into the program as `argv[1..]`. */
-  firstMessage?: Partial<HcFirstMessage>
-}
-
-export type FakeMethod = keyof HcPort
-
-export interface FakeFailure {
-  /** An hc `data.kind` (`spawn_failed`, `blocked`, `unavailable`, ...) or `uncertain` (no answer came). */
-  kind: string
-  message?: string
-  hint?: string
-  /** How many matching calls fail (default 1). */
-  times?: number
-  /** Only calls whose arguments pass. */
-  when?: (args: readonly unknown[]) => boolean
-  /** `uncertain` only: whether the call was carried out before the answer was lost (default true). */
-  applied?: boolean
-}
-
-export interface FakeHcOptions {
-  coreId?: string
-  coreName?: string
-  version?: string
-  /** Milliseconds, for `created_ms`, `status_ms` and `finished_ms`. */
-  now?: () => number
-  templates?: FakeTemplate[]
-  /** Whether a `run` cwd exists; a missing one is `spawn_failed`, as on a real core. Default: every cwd exists. */
-  cwdExists?: (cwd: string) => boolean
-  size?: { cols: number; rows: number }
-}
-
-export interface FakeCall {
-  method: FakeMethod
-  args: unknown[]
-}
-
-export interface FakeStatusOptions {
-  kind?: string
-  msg?: string
-  progress?: number
-  app?: string
-  title?: string
-  /** A child record id (`task-1`); without it the root record changes. */
-  id?: string
-}
-
-interface Rec {
-  t: HcTerminal
-  screen: string[]
-  program: FakeProgram | undefined
-}
-
-interface Sub {
-  filter: HcSubscribeFilter
-  on: (item: HcStreamItem) => void
-  /** Takes new items (false once its `closed` item is queued). */
-  open: boolean
-  /** The consumer called `close()`: nothing more reaches it. */
-  unsubscribed: boolean
-  behind: boolean
-}
-
-interface Waiter {
-  address: string
-  settle(result: HcWaitResult): void
-  fail(error: Error): void
-}
+// `@factory-floor/hc/fake` is the one entry point: specs import every piece of the fake from here
+export { FakeTerminal, reportingAgent, type FakeProgram } from './fake-program.ts'
+export {
+  HC_0_1_22_FEATURES,
+  HC_0_1_22_METHODS,
+  type FakeCall,
+  type FakeFailure,
+  type FakeHcOptions,
+  type FakeMethod,
+  type FakeStatusOptions,
+  type FakeTemplate,
+} from './fake-types.ts'
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/
 const ID_SHAPED = /^t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$/
-
-function clone<T>(value: T): T {
-  return structuredClone(value)
-}
-
-/** A handle on one fake terminal, for a spec to play the program inside it. */
-export class FakeTerminal {
-  readonly fake: FakeHc
-  readonly address: string
-
-  constructor(fake: FakeHc, address: string) {
-    this.fake = fake
-    this.address = address
-  }
-
-  /** A copy of the terminal record as hc would return it now. */
-  get record(): HcTerminal {
-    return this.fake.peek(this.address)
-  }
-
-  /** Write an OSC 7501 report. `clear` removes the addressed record (and its children), or every record. */
-  status(state: HcStatusWord | 'clear', options: FakeStatusOptions = {}): this {
-    this.fake.reportStatus(this.address, state, options)
-    return this
-  }
-
-  /** Program output, readable with `read`. */
-  print(text: string): this {
-    this.fake.print(this.address, text)
-    return this
-  }
-
-  /** The program exits by itself. */
-  exit(code = 0): this {
-    this.fake.end(this.address, 'exited', { exit_code: code, signal: null })
-    return this
-  }
-
-  /** The program ends for any reason (`killed`, `holder_lost`, `server_stop`, ...). */
-  end(reason: HcEndReason, facts: { exit_code?: number | null; signal?: number | null } = {}): this {
-    this.fake.end(this.address, reason, facts)
-    return this
-  }
-
-  /** A kept terminal lost its program: a `lost` event, and the terminal stays live. */
-  lose(reason: HcEndReason = 'holder_lost'): this {
-    this.fake.lose(this.address, reason)
-    return this
-  }
-}
 
 export class FakeHc implements HcPort {
   /** Every port call in order, with its arguments (a subscribe's listener left out). */
@@ -195,18 +82,14 @@ export class FakeHc implements HcPort {
   private readonly cwdExists: (cwd: string) => boolean
   private readonly templateList: FakeTemplate[]
   private readonly recs = new Map<string, Rec>()
-  private readonly subs = new Set<Sub>()
-  private readonly waiters = new Set<Waiter>()
+  private readonly streams = new FakeStreams(() => [...this.recs.values()].map((rec) => rec.t))
+  private readonly waiters = new FakeWaiters()
   private readonly failures: Array<FakeFailure & { method: FakeMethod; left: number }> = []
   private readonly programs: Array<{ match: (request: HcRunRequest) => boolean; program: FakeProgram }> = []
-  private readonly queue: Array<() => void> = []
   private nextNumber = 1
-  private seqNo = 0
   private coreGeneration = 1
   private up = true
   private downWhy = ''
-  private stalled = false
-  private draining = false
 
   constructor(options: FakeHcOptions = {}) {
     this.coreId = options.coreId ?? 'fake-core-1'
@@ -253,7 +136,7 @@ export class FakeHc implements HcPort {
   wait(terminal: string, timeoutS: number): Promise<HcWaitResult> {
     return this.call('wait', [terminal, timeoutS], () => {
       const rec = this.must(terminal)
-      return this.waitResultNow(rec) ?? this.waitFor(rec, timeoutS)
+      return waitResultNow(rec.t) ?? this.waiters.wait(rec.t, timeoutS)
     })
   }
 
@@ -280,7 +163,7 @@ export class FakeHc implements HcPort {
       const started = t.reported ? t.status?.state === 'working' || t.turn > turn : null
       const result: HcSendResult = { turn, started, status: word }
       if (options.wait) {
-        result.wait = this.waitResultNow(rec) ?? (await this.waitFor(rec, options.timeout ?? 60))
+        result.wait = waitResultNow(rec.t) ?? (await this.waiters.wait(rec.t, options.timeout ?? 60))
       }
       return result
     })
@@ -335,17 +218,7 @@ export class FakeHc implements HcPort {
   subscribe(filter: HcSubscribeFilter, on: (item: HcStreamItem) => void): Promise<HcSubscription> {
     return this.call('subscribe', [filter], () => {
       if (filter.terminal !== undefined) this.must(filter.terminal)
-      const sub: Sub = { filter: clone(filter), on, open: true, unsubscribed: false, behind: false }
-      this.subs.add(sub)
-      return {
-        seq: this.seqNo,
-        terminals: this.snapshot(sub),
-        close: () => {
-          sub.unsubscribed = true
-          sub.open = false
-          this.subs.delete(sub)
-        },
-      }
+      return this.streams.add(filter, on)
     })
   }
 
@@ -415,7 +288,7 @@ export class FakeHc implements HcPort {
       this.emit(rec, 'turn', { turn: t.turn, state: t.status?.state ?? null })
     }
     if (options.id === undefined && t.status !== null && t.status.state !== 'working') {
-      this.settleWaiters(rec, this.waitResult(rec, true, 'status'))
+      this.waiters.settle(rec.t.address, waitResult(rec.t, true, 'status'))
     }
   }
 
@@ -444,28 +317,23 @@ export class FakeHc implements HcPort {
 
   /** An idle stream's heartbeat. */
   heartbeat(): void {
-    for (const sub of this.subs) this.deliver(sub, { type: 'heartbeat', seq: this.seqNo })
+    this.streams.heartbeat()
   }
 
   /** Subscribers stop receiving: they fall behind, as a reader that does not read does. */
   stallEvents(): void {
-    this.stalled = true
+    this.streams.stall()
   }
 
   /** Stalled subscribers that missed events get one `missed` snapshot instead of the backlog. */
   releaseEvents(): void {
-    this.stalled = false
-    for (const sub of this.subs) {
-      if (!sub.behind) continue
-      sub.behind = false
-      this.deliver(sub, { type: 'missed', seq: this.seqNo, terminals: this.snapshot(sub) })
-    }
+    this.streams.release()
   }
 
   /** The connection to the core drops: streams close, waits fail, and calls fail `no_core` until `reconnect`. */
   disconnect(why = 'connection to the core lost'): void {
-    this.closeStreams(why)
-    this.failWaiters(new HcUnavailable(why))
+    this.streams.closeAll(why)
+    this.waiters.failAll(new HcUnavailable(why))
     this.up = false
     this.downWhy = why
   }
@@ -482,9 +350,9 @@ export class FakeHc implements HcPort {
    */
   restartCore(options: { wipe?: boolean; coreId?: string } = {}): void {
     const wipe = options.wipe ?? true
-    this.closeStreams(wipe ? 'the core restarted with its state wiped' : 'the core restarted')
-    this.failWaiters(new HcUnavailable('the core restarted'))
-    this.seqNo = 0
+    this.streams.closeAll(wipe ? 'the core restarted with its state wiped' : 'the core restarted')
+    this.waiters.failAll(new HcUnavailable('the core restarted'))
+    this.streams.restart()
     if (wipe) {
       this.recs.clear()
       this.nextNumber = 1
@@ -501,17 +369,14 @@ export class FakeHc implements HcPort {
     for (const rec of this.recs.values()) {
       if (rec.t.state === 'live') this.finish(rec, 'server_stop', { exit_code: null, signal: 1 })
     }
-    this.closeStreams('the core stopped')
+    this.streams.closeAll('the core stopped')
     this.up = false
     this.downWhy = 'the core stopped'
   }
 
   /** Resolves once every stream item queued so far has been delivered. */
   flush(): Promise<void> {
-    return new Promise((resolve) => {
-      this.queue.push(resolve)
-      this.schedule()
-    })
+    return this.streams.flush()
   }
 
   // ---- internals ----------------------------------------------------------------------------------------------
@@ -641,7 +506,7 @@ export class FakeHc implements HcPort {
     t.pid = null
     t.foreground = null
     this.emit(rec, 'finished', { reason, exit_code: t.exit_code, signal: t.signal, finished_ms: t.finished_ms })
-    this.settleWaiters(rec, this.waitResult(rec, true, 'exit'))
+    this.waiters.settle(rec.t.address, waitResult(rec.t, true, 'exit'))
   }
 
   private resolve(terminal: string): Rec | undefined {
@@ -662,163 +527,7 @@ export class FakeHc implements HcPort {
     return rec
   }
 
-  private waitResult(rec: Rec, ended: boolean, reason: HcWaitResult['reason']): HcWaitResult {
-    const t = rec.t
-    return {
-      terminal: t.address,
-      ended,
-      reason,
-      status: t.status?.state ?? null,
-      exit_code: t.exit_code,
-      signal: t.signal,
-      turn: t.turn,
-    }
-  }
-
-  /** A wait that can answer at once: the program has ended, or it reports and is not working. */
-  private waitResultNow(rec: Rec): HcWaitResult | undefined {
-    if (rec.t.state === 'finished') return this.waitResult(rec, true, 'exit')
-    if (rec.t.reported && rec.t.status !== null && rec.t.status.state !== 'working') {
-      return this.waitResult(rec, true, 'status')
-    }
-    return undefined
-  }
-
-  /** Settles when the program stops working or ends; `ended: false` after `timeoutS`. */
-  private waitFor(rec: Rec, timeoutS: number): Promise<HcWaitResult> {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiters.delete(waiter)
-        resolve(this.waitResult(rec, false, 'timeout'))
-      }, timeoutS * 1000)
-      const waiter: Waiter = {
-        address: rec.t.address,
-        settle: (result) => {
-          clearTimeout(timer)
-          resolve(result)
-        },
-        fail: (error) => {
-          clearTimeout(timer)
-          reject(error)
-        },
-      }
-      this.waiters.add(waiter)
-    })
-  }
-
-  private settleWaiters(rec: Rec, result: HcWaitResult): void {
-    for (const waiter of [...this.waiters]) {
-      if (waiter.address !== rec.t.address) continue
-      this.waiters.delete(waiter)
-      waiter.settle(clone(result))
-    }
-  }
-
-  private failWaiters(error: Error): void {
-    for (const waiter of [...this.waiters]) {
-      this.waiters.delete(waiter)
-      waiter.fail(error)
-    }
-  }
-
-  private matches(sub: Sub, t: HcTerminal): boolean {
-    const f = sub.filter
-    if (f.terminal !== undefined && f.terminal !== t.address && f.terminal !== t.name) return false
-    return labelsMatch(t.labels, f.labels)
-  }
-
-  private snapshot(sub: Sub): HcTerminal[] {
-    return [...this.recs.values()].filter((rec) => this.matches(sub, rec.t)).map((rec) => clone(rec.t))
-  }
-
   private emit<K extends HcEventType>(rec: Rec, type: K, data: HcEventData[K], before?: HcTerminal): void {
-    this.seqNo += 1
-    const seq = this.seqNo
-    for (const sub of this.subs) {
-      const now = this.matches(sub, rec.t)
-      const was = before ? this.matches(sub, before) : now
-      if (!now && !was) continue
-      let payload: unknown = data
-      if (type === 'labels' && now && !was) payload = { ...(data as HcEventData['labels']), record: clone(rec.t) }
-      this.deliver(sub, { type, seq, terminal: rec.t.address, data: clone(payload) } as HcStreamItem)
-    }
-  }
-
-  private deliver(sub: Sub, item: HcStreamItem): void {
-    if (!sub.open) return
-    if (this.stalled && item.type !== 'closed') {
-      sub.behind = true
-      return
-    }
-    if (item.type === 'closed') {
-      sub.open = false
-      this.subs.delete(sub)
-    }
-    this.queue.push(() => {
-      if (!sub.unsubscribed) sub.on(item)
-    })
-    this.schedule()
-  }
-
-  private closeStreams(why: string): void {
-    for (const sub of [...this.subs]) this.deliver(sub, { type: 'closed', why })
-  }
-
-  private schedule(): void {
-    if (this.draining) return
-    this.draining = true
-    queueMicrotask(() => {
-      while (this.queue.length > 0) {
-        const next = this.queue.shift()!
-        try {
-          next()
-        } catch (error) {
-          // A listener's failure is the spec's failure: surface it as an uncaught error, keep delivering.
-          queueMicrotask(() => {
-            throw error
-          })
-        }
-      }
-      this.draining = false
-    })
-  }
-}
-
-function labelsMatch(labels: Record<string, string>, filter: Record<string, string> | undefined): boolean {
-  if (!filter) return true
-  return Object.entries(filter).every(([key, value]) => labels[key] === value)
-}
-
-function statusRecord(state: HcStatusWord, options: FakeStatusOptions): HcStatus {
-  const record: HcStatus = { state }
-  if (state === 'blocked' && options.kind !== undefined) record.kind = options.kind
-  if (options.msg !== undefined) record.msg = options.msg
-  if ((state === 'working' || state === 'blocked') && options.progress !== undefined) record.progress = options.progress
-  if (options.app !== undefined) record.app = options.app
-  if (options.title !== undefined) record.title = options.title
-  return record
-}
-
-function failureError(method: FakeMethod, failure: FakeFailure): HcPortError {
-  const hcMethod = HC_PORT_METHODS[method]
-  const message = failure.message ?? (failure.kind === 'uncertain' ? `no answer to ${hcMethod}` : `${hcMethod} failed: ${failure.kind}`)
-  return hcError(failure.kind, message, {
-    method: hcMethod,
-    ...(failure.hint === undefined ? {} : { hint: failure.hint }),
-  })
-}
-
-/** A program that reports like a well-behaved agent: idle at start; each input is a turn (working, then `reply`). */
-export function reportingAgent(options: { app?: string; reply?: (terminal: FakeTerminal, text: string) => void } = {}): FakeProgram {
-  const app = options.app ?? 'fake-agent'
-  return {
-    start(terminal) {
-      terminal.status('idle', { app })
-    },
-    input(terminal, text) {
-      terminal.status('working', { app })
-      if (options.reply) options.reply(terminal, text)
-      else terminal.status('done', { app })
-    },
+    this.streams.emit(rec.t, type, data, before)
   }
 }

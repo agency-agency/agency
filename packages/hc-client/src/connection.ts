@@ -1,5 +1,5 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/connection.ts
-// Changed: HcError lives in errors.ts and carries `uncertain`; per-method timeouts; `$/cancelRequest` on an AbortSignal; a 1 MiB bonus credit on event channels; a transport may name why it failed (`no_core`); optional params.
+// Changed: HcError lives in errors.ts and carries `uncertain`; per-method timeouts; `$/cancelRequest` on an AbortSignal; a 1 MiB bonus credit on event channels; a transport may name why it failed (`no_core`); optional params; a channel handler that throws is handed to `onHandlerError` and never ends the line.
 /**
  * One framed connection to herdr-core (`hc`). It goes over a transport: by default straight to the
  * core's socket (transport-socket.ts, which never starts a core), else `herdr-core connect`
@@ -175,6 +175,11 @@ export interface HcConnectionOptions {
    * `bad_frame`, `bad_hello`, `no_core`), before its waiting calls are failed and its channels hear `connection_lost`
    */
   onEnd?: (kind: string, message: string) => void;
+  /**
+   * told when a channel handler (`onData`, `onClose`) throws: the line goes on, as every other consumer's calls and
+   * channels ride it. Without it the error is rethrown from a microtask, so it still surfaces and is not swallowed.
+   */
+  onHandlerError?: (error: unknown) => void;
 }
 
 /** What one call may be told: its own timeout, and a signal that cancels it (`$/cancelRequest` once it was sent). */
@@ -225,6 +230,7 @@ export class HcConnection {
   private readonly machineTimeoutMs: number | undefined;
   private readonly waitTimeoutS: number | undefined;
   private readonly onEnd: ((kind: string, message: string) => void) | undefined;
+  private readonly onHandlerError: (error: unknown) => void;
 
   constructor(spawn: () => HcTransport, options: HcConnectionOptions = {}) {
     this.spawn = spawn;
@@ -233,6 +239,7 @@ export class HcConnection {
     this.machineTimeoutMs = options.machineTimeoutMs;
     this.waitTimeoutS = options.waitTimeoutS;
     this.onEnd = options.onEnd;
+    this.onHandlerError = options.onHandlerError ?? ((error) => queueMicrotask(() => { throw error }));
   }
 
   async hello(): Promise<HelloInfo> {
@@ -437,13 +444,18 @@ export class HcConnection {
       // credit back what was taken: hc holds a stream at 256 KiB unacknowledged
       if (!open.closing) {
         if (open.handlers.credit !== "manual") line.transport.write(encodeFrame(frame.channel, FRAME_CREDIT, credit(frame.payload.length)));
-        open.handlers.onData(frame.payload);
+        this.guard(() => open.handlers.onData(frame.payload));
       }
     } else if (frame.kind === FRAME_CLOSE) {
       line.channels.delete(frame.channel);
       open.closing?.();
-      open.handlers.onClose(parseReason(frame.payload));
+      this.guard(() => open.handlers.onClose(parseReason(frame.payload)));
     }
+  }
+
+  /** a consumer's handler runs inside the frame reader, where a throw would end the line for every consumer */
+  private guard(handler: () => void): void {
+    try { handler(); } catch (error) { this.onHandlerError(error); }
   }
 
   private onMessage(line: Line, payload: Uint8Array): void {
@@ -504,7 +516,7 @@ export class HcConnection {
     line.channels.clear();
     for (const open of channels) {
       open.closing?.();
-      open.handlers.onClose({ reason: "connection_lost" });
+      this.guard(() => open.handlers.onClose({ reason: "connection_lost" }));
     }
     try { line.transport.kill(); } catch { }
   }

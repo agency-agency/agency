@@ -1,5 +1,5 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/core-socket.ts
-// Changed: no herdr-sidebar or test-session imports (a 20-line read of config.toml's top-level `socket`, a realpath compare); no Windows pipe; the holder path and the 107-byte limit of herdr-core paths.rs.
+// Changed: no herdr-sidebar or test-session imports (a 20-line read of config.toml's top-level `socket`, a realpath compare); no Windows pipe; the holder path and the 107-byte limit of herdr-core paths.rs; `plainSession`, which nothing calls, dropped.
 /**
  * Where the core of this environment listens, as hc works it out (herdr-core paths.rs +
  * platform/unix.rs: endpoints), and whether its socket file is there. It reads hc's config.toml and
@@ -132,9 +132,4 @@ function exists(path: string): boolean {
   } catch {
     return false
   }
-}
-
-/** hc's rule for a session name (paths.rs): 1-64 of `A-Za-z0-9_.-`, never `.` or `..`. */
-export function plainSession(session: string): string | null {
-  return /^[A-Za-z0-9_.-]{1,64}$/.test(session) && session !== '.' && session !== '..' ? session : null
 }

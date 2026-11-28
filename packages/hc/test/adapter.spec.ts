@@ -2,8 +2,8 @@
 // the port's, how hc-client errors become the port's typed errors, and how the port's own subscribe reads a stream.
 import { HcError, HcReplyError } from '@factory-floor/hc-client'
 import { describe, expect, it } from 'vitest'
-import { createHcPort, portError } from '../src/adapter.ts'
-import { HcBlocked, HcNoCore, HcNotFound, HcPortError, type HcStreamItem, HcUncertain, HcUnavailable } from '../src/port.ts'
+import { createHcPort } from '../src/adapter.ts'
+import { HcBlocked, HcNoCore, HcNotFound, HcPortError, type HcStreamItem, HcUncertain, HcUnavailable, portError } from '../src/port.ts'
 import { scripted } from './scripted.ts'
 
 /** A bare Terminal as hc may send it: optional fields left out. */
@@ -85,6 +85,13 @@ describe('createHcPort calls', () => {
     expect(portError(bug, 'terminal.get')).toBe(bug)
   })
 
+  it('names a kind a newer hc sent as `unknown`, and keeps the word in the message', () => {
+    const error = portError(new HcReplyError('quota_exceeded', 'no room'), 'terminal.run')
+    expect(error).toBeInstanceOf(HcPortError)
+    expect(error).toMatchObject({ kind: 'unknown', message: 'no room (hc kind quota_exceeded)' })
+    expect(portError(new HcError('aborted', 'cancelled by the caller'), 'terminal.run')).toMatchObject({ kind: 'aborted' })
+  })
+
   it('refuses every call unsent while the gate says so', async () => {
     const { connection, script } = scripted(() => RAW)
     const port = createHcPort(connection, { gate: () => new HcPortError('incompatible', 'hc 0.1.21 is older than 0.1.22') })
@@ -126,7 +133,7 @@ describe('createHcPort subscribe', () => {
     await tick()
     script.stream!.handlers.onData(new TextEncoder().encode('not json\n'))
     script.stream!.handlers.onClose({ reason: 'connection_lost' })
-    expect(items).toEqual([{ type: 'closed', why: 'hc sent an event line that is not JSON' }])
+    expect(items).toEqual([{ type: 'closed', why: 'the event stream closed' }])
     expect(script.stream!.closed).toBe(1)
 
     const later: HcStreamItem[] = []
@@ -146,7 +153,7 @@ describe('createHcPort subscribe', () => {
     await tick()
     script.stream!.handlers.onData(line({ jsonrpc: '2.0', method: 'missed', params: { seq: 4 } }))
     script.stream!.handlers.onData(line({ jsonrpc: '2.0', method: 'event', params: { seq: 5, type: 'removed', terminal: 't1', data: {} } }))
-    expect(items).toEqual([{ type: 'closed', why: 'hc sent a missed without its snapshot' }])
+    expect(items).toEqual([{ type: 'closed', why: 'the event stream closed' }])
     expect(script.stream!.closed).toBe(1)
   })
 

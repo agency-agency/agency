@@ -6,6 +6,7 @@
 export * from './port.ts'
 export * from './labels.ts'
 export * from './adapter.ts'
+export * from './records.ts'
 export * from './feed.ts'
 export * from './facets/call.ts'
 export * from './facets/input.ts'

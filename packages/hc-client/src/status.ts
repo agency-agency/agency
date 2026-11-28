@@ -1,12 +1,12 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/snapshot.ts
-// Changed: only the pure status helpers at the top of the file (the Herdr v1 layout, workspaces and tabs left out); Linux-local, so no host platform argument.
+// Changed: only the pure status helpers at the top of the file (the Herdr v1 layout, workspaces and tabs left out); Linux-local, so no host platform argument; `agentOfStatus`, which nothing calls, dropped.
 /**
  * What a terminal's OSC 7501 report says, in the words a client shows: `error` is unknown and never
  * done; "done" is decided by the turn and `herdr.seen` (attention.ts); kind and message only when
  * blocked; progress only an integer 0..100 while working or blocked.
  */
 
-import { paneAgent, reportedAgent, reportedStatus } from './agent-identity.ts'
+import { paneAgent, reportedStatus } from './agent-identity.ts'
 import { type AgentStatus, shownStatusOfWord } from './attention.ts'
 import type { Foreground, Status, Terminal } from './hc-api.generated.ts'
 
@@ -56,10 +56,6 @@ export function agentStatusOf(status: HcStatus | null | undefined): AgentStatus 
 /** The status a terminal shows (attention.ts `shownStatusOfWord`), from its program's report. */
 export function shownStatusOf(status: HcStatus | null | undefined, turn: number | undefined, labels: Readonly<Record<string, string>> | undefined, firstTurn?: number): AgentStatus {
   return shownStatusOfWord(agentStatusOf(status), turn, labels, firstTurn)
-}
-
-export function agentOfStatus(status: HcStatus | null | undefined): string | null {
-  return reportedAgent(status?.app)
 }
 
 export function agentOf(terminal: Pick<HcTerminal, 'status' | 'foreground'> & { argv?: readonly string[] | undefined; pid?: number | null }): string | null {

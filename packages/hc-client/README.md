@@ -9,7 +9,7 @@ The herdr-core (`hc`) wire client: framed JSON-RPC 2.0, one message per line on 
 
 ## `HcConnection`
 
-`HcConnection` opens one line to the core: `hello()` (the handshake: protocol generation, core identity, methods and features), `call(method, params, options)` for any hc method, and `open(method, params, handlers)` for the two streams (`terminal.attach`, `events.subscribe`). Per-method timeouts (`methodTimeoutMs`): waits get their `timeout` plus slack, a send without wait 70 s, everything else 10 s; a timed-out call ends the line only when nothing was heard since it was sent. The connection reconnects on the next call after the line ends. Errors are `HcError { kind, uncertain, hint?, code? }`: `HcReplyError` is hc saying no (`data.kind`: `not_found`, `blocked`, `status_mismatch`, `name_taken`, …), always `uncertain: false`; a timeout, a line that ended, or an abort after the request was written is `uncertain: true` — read before any retry. Local kinds: `closed`, `timeout`, `bad_frame`, `bad_hello`, `no_core`, `live_core_refused`, `aborted`, `incompatible`.
+`HcConnection` opens one line to the core: `hello()` (the handshake: protocol generation, core identity, methods and features), `call(method, params, options)` for any hc method, and `open(method, params, handlers)` for the two streams (`terminal.attach`, `events.subscribe`). Per-method timeouts (`methodTimeoutMs`): waits get their `timeout` plus slack, a send without wait 70 s, everything else 10 s; a timed-out call ends the line only when nothing was heard since it was sent. The connection reconnects on the next call after the line ends. A channel handler (`onData`, `onClose`) that throws never ends the line: the error goes to the `onHandlerError` option, or without one is rethrown from a microtask, so it is not swallowed. Errors are `HcError { kind, uncertain, hint?, code? }`: `HcReplyError` is hc saying no (`data.kind`: `not_found`, `blocked`, `status_mismatch`, `name_taken`, …), always `uncertain: false`; a timeout, a line that ended, or an abort after the request was written is `uncertain: true` — read before any retry. Local kinds: `closed`, `timeout`, `bad_frame`, `bad_hello`, `no_core`, `live_core_refused`, `aborted`, `incompatible`.
 
 ## Transports
 
@@ -22,7 +22,7 @@ The herdr-core (`hc`) wire client: framed JSON-RPC 2.0, one message per line on 
 
 ## Events
 
-- `openEventStream(hc, handlers, params?, credit?)` — the raw framed reader: `event(ev, seq)`, `resync(missed)`, `tooLong()`; result `{ seq, terminals, channel }`.
+- `openEventStream(hc, handlers, params?, credit?)` — the raw framed reader: `event(ev, seq)`, `resync(missed)`, `tooLong()`, and optionally `heartbeat(seq)` and `heard()`; result `{ seq, terminals, channel }`.
 - `followEvents(hc, { snapshot(terminals, seq, hello), event(ev, seq), lost?(why) }, { params?, silenceMs? })` — subscribes, hands a snapshot, then only newer events; after any doubt (a bare resync, a closed channel, 45 s of silence, a line too long, the core gone) it calls `lost`, subscribes again with backoff and hands a fresh snapshot.
 - `EventLines` — the herdr-app `EventLines` reducer of what a follower saw; `follower.table` is the terminals it knows.
 

@@ -1,6 +1,7 @@
 import { EVENT_LINE_BYTES, isRecord, openEventStream, type EventsSubscribeParams, type Terminal } from '@factory-floor/hc-client'
-import { type HcCaller, eventOf, portError, terminalOf } from '../adapter.ts'
-import type { HcEventData, HcStreamItem, HcSubscription, HcTerminal } from '../port.ts'
+import type { HcCaller } from '../adapter.ts'
+import { eventOf, terminalOf } from '../records.ts'
+import { type HcEventData, type HcStreamItem, type HcSubscription, type HcTerminal, portError } from '../port.ts'
 import type { FacetOptions } from './call.ts'
 
 export const HC_NAMED_EVENTS = {
@@ -42,9 +43,14 @@ export interface HcFullSubscribeFilter {
 
 export type HcStream = (filter: HcFullSubscribeFilter, on: (item: HcStreamItem) => void) => Promise<HcSubscription>
 
-/** Full-filter `events.subscribe` stream behind the gate, holding early items until after the snapshot. */
+/**
+ * The one `events.subscribe` reader, behind the gate (the shared feed's `HcPort.subscribe` is this, with the two filters
+ * the port takes). Items are held until the subscriber has its snapshot; heartbeats are delivered; a `missed` that
+ * brings no snapshot, a line that is not JSON and a line over the limit each end it with one `closed`. A listener that
+ * throws goes to `options.onListenerError` (default: rethrown outside the stream, so a spec sees it) and the stream goes on.
+ */
 export function createHcStream(connection: HcCaller, options: FacetOptions = {}): HcStream {
-  const listenerError = (error: unknown) => queueMicrotask(() => { throw error })
+  const listenerError = options.onListenerError ?? ((error: unknown) => queueMicrotask(() => { throw error }))
 
   return async function stream(filter: HcFullSubscribeFilter, on: (item: HcStreamItem) => void): Promise<HcSubscription> {
     const refused = options.gate?.()
@@ -99,6 +105,7 @@ export function createHcStream(connection: HcCaller, options: FacetOptions = {})
             data: event.data,
           }))
         },
+        heartbeat: (seq) => push({ type: 'heartbeat', seq }),
         resync: (missed) => {
           if (missed) {
             const terminals = missed.terminals.filter(isRecord).map((t) => terminalOf(t as unknown as Terminal))

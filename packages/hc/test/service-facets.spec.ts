@@ -10,7 +10,7 @@ import { type ChannelHandlers, HcError, type Terminal } from '@factory-floor/hc-
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import HcService from '../src/service.ts'
-import { terminalOf } from '../src/adapter.ts'
+import { terminalOf } from '../src/records.ts'
 import { type HcEventData, HcNoCore, HcPortError, type HcTerminal } from '../src/port.ts'
 import { HC_NAMED_EVENTS } from '../src/facets/stream.ts'
 
