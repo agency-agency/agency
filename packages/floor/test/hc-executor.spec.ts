@@ -131,6 +131,11 @@ describe('hc executor: delivery', () => {
     f.hc.terminal(address!).status('working')
     await f.settle()
     expect(f.binding(ticket.id)!.lastAsk).toBeUndefined()
+    // Blocked with neither a kind nor a message: nothing to show, so no ask is recorded.
+    f.hc.terminal(address!).status('blocked')
+    await f.settle()
+    expect(f.binding(ticket.id)).toMatchObject({ lastStatus: 'blocked' })
+    expect(f.binding(ticket.id)!.lastAsk).toBeUndefined()
   })
 
   it("one blocked worker's delivery holds back no other Ticket's", async () => {

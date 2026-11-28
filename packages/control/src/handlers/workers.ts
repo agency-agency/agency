@@ -1,5 +1,6 @@
-// The floor's workers through hc (`worker.read`, a guarded `worker.send`) and its recipes (`recipe.*`). The floor reads and
-// types only into terminals it runs: a worker of its own bindings, on the core hc follows, carrying its own `floor.id` label.
+// The floor's workers through hc (`worker.read`, a guarded `worker.send`, a person's `approval.answer`) and its recipes
+// (`recipe.*`). The floor reads and types only into terminals it runs: a worker of its own bindings, on the core hc follows,
+// carrying its own `floor.id` label.
 // `recipe.reload` reads floor.jsonc again (`FloorRuntime.reloadRecipes`); a file it refuses leaves the recipes as they were.
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
