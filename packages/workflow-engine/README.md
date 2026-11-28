@@ -17,7 +17,7 @@ The `workflowEngine` service: one place every workflow run starts and every obse
 | `start(request)` | Starts a run and returns it at once. `request.id` names it (the Source passes its own `wf-` id), else a UUID does. A start naming a run that is still open and unsettled returns that run and starts nothing; one naming a settled open run starts a new run under the id. With no provider the run settles `error`, `NO_PROVIDER`. |
 | `runs()` | The runs not yet disposed, settled or not. |
 
-The engine's own disposal cancels every open run and waits for each to settle, so nothing a provider journals outlives the service. `WorkflowError` (`code`, `fatal`) is the typed failure: `start` throws one (`INVALID_ARGUMENT`) for an empty run id, and a provider that throws one from `start` settles its run with that code in place of `RUN_FAILED`.
+The engine's own disposal cancels every open run and waits for each to settle, so nothing a provider journals outlives the service. `WorkflowError` (`code`) is the typed failure: `start` throws one (`INVALID_ARGUMENT`) for an empty run id, and a provider that throws one from `start` settles its run with that code in place of `RUN_FAILED`.
 
 A run (`WorkflowRun`) has `id`, `meta`, `result`, `cancel(reason?)` and `dispose()`. `result` never rejects: a provider that throws or rejects settles it `error`, `RUN_FAILED`; a cancel, an aborted `request.signal` or the engine's own disposal settles it `cancelled`, whatever the provider answers afterwards. `dispose()` lets the engine forget the run, cancels it first when it has not settled, and returns a promise that settles once the run has, so the holder calls it on every path (awaiting it is the donor's "wait for cleanup").
 

@@ -466,7 +466,7 @@ it('runs under a caller-supplied id, and a repeated start of an open run returns
   expect(await run.result).toMatchObject({ value: 1, stopReason: 'completed' })
   expect(ends).toEqual(['wf-0123456789ab'])
   expect(() => engine.start(makeRequest({ id: '' }))).toThrow(WorkflowError)
-  expect(() => engine.start(makeRequest({ id: '' }))).toThrow(expect.objectContaining({ code: 'INVALID_ARGUMENT', fatal: true }))
+  expect(() => engine.start(makeRequest({ id: '' }))).toThrow(expect.objectContaining({ name: 'WorkflowError', code: 'INVALID_ARGUMENT' }))
 })
 
 it('starts a new run under the id of a settled open run, and the old run\'s dispose leaves the new one (WK)', async () => {
@@ -530,7 +530,4 @@ it('a WorkflowError thrown by a provider settles the run with its own code, not 
   const { engine } = await bootEngine()
   engine.registerProvider({ name: 'refuses', start: () => { throw new WorkflowError('no agent could start', 'AGENT_START') } })
   expect(await engine.start(makeRequest()).result).toMatchObject({ stopReason: 'error', errorCode: 'AGENT_START', error: 'no agent could start' })
-  const error = new WorkflowError('cap', 'AGENT_CAP', { fatal: false, cause: 'x' })
-  expect(error).toBeInstanceOf(Error)
-  expect(error).toMatchObject({ name: 'WorkflowError', code: 'AGENT_CAP', fatal: false, cause: 'x' })
 })
