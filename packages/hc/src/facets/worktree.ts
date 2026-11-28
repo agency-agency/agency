@@ -1,8 +1,9 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/worktrees.ts
 // Changed: git runs through `machine.exec` (the `HcExec` facet), never on this machine's own process table, so it runs where the core
-// does; the listing parser and the repository identity (`parseCheckouts`, `repositoryOf`) are kept, `add` and `remove` are new, and the
-// `~/.herdr` default folder, the label and the workspace facts are dropped. herdr-core 0.1.22 has no worktree method (its schema
-// has `machine.exec` and nothing for git), so this is the whole of what hc offers: argv git commands.
+// does; the listing parser and the repository identity (`parseCheckouts`, `repositoryOf`) are kept, without Ovis's local realpath
+// (paths compare as git writes them, symlinks resolved); `add` and `remove` are new, and the `~/.herdr` default folder, the label and
+// the workspace facts are dropped. herdr-core 0.1.22 has no worktree method (its schema has `machine.exec` and nothing for git), so
+// this is the whole of what hc offers: argv git commands.
 import { basename, isAbsolute } from 'node:path'
 import { hcError } from '../port.ts'
 import type { HcExec } from './exec.ts'
@@ -22,23 +23,29 @@ export interface HcRepository {
   checkouts: HcCheckout[]
 }
 
-/** How `remove` ended: taken away, already gone from git's list, or refused (it holds changes git will not drop) and left as it is. */
+/** How `remove` ended: taken away, already gone from git's list, or left as it is with the reason. */
 export type HcRemoved = { state: 'removed' } | { state: 'gone' } | { state: 'kept'; why: string }
 
+/**
+ * Git checkouts of a repository on the core's machine. A `path` is absolute and written as git writes it, with no symlink in it:
+ * git resolves the path it is given, so a path through a symlink is never found in its list again.
+ */
 export interface HcWorktrees {
   /** The repository `folder` is in and its checkouts. @throws HcPortError `invalid_params` for a folder outside git, or git older than 2.31. */
   repository(folder: string): Promise<HcRepository>
   /**
-   * Makes the checkout `path` of the repository at `repo` on `branch`: a new branch from `base` (default HEAD), or the branch as it is
-   * when it exists. A checkout already at `path` on that branch is returned as it is, so a relaunch finds its own.
-   * @throws HcPortError `invalid_params` when `path` holds something that is not a checkout of this repository on `branch`, or git refuses.
+   * Makes the checkout `path` of the repository at `repo` on `branch`: a new branch from the repository's HEAD, or the branch as
+   * it is when it exists (so a checkout removed earlier is made again with its commits). A checkout already at `path` on that
+   * branch is returned as it is, so a relaunch finds its own.
+   * @throws HcPortError `invalid_params` when `path` is relative, holds a checkout of this repository on another branch, or git refuses.
    */
-  add(req: { repo: string; path: string; branch: string; base?: string }): Promise<HcCheckout>
+  add(req: { repo: string; path: string; branch: string }): Promise<HcCheckout>
   /**
-   * Removes the checkout `path` without `--force`: git refuses one with uncommitted or untracked files, and it stays (`kept`). The branch
-   * and its commits stay in the repository either way.
+   * Removes the checkout `path` of `branch` without `--force`. It is kept, with the reason, when its HEAD is detached or on
+   * another branch (commits made there may be on no branch of `repo`), or when git refuses (uncommitted or untracked files, a
+   * lock). The branch and its commits stay in the repository either way, and no other checkout's record is touched.
    */
-  remove(req: { repo: string; path: string }): Promise<HcRemoved>
+  remove(req: { repo: string; path: string; branch: string }): Promise<HcRemoved>
 }
 
 /**
@@ -59,6 +66,7 @@ export function parseCheckouts(porcelain: string, end: '\0' | '\n' = '\0'): HcCh
 }
 
 const GIT_ENV = { GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
+/** `git worktree add` or `remove` on a large checkout can take well over a few seconds (herdr's client waits 60 s). */
 const GIT_TIMEOUT_S = 55
 const text = (bytes: Uint8Array): string => Buffer.from(bytes).toString('utf8')
 
@@ -69,6 +77,7 @@ export function createHcWorktrees(exec: HcExec, options: { on?: string } = {}): 
     return { ok: done.code === 0 && !done.timedOut, stdout: text(done.stdout), stderr: done.timedOut ? 'git did not answer in time' : text(done.stderr).trim() }
   }
   const refused = (message: string): Error => hcError('invalid_params', message, { method: 'machine.exec' })
+  const absolute = (path: string): string => { if (!isAbsolute(path)) throw refused(`checkout path ${path} is not absolute`); return path }
 
   async function repository(folder: string): Promise<HcRepository> {
     const where = await git(folder, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'])
@@ -88,7 +97,8 @@ export function createHcWorktrees(exec: HcExec, options: { on?: string } = {}): 
 
   return {
     repository,
-    async add({ repo, path, branch, base }) {
+    async add({ repo, path, branch }) {
+      absolute(path)
       const found = await repository(repo)
       const here = found.checkouts.find(checkout => checkout.path === path)
       if (here) {
@@ -96,18 +106,18 @@ export function createHcWorktrees(exec: HcExec, options: { on?: string } = {}): 
         return here
       }
       const known = (await git(found.root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).ok
-      const made = await git(found.root, known ? ['worktree', 'add', path, branch] : ['worktree', 'add', '-b', branch, path, ...base ? [base] : []])
+      const made = await git(found.root, known ? ['worktree', 'add', '--', path, branch] : ['worktree', 'add', '-b', branch, '--', path])
       if (!made.ok) throw refused(made.stderr || `git worktree add ${path} failed`)
       return { path, branch, bare: false, detached: false, prunable: false }
     },
-    async remove({ repo, path }) {
+    async remove({ repo, path, branch }) {
+      absolute(path)
       const found = await repository(repo)
-      if (!found.checkouts.some(checkout => checkout.path === path)) {
-        // A folder git forgot (a checkout removed by hand) leaves a record to prune; never a folder of ours to delete.
-        await git(found.root, ['worktree', 'prune'])
-        return { state: 'gone' }
-      }
-      const done = await git(found.root, ['worktree', 'remove', path])
+      const here = found.checkouts.find(checkout => checkout.path === path)
+      if (!here) return { state: 'gone' }
+      if (here.detached) return { state: 'kept', why: `its HEAD is detached, so commits made there may be on no branch of ${found.name}` }
+      if (here.branch !== branch) return { state: 'kept', why: `it is on ${here.branch ?? 'no branch'}, not ${branch}` }
+      const done = await git(found.root, ['worktree', 'remove', '--', path])
       return done.ok ? { state: 'removed' } : { state: 'kept', why: done.stderr || `git worktree remove ${path} failed` }
     },
   }

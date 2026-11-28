@@ -68,7 +68,7 @@ describe('createHcWorktrees', () => {
     await worktrees.add({ repo, path, branch: 'agency/again' })
     writeFileSync(join(path, 'work.txt'), 'done\n')
     git(path, ['add', '.']); git(path, ['commit', '-q', '-m', 'work'])
-    expect(await worktrees.remove({ repo, path })).toEqual({ state: 'removed' })
+    expect(await worktrees.remove({ repo, path, branch: 'agency/again' })).toEqual({ state: 'removed' })
     expect(existsSync(path)).toBe(false)
     await worktrees.add({ repo, path, branch: 'agency/again' })
     expect(existsSync(join(path, 'work.txt'))).toBe(true)
@@ -79,20 +79,48 @@ describe('createHcWorktrees', () => {
     const path = join(root, 'wt', 'dirty')
     await worktrees.add({ repo, path, branch: 'agency/dirty' })
     writeFileSync(join(path, 'loose.txt'), 'not committed\n')
-    const kept = await worktrees.remove({ repo, path })
+    const kept = await worktrees.remove({ repo, path, branch: 'agency/dirty' })
     expect(kept).toMatchObject({ state: 'kept', why: expect.stringContaining('untracked') })
     expect(existsSync(join(path, 'loose.txt'))).toBe(true)
     rmSync(path, { recursive: true })
-    expect(await worktrees.remove({ repo, path })).toEqual({ state: 'removed' })
-    expect(await worktrees.remove({ repo, path })).toEqual({ state: 'gone' })
+    expect(await worktrees.remove({ repo, path, branch: 'agency/dirty' })).toEqual({ state: 'removed' })
+    expect(await worktrees.remove({ repo, path, branch: 'agency/dirty' })).toEqual({ state: 'gone' })
     expect((await worktrees.repository(repo)).checkouts.map(item => item.path)).toEqual([repo])
+  })
+
+  it('keeps a checkout whose HEAD left its branch, so a commit made there on no branch is not lost', async () => {
+    const worktrees = createHcWorktrees(localExec())
+    const path = join(root, 'wt', 'moved')
+    await worktrees.add({ repo, path, branch: 'agency/moved' })
+    git(path, ['checkout', '-q', '--detach'])
+    git(path, ['commit', '-q', '--allow-empty', '-m', 'on no branch'])
+    expect(await worktrees.remove({ repo, path, branch: 'agency/moved' })).toMatchObject({ state: 'kept', why: expect.stringContaining('detached') })
+    git(path, ['switch', '-q', '-c', 'elsewhere'])
+    expect(await worktrees.remove({ repo, path, branch: 'agency/moved' })).toEqual({ state: 'kept', why: 'it is on elsewhere, not agency/moved' })
+    expect(existsSync(path)).toBe(true)
+  })
+
+  it('removes only its own checkout: the record of another checkout whose folder is gone stays', async () => {
+    const worktrees = createHcWorktrees(localExec())
+    const other = join(root, 'wt', 'other')
+    git(repo, ['worktree', 'add', '-q', '-b', 'other', other])
+    rmSync(other, { recursive: true })
+    expect(await worktrees.remove({ repo, path: join(root, 'wt', 'never'), branch: 'agency/never' })).toEqual({ state: 'gone' })
+    expect((await worktrees.repository(repo)).checkouts.map(item => [item.path, item.prunable])).toEqual([[repo, false], [other, true]])
+  })
+
+  it('refuses a relative checkout path, which git would read against its own directory', async () => {
+    const worktrees = createHcWorktrees(localExec())
+    await expect(worktrees.add({ repo, path: 'wt/rel', branch: 'agency/rel' })).rejects.toMatchObject({ kind: 'invalid_params', message: expect.stringContaining('not absolute') })
+    await expect(worktrees.remove({ repo, path: 'wt/rel', branch: 'agency/rel' })).rejects.toMatchObject({ kind: 'invalid_params' })
+    expect(existsSync(join(repo, 'wt'))).toBe(false)
   })
 
   it('runs git as argv in the repository, with no prompt, on the machine it was given', async () => {
     const seen: HcExecRequest[] = []
     await createHcWorktrees(localExec(seen), { on: 'far' }).add({ repo, path: join(root, 'wt', 'argv'), branch: 'agency/argv' })
     expect(seen.every(req => req.on === 'far' && req.argv![0] === 'git' && req.line === undefined && req.env?.GIT_TERMINAL_PROMPT === '0')).toBe(true)
-    expect(seen.at(-1)).toMatchObject({ argv: ['git', 'worktree', 'add', '-b', 'agency/argv', join(root, 'wt', 'argv')], cwd: repo })
+    expect(seen.at(-1)).toMatchObject({ argv: ['git', 'worktree', 'add', '-b', 'agency/argv', '--', join(root, 'wt', 'argv')], cwd: repo })
   })
 
   it('names an exec that timed out as git not answering', async () => {
