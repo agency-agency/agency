@@ -7,7 +7,7 @@ import { parse, type ControlHandler } from './router.ts'
 
 const OutcomesSchema = z.object({ item: z.string().min(1).optional(), agency: z.string().min(1).optional(), limit: z.number().int().min(1).max(500).optional() }).strict()
 
-export function outcomesOf(deps: HandlerDeps, params: unknown): ScheduledOutcomes {
+function outcomesOf(deps: HandlerDeps, params: unknown): ScheduledOutcomes {
   const { item, agency, limit } = parse(OutcomesSchema, params ?? {})
   return scheduledOutcomes(deps.floor.store, { ...item !== undefined && { item }, ...agency !== undefined && { agency }, ...limit !== undefined && { limit } })
 }

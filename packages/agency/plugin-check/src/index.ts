@@ -368,6 +368,7 @@ async function activate(path: string, serviceKey: string | undefined, settleMs: 
 /**
  * Service keys declared on Context, in `declare module '@deepseek-ai/cordis'`, by every package under `root`.
  * @param root - a directory of packages, such as the repository's `packages/`.
+ * @returns the keys, for {@link CheckOptions.knownServices}.
  */
 export async function workspaceServices(root: string): Promise<Set<string>> {
   const base = resolve(root)
@@ -385,6 +386,7 @@ export async function workspaceServices(root: string): Promise<Set<string>> {
  * no forbidden runtime. Reads the package's files; never runs them unless `activate` is set.
  * @param dir - the package directory (the one holding package.json).
  * @param options - which plugin of the package, what the program provides, and whether to activate it.
+ * @returns a verdict per check, the files read with their digests, and the overall status; it never throws for a bad package.
  */
 export async function checkPlugin(dir: string, options: CheckOptions = {}): Promise<PluginReport> {
   const root = resolve(dir)
