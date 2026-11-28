@@ -80,6 +80,7 @@ note() {
   printf '%s\n' "$*" >&2
   if [ -n "$transcript" ]; then printf '%s\n' "$*" >>"$transcript"; fi
 }
+oneline() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-200; }
 fail() { note "FAIL: $*"; exit 1; }
 inside() { [ "$(cat /proc/1/comm 2>/dev/null)" = bwrap ]; }
 
@@ -98,14 +99,14 @@ marked() {
 if [ "$inner" = 0 ] && ! inside; then
   wrapper="$HOME/.local/bin/runtime-test"
   [ -x "$wrapper" ] || { echo "claude-worker: $wrapper is missing; this never runs against the live runtime" >&2; exit 1; }
-  units() { systemctl --user list-units 'hc-*' 'dshd*' 'herdr*' --all --no-legend --plain --no-pager 2>&1 || true; }
+  units() { systemctl --user list-units 'hc-*' 'dshd*' 'herdr*' --all --no-legend --plain --no-pager 2>&1; }  # a failure is the caller's: an unreadable list is not an empty one
   entries() { find "/run/user/$uid/herdr-core" "/run/user/$uid/agency-floor" -maxdepth 1 -printf '%p %y %i %T@\n' 2>/dev/null | sort || true; }
   root=$(mktemp -d /var/tmp/ff-e2e-claude-XXXXXX)
   chmod 0700 "$root"
   if [ -n "$transcript" ]; then : >"$transcript"; fi
   note "claude-worker: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?')"
   note "claude-worker: root $root; the steps run inside $wrapper"
-  units_before=$(units)
+  units_before=$(units) || fail "cannot read the live user units, so 'unchanged' cannot be checked: $(oneline "$units_before")"
   entries_before=$(entries)
   note "claude-worker: live user units before (hc-*, dshd*, herdr*):"
   note "$(printf '%s\n' "$units_before" | sed 's/^/  /')"
@@ -122,7 +123,7 @@ if [ "$inner" = 0 ] && ! inside; then
   note ""
   note "== outer: after runtime-test (the steps exited $code)"
   left=$(marked "$root" | tr '\n' ' ')
-  units_after=$(units)
+  units_after=$(units) || fail "cannot read the live user units, so 'unchanged' cannot be checked: $(oneline "$units_after")"
   entries_after=$(entries)
   bad=0
   if [ -n "$left" ]; then note "LEAK: processes of the test tree still run on the host: $left"; bad=1; else note "ok: no process on the host carries $MARK=$root"; fi
