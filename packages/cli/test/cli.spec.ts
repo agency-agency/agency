@@ -51,8 +51,9 @@ const ESTATE = {
 const LIVE = { worker: 'fl-hello-t1-a1', role: 'worker', agency: 'design', address: 'term-1', core: 'core-1', recipe: 'fake', harness: 'fake', cwd: '/w',
   ticket: 't1', assignment: 'a1', state: 'running', hc: { state: 'live', status: 'working', turn: 2 } }
 const RUN = { run_id: 'r1', name: 'three', state: 'running', cwd: '/w', started_at: '2026-11-28T00:00:00.000Z',
-  hold: { by: 'the person', at: '2026-11-28T00:05:00.000Z', after: 'plan' },
-  nodes: [{ node: 'n1', label: 'plan', state: 'done' }, { node: 'n2', state: 'ticket', ticket_id: 't7' }] }
+  hold: { by: 'the person', at: '2026-11-28T00:05:00.000Z', after: 'plan' }, budget: 1000,
+  nodes: [{ node: 'n1', label: 'plan', state: 'done' }, { node: 'n2', state: 'ticket', ticket_id: 't7' }],
+  usage: { total: { inputTokens: 120, outputTokens: 404 }, measured_nodes: 1, unmeasured_nodes: 1 } }
 const GONE = { ...LIVE, worker: 'fl-old-t0-a1', address: 'term-0', ticket: 't0', assignment: 'a0', hc: null }
 
 /** The stand-in floor's answers, by method; a spec may replace one for its own run. */
@@ -319,16 +320,18 @@ describe('human output', () => {
     const one = (await agency(['workflow', 'status', 'r1'])).out
     expect(one).toMatch(/^run +r1$/m)
     expect(one).toMatch(/^held +by the person at 2026-11-28T00:05:00\.000Z after plan$/m)
+    expect(one).toMatch(/^budget +1000 output tokens$/m)
+    expect(one).toMatch(/^tokens +404 output and 120 input tokens over 1 node; 1 node not measured$/m)
     expect(one).toMatch(/^NODE +LABEL +STATE +TICKET +WHY$/m)
     expect(one).toMatch(/^n2 +- +ticket +t7 +-$/m)
     const trace = (await agency(['workflow', 'trace', 'r1'])).out.trimEnd().split('\n')
     expect(trace[0]).toMatch(/^TYPE\s+KEY\s+AGENT\s+DETAIL$/)
+    expect(trace[1]).toMatch(/^launched\s+-\s+-\s+-$/)
     expect(trace[2]).toMatch(/^started\s+k1\s+n1\s+plan$/)
+    expect(trace[3]).toMatch(/^result\s+k1\s+n1\s+\{"ok":true\}$/)
     expect(trace[4]).toMatch(/^failed\s+k2\s+n2\s+boom$/)
-    for (const argv of [['workflow', 'ls'], ['workflow', 'status', 'r1'], ['workflow', 'trace', 'r1']]) {
-      const ran = await agency([...argv, '--json'])
-      expect(ran.out.trimStart().startsWith('{'), argv.join(' ')).toBe(true)
-      expect(() => { JSON.parse(ran.out) }).not.toThrow()
+    for (const [argv, method] of [[['workflow', 'ls'], 'workflow.ls'], [['workflow', 'status', 'r1'], 'workflow.status'], [['workflow', 'trace', 'r1'], 'workflow.trace']] as const) {
+      expect(JSON.parse((await agency([...argv, '--json'])).out), method).toEqual(ANSWERS[method]!(undefined))
     }
   })
 

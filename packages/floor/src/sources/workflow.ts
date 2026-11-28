@@ -15,6 +15,8 @@ import { workflowTools } from './workflow-tools.ts'
 import { MAX_ATTEMPTS, SOURCE } from './workflow-trigger.ts'
 
 export { SOURCE } from './workflow-trigger.ts'
+/** What `workflow.status` and `workflow.trace` answer, for a reader of them such as the CLI. */
+export type { NodeStatus, RunStatus, RunTrace } from './workflow-runs.ts'
 /**
  * The Source's machine settings. `pollMs`, `offeredWarnSeconds` and `usageWaitSeconds` apply without a restart, as the waiting
  * nodes read them at each use; changing another remounts the plugin, which resumes every run from its journal.

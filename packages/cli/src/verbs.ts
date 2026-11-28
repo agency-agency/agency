@@ -7,6 +7,7 @@ import { ControlError } from '@agency/rpc'
 import type { HeldLaunch, HelloResult, RelayWatchResult, StatusResult, ViewAnswer } from '@factory-floor/control'
 import { CLOSURE_REASONS, ClosureError, validateClosure } from '@factory-floor/floor/closure'
 import type { Estate, EstateIntent } from '@factory-floor/floor/estate'
+import type { RunStatus, RunTrace } from '@factory-floor/floor/sources/workflow'
 import { attach, attachTarget, type PsRow } from './attach.ts'
 import { CALL_TIMEOUT_MS, UsageError, count, required, text, type OptionSpec, type Values, type Verb, type VerbCall } from './cli.ts'
 
@@ -96,39 +97,46 @@ function psText(rows: WorkerRow[]): string {
     row.hc ? row.hc.status ?? row.hc.state : 'gone', cell(row.ticket), row.recipe, cell(row.cwd), row.address]))
 }
 
-/** One node of a workflow run, as `workflow.status` answers it (`NodeStatus` in `@factory-floor/floor`). */
-interface RunNode { node: string; label?: string; phase?: string; state: string; ticket_id?: string; reason?: string }
-/** A run as `workflow.status` answers it (`RunStatus`). A held run's `state` stays `running`; `hold` says who held it. */
-interface RunRow { run_id: string; name?: string; state: string; cwd?: string; started_at?: string; ended_at?: string; error?: string
-  nodes?: RunNode[]; hold?: { by: string; at: string; after?: string; reason?: string } }
+/** A run's state word: `held` while a hold is on it, as the floor keeps a held run's `state` at `running`. */
+const runState = (run: RunStatus): string => run.hold ? 'held' : run.state
 
-const runState = (run: RunRow): string => run.hold ? 'held' : run.state
+/** What a run's measured nodes spent, and how many ended unmeasured; undefined while no node is either. */
+function usageText(usage: RunStatus['usage'] | undefined): string | undefined {
+  if (!usage || (!usage.measured_nodes && !usage.unmeasured_nodes)) return undefined
+  const nodes = (n: number): string => `${n} ${n === 1 ? 'node' : 'nodes'}`
+  const measured = usage.total ? `${usage.total.outputTokens} output and ${usage.total.inputTokens} input tokens over ${nodes(usage.measured_nodes)}` : 'no node measured'
+  return usage.unmeasured_nodes ? `${measured}; ${nodes(usage.unmeasured_nodes)} not measured` : measured
+}
 
 /** `workflow ls` and `workflow status` with no run: one row a run, the newest first as the floor sends them. */
-function runsText(answer: { runs: RunRow[] }): string {
+function runsText(answer: { runs: RunStatus[] }): string {
   if (!answer.runs.length) return 'no workflow runs'
   return table(['RUN', 'NAME', 'STATE', 'NODES', 'STARTED', 'ERROR'], answer.runs.map(run => [run.run_id, cell(run.name), runState(run),
-    String(run.nodes?.length ?? 0), cell(run.started_at), cell(run.error && oneLine(run.error, 60))]))
+    String(run.nodes.length), run.started_at, cell(run.error && oneLine(run.error, 60))]))
 }
 
 /** `workflow status <run>`: the run's fields, then a row a node. */
-function runText(answer: { runs: RunRow[] }): string {
+function runText(answer: { runs: RunStatus[] }): string {
   return answer.runs.map(run => {
+    const { hold } = run
     const head = fields([['run', run.run_id], ['name', run.name], ['state', runState(run)], ['folder', run.cwd], ['started', run.started_at],
       ['ended', run.ended_at], ['error', run.error && oneLine(run.error, 100)],
-      ['held', run.hold && `by ${run.hold.by} at ${run.hold.at}${run.hold.after ? ` after ${run.hold.after}` : ''}${run.hold.reason ? `: ${oneLine(run.hold.reason, 80)}` : ''}`]])
-    const nodes = run.nodes?.length ? table(['NODE', 'LABEL', 'STATE', 'TICKET', 'WHY'], run.nodes.map(node => [node.node, cell(node.label ?? node.phase),
+      ['held', hold && `by ${hold.by} at ${hold.at}${hold.after ? ` after ${hold.after}` : ''}${hold.reason ? `: ${oneLine(hold.reason, 80)}` : ''}`],
+      ['budget', run.budget === undefined ? undefined : `${run.budget} output tokens`], ['tokens', usageText(run.usage)]])
+    const nodes = run.nodes.length ? table(['NODE', 'LABEL', 'STATE', 'TICKET', 'WHY'], run.nodes.map(node => [node.node, cell(node.label ?? node.phase),
       node.state, cell(node.ticket_id), cell(node.reason && oneLine(node.reason, 60))])) : 'no nodes yet'
     return `${head}\n\n${nodes}`
   }).join('\n\n')
 }
 
-/** `workflow trace`: one line a journal record, as the interpreter wrote it. */
-function traceText(answer: { run_id: string; lines: Record<string, unknown>[] }): string {
+/** `workflow trace`: one row a journal line, as the interpreter wrote it, with the label, result or error it carries. */
+function traceText(answer: RunTrace): string {
   if (!answer.lines.length) return `run ${answer.run_id}: an empty journal`
   return table(['TYPE', 'KEY', 'AGENT', 'DETAIL'], answer.lines.map(line => {
-    const detail = line['type'] === 'failed' ? line['error'] : line['type'] === 'started' ? line['label'] ?? line['phase'] : line['type'] === 'result' ? line['result'] : undefined
-    return [String(line['type']), cell(line['key']), cell(line['agentId']), oneLine(typeof detail === 'string' ? detail : detail === undefined ? '' : JSON.stringify(detail), 80) || '-']
+    if (line.type === 'launched' || line.type === 'resumed') return [line.type, '-', '-', '-']
+    const detail = line.type === 'started' ? line.label ?? line.phase : line.type === 'failed' ? line.error
+      : typeof line.result === 'string' ? line.result : JSON.stringify(line.result)
+    return [line.type, line.key, line.agentId, cell(detail && oneLine(detail, 80))]
   }))
 }
 
@@ -462,7 +470,7 @@ export const VERBS: readonly Verb[] = [
     summary: 'Start a workflow run of a script: each agent() call becomes a node Ticket with no Eval.' }),
   rpc({ name: 'workflow status', group: WORKFLOWS, synopsis: '[<run>]', args: [0, 1], method: 'workflow.status',
     params: call => call.positionals[0] === undefined ? {} : { run: call.positionals[0] },
-    human: (answer: { runs: RunRow[] }, call) => call.positionals[0] === undefined ? runsText(answer) : runText(answer), summary: 'One run\'s state, or the newest runs.' }),
+    human: (answer: { runs: RunStatus[] }, call) => call.positionals[0] === undefined ? runsText(answer) : runText(answer), summary: 'One run\'s state, or the newest runs.' }),
   rpc({ name: 'workflow ls', group: WORKFLOWS, synopsis: '', args: [0, 0], method: 'workflow.ls', human: runsText, summary: 'The newest runs.' }),
   rpc({ name: 'workflow trace', group: WORKFLOWS, synopsis: '<run>', args: [1, 1], method: 'workflow.trace',
     params: call => ({ run: call.positionals[0] }), human: traceText, summary: 'One run\'s journal.' }),
