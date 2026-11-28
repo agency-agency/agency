@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/executor/dsh.ts
-// Changed: only the pure helpers, plus `composeBrief` and `inherited` from src/executor/dshd.ts; the brief is the Markdown template prompts/brief.md filled from the Ticket and the worker's directory (a lane brief, not one line of JSON) and tells an hc worker to end with a report.
+// Changed: only the pure helpers, plus `composeBrief` and `inherited` from src/executor/dshd.ts; the brief is the Markdown template prompts/brief.md filled from the Ticket and the worker's directory (a lane brief, not one line of JSON) and tells an hc worker to end with a report; it closes with the floor's standing instructions (the worker prompt DSH gives a Session as its system prompt) and reads Done means with the intent Source's parser; no `transient` or `mandateInstructions` (no model provider to retry, and rules admit no inferred request).
 import { delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { key, threadKey, type AssessmentOutcome, type Execution, type PolicyEffect, type Ticket, type TicketInput,
