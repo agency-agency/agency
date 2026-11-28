@@ -20,6 +20,19 @@ import { Config, OccurrenceRecordSchema, inboxOf, occurrenceThread, pruneDone, r
 import { workflowKind } from '../../src/sources/workflow.ts'
 import { testMachine } from '../fixture.ts'
 
+/** What the one writer, @agency/atomic-write, was asked to write. */
+const written = vi.hoisted(() => ({ calls: [] as { path: string; mode: number }[] }))
+vi.mock('@agency/atomic-write', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agency/atomic-write')>()
+  return {
+    ...actual,
+    writeFileAtomic: (async (...args: Parameters<typeof actual.writeFileAtomic>) => {
+      written.calls.push({ path: args[0], mode: args[2].mode })
+      return actual.writeFileAtomic(...args)
+    }) as typeof actual.writeFileAtomic,
+  }
+})
+
 const directories: string[] = []
 const stores: Store[] = []
 const lifetimes: AbortController[] = []
@@ -427,6 +440,7 @@ describe('scheduled Source', () => {
     for (const name of ['a-v2.json', 'b-schema.json', 'c-text.json', 'd-cwd.json', 'e-run.json']) {
       expect(reason(name)).toMatch(/^[^\n]+\n$/)
       expect(statSync(join(bad, `${name}.error`)).mode & 0o777).toBe(0o600)
+      expect(written.calls).toContainEqual({ path: join(bad, `${name}.error`), mode: 0o600 })
     }
     expect(reason('a-v2.json')).toMatch(/^v: /)
     expect(reason('b-schema.json')).toContain('item: ')

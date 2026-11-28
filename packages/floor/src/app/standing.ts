@@ -12,9 +12,8 @@
  * control identity: it reaches nothing on the control socket, and a person or a worker types to it. One whose entry says
  * `takesTickets` is also handed Assignments (`standing-loan.ts`); while it carries one, its token proves that Assignment's worker.
  */
-import { open, rm } from 'node:fs/promises'
-import { constants } from 'node:fs'
 import { join } from 'node:path'
+import { writeFileAtomic } from '@agency/atomic-write'
 import { issueToken, privateDir, revokeToken, workerEnv, type IssuedToken } from '@agency/rpc'
 import { floorLabels, HcPortError, LABEL, type HcPort, type HcTerminal } from '@factory-floor/hc'
 import { KV, type Store, type WorkerBinding } from '@factory-floor/store'
@@ -390,9 +389,7 @@ export class Standing {
     const dir = join(this.host.machine.stateDir, BRIEF_DIR)
     await privateDir(dir)
     const file = join(dir, `${id}.md`)
-    await rm(file, { force: true })
-    const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
-    try { await handle.writeFile(text, 'utf8') } finally { await handle.close() }
+    await writeFileAtomic(file, text, { mode: 0o600 })
     return file
   }
 
