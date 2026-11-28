@@ -24,6 +24,8 @@ drills=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 repo=$(cd "$drills/../../.." && pwd)
 uid=$(id -u)
 drill_floor_json='{}'
+# Extra arguments for bin/agency-service (agency serve), such as --patch <file>: a drill sets them before start_floor.
+floor_serve_args=()
 
 note() {
   printf '%s\n' "$*" >&2
@@ -246,7 +248,7 @@ start_floor() {
   env -i PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$MARK=$root" \
     FACTORY_FLOOR_STATE_DIR="$floor/state" FACTORY_FLOOR_CONFIG_DIR="$floor/config" FACTORY_FLOOR_WORK_DIR="$floor/work" \
     FACTORY_FLOOR_HOST=127.0.0.1 FACTORY_FLOOR_PORT=0 HC_SOCKET="$hcdir/run/hc.sock" \
-    "$repo/bin/agency-service" >>"$floor_log" 2>&1 &
+    "$repo/bin/agency-service" ${floor_serve_args[@]+"${floor_serve_args[@]}"} >>"$floor_log" 2>&1 &
   floor_pid=$!
   note "\$ bin/agency-service &   (state $floor/state, web port 0, HC_SOCKET of the private core): pid $floor_pid"
   status_ready() { agq status --json >"$root/status.json" && jq -e '.hc.connected == true' "$root/status.json" >/dev/null; }
