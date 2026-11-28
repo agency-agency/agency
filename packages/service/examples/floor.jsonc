@@ -11,7 +11,7 @@
   "owner": { "id": "tom", "name": "Tom" },
 
   // The recipe a Ticket runs under when neither its Trigger nor the accept names one.
-  "defaultRecipe": "shell",
+  "defaultRecipe": "claude",
 
   // Where a worker runs when neither its recipe nor its Ticket names a directory. HOST.
   "cwd": "/home/tom",
@@ -37,18 +37,6 @@
     "infraAttempts": 5,
     "stopGraceSeconds": 5
   },
-
-  // The standing workers `agency up` keeps with no Ticket, the brain first (bundle-base's `brain` row). `up --plan` says
-  // what each would be; `up` (`--existing`) keeps a live one (resumed) and rebuilds a lost one from `resume` with its
-  // recorded harness thread (rebuilt); only `up --fresh` starts the rest fresh. `agency adopt <terminal> --as brain`
-  // binds a terminal a person started instead. With no brain a person decides each candidate (`agency eval decide`).
-  // To give the floor a real brain, uncomment this block (its recipe, `claude-brain`, is below) and run
-  // `agency up --fresh`; `agency status` then shows the brain live, and `agency down` stops it. Proven on a private core
-  // by tests/e2e/claude-brain.sh. Without bundle-chat no launch listener records the brain's Claude session, so `up`
-  // after a lost brain starts it fresh: a `resume` argv (with {sessionId}) only takes effect once one does.
-  // "standing": [
-  //   { "name": "brain", "role": "brain", "recipe": "claude-brain" }
-  // ],
 
   // One recipe per way of running a worker. argv placeholders: {brief} (the brief text, or "Read your brief at
   // <file>" when it is long), {briefFile}, {worker} (the terminal name), {mcpConfig} (a per-worker MCP config whose
@@ -100,115 +88,21 @@
     },
     "claude": {
       "harness": "claude",
-      "model": "sonnet",
-      // CLAUDE_CONFIG_DIR picks the account and its credentials (never copied by the floor). --strict-mcp-config
-      // drops the account's own MCP servers (Claude's built-in claude-in-chrome and plugin servers still start); the
-      // report tool is mcp__orchestrator__orchestrator_report, which Claude loads through ToolSearch.
-      // {brief} comes first: --allowedTools and --mcp-config take several values, so a brief after them is read as one
-      // more value and Claude starts with no task (measured on 2.1.331, F21).
-      "argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "sonnet",
-               "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
-               "--allowedTools", "mcp__orchestrator__orchestrator_report"],
+      // The model is written once, here: {model} in argv reads it, so a change is this line and `agency recipe reload`.
+      "model": "opus",
+      // The default recipe: Claude Code in the Ticket's folder with every permission open (--dangerously-skip-permissions: no
+      // approval prompt, which an unattended worker could not answer), the floor's MCP bridge (--mcp-config {mcpConfig}, whose
+      // one server, `orchestrator`, carries the report tool the worker ends with) and nothing else of the account's MCP
+      // servers (--strict-mcp-config; Claude's built-in claude-in-chrome and plugin servers still start).
+      // {brief} comes first: --mcp-config takes several values, so a brief after it is read as one more value and Claude
+      // starts with no task (measured on 2.1.331, F21). CLAUDE_CONFIG_DIR picks the account and its credentials (never
+      // copied by the floor). HOST: argv[0], an absolute path to claude.
+      "argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "{model}", "--dangerously-skip-permissions",
+               "--mcp-config", "{mcpConfig}", "--strict-mcp-config"],
       "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
       "reportsStatus": true,
-      "use_when": "Code and writing tasks in one repository that a person would hand to Claude Code.",
-      "caveat": "Interactive TUI. It reports OSC 7501 under hc (app claude-code): a dialog shows as blocked:permission, as the folder-trust dialog of a new cwd does (its cursor starts on No, exit). --allowedTools pre-approves, it does not restrict: the account's permission mode decides the rest."
-    },
-    "claude-brain": {
-      "harness": "claude",
-      "model": "haiku",
-      // The standing brain (the `standing` block above), never a Ticket's worker. Its first prompt is "Read your brief at
-      // <stateDir>/briefs/standing-brain.md" (the floor's note to its brain and the composed brain prompt), then the
-      // floor types each candidate card, worker report and notice into it as one line of JSON; it decides with its
-      // orchestrator_* tools (an explicit request through orchestrator_route) and ends its turn. Measured on 2.1.331
-      // with haiku (tests/e2e/claude-brain.sh): every turn ends on OSC 7501 `done`, and a 433-character card arrives as
-      // one message. --permission-mode default: the account's own mode would let the brain run any tool; with default,
-      // anything outside --allowedTools stops on a dialog (blocked:permission in `agency status`). --allowedTools is Read
-      // (for the brief) and the brain's tools as the bridge offers them (18 today).
-      "argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "haiku", "--permission-mode", "default",
-               "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
-               "--allowedTools", "Read,mcp__orchestrator__orchestrator_read,mcp__orchestrator__orchestrator_route,mcp__orchestrator__orchestrator_eval,mcp__orchestrator__orchestrator_eval_read,mcp__orchestrator__orchestrator_eval_decide,mcp__orchestrator__orchestrator_reply,mcp__orchestrator__orchestrator_ticket_retry,mcp__orchestrator__orchestrator_ticket_request_status,mcp__orchestrator__orchestrator_ticket_note,mcp__orchestrator__orchestrator_trigger_requeue,mcp__orchestrator__orchestrator_thread_unsubscribe,mcp__orchestrator__orchestrator_settings_save,mcp__orchestrator__orchestrator_policy_sync,mcp__orchestrator__orchestrator_prompts_save,mcp__orchestrator__orchestrator_workflow_start,mcp__orchestrator__orchestrator_workflow_status,mcp__orchestrator__orchestrator_workflow_abort,mcp__orchestrator__orchestrator_workflow_trace"],
-      "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
-      // HOST: a directory the account already trusts (run `claude` there once and answer its folder-trust dialog);
-      // in an untrusted one the brain stops on that dialog and decides nothing.
-      "cwd": "/home/tom/.local/state/agency-floor/brain",
-      "reportsStatus": true,
-      "use_when": "Only as the floor's standing brain (standing above); never route a Ticket to it.",
-      "caveat": "Each card, report and notice costs the brain a turn of the account CLAUDE_CONFIG_DIR names; it sends a ready result to a person only with a link to the deliverable."
-    },
-    "codex": {
-      "harness": "codex",
-      // HOST: CODEX_HOME picks the account. Codex runs without its daemon under hc.
-      "argv": ["/etc/profiles/per-user/tom/bin/codex", "--no-daemon", "{brief}"],
-      "env": { "CODEX_HOME": "/home/tom/.codex" },
-      "reportsStatus": false,
-      "use_when": "A second opinion or a task Tom routes to Codex by name.",
-      "caveat": "Reports through the floor only if its brief tells it to run `agency report`; it has no MCP config here."
-    },
-    "dsh": {
-      "harness": "dsh",
-      "model": "qwen3.8-flash-next",
-      // dsh on Gufo (the local inference API, no subscription), measured end to end on a private core by
-      // tests/e2e/dsh-worker.sh (H1): say → accept → the worker runs, /chat/<worker> reads its session log through
-      // reader-dsh (floor.chat.* labels), it reports ready, the Ticket completes. What shaped this argv:
-      // - the fleet wrapper boots only headless, sdk, acp, herdr, mnemon, native and zen: `dsh tui` is refused, so the
-      //   worker is `dsh headless <brief>` (one task, then exit; no OSC 7501, so the card's status stays unknown);
-      // - examples/dsh-gufo.patch.yml is the model row (DSH_ROUTE=gufo fails on its reasoning effort). HOST: the path;
-      // - headless has nobody to answer the `ask` approval policy: --approval-policy never (the sandbox stays
-      //   workspace-write; the wrapper refuses DSH_PERMISSION_MODE=danger-full-access, not this);
-      // - DSH_KEY_SLOT past the last slot: the wrapper exports no provider key (Gufo needs none). The floor refuses a
-      //   credential-shaped name in `env`, so it goes in argv through env(1);
-      // - the worker reports with its bash tool, `"$AGENCY_BIN" report ready …`, which reads its token from
-      //   AGENCY_FLOOR_LAUNCH_FILE (dsh drops AGENCY_FLOOR_TOKEN_FILE, like every name matching /KEY|TOKEN/i).
-      "argv": ["/run/current-system/sw/bin/env", "DSH_KEY_SLOT=99", "/etc/profiles/per-user/tom/bin/dsh", "headless",
-               "--patch", "/home/tom/mecattaf/factory-floor/packages/service/examples/dsh-gufo.patch.yml",
-               "--approval-policy", "never", "{brief}"],
-      // HOST: an absolute node, as for `fake` (the floor passes no /nix/store PATH entry on).
-      "env": {
-        "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency",
-        "AGENCY_NODE": "/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node"
-      },
-      "reportsStatus": false,
-      "use_when": "Small, free tasks for the DeepSeek harness on Gufo's qwen3.8-flash-next, when a Trigger or a person names it.",
-      "caveat": "dsh runs its bash under dsh-bwrap, which hides /run/user/<uid> and /tmp: its `agency report` reaches only a floor whose control socket is elsewhere (AGENCY_FLOOR_SOCKET in the unit), or a runner that binds the worker-only socket (`<profile>.worker.sock`, the AGENCY_FLOOR_SOCKET every worker gets) back in; else the worker exits without a report and its Ticket stays open, and only an AGENCY_BIN outside /tmp. Sessions go to DSH_HOME (default ~/.dsh)."
-    },
-    "opencode": {
-      "harness": "opencode",
-      "model": "qwen3.8-flash-next",
-      // opencode on Gufo (the local inference API, no subscription), measured end to end on a private core by
-      // tests/e2e/opencode-worker.sh (I3, opencode 1.19.6): say → accept → the worker runs, /chat/<worker> reads its
-      // session through reader-opencode (floor.chat.* labels), it reports ready, the Ticket completes. What shaped it:
-      // - `opencode run <brief>`: one task, then exit (no OSC 7501, so the card's status stays unknown). It reads stdin
-      //   when stdin is not a terminal; an hc terminal is one;
-      // - examples/opencode-gufo.json is the provider (OpenAI-compatible, baseURL <Gufo>/v1, no key: Gufo needs none),
-      //   the model and the permissions (`"*": "allow"`: nobody answers a prompt in `run`). HOST: the path;
-      // - its own XDG dirs, so its store (data/opencode/opencode.db), the provider packages it installs from npm on a
-      //   first run (config/opencode) and its state stay the floor's: never ~/.local/share/opencode or a Zen seat.
-      //   HOST: the folder; opencode makes the four dirs;
-      // - OPENCODE_DISABLE_CLAUDE_CODE and OPENCODE_DISABLE_EXTERNAL_SKILLS keep ~/.claude out of its context,
-      //   OPENCODE_DISABLE_MODELS_FETCH keeps models.dev out (the provider is declared);
-      // - the worker reports with its bash tool, `"$AGENCY_BIN" report ready …` (opencode has no sandbox: the default
-      //   control socket under /run/user is reachable).
-      "argv": ["/etc/profiles/per-user/tom/bin/opencode", "run", "{brief}"],
-      "env": {
-        "OPENCODE_CONFIG": "/home/tom/mecattaf/factory-floor/packages/service/examples/opencode-gufo.json",
-        "OPENCODE_DISABLE_AUTOUPDATE": "true",
-        "OPENCODE_DISABLE_MODELS_FETCH": "true",
-        "OPENCODE_DISABLE_LSP_DOWNLOAD": "true",
-        "OPENCODE_DISABLE_CLAUDE_CODE": "true",
-        "OPENCODE_DISABLE_EXTERNAL_SKILLS": "true",
-        "XDG_DATA_HOME": "/home/tom/.local/state/agency-floor/opencode/data",
-        "XDG_CONFIG_HOME": "/home/tom/.local/state/agency-floor/opencode/config",
-        "XDG_STATE_HOME": "/home/tom/.local/state/agency-floor/opencode/state",
-        "XDG_CACHE_HOME": "/home/tom/.local/state/agency-floor/opencode/cache",
-        "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency",
-        "AGENCY_NODE": "/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node"
-      },
-      "reportsStatus": false,
-      // One at a time: reader-opencode binds a worker to the first session its process opened in its folder, and two
-      // workers starting in one folder within seconds would share that guess.
-      "use_when": "Small, free tasks for opencode on Gufo's qwen3.8-flash-next, when a Trigger or a person names it.",
-      "caveat": "Every tool is allowed (`run` answers no permission prompt) in its cwd and beyond; it ends after one answer. Its sessions stay in the store under XDG_DATA_HOME; the chat page reads them through an export under /tmp (AGENCY_CHAT_EXPORT_DIR)."
+      "use_when": "Code and writing tasks in one folder that a person would hand to Claude Code: the default.",
+      "caveat": "Interactive TUI with every permission open: it runs any command in its folder and beyond, so give it work you would hand to a person with your shell. It reports OSC 7501 under hc (app claude-code); the folder-trust dialog of a new cwd shows as blocked:permission (its cursor starts on No, exit)."
     }
   }
 }

@@ -286,8 +286,30 @@ describe('candidates, workers, tools', () => {
     const checks = await person.call<{ name: string; ok: boolean; problems: string[] }[]>('recipe.check')
     const by = Object.fromEntries(checks.map(item => [item.name, item]))
     expect(by.claude!.ok).toBe(true)
-    expect(by.ghost!.problems).toEqual(['hc has no template ghost', 'cwd /nonexistent/ghost is not an existing directory'])
+    expect(by.ghost!.problems).toEqual(['hc has no template ghost (it has claude)', 'cwd /nonexistent/ghost is not an existing directory'])
     expect((await failure(person.call('recipe.show', { name: 'nope' }))).kind).toBe('not_found')
+  })
+
+  it('says plainly what is wrong when a recipe\'s harness is missing, and passes one that is there', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const { recipes } = f.configValue
+    f.writeConfig({ ...f.configValue, recipes: { ...recipes,
+      absent: { harness: 'claude', argv: ['/nonexistent/bin/claude', '{brief}'] },
+      lost: { harness: 'claude', argv: ['no-such-harness-here', '{brief}'] },
+      there: { harness: 'claude', argv: [process.execPath, '{brief}'] },
+      modelled: { harness: 'claude', model: 'opus', argv: [process.execPath, '--model', '{model}', '{brief}'] } } })
+    await person.call('recipe.reload')
+    const checks = await person.call<{ name: string; ok: boolean; problems: string[] }[]>('recipe.check')
+    const by = Object.fromEntries(checks.map(item => [item.name, item]))
+    expect(by.absent!.ok).toBe(false)
+    expect(by.absent!.problems).toEqual(['the harness program /nonexistent/bin/claude is not installed (no such file); install it there, or point argv[0] at it'])
+    expect(by.lost!.problems).toEqual([expect.stringMatching(/^the harness program no-such-harness-here is not on the PATH a worker gets \(.*\); use an absolute path in argv\[0\]$/)])
+    expect(by.there).toEqual({ name: 'there', ok: true, problems: [] })
+    expect(by.modelled!.ok).toBe(true)
+    // A recipe that reads {model} and names none is refused when the file loads.
+    f.writeConfig({ ...f.configValue, recipes: { ...recipes, modelless: { harness: 'claude', argv: [process.execPath, '--model', '{model}'] } } })
+    expect((await failure(person.call('recipe.reload'))).message).toMatch(/modelless: argv reads \{model\}, but the recipe names no model/)
   })
 
   it('reloads the recipes from floor.jsonc: a new recipe and default arrive at once, a broken file keeps the old set', async () => {
