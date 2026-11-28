@@ -198,6 +198,26 @@ describe('HcConnection', () => {
     await expect(hc.call('terminal.list', {}, { signal: AbortSignal.abort() })).rejects.toMatchObject({ kind: 'aborted', uncertain: false })
   })
 
+  it('a channel handler that throws is handed to onHandlerError and the line stays up', async () => {
+    const errors: unknown[] = []
+    const { core, hc, spawned } = connection({ onHandlerError: (error) => errors.push(error) })
+    core.sendHello()
+    const reasons: unknown[] = []
+    const opened = hc.open('events.subscribe', {}, { onData: () => { throw new Error('consumer bug') }, onClose: (r) => { reasons.push(r); throw new Error('close bug') } })
+    core.reply((await core.request('events.subscribe')).id!, { channel: 1, seq: 0, terminals: [] })
+    await opened
+    core.line(1, { jsonrpc: '2.0', method: 'event', params: { seq: 1 } })
+    core.frame(1, FRAME_CLOSE, '')
+    await tick(5)
+    expect(errors.map((e) => (e as Error).message)).toEqual(['consumer bug', 'close bug'])
+    expect(reasons).toHaveLength(1)
+    // the same line still answers a call
+    const call = hc.call('terminal.list', {})
+    core.reply((await core.request('terminal.list')).id!, { terminals: [] })
+    await expect(call).resolves.toBeDefined()
+    expect(spawned()).toBe(1)
+  })
+
   it('close() ends every channel with connection_lost', async () => {
     const { core, hc } = connection()
     core.sendHello()

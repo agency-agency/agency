@@ -225,11 +225,12 @@ class HcService extends Service {
     const problem = configProblem(config, socket)
     if (problem !== null) failStart(ctx, problem)
     this.endpoint = config.transport === 'spawn' ? [config.bin!, ...config.args].join(' ') : socket
-    const options = { timeoutMs: config.timeoutMs }
+    const listenerError = (error: unknown) => ctx.logger.error('an hc listener failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
+    const options = { timeoutMs: config.timeoutMs, onHandlerError: listenerError }
     this.connection = config.transport === 'spawn'
       ? new HcConnection(() => spawnTransport(config.bin!, process.env, config.args), options)
       : new HcConnection(() => socketTransport(socket), options)
-    this.listenerError = (error) => ctx.logger.error('an hc listener failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
+    this.listenerError = listenerError
     this.feed = new HcFeed(this.connection, {
       endpoint: this.endpoint,
       silenceMs: config.silenceMs,
