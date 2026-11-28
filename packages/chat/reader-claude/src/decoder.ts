@@ -7,8 +7,9 @@
  *
  *  - isMeta rows are model context, never prompts (context/inject); a scheduled prompt keeps its Turn (spike);
  *  - the /clear envelope starts a fresh history: a `replace` with no entries, then seq and turns count from 0; the
- *    result of a call made before it is dropped (Ovis conversation-history), not drawn as a call of the new one;
+ *    result of a call made before it is dropped (X4, Ovis conversation-history), not drawn as a call of the new one;
  *  - isCompactSummary is compaction/summary (spike);
+ *  - an inline image block whose bytes Claude did not record is no image (X4, Ovis drops it);
  *  - a prompt typed while working (attachment queued_command, commandMode prompt, origin human or none) is a
  *    user/message with placement 'queued'; its queue-operation enqueue is inbox/op (the prompt shows once);
  *  - system local_command and informational rows are notices with their text; the same words from the other kind
@@ -132,6 +133,8 @@ function toBlock(b: any, thinkingAsText = false): ContentBlock {
     case 'tool_use': return { kind: 'tool-use', callId: String(b.id), name: String(b.name) }
     case 'image': {
       const s = asObj(b.source)
+      // Ovis: an inline picture whose bytes Claude did not record is nothing to show
+      if (s?.type === 'base64' && typeof s.data !== 'string') return { kind: 'other', sourceType: 'image' }
       return { kind: 'image', ...(s?.media_type ? { mediaType: String(s.media_type) } : {}), ref: s?.type === 'base64' ? inlineRef(s.data) : String(s?.url ?? s?.path ?? '?') }
     }
     case 'document': {

@@ -163,10 +163,10 @@ describe('incremental Claude transcripts', () => {
     ])
   })
 
-  it('preserves peer dedup, queued human prompts, image refs, pastes and thinking-display updates (no image bytes, no meta body, one peer notice)', () => {
+  it('preserves peer dedup, queued human prompts, image refs, pastes and thinking-display updates (no image bytes, no meta body, one peer notice, its sender, no picture without bytes)', () => {
     const paste = '<pasted_content id="paste-one">\nPasted text\n</pasted_content id="paste-one">'
     const turns = appendRecords([
-      { ...user([{ type: 'text', text: paste }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoPRIVATEIMAGE' } }]), uuid: '11111111-2222-3333-4444-555555555555' },
+      { ...user([{ type: 'text', text: paste }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoPRIVATEIMAGE' } }, { type: 'image', source: { type: 'base64', media_type: 'application/pdf' } }]), uuid: '11111111-2222-3333-4444-555555555555' },
       peerAttachment,
       peerEcho,
       { ...user('Hidden meta body'), isMeta: true },
@@ -174,8 +174,10 @@ describe('incremental Claude transcripts', () => {
     ])
     expect(JSON.stringify(turns)).not.toContain('PRIVATEIMAGE')
     expect(JSON.stringify(turns)).not.toContain('Hidden meta body')
-    expect(notices(turns).filter((n) => n.text === 'Review ready')).toHaveLength(1)
+    expect(notices(turns).filter((n) => n.text === 'Review ready')).toEqual([{ kind: 'notice', text: 'Review ready', source: 'peer:Reviewer' }])
     expect(turns[0]?.parts.find((p) => p.kind === 'text')).toMatchObject({ text: 'Pasted text' })
+    // the PDF block Claude recorded without its bytes draws nothing (GAPS.md item 5)
+    expect(turns[0]?.parts.filter((p) => p.kind === 'image')).toEqual([{ kind: 'image', media_type: 'image/png', ref: expect.stringMatching(/^inline:[0-9a-f]{16}$/) }])
   })
 
   it('names a tool\'s pictures and a prompt that is only a picture the same live as cold', () => {

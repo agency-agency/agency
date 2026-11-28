@@ -21,11 +21,14 @@ row Claude writes, and the note says why.
    (peer-rules.ts). A subagent's SubagentHandback report is shown as a peer notice with its frame text, and the task
    notification as a notice with its summary; Ovis puts the dedented report in the task's card. A report longer than
    the notice cap is cut, where Ovis keeps it whole as the message it came as.
-5. **The cards differ in four smaller ways** ("preserves peer dedup, queued human prompts, image refs, pastes and
-   thinking-display updates"): an image block with no data (`application/pdf`, no `data`) is drawn as an image with ref
-   `inline:?` (Ovis drops it); a peer notice's source is `peer`, not `peer:<name>`, so the sender's name is lost; the
-   peer notice joins the assistant card rather than being its own turn; and a prompt queued while working adds a
-   "queued while working" notice. Only the first two look like defects.
+5. **The cards differ in smaller ways** ("preserves peer dedup, queued human prompts, image refs, pastes and
+   thinking-display updates"). Fixed in X4, the two that were defects: an image block with no data (`application/pdf`,
+   no `data`) is dropped, as Ovis drops it, where it was drawn as an image with ref `inline:?`; and a notice keeps the
+   source its reader names (`peer:<name>`), where the projection replaced it with the notice's kind and lost the
+   sender. What still differs is chat-model's own choice: an image is addressed by its content hash
+   (`inline:<hash>`), not Ovis's `<record uuid>:<index>`; the peer notice joins the assistant card rather than being its
+   own turn; a prompt queued while working adds a "queued while working" notice; and the case writes no
+   `turn_duration` row, so its last reply is unsettled (item 1).
 6. **A completed answer that a Stop hook resumes merges with the work after it** ("keeps delayed tool and skill results
    across notices and completed assistant turns"): the same gap as Y14 item 1 (`test/ovis-port-a/GAPS.md`). Here an
    informational notice also sits inside the assistant card rather than in a user turn of its own. Tool parts carry no

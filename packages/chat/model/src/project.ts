@@ -546,11 +546,13 @@ export function foldEvent(s: FoldState, ev: JournalEvent): void {
     }
 
     case 'notice': {
-      const d = ev.data as typeof ev.data & { text?: unknown }
+      const d = ev.data as typeof ev.data & { text?: unknown; source?: unknown }
       const own = typeof d.text === 'string' && d.text.trim() !== '' ? d.text.trim() : null
       const text = own ?? NOTICE_LABELS[d.kind] ?? (d.level === 'warning' || d.level === 'error' ? humanize(d.kind) : null)
       if (text === null) return
-      notice(s, ev, cut(text, NOTICE_CHARS), d.kind.replace(/_/g, '-'))
+      // who said it, when the reader names them (a peer session `peer:<name>`), else the notice's kind
+      const source = typeof d.source === 'string' && d.source !== '' ? d.source : d.kind.replace(/_/g, '-')
+      notice(s, ev, cut(text, NOTICE_CHARS), source)
       return
     }
 
