@@ -22,17 +22,15 @@ async function standingUp() {
 }
 
 it('says a removal hc refused instead of swallowing it, and still reports the worker stopped', async () => {
-  const { standing, hc, warn, host } = await standingUp()
+  const { standing, hc, warn } = await standingUp()
   hc.failNext('rm', { kind: 'unavailable', message: 'hc is busy' })
   expect(await standing.down('night over')).toEqual([expect.objectContaining({ worker: 'helper', action: 'stopped' })])
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not remove'), 'helper', expect.any(String), expect.stringContaining('hc is busy'))
-  host.close?.()
 })
 
 it('does not warn when the terminal is gone already', async () => {
-  const { standing, hc, warn, host } = await standingUp()
+  const { standing, hc, warn } = await standingUp()
   hc.failNext('rm', { kind: 'not_found' })
   await standing.down('night over')
   expect(warn).not.toHaveBeenCalled()
-  host.close?.()
 })
