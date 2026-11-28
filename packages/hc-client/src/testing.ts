@@ -20,8 +20,14 @@ import { socketTransport } from './transport-socket.ts'
 
 /** how long an hc command or a stopped core's processes may take to end */
 const STOP_WAIT_MS = 10_000
-/** The fleet herdr-core (hc 0.1.22, Nix), the binary every runtime spec runs unless FLOOR_TEST_HC_BIN names another. */
-export const FLEET_HC_BIN = `/etc/profiles/per-user/${userInfo().username}/bin/herdr-core`
+/**
+ * The fleet herdr-core (hc 0.1.22, Nix): the current user's per-user profile link, the binary every runtime spec runs
+ * unless FLOOR_TEST_HC_BIN names another. Read when it is needed, so a process without a passwd entry can still import
+ * this module and name its own binary.
+ */
+export function fleetHcBin(): string {
+  return `/etc/profiles/per-user/${userInfo().username}/bin/herdr-core`
+}
 
 type Env = Record<string, string | undefined>
 
@@ -57,7 +63,7 @@ export function assertPrivateRuntime(env: Env = process.env): void {
  * path. A hand install (`~/bin/hc*`, `~/.local/share/herdr-core/*`) is refused.
  */
 export function testHcBin(env: Env = process.env): string {
-  const given = env['FLOOR_TEST_HC_BIN'] || FLEET_HC_BIN
+  const given = env['FLOOR_TEST_HC_BIN'] || fleetHcBin()
   const real = realpathSync(given)
   const home = homedir()
   for (const forbidden of [join(home, 'bin'), join(home, '.local', 'share', 'herdr-core')]) {

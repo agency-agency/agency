@@ -5,7 +5,7 @@
 //     `refused: unavailable`. Needs no hc, no Cordis, no floor: the plan's minimal end state.
 //   node --experimental-transform-types packages/chat/service/bin/chat-dev.mjs --socket <hc socket> [--state-dir <dir>]
 //     serves a real hc core's workers through hc-client (connectHc + hcLikeOf, the floor's one hc client). It refuses
-//     unless HC_SANDBOX_ROOT is set (tools/hc-sandbox.sh; hc-client then refuses the user's own core) or a person set
+//     unless HC_SANDBOX_ROOT is set (a private core's run; hc-client then refuses the user's own core) or a person set
 //     FLOOR_ALLOW_LIVE_HC=1. With --state-dir the approval hub runs in <dir>/approvals; that needs the floor's run mode
 //     (chat-approvals uses a parameter property, which plain node cannot strip).
 // The bind address is always 127.0.0.1. Port 3082 belongs to the live floor and is refused. The client is built first
@@ -90,7 +90,7 @@ if (values.file !== undefined) {
   // a dev server reaches a sandboxed core only, unless a person said otherwise: inside the sandbox hc-client's own
   // guard (liveCoreRefused) then refuses the user's default core as well
   if (process.env.FLOOR_ALLOW_LIVE_HC !== '1' && !liveCoreRefused(process.env)) {
-    console.error('chat-dev: refusing --socket outside the hc sandbox: run it inside tools/hc-sandbox.sh (HC_SANDBOX_ROOT), or set FLOOR_ALLOW_LIVE_HC=1 for a live core')
+    console.error('chat-dev: refusing --socket outside the hc sandbox: run it with a private core under runtime-test (HC_SANDBOX_ROOT), or set FLOOR_ALLOW_LIVE_HC=1 for a live core')
     process.exit(2)
   }
   connection = connectHc({ socket: resolve(values.socket), onEnd: (kind, message) => log(`hc line ended: ${kind}: ${message}`) })

@@ -1,6 +1,6 @@
 // fake-claude over pipes, with no hc core: its transcript decodes through reader-claude as Claude Code's does, its
 // session file passes the binding's /proc check, its hook events have the recorded 2.1.330 shape, and its prompt and
-// dialog grammar hold. The run against a real core is run-packages.mjs (inside tools/hc-sandbox.sh).
+// dialog grammar hold. The run against a real core is run-packages.mjs (under runtime-test, with a private core).
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

@@ -35,12 +35,13 @@ runtime-test -- ./hc-private $NODE packages/chat/e2e/run-packages.mjs
 #   optional: --report <path>   writes a copy of report.json outside the sandbox root (the root is removed unless --keep)
 ```
 
-The run lasts about 12 s and ends with `run-packages: all passed: 14/14 steps in … ms; report …`.
+The run lasts about 12 s. It prints `run-packages: all passed: 14/14 steps in … ms; report …`, then its timings.
 
 **Known state, 28 Nov 2026.** `run-packages.mjs` passes (14/14 steps). `page/run-page.mjs` and `real/run-real.mjs --fake`
-stop at their first send step (`say hello`, `pong`) on the check `the reducer never saw a rev gap (not stale)`, 7 of 14
-and 5 of 10 steps passing. The same two runs fail the same way at the commit before the last build, so it is not new.
-Nobody has found its cause yet.
+stop at their first send step (`say hello`, `pong`): the send is delivered, but the answer never reaches the page (the
+check `the reducer never saw a rev gap (not stale)` fails; with `--no-browser`, the step times out after 20 s waiting
+for the answer). The same runs fail the same way on the tree this repository started from, so it is not new. Its
+cause is not known.
 
 Exit codes:
 - 0: every step passed.

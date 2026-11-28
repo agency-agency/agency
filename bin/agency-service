@@ -1,7 +1,7 @@
 #!/bin/sh
-# agency-service: what factory-floor.service runs (dotfiles home/factory-floor.nix: its store launcher execs this file,
-# with no arguments). It maps the unit's FACTORY_FLOOR_* environment onto the floor's own names, then execs
-# `agency serve --profile floor`, so the process systemd watches is the floor itself.
+# agency-service: what the floor's user unit, factory-floor.service, runs (nix/module.nix renders one: its launcher
+# execs this file with no arguments). It maps the unit's FACTORY_FLOOR_* environment onto the floor's own names, then
+# execs `agency serve --profile floor`, so the process systemd watches is the floor itself.
 #
 #   FACTORY_FLOOR_STATE_DIR   -> AGENCY_FLOOR_STATE_DIR (the store row's stateDir: the database, briefs, tokens, mcp)
 #   FACTORY_FLOOR_CONFIG_DIR  -> AGENCY_FLOOR_CONFIG=<dir>/floor.jsonc (the orchestrator row's configPath)

@@ -29,7 +29,7 @@ node packages/chat/web/bin/chat-web-dev.mjs --fixture --port 3182
 
 - `--file` serves one worker (`/chat/file`) from a transcript, read-only and following. Sends answer
   `refused: unavailable`. It needs no hc.
-- `--socket` serves a core's workers. It refuses unless `HC_SANDBOX_ROOT` is set (inside `tools/hc-sandbox.sh`) or a
+- `--socket` serves a core's workers. It refuses unless `HC_SANDBOX_ROOT` is set (a private core's run, as `packages/chat/e2e/README.md` shows) or a
   person set `FLOOR_ALLOW_LIVE_HC=1`. Add `--state-dir <dir>` for the approval hub.
 - `--fixture` serves three canned workers, `demo`, `busy` and `plain`, with no hc and no transcript.
 

@@ -163,8 +163,8 @@ node --experimental-transform-types packages/chat/service/bin/chat-dev.mjs --soc
   `/chat/file`, read-only and following, and sends answer `refused: unavailable`. It needs no hc and runs under plain
   `node` (type stripping).
 - `--socket` serves a core's workers through hc-client (`connectHc` and `hcLikeOf`). It refuses unless
-  `HC_SANDBOX_ROOT` is set (inside `tools/hc-sandbox.sh`, where hc-client's own guard also refuses the user's default
-  core) or a person set `FLOOR_ALLOW_LIVE_HC=1`.
+  `HC_SANDBOX_ROOT` is set (a private core's run, as `packages/chat/e2e/README.md` shows; hc-client's own guard also
+  refuses the user's default core there) or a person set `FLOOR_ALLOW_LIVE_HC=1`.
 - `--state-dir` adds the approval hub. It needs the floor's run mode, because chat-approvals has a constructor
   parameter property.
 - The server binds 127.0.0.1 only and refuses port 3082. It builds the client when `dist/client` has no manifest.
