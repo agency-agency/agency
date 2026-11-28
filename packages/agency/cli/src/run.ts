@@ -85,7 +85,10 @@ export interface Globals {
   globals: string[]
 }
 
-/** Pull the global flags out of anywhere in `argv`; the rest is the verb and its arguments. The one splitter of the agency program. */
+/**
+ * Pull the global flags out of anywhere in `argv` before a `--`; the rest is the verb and its arguments, with the `--` and
+ * every word after it as written. The one splitter of the agency program.
+ */
 export function splitGlobals(argv: readonly string[]): Globals {
   let json = false
   let socket: string | undefined
@@ -95,6 +98,7 @@ export function splitGlobals(argv: readonly string[]): Globals {
   const rest: string[] = [], globals: string[] = []
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
+    if (arg === '--') { rest.push(...argv.slice(i)); break }
     if (arg === '--json') { json = true; globals.push(arg); continue }
     if (arg === '--help' || arg === '-h') { help = true; continue }
     if (arg === '--version' || arg === '-V') { version = true; continue }

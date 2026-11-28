@@ -173,6 +173,11 @@ describe('splitGlobals: the one splitter of the agency program, which the floor\
       globals: ['--json', '--socket', '/s.sock', '--profile=work'] })
     expect(splitGlobals(['ps', '-h', '-V'])).toMatchObject({ help: true, version: true, rest: ['ps'], globals: [], profile: 'floor' })
   })
+
+  it('takes no flag after `--`: those words are the verb\'s, as written', () => {
+    expect(splitGlobals(['say', '--json', '--', '--help', 'is', 'broken', '--json'])).toMatchObject({ json: true, help: false,
+      rest: ['say', '--', '--help', 'is', 'broken', '--json'], globals: ['--json'] })
+  })
 })
 
 describe('runCli', () => {

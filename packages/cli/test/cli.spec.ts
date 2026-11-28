@@ -40,9 +40,9 @@ const ESTATE = {
     agencies: [{ agency: 'master', directory: '/home/tom/.agency/intent', worked: 1, skipped: 0 }, { agency: 'design', directory: '/home/tom/design/.agency/intent', worked: 0, skipped: 0 }],
     open: [
     { agency: 'master', slug: 'tidy-docs', title: 'Tidy the docs', path: '/home/tom/.agency/intent/tidy-docs.md', modified: '2026-11-20T10:00:00.000Z',
-      version: 'abcdef012345', thread: 'intent:tidy-docs', state: 'unread' },
-    { agency: 'design', slug: 'say-hello', path: '/home/tom/.agency/intent/say-hello.md', modified: '2026-11-21T10:00:00.000Z', version: '0123456789ab',
-      thread: 'intent:say-hello', state: 'ended', decision: { kind: 'accept', at: '2026-11-21T11:00:00.000Z' },
+      version: 'abcdef012345', thread: 'intent:master:tidy-docs', state: 'unread' },
+    { agency: 'design', slug: 'say-hello', path: '/home/tom/design/.agency/intent/say-hello.md', modified: '2026-11-21T10:00:00.000Z', version: '0123456789ab',
+      thread: 'intent:design:say-hello', state: 'ended', decision: { kind: 'accept', at: '2026-11-21T11:00:00.000Z' },
       last: { ticket: 't9', title: 'Say hello', outcome: 'completed', at: '2026-11-21T12:00:00.000Z' } },
   ] },
 }
@@ -229,6 +229,13 @@ describe('each verb', () => {
     const ran = await agency(['--json', '--socket', socket, 'status'], { AGENCY_FLOOR_SOCKET: '/nowhere/floor.sock' })
     expect(ran.code).toBe(0)
     expect(JSON.parse(ran.out)).toEqual(STATUS)
+  })
+
+  it('reads every word after `--` as the verb\'s own, a global flag\'s name included', async () => {
+    const ran = await agency(['say', '--', '--json', 'is', 'broken'])
+    expect(ran.code).toBe(0)
+    expect(seen).toEqual([{ method: 'say', params: { text: '--json is broken' }, who: { role: 'person' } }])
+    expect(ran.out.trimStart()[0]).not.toMatch(/[[{]/)
   })
 
   it('covers every verb of the table that is one call', () => {
