@@ -2,7 +2,7 @@
 // work, what done means, how to report and what to do when blocked).
 import { describe, expect, it } from 'vitest'
 import type { Ticket, Trigger } from '@factory-floor/core'
-import { composeBrief, DEFAULT_DONE, doneMeans, type BriefFacts } from '../src/executor/brief.ts'
+import { composeBrief, DEFAULT_DONE, doneMeans, inputMessage, type BriefFacts } from '../src/executor/brief.ts'
 
 const trigger = (text: string, overrides: Partial<Trigger> = {}): Trigger => ({ id: 't1', source: 'direct', threads: [], actor: { id: 'tom', source: 'direct' }, human: true,
   at: '2026-11-28T00:00:00.000Z', text, meta: {}, ...overrides })
@@ -60,6 +60,17 @@ describe('composeBrief', () => {
     expect(doneMeans('# Fix\n\n## Done means:\n- it builds\n')).toBe('- it builds')
     expect(doneMeans('# Fix\n\n  ### DONE MEANS\nthe file exists\n')).toBe('the file exists')
     expect(doneMeans('# Fix\n\n```md\n## Done means\nquoted\n```\n')).toBe(DEFAULT_DONE)
+  })
+
+  it('closes with the floor\'s standing instructions and their prompt revision, and has no such section without them', () => {
+    const brief = composeBrief(ticket(), 1, facts(trigger('x'), { instructions: { revision: 3, text: 'Shared rules.\n\n## work\nWork rules.' } }))
+    expect(brief).toMatch(/## When you are blocked\n[^\n]+\n\n# Standing instructions \(prompt revision 3\)\nShared rules\.\n\n## work\nWork rules\.$/)
+    expect(composeBrief(ticket(), 1, facts(trigger('x')))).not.toContain('Standing instructions')
+  })
+
+  it('gives a note on the Ticket as context from nobody in particular', () => {
+    expect(inputMessage({ id: 'n1', kind: 'note', text: 'The other ticket found the cause.', at: '2026-11-28T00:00:00.000Z' }))
+      .toBe('A note on this Ticket, for context only: The other ticket found the cause.')
   })
 
   it('does not read a placeholder in the request or the title as one of the template\'s', () => {

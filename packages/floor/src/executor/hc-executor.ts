@@ -107,6 +107,8 @@ export interface HcExecutorHost {
   paused(): boolean
   /** A Ticket's execution environment variables (`AGENCY_TICKET_DIR`, …), added to its worker's environment. */
   ticketEnvironment?(ticket: Ticket): readonly { key: string; value: string }[]
+  /** The standing instructions an agent worker's brief carries for `ticket` (`BriefFacts.instructions`); a step gets none. */
+  workerInstructions?(ticket: Ticket): { revision: number; text: string }
   /** Runs the `floor/worker-launch` waterfall over `launch`, then `run` with the decorated launch. */
   launch<T>(launch: WorkerLaunch, run: (launch: WorkerLaunch) => Promise<T>): Promise<T>
   workerStarted?(worker: WorkerView): void
@@ -505,8 +507,9 @@ export class HcExecutor implements ExecutorPort {
     const earlier = ticket.assignments.slice(0, k - 1).flatMap(previous => previous.deliveredAt ? store.get(BINDING(previous.id))?.inputIds ?? [] : [])
     const restarts = new Set(ticket.assignments.map(item => key('input', ticket.id, 'restart', item.id)))
     const carried = [...new Set(earlier)].filter(id => !inputIds.includes(id) && !restarts.has(id))
+    const instructions = step ? undefined : this.host.workerInstructions?.(ticket)
     const text = composeBrief(ticket, k, { origin: sourceTrigger(this.host, ticket), batch: batchOf(this.host, ticket),
-      inputs: messages(inputIds), earlier: messages(carried), directory: cwd })
+      inputs: messages(inputIds), earlier: messages(carried), directory: cwd, ...instructions ? { instructions } : {} })
     const toFile = Buffer.byteLength(text) > this.tunables.briefArgvMaxChars || (recipe.argv !== undefined && placeholdersOf(recipe.argv).includes('briefFile'))
     let brief: BriefArg = { text }
     if (toFile) {

@@ -12,7 +12,7 @@ import type { HcTerminal } from '@factory-floor/hc'
 import { domainEventRow, Effects, HealthBoard, KV, type HcBinding, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
 import { triggerAgency } from '../agency.ts'
 import { floorEstate } from '../estate.ts'
-import { sourceTrigger } from '../executor/brief.ts'
+import { sourceTrigger, workerSessionId } from '../executor/brief.ts'
 import type { ExecutorPort } from '../executor/port.ts'
 import { Commands } from '../infra/commands.ts'
 import { RecipeReloadRefused, reloadRecipes } from '../floor-config.ts'
@@ -75,6 +75,8 @@ export interface ExecutorHost {
   paused(): boolean
   /** The execution environment variables of a Ticket. */
   ticketEnvironment(ticket: Ticket): Variable[]
+  /** The standing instructions a worker's brief carries for a Ticket, and the prompt revision they come from. */
+  workerInstructions(ticket: Ticket): { revision: number; text: string }
   /**
    * Runs the `floor/worker-launch` waterfall over `launch` (listeners decorate it in place: argv, env, the binding's session
    * facts), then `run` with it. A listener that does not go on vetoes the launch, which throws.
@@ -191,6 +193,7 @@ export class FloorComposition implements FloorRuntime {
       get engine() { return runtime.engine }, store, effects, health: board.claim('worker'), machine, masterId, lifetime: this.lifetime,
       boot: this.boot, log, settings: () => store.settings(), closing: () => this.closing(), paused: () => this.paused(),
       ticketEnvironment: ticket => this.ticketEnvironment(ticket),
+      workerInstructions: ticket => this.workerInstructions(ticket),
       async launch<T>(launch: WorkerLaunch, run: (launch: WorkerLaunch) => Promise<T>): Promise<T> {
         let ran: { value: T } | undefined
         await waterfall(launch, async () => { ran = { value: await run(launch) } })
@@ -238,6 +241,18 @@ export class FloorComposition implements FloorRuntime {
   /** Whether `reader` may read `revision`: the one it works under, or one it worked under before. */
   mayRead(reader: string, revision: number): boolean {
     return revision === this.promptVersion(reader).revision || (this.store.get(KV.sessions.prompts(reader)) ?? []).includes(revision)
+  }
+  /**
+   * The standing instructions of `ticket`'s next worker: the worker prompt of the current prompt revision with the Ticket's
+   * execution environment, which DSH gives a worker Session as its system prompt and the brief carries here. The revision
+   * becomes the one that worker works under (`session-prompts:`, last), which `promptVersion` and `prompts/current` read.
+   */
+  workerInstructions(ticket: Ticket): { revision: number; text: string } {
+    const version = this.prompts.current()
+    const session = KV.sessions.prompts(workerSessionId(ticket.id))
+    const revisions = this.store.get(session) ?? []
+    if (revisions.at(-1) !== version.revision) this.store.set(session, [...revisions.filter(revision => revision !== version.revision), version.revision])
+    return { revision: version.revision, text: this.prompts.compose(version.config, this.ticketEnvironment(ticket)) }
   }
   /** Every health entry by name; the floor's parts report only the codes `sources/host.ts` names. */
   get health(): Readonly<Record<string, Health>> { return this.board.all as Readonly<Record<string, Health>> }
