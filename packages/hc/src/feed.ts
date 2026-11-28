@@ -15,7 +15,7 @@ import {
   type HelloInfo,
   type Terminal,
 } from '@factory-floor/hc-client'
-import { eventOf, terminalOf } from './adapter.ts'
+import { eventOf, terminalOf } from './records.ts'
 import { HC_PORT_METHODS, type HcEvent, type HcEventData, HcPortError, type HcTerminal } from './port.ts'
 
 /** Every hc method the floor calls: the client's FLOOR_USES and the port's methods. A core lacking one is refused. */

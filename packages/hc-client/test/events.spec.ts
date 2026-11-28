@@ -1,11 +1,11 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/event-stream.test.ts
-// Changed: vitest; the stream's channel handlers are fed by hand through a stub `open`.
+// Changed: vitest; a heartbeat case; the stream's channel handlers are fed by hand through a stub `open`.
 import { describe, expect, it } from 'vitest'
 import type { ChannelHandlers } from '../src/connection.ts'
 import { EVENT_LINE_BYTES, type HcEvent, type MissedSnapshot, openEventStream } from '../src/events.ts'
 
 /** The stream's reader on a channel the test feeds by hand, and everything it told its reader. */
-async function stream() {
+async function stream(withHeartbeat = false) {
   let channel: ChannelHandlers | null = null
   const told: (string | [string, unknown, unknown?])[] = []
   await openEventStream({
@@ -18,6 +18,7 @@ async function stream() {
     resync: (missed?: MissedSnapshot) => told.push(missed === undefined ? 'resync' : ['resync', missed]),
     tooLong: () => told.push('tooLong'),
     heard: () => told.push('heard'),
+    ...(withHeartbeat ? { heartbeat: (seq: number) => told.push(['heartbeat', seq]) } : {}),
   })
   const line = (message: unknown) => channel!.onData(new TextEncoder().encode(`${typeof message === 'string' ? message : JSON.stringify(message)}\n`))
   return { told, line, close: () => channel!.onClose({ reason: 'connection_lost' }), bytes: (bytes: Uint8Array) => channel!.onData(bytes) }
@@ -49,6 +50,13 @@ describe('openEventStream', () => {
     line('not json')
     close()
     expect(told).toEqual(['heard', 'heard', 'resync', 'resync'])
+  })
+
+  it('tells a heartbeat\'s seq to a reader that asked, and ignores one without a numeric seq', async () => {
+    const { told, line } = await stream(true)
+    line({ jsonrpc: '2.0', method: 'heartbeat', params: { seq: 3 } })
+    line({ jsonrpc: '2.0', method: 'heartbeat', params: { seq: '3' } })
+    expect(told).toEqual(['heard', ['heartbeat', 3], 'heard'])
   })
 
   it('tells a line past EVENT_LINE_BYTES as too long, without hearing it', async () => {

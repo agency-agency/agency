@@ -78,7 +78,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/hc-client/src/transport-spawn.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/hc-connect.ts` | port | `child_process.spawn`; `AGENCY_*`/`FLOOR_*` env filter; live-core refusal |
 | `packages/hc-client/src/endpoint.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core-socket.ts` | port | own TOML `socket` read, realpath compare, holder path, 107-byte check |
 | `packages/hc-client/src/line-reader.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr/line-reader.ts` | near-verbatim | `Buffer.concat` → a Uint8Array join |
-| `packages/hc-client/src/events.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/event-stream.ts` | near-verbatim | `HcEvent` defined here; params and credit mode |
+| `packages/hc-client/src/events.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/event-stream.ts` | near-verbatim | `HcEvent` defined here; params and credit mode; optional `heartbeat` handler |
 | `packages/hc-client/src/event-lines.ts` | `herdrdev/herdr-app` | `3e6d564` | `src/hc.rs` | port | `EventLines` reducer, Rust → TS; `live_for` left out |
 | `packages/hc-client/src/compat.ts` | `herdrdev/herdr-app` | `3e6d564` | `src/hc.rs` | port | `check(hello)`/`USES` with the floor's method set, min 0.1.22 |
 | `packages/hc-client/src/core-model.ts` | `devswha/ovis` | `741a7f1d` | `server/herdr-core/core-model.ts` | port | trimmed: no layout doc, no OpenCode session, no Letta title. K2: the one model of a core's terminals (CoreTerminal facts, seq, label filter, reseed, held second rest report, sticky app, a prompt's turn is not a finished one); chat-status's StatusModel is a view over it |

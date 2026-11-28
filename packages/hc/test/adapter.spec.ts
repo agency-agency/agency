@@ -126,7 +126,7 @@ describe('createHcPort subscribe', () => {
     await tick()
     script.stream!.handlers.onData(new TextEncoder().encode('not json\n'))
     script.stream!.handlers.onClose({ reason: 'connection_lost' })
-    expect(items).toEqual([{ type: 'closed', why: 'hc sent an event line that is not JSON' }])
+    expect(items).toEqual([{ type: 'closed', why: 'the event stream closed' }])
     expect(script.stream!.closed).toBe(1)
 
     const later: HcStreamItem[] = []
@@ -146,7 +146,7 @@ describe('createHcPort subscribe', () => {
     await tick()
     script.stream!.handlers.onData(line({ jsonrpc: '2.0', method: 'missed', params: { seq: 4 } }))
     script.stream!.handlers.onData(line({ jsonrpc: '2.0', method: 'event', params: { seq: 5, type: 'removed', terminal: 't1', data: {} } }))
-    expect(items).toEqual([{ type: 'closed', why: 'hc sent a missed without its snapshot' }])
+    expect(items).toEqual([{ type: 'closed', why: 'the event stream closed' }])
     expect(script.stream!.closed).toBe(1)
   })
 

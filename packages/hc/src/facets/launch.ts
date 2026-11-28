@@ -1,5 +1,6 @@
 import type { Display, InitialSize, Terminal } from '@factory-floor/hc-client'
-import { type HcCaller, terminalOf } from '../adapter.ts'
+import type { HcCaller } from '../adapter.ts'
+import { terminalOf } from '../records.ts'
 import { type HcTerminal, hcError } from '../port.ts'
 import { type FacetOptions, facetCall } from './call.ts'
 import { type HcWaitFull, waitFullOf } from './wait.ts'

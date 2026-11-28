@@ -5,6 +5,8 @@ import { portError } from '../port.ts'
 export interface FacetOptions {
   caller?: string
   gate?: HcPortOptions['gate']
+  /** A stream listener threw; see HcPortOptions. */
+  onListenerError?: HcPortOptions['onListenerError']
 }
 
 export type FacetCall = <M extends HcMethod>(method: M, params: HcMethods[M]['params']) => Promise<HcMethods[M]['result']>

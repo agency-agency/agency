@@ -1,5 +1,5 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/event-stream.ts
-// Changed: HcEvent is defined here (Ovis keeps it in core-model.ts); subscribe params and a credit mode can be given; the event's `seq` stays on the event.
+// Changed: HcEvent is defined here (Ovis keeps it in core-model.ts); subscribe params and a credit mode can be given; the event's `seq` stays on the event; an optional `heartbeat` handler.
 /**
  * hc's event stream, read line by line: each event, and one signal for every reason what was read
  * can no longer be trusted. Its reader decides what a resync means (follow.ts subscribes afresh).
@@ -35,6 +35,8 @@ export interface EventStreamHandlers {
   resync: (missed?: MissedSnapshot) => void
   /** a line passed EVENT_LINE_BYTES: the stream reads nothing more */
   tooLong: () => void
+  /** hc's `heartbeat` notification, with its `seq` (the stream is alive and at that number) */
+  heartbeat?: (seq: number) => void
   /** a whole line came in, whatever it holds (an event, a heartbeat, `missed`): the stream is alive */
   heard?: () => void
 }
@@ -55,6 +57,10 @@ export function openEventStream(hc: Pick<HcConnection, 'open'>, on: EventStreamH
     if (message['method'] === 'missed') {
       if (isRecord(params) && typeof params['seq'] === 'number' && Array.isArray(params['terminals'])) on.resync({ seq: params['seq'], terminals: params['terminals'] })
       else on.resync()
+      return
+    }
+    if (message['method'] === 'heartbeat') {
+      if (isRecord(params) && typeof params['seq'] === 'number') on.heartbeat?.(params['seq'])
       return
     }
     if (message['method'] !== 'event' || !isRecord(params) || typeof params['type'] !== 'string') return
