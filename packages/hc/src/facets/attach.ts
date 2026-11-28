@@ -18,7 +18,6 @@ export interface HcAttachOptions {
 export interface HcAttachHandlers {
   onData(bytes: Uint8Array): void
   onClose(exitCode: number | null): void
-  onResize?(cols: number, rows: number): void
 }
 
 export interface HcAttachment {
