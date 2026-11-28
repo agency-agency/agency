@@ -3,7 +3,7 @@
 # It is sourced, not run. The caller sets E2E_NAME (its file name), E2E_OK (its closing line), E2E_RECIPE_JQ (a jq filter over the
 # shipped `claude` recipe, after this lib set argv[0], model, cwd, CLAUDE_CONFIG_DIR and the session id) and E2E_HOST_JQ (a filter
 # over the host config), then sources this file with the caller's own arguments still in place: from here on it has parsed them,
-# run the outer host checks (and exited) or, inside runtime-test, started a private herdr-core, checked the gates and started
+# run the outer host checks (tests/e2e/outer-check.sh) and exited or, inside runtime-test, started a private herdr-core, checked the gates and started
 # bin/agency-service with the host config. Like claude-worker.sh, from which it is lifted, it exits 0 only when every step held.
 # The caller then runs its own steps and ends with `e2e_stop`, which is step 7 of claude-worker.sh.
 : "${E2E_NAME:?}" "${E2E_OK:?}" "${self:?}" "${repo:?}"
@@ -39,34 +39,19 @@ oneline() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-200; }
 fail() { note "FAIL: $*"; exit 1; }
 inside() { [ "$(cat /proc/1/comm 2>/dev/null)" = bwrap ]; }
 
-# The host pids of this user whose environment carries the test tree's marker.
-marked() {
-  local d pid
-  for d in /proc/[0-9]*; do
-    [ -O "$d" ] || continue
-    pid=${d#/proc/}
-    [ "$pid" = "$$" ] && continue
-    if { tr '\0' '\n' <"$d/environ"; } 2>/dev/null | grep -qxF "$MARK=$1"; then echo "$pid"; fi
-  done
-}
+# The outer check (marked, outer_before, outer_after) is one file, sourced by its exact path.
+. "$(dirname "$self")/outer-check.sh"
 
 # ---------------------------------------------------------------- outer: around runtime-test
 if [ "$inner" = 0 ] && ! inside; then
   wrapper="$HOME/.local/bin/runtime-test"
   [ -x "$wrapper" ] || { echo "$E2E_NAME: $wrapper is missing; this never runs against the live runtime" >&2; exit 1; }
-  units() { systemctl --user list-units 'hc-*' 'dshd*' 'herdr*' --all --no-legend --plain --no-pager 2>&1; }  # a failure is the caller's: an unreadable list is not an empty one
-  entries() { find "/run/user/$uid/herdr-core" "/run/user/$uid/agency-floor" -maxdepth 1 -printf '%p %y %i %T@\n' 2>/dev/null | sort || true; }
   root=$(mktemp -d /var/tmp/ff-e2e-claude-XXXXXX)
   chmod 0700 "$root"
   if [ -n "$transcript" ]; then : >"$transcript"; fi
   note "$E2E_NAME: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?')"
   note "$E2E_NAME: root $root; the steps run inside $wrapper"
-  units_before=$(units) || { rmdir -- "$root"; fail "cannot read the live user units, so 'unchanged' cannot be checked: $(oneline "$units_before")"; }
-  entries_before=$(entries)
-  note "$E2E_NAME: live user units before (hc-*, dshd*, herdr*):"
-  note "$(printf '%s\n' "$units_before" | sed 's/^/  /')"
-  note "$E2E_NAME: entries of the real /run/user/$uid/{herdr-core,agency-floor} before:"
-  note "$(printf '%s\n' "$entries_before" | sed 's/^/  /')"
+  outer_before "$E2E_NAME"
   args=(--inner "$root" --seconds "$attempt_seconds")
   if [ -n "$transcript" ]; then args+=(--transcript "$transcript"); fi
   if [ "$keep" = 1 ]; then args+=(--keep); fi
@@ -76,16 +61,7 @@ if [ "$inner" = 0 ] && ! inside; then
   set -e
   note ""
   note "== outer: after runtime-test (the steps exited $code)"
-  left=$(marked "$root" | tr '\n' ' ')
-  units_read=1; units_after=$(units) || units_read=0
-  entries_after=$(entries)
-  bad=0
-  if [ -n "$left" ]; then note "LEAK: processes of the test tree still run on the host: $left"; bad=1; else note "ok: no process on the host carries $MARK=$root"; fi
-  if [ "$units_read" = 0 ]; then note "FAIL: cannot read the live user units, so 'unchanged' cannot be checked after the run: $(oneline "$units_after")"; bad=1
-  elif [ "$units_after" = "$units_before" ]; then note "ok: the live user units are identical before and after"; else
-    note "CHANGED: the live user units differ:"; note "$(diff <(printf '%s\n' "$units_before") <(printf '%s\n' "$units_after") || true)"; bad=1; fi
-  if [ "$entries_after" = "$entries_before" ]; then note "ok: the real /run/user/$uid/{herdr-core,agency-floor} entries are identical before and after"; else
-    note "CHANGED: the real /run/user/$uid entries differ:"; note "$(diff <(printf '%s\n' "$entries_before") <(printf '%s\n' "$entries_after") || true)"; bad=1; fi
+  outer_after
   if [ "$keep" = 0 ]; then rm -rf -- "$root"; else note "$E2E_NAME: kept $root"; fi
   if [ "$code" = 0 ] && [ "$bad" = 0 ]; then note "$E2E_OK"; exit 0; fi
   note "${E2E_OK% OK} FAILED (steps $code, outer checks $bad)"
