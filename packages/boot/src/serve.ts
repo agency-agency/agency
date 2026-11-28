@@ -9,7 +9,7 @@ import Group from '@deepseek-ai/cordis-plugin-group'
 import type {} from '@deepseek-ai/cordis-plugin-hmr'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader, { type Entry, type EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
-import { activationWarnings, auditEntries, inactiveLine, startExitCode, startupDiagnostic } from './audit.ts'
+import { activationWarnings, auditEntries, failedStart, inactiveLine, startExitCode, startupDiagnostic } from './audit.ts'
 import { installFailLoud } from './fail-loud.ts'
 import {
   composeEntries,
@@ -28,6 +28,8 @@ import { profileInputs, profileWatchFiles, watchConfig } from './watch-config.ts
 // Fiber states (cordis fiber.ts); FiberState is not a runtime export (trap T1).
 const FIBER_ACTIVE = 2
 const FIBER_FAILED = 3
+/** How long a failed required row waits for the rest of the tree to settle before startup ends without it. */
+const START_FAILED_GRACE_MS = 250
 
 /** Exit code of a full reload request (HMR saw a framework file change): EX_TEMPFAIL, so systemd restarts us. */
 export const EXIT_RELOAD = 75
@@ -147,7 +149,8 @@ export interface ServeOptions {
  *   bounded at 2 s (`installFailLoud`).
  * - A required row that is enabled but not active, a required id no layer inserts, or an inactive root Include
  *   prints a `start_failed` diagnostic listing every inactive row, disposes the tree and exits 1, or with the `exitCode`
- *   of the error a failed required row rejected with (`startExitCode`: 78 for a bad floor.jsonc). Other inactive
+ *   of the error a failed required row rejected with (`startExitCode`: 78 for a bad floor.jsonc). A required row that
+ *   fails while a sibling is still starting does not wait for it: 250 ms later the same diagnostic and exit come at once. Other inactive
  *   rows are warnings: never silent, and never fatal.
  * - SIGHUP re-reads every layer and applies them with one `entry.update` on the root Include. Unless `--no-watch`,
  *   a change to the profile's manifest bundle list, its `cordis.patch.yml` or an overlay does the same once the
@@ -214,6 +217,29 @@ export async function serve(args: ServeArgs, installation: Installation, options
     shutdown.interrupt(EXIT_RELOAD)
   }
 
+  // A required row that fails ends startup without waiting for the slowest sibling to settle (a second floor's socket row
+  // fails in milliseconds while the store waits out its 30 s lock). A short grace lets a tree that settles anyway take the
+  // audit below, so its diagnostic names every failure; otherwise the same diagnostic and exit come from here.
+  let starting = true
+  let failing = false
+  const startFailedAt = (): void => {
+    if (failing) return
+    failing = true
+    setTimeout(() => {
+      if (!starting) return
+      starting = false
+      void auditEntries(ctx, { required }).then(result => {
+        process.stderr.write(startupDiagnostic(binName, result))
+        shutdown.interrupt(startExitCode(result))
+      })
+    }, START_FAILED_GRACE_MS)
+  }
+  ctx.on('internal/status', (fiber) => {
+    if (!starting || (fiber.state !== FIBER_FAILED && failedStart(fiber) === undefined)) return
+    const id = fiber.entry?.options.id
+    if (id !== undefined && required.includes(id)) startFailedAt()
+  })
+
   const includeConfig = (patches = layerPatches(profile.layers)): Include.Config => ({
     path: pathToFileURL(profile.rootPath).href,
     patches,
@@ -226,6 +252,8 @@ export async function serve(args: ServeArgs, installation: Installation, options
   await loader.await()
   if (ctx.get('loader') === undefined) return ctx
 
+  if (!starting) return undefined
+  starting = false
   const result = await auditEntries(ctx, { required, bootstrap: rootInclude })
   if (result.fatal.size > 0) {
     process.stderr.write(startupDiagnostic(binName, result))

@@ -8,6 +8,7 @@ const FIBER_PENDING = 0
 const FIBER_ACTIVE = 2
 const FIBER_FAILED = 3
 const FIBER_DISPOSED = 4
+const FIBER_UNLOADING = 5
 
 /** Why one enabled row is not active. */
 export type InactiveOutcome =
@@ -55,6 +56,18 @@ async function observeRejectionCheckpoint(reasons: readonly unknown[]): Promise<
       else assembledRejections.set(reason, count - 1)
     }
   }
+}
+
+/**
+ * The reason a fiber's start failed, while it is already unloading. A failed start unloads at once, but the unload waits for
+ * the dependents of whatever the row provided, and Cordis gives the reason through `await()` only when it ends: with a
+ * sibling stuck in a long wait, that is not before the wait is over. The fiber keeps the reason on `_error` meanwhile.
+ * @returns the reason, or `undefined` when the fiber is not unloading after a failed start.
+ */
+export function failedStart(fiber: Entry['fiber']): { error: unknown } | undefined {
+  if (fiber?.state !== FIBER_UNLOADING) return undefined
+  const error = (fiber as unknown as { _error?: unknown })._error
+  return error === undefined ? undefined : { error }
 }
 
 /** The error importing an entry's module raises now (Node returns it from its cache for a module that failed). */
@@ -130,6 +143,12 @@ export async function auditEntries(ctx: Context, options: AuditOptions): Promise
         rejectionReasons.push(error)
         add({ ...identify(entry), outcome: { kind: 'failed', error } })
       }
+      continue
+    }
+    const unloading = failedStart(fiber)
+    if (unloading !== undefined) {
+      rejectionReasons.push(unloading.error)
+      add({ ...identify(entry), outcome: { kind: 'failed', error: unloading.error } })
       continue
     }
     if (state === FIBER_PENDING) {
