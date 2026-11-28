@@ -28,8 +28,8 @@ import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, 
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
 import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
 import { ticketAgency } from '../agency.ts'
-import { atWork, freeStandingWorker, giveBack, lenderOf, lentBinding, reissueToken, type FreeWorker } from '../app/standing-loan.ts'
-import { standingId } from '../app/standing.ts'
+import { atWork, freeStandingWorker, giveBack, lenderOf, lentBinding, type FreeWorker } from '../app/standing-loan.ts'
+import { standingId, standingToken } from '../app/standing.ts'
 import { NO_RESUME, type ResumeCounts } from '../app/boot-summary.ts'
 import { executionRoot } from '../app/execution-environment.ts'
 import type { Machine, Recipe } from '../machine.ts'
@@ -170,6 +170,13 @@ const handedOff = (ticket: Ticket, assignmentId: string): boolean => {
   return ((report?.state === 'ready' || !!ticket.attention) && !since) || waitsForPerson(ticket)
 }
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
+/** Why a loan to standing worker `name` did not go through, nothing typed: a launch that waits (`Later`), or the error itself. */
+const unlent = (name: string, error: unknown): unknown => {
+  if (error instanceof HcBlocked || error instanceof HcStatusMismatch) return new Later(`standing worker ${name} cannot take input now: ${error.message}`)
+  if (error instanceof HcNoCore || error instanceof HcUnavailable || (error instanceof HcPortError && error.uncertain)) return new Later(`hc is not reachable: ${error.message}`)
+  if (error instanceof HcFinished || error instanceof HcNotFound) return new Later(`standing worker ${name} has ended: ${error.message}`)
+  return error
+}
 
 export class HcExecutor implements ExecutorPort {
   /** An interactive worker reads Inputs that arrive while it runs: `deliver` types them into its terminal. */
@@ -444,7 +451,12 @@ export class HcExecutor implements ExecutorPort {
     const core = (await this.hc.hello()).core.id
     if (stored) {
       const found = stored.core === core ? await this.hc.get(stored.address ?? stored.name) : undefined
-      if (found?.state === 'live' && this.ours(found, assignment.id)) { this.bind(ticket.id, assignment.id, stored, found); return }
+      if (found?.state === 'live' && this.ours(found, assignment.id)) {
+        this.bind(ticket.id, assignment.id, stored, found)
+        // A loan is two calls (its labels, then its brief): a floor that stopped between them cannot know what the worker got.
+        if (lentBinding(stored, lenderOf(this.host.store, found.address, core))) this.briefUnknown(ticket.id, assignment.id, stored.name, 'the floor stopped while it typed the brief')
+        return
+      }
       await this.revoke(assignment.id)
     }
     if (await this.lend(ticket, assignment, recipe, core)) return
@@ -497,7 +509,7 @@ export class HcExecutor implements ExecutorPort {
     { entry, binding: standing, terminal }: FreeWorker): Promise<boolean> {
     const { store } = this.host
     const { text, inputIds } = this.briefOf(ticket, assignment, cwd, true)
-    const token = await reissueToken(this.host.machine.stateDir, standing.worker)
+    const token = await standingToken(this.host.machine.stateDir, standing.worker)
     const base: HcBinding = { executor: 'hc', core, name: standing.worker, ticket: ticket.id, recipe: recipeName, harness: recipe.harness, cwd,
       frozen: snapshotOf(recipe, recipe.argv ?? [], {}), state: 'launching', launchedAt: this.iso(), inputIds, tokenSha256: token.sha256,
       address: terminal.address }
@@ -507,28 +519,28 @@ export class HcExecutor implements ExecutorPort {
       store.atomic(() => { store.delete(BINDING(assignment.id)) })
       await giveBack(this.loanHost(), standing).catch((error: unknown) => { this.host.log.warn('the floor could not give back standing worker %s: %s', entry.name, message(error)) })
     }
+    // Nothing is typed before the labels are on, so a failed labelling gives the worker back and the launch tries again.
+    try { await this.hc.label(terminal.address, this.labelsOf(ticket, assignment.id, recipeName, standing.worker)) }
+    catch (error) { await back(); throw unlent(entry.name, error) }
     let unanswered: string | undefined
     try {
-      await this.hc.label(terminal.address, this.labelsOf(ticket, assignment.id, recipeName, standing.worker))
       const sent = await this.hc.send(terminal.address, text, { force: false })
       this.host.log.info('standing worker %s takes Assignment %s of ticket %s%s', entry.name, assignment.id, ticket.id, sent.started === false ? ' (its program did not start a turn)' : '')
     } catch (error) {
-      if (!(error instanceof HcPortError && error.uncertain)) {
-        await back()
-        if (error instanceof HcBlocked || error instanceof HcStatusMismatch) throw new Later(`standing worker ${entry.name} cannot take input now: ${error.message}`)
-        if (error instanceof HcNoCore || error instanceof HcUnavailable) throw new Later(`hc is not reachable: ${error.message}`)
-        if (error instanceof HcFinished || error instanceof HcNotFound) throw new Later(`standing worker ${entry.name} has ended: ${error.message}`)
-        throw error
-      }
+      if (!(error instanceof HcPortError && error.uncertain)) { await back(); throw unlent(entry.name, error) }
       unanswered = message(error)
     }
     this.bind(ticket.id, assignment.id, base, terminal)
-    if (unanswered !== undefined) {
-      // Never typed twice: what reached the worker is unknown, so the Ticket shows it and a person reads the screen before a retry.
-      store.atomic(() => { this.host.engine.deliveryFailed(ticket.id, assignment.id, `the brief typed into standing worker ${entry.name} got no answer `
-        + `(${unanswered}); read its screen before retrying the ticket`) })
-    }
+    if (unanswered !== undefined) this.briefUnknown(ticket.id, assignment.id, entry.name, `the send of its brief got no answer (${unanswered})`)
     return true
+  }
+  /**
+   * Records on the Ticket, as a failed delivery, that what reached a lent standing worker of its brief is unknown. Never typed
+   * twice: a person reads its screen, then retries the Ticket or lets the worker go on.
+   */
+  private briefUnknown(ticketId: string, assignmentId: string, worker: string, why: string): void {
+    this.host.store.atomic(() => { this.host.engine.deliveryFailed(ticketId, assignmentId,
+      `${why}: whether standing worker ${worker} got it is unknown; read its screen before retrying the ticket`) })
   }
   /** `terminal.run`, adopting a live terminal of this Assignment that holds the name or that a call with no answer started. */
   private async run(request: HcRunRequest, assignmentId: string): Promise<HcTerminal> {

@@ -17,14 +17,12 @@
  * loan open finds the Assignment's labels on the terminal at its next start and keeps it, gives it back or stops it
  * (`executor/recovery.ts`).
  */
-import { join, resolve } from 'node:path'
-import { issueToken, revokeToken } from '@agency/rpc'
+import { resolve } from 'node:path'
 import { floorLabels, LABEL, type HcPort, type HcTerminal } from '@factory-floor/hc'
 import { KV, type HcBinding, type Store, type WorkerBinding } from '@factory-floor/store'
 import type { Machine, StandingWorker } from '../machine.ts'
-import { standingId, stillBound } from './standing.ts'
+import { standingToken, stillBound } from './standing.ts'
 
-const TOKEN_DIR = 'tokens'
 /** The prefix of every label the floor sets: giving a terminal back removes each one that is not the standing worker's own. */
 const FLOOR_PREFIX = 'floor.'
 
@@ -97,14 +95,6 @@ function holds(store: Pick<Store, 'get' | 'keys'>, standing: WorkerBinding): boo
   })
 }
 
-/** A fresh token for the standing worker, in the file its program was started with: the one before it stops working. */
-export async function reissueToken(stateDir: string, worker: string): Promise<{ file: string; sha256: string }> {
-  const dir = join(stateDir, TOKEN_DIR)
-  await revokeToken(dir, standingId(worker))
-  const token = await issueToken(dir, standingId(worker))
-  return { file: token.file, sha256: token.sha256 }
-}
-
 /**
  * Gives a standing terminal back: the standing worker's own labels are put back and every other floor label (the
  * Assignment's, and any a Trigger asked for) is removed, and its own token is issued again so the Assignment's token no
@@ -117,7 +107,7 @@ export async function giveBack(host: LoanHost, standing: WorkerBinding): Promise
     const lent = Object.keys(terminal.labels).filter(label => label.startsWith(FLOOR_PREFIX) && !Object.hasOwn(own, label))
     await host.hc.label(standing.address, { ...Object.fromEntries(lent.map(label => [label, ''])), ...own })
   }
-  const token = await reissueToken(host.machine.stateDir, standing.worker)
+  const token = await standingToken(host.machine.stateDir, standing.worker)
   const latest = host.store.get(KV.workers.binding(standing.worker)) ?? standing
   host.store.set(KV.workers.binding(standing.worker), { ...latest, tokenSha256: token.sha256 })
 }

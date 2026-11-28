@@ -15,7 +15,7 @@
 import { open, rm } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { join } from 'node:path'
-import { issueToken, privateDir, revokeToken, workerEnv } from '@agency/rpc'
+import { issueToken, privateDir, revokeToken, workerEnv, type IssuedToken } from '@agency/rpc'
 import { floorLabels, HcPortError, LABEL, type HcPort, type HcTerminal } from '@factory-floor/hc'
 import { KV, type Store, type WorkerBinding } from '@factory-floor/store'
 import { inherited } from '../executor/brief.ts'
@@ -112,6 +112,16 @@ export interface StandingHost {
 export const standingId = (name: string): string => `standing-${name}`
 const BRIEF_DIR = 'briefs'
 const TOKEN_DIR = 'tokens'
+
+/**
+ * A fresh launch token for the standing worker `worker`, in the file its program reads (`AGENCY_FLOOR_TOKEN_FILE`): the one
+ * before it stops working. A loan (`standing-loan.ts`) issues it again for the Assignment, and giving back for the worker.
+ */
+export async function standingToken(stateDir: string, worker: string): Promise<IssuedToken> {
+  const dir = join(stateDir, TOKEN_DIR)
+  await revokeToken(dir, standingId(worker))
+  return issueToken(dir, standingId(worker))
+}
 
 /** Whether `terminal` is the live program `binding` bound: same core, our labels, the same pid. */
 export function stillBound(binding: WorkerBinding, terminal: HcTerminal | undefined, core: string, masterId: string): boolean {
@@ -289,7 +299,7 @@ export class Standing {
       if (other.address === found.address && other.core === core) throw new StandingRefused('conflict', `terminal ${found.address} is bound as ${other.worker} already`)
     }
     const id = standingId(as)
-    const token = await this.token(id)
+    const token = await standingToken(machine.stateDir, as)
     const env = workerEnv({ socket: this.socket(), tokenFile: token.file, worker: as, recipe })
     const mcpConfig = this.host.mcpConfig ? await this.host.mcpConfig(id, env) : undefined
     await hc.label(found.address, floorLabels({ masterId, worker: as, role, recipe }))
@@ -311,7 +321,7 @@ export class Standing {
     if (!recipe) throw new StandingRefused('not_found', `no recipe ${entry.recipe} for the standing worker ${entry.name}`)
     const id = standingId(entry.name)
     const cwd = entry.cwd ?? recipe.cwd ?? machine.cwd
-    const token = await this.token(id)
+    const token = await standingToken(machine.stateDir, entry.name)
     const agency = workerEnv({ socket: this.socket(), tokenFile: token.file, worker: entry.name, recipe: entry.recipe })
     const template = restore === 'rebuilt' ? entry.resume! : recipe.argv ?? []
     const wantsMcp = placeholdersOf(template).includes('mcpConfig')
@@ -352,13 +362,6 @@ export class Standing {
 
   /** The socket a standing helper is handed: the worker-only one. */
   private socket(): string { return this.host.workerSocket ?? this.host.socket }
-
-  /** A fresh launch token for `id`; the one before it stops working. */
-  private async token(id: string) {
-    const dir = join(this.host.machine.stateDir, TOKEN_DIR)
-    await revokeToken(dir, id)
-    return issueToken(dir, id)
-  }
 
   /** Writes `text` to the brief file of `id` (0600 in a 0700 directory), replacing an earlier one. */
   private async writeBrief(id: string, text: string): Promise<string> {

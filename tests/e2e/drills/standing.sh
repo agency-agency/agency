@@ -36,7 +36,10 @@ ends_in_place() { # the Ticket completed and its terminal is still there, with t
   [ "$(jq -r .ticket.ended.outcome "$root/show.json")" = "$outcome" ] || fail "Ticket $ticket ended $(jq -c .ticket.ended "$root/show.json"), not $outcome"
   note "\$ agency ticket show $ticket --json   -> ended $(jq -c .ticket.ended "$root/show.json"), report $(jq -c '(.ticket.assignments[-1].report // {}) | {state, summary}' "$root/show.json")"
 }
-given_back() { hc get "$helper_address" >"$root/helper.json" && jq -e '.state == "live" and (.labels["floor.assignment"] == null) and .labels["floor.worker"] == "helper"' "$root/helper.json" >/dev/null; }
+given_back() { # live, with its own labels again: the Assignment's are gone, its own (floor.recipe included) are back
+  hc get "$helper_address" >"$root/helper.json" && jq -e '.state == "live" and (.labels["floor.assignment"] == null) and (.labels["floor.ticket"] == null)
+    and .labels["floor.worker"] == "helper" and .labels["floor.recipe"] == "serve"' "$root/helper.json" >/dev/null
+}
 
 # ---------------------------------------------------------------- A. up
 step "A. agency up --fresh brings the standing worker up once"

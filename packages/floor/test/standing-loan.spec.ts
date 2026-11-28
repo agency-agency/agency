@@ -161,6 +161,18 @@ describe('a standing worker that takes Tickets', () => {
     expect(f.hc.sends(bound.address).length).toBeGreaterThanOrEqual(1)
   })
 
+  it('gives the terminal back and tries again when hc does not answer its labelling, with nothing typed', async () => {
+    const { f, bound } = await withStanding()
+    f.hc.failNext('label', { kind: 'uncertain' })
+    const ticket = await f.ticket('1')
+    expect(f.binding(ticket.id)).toBeUndefined()
+    expect(f.hc.sends(bound.address)).toHaveLength(0)
+    await f.advance(60_000)
+    expect(f.binding(ticket.id)).toMatchObject({ state: 'running', address: bound.address })
+    expect(f.hc.sends(bound.address)).toHaveLength(1)
+    expect(f.get(ticket.id).delivery).toBeUndefined()
+  })
+
   it('keeps the standing token file when other launch tokens are swept', async () => {
     const { f } = await withStanding()
     const ticket = await f.ticket('1')
@@ -171,6 +183,33 @@ describe('a standing worker that takes Tickets', () => {
 })
 
 describe('recovery: every terminal the floor finds', () => {
+  it('binds a loan the floor died in the middle of without typing again, and says on the Ticket that what arrived is unknown', async () => {
+    const { f, bound } = await withStanding()
+    // hc does not answer the launch's first call, so the launch waits, as it does while hc is down.
+    f.hc.failNext('hello', { kind: 'unavailable' })
+    const ticket = await f.ticket('1')
+    const assignment = latestAssignment(f.get(ticket.id))!
+    expect(f.binding(ticket.id)).toBeUndefined()
+    // What a floor that died between the loan's labels and its brief's answer leaves: the binding written first, the labels on.
+    const lent = { ...f.store.get(KV.workers.binding('helper'))! }
+    f.store.set(KV.hc.binding(assignment.id), { executor: 'hc', core: lent.core, name: 'helper', ticket: ticket.id, recipe: 'agent', harness: 'fake',
+      cwd: f.directory, frozen: { argv: [], env: [] } as never, state: 'launching', launchedAt: new Date(f.clock.now).toISOString(), inputIds: [],
+      tokenSha256: lent.tokenSha256!, address: bound.address })
+    await f.hc.label(bound.address, { [LABEL.ticket]: ticket.id, [LABEL.assignment]: assignment.id })
+    const { directory, hc, clock } = f
+    const launched = runs(f).length
+    await f.stop(); floors = []
+    const g = hcFloor({ directory, hc, clock, tunables: { stopGraceSeconds: 0, resumeDelaySeconds: 0 } })
+    floors.push(g)
+    g.machine.recipes.agent = { ...AGENT, cwd: directory }
+    g.machine.standing = [{ ...HELPER, takesTickets: true }]
+    await g.advance(10_000)
+    expect(g.binding(ticket.id)).toMatchObject({ state: 'running', address: bound.address })
+    expect(g.hc.sends(bound.address)).toHaveLength(0)
+    expect(g.get(ticket.id).delivery?.error).toContain('is unknown; read its screen')
+    expect(runs(g)).toHaveLength(launched)
+  })
+
   it('adopts a standing worker the floor died under while it worked a Ticket, and gives it back once that Ticket ends', async () => {
     const { f, bound } = await withStanding()
     const own = f.hc.peek(bound.address).labels
