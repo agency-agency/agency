@@ -46,10 +46,10 @@ Code: `packages/boot/src/serve.ts`, `packages/store/src/lock.ts`, `packages/stor
 
 ## 2. Work: from Trigger to report
 
-1. A **Source** records a **Trigger**, one immutable event with its sender. Four Source kinds exist. `direct` takes
-   what the owner says (`agency say`). `intent` takes each version of an Intent file under `<root>/.agency/intent/`
-   and only ever reads them. `workflow` takes the nodes of a workflow run. `scheduled` takes occurrence records from
-   an inbox directory. Accepting the same Trigger twice yields one Ticket.
+1. A **Source** records a **Trigger**, one immutable event with its sender. `direct` takes what the owner says
+   (`agency say`). `intent` takes each version of an Intent file under `<root>/.agency/intent/` and only ever reads
+   them. `workflow` takes the nodes of a workflow run. `scheduled` takes occurrence records from an inbox directory.
+   `github`, off by default, follows a pull request's lifecycle. Accepting the same Trigger twice yields one Ticket.
 2. Each Trigger belongs to a **Thread**: `direct:<hash>` for one message, `intent:<slug>` for one Intent, and so on.
    Triggers that reach a Ticket subscribed to their Thread go to that Ticket as context. The others enter an **Eval**.
 3. The Eval ends in a **Decision**: `accept` (a new Ticket, with a Mandate that records the scope and why), `ignore`,
@@ -76,8 +76,8 @@ Code: `packages/core/src/engine.ts`, `packages/core/src/model.ts`, `packages/flo
 ## 3. Admission by rule, and no count
 
 No agent and no person stands in front of a request, and no number limits how many workers run. A request becomes work
-by rule (`packages/floor/src/sources/rule-admission.ts`): a typed request from the owner (`agency say`), an Intent the
-owner wrote and a due scheduled occurrence are admitted; anything else is ignored, and its Decision says why. The recipe
+by rule (`packages/floor/src/sources/rule-admission.ts`): a typed request from the owner (`agency say`), a scoped
+Intent the owner wrote (one with a "Done means" section) and a due scheduled occurrence are admitted; anything else is ignored, and its Decision says why. The recipe
 is the Trigger's own (`meta.recipe`), else `defaultRecipe` of `floor.jsonc`. Order is first come, first served.
 
 A launch waits only while herdr-core is unreachable. It is never failed and never expires, `agency status` lists it with
@@ -106,7 +106,8 @@ Code: `packages/floor/src/sources/rule-admission.ts`, `packages/floor/src/execut
 ## 4. Workers and recipes
 
 A **worker** is one hc terminal that runs a **recipe** in the Ticket's directory, with the brief as its first
-message. A recipe is one way to run a worker: an argv, an environment, a harness name and an optional cap.
+message. A recipe is one way to run a worker: an argv, an environment, a harness name and, optionally, the model and
+effort a route picks it by. No number limits how many workers of a recipe run.
 [`docs/recipes.md`](recipes.md) covers how to write one.
 
 | Term | Meaning |
