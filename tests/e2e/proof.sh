@@ -13,19 +13,17 @@
 # checks that both are unchanged and that no process of the test tree is left on the host. Inside the wrapper (this re-run,
 # or ./check-runtime through tests/e2e/proof.spec.ts) it runs the steps:
 #   1. asserts the private runtime, starts a private herdr-core (the fleet 0.1.22) from a cleared environment, checks 0.1.22;
-#   2. writes a host: floor.jsonc with the testkit fake worker as recipe `fake` and the fake brain as the standing brain
-#      (recipe `fake-brain`), an agency root holding .agency/intent/hello.md, and the profile patch that turns the intent
-#      Source on; starts bin/agency-service exactly as factory-floor.service does (FACTORY_FLOOR_* only, web on port 0,
-#      the core's HC_SOCKET) and waits for `agency status`;
-#   3. `agency eval ls` shows the Intent's candidate; a person accepts it with `agency eval decide --accept --recipe fake`;
+#   2. writes a host: floor.jsonc with the testkit fake worker as recipe `fake`, an agency root holding
+#      .agency/intent/hello.md, and the profile patch that turns the intent Source on; starts bin/agency-service exactly as
+#      factory-floor.service does (FACTORY_FLOOR_* only, web on port 0, the core's HC_SOCKET) and waits for `agency status`;
+#   3. the Intent is admitted by rule, with no decision: a Ticket for it appears on its own, `agency commands ls` lists no
+#      eval command, and `agency status` prints the one honest screen;
 #   4. the Ticket's Assignment runs: one terminal on the private core carries the floor.* labels and an fl-… name, and
 #      `agency ps` shows its worker working. Each such worker's text carries FAKE:hold, so it stays working until the proof
 #      has seen all of that and releases it with `agency send <worker> … --if working`: no step races a worker's clock;
 #   5. the fake worker runs the real `agency report ready …` with its launch token; the Ticket completes, the terminal is
-#      removed, and `agency view recent` holds trigger.received … ticket.ended. Then the same for `agency say` accepted
-#      through the JSON form the fake brain types; a person's closure (`agency ticket close --reason canceled`) of a
-#      worker that never reports; and the standing brain: `agency up --fresh` launches the testkit fake brain, a `say`
-#      card is typed into it, it accepts through `agency eval decide` as the brain, the Ticket completes, `agency down`;
+#      removed, and `agency view recent` holds trigger.received … ticket.ended. Then the same for `agency say --recipe fake`,
+#      admitted by rule, and a person's closure (`agency ticket close --reason canceled`) of a worker that never reports;
 #   6. `agency workflow start tests/e2e/fixture-3.workflow.js --recipe fake`: three node Tickets and never a candidate,
 #      the run completed with each node's reply carried into the next wave, and no `tokens` of 0 in its journal;
 #   7. the panel, /healthz and /api/floor/overview answer on the port `agency status` reports;
@@ -47,7 +45,7 @@ while [ "$#" -gt 0 ]; do
     --transcript) transcript="$2"; shift 2 ;;
     --keep) keep=1; shift ;;
     --inner) inner=1; root="$2"; shift 2 ;;
-    -h|--help) sed -n '2,33p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,30p' "$self"; exit 0 ;;
     *) echo "proof: unknown argument $1 (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -143,7 +141,6 @@ node=$(readlink -f "$(command -v node)")
 hcbin=$(readlink -f "${FLOOR_TEST_HC_BIN:-/etc/profiles/per-user/$(id -un)/bin/herdr-core}")
 case "$hcbin" in "$HOME"/bin/*|"$HOME"/.local/share/herdr-core/*) fail "refusing the hand-installed hc at $hcbin" ;; esac
 fake_worker="$repo/packages/testkit/src/fake-worker.mjs"
-fake_brain="$repo/packages/testkit/src/fake-brain.mjs"
 fixture="$repo/tests/e2e/fixture-3.workflow.js"
 
 hcdir="$root/hc"
@@ -250,31 +247,18 @@ cat >"$floor/config/floor.jsonc" <<JSON
       "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node", "FAKE_WORKER_STEP_MS": "1500" },
       "use_when": "the end-to-end proof",
       "caveat": "does no work: it reports ready with its summary marker"
-    },
-    "fake-brain": {
-      "harness": "fake-brain",
-      "argv": ["$node", "$fake_brain"],
-      "env": { "AGENCY_BIN": "$repo/bin/agency", "AGENCY_NODE": "$node",
-        "FAKE_BRAIN_OUTCOME": "{\"title\":\"brain hello\",\"scope\":\"one hello line\",\"reason\":\"the owner asked the floor\",\"recipe\":\"fake\"}" },
-      "use_when": "the end-to-end proof's brain",
-      "caveat": "accepts every candidate card it is typed"
     }
-  },
-  "standing": [{ "name": "brain", "role": "brain", "recipe": "fake-brain" }]
+  }
 }
 JSON
 cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
-# The proof's layer over bundle-base and bundle-web: the intent Source reads the test's own agency root, and the
-# orchestrator's queue admission gives the steps below candidates for \`agency eval decide\` (the default admits by rule).
+# The proof's layer over bundle-base and bundle-web: the intent Source reads the test's own agency root. The orchestrator row
+# is the default: rules admit every request, and the proof names nothing that would put an agent or a person in front of one.
 - id: source-intent
   disabled: false
   config:
     agencies: [$floor/agency]
     pollSeconds: 2
-- id: orchestrator
-  config:
-    configPath: $floor/config/floor.jsonc
-    admission: queue
 YAML
 cat >"$floor/agency/.agency/intent/hello.md" <<'MD'
 # Say hello
@@ -286,8 +270,8 @@ FAKE:hold until the proof has seen this worker working
 
 One hello line is written.
 MD
-note "host: $floor/config/floor.jsonc (recipe fake = node $fake_worker {brief}; recipe fake-brain = node $fake_brain, the standing brain; AGENCY_BIN=$repo/bin/agency)"
-note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, agencies [$floor/agency], every 2 s; orchestrator admission queue)"
+note "host: $floor/config/floor.jsonc (recipe fake = node $fake_worker {brief}; AGENCY_BIN=$repo/bin/agency)"
+note "profile patch: $floor/work/profiles/floor/cordis.patch.yml (source-intent on, agencies [$floor/agency], every 2 s; the orchestrator row is the default)"
 note "intent: $floor/agency/.agency/intent/hello.md"
 env -i PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" "$MARK=$root" \
   FACTORY_FLOOR_STATE_DIR="$floor/state" FACTORY_FLOOR_CONFIG_DIR="$floor/config" FACTORY_FLOOR_WORK_DIR="$floor/work" \
@@ -328,9 +312,16 @@ ag ticket ls --json >/dev/null
 note "ok: agency status, commands ls, tree, recipe check and ticket ls answered by one process on $floor_socket"
 
 # ---------------------------------------------------------------- 3..5. one Ticket's whole life
-# life TRIGGER_JQ DECIDE...: the candidate of the Trigger TRIGGER_JQ selects, decided by `agency eval decide <eval> DECIDE...`,
-# then the Ticket through its Assignment, its worker's report and its end. Sets: ticket, worker, address.
-candidate_for() { agq eval ls --json >"$root/evals.json" && jq -e --arg want "$1" '[.[] | select(any(.triggers[]; .id == $want))] | length == 1' "$root/evals.json" >/dev/null; }
+# A request is admitted by rule: nothing is decided, so the Ticket of a Trigger just appears. ticket_of PATTERN looks for the
+# Ticket whose first Trigger id matches the jq regex PATTERN, and sets ticket.
+ticket_of() {
+  local want=$1 id
+  agq ticket ls --json >"$root/tickets.json" || return 1
+  for id in $(jq -r '.[].id' "$root/tickets.json"); do
+    if agq ticket show "$id" --json | jq -e --arg want "$want" '.ticket.origin.triggerIds | any(.[]; test($want))' >/dev/null; then ticket=$id; return 0; fi
+  done
+  return 1
+}
 running() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding.state == "running" or (.ticket.ended != null)' "$root/show.json" >/dev/null; }
 working() { agq ps --json >"$root/ps.json" && jq -e --arg w "$worker" 'any(.[]; .worker == $w and .hc.status == "working")' "$root/ps.json" >/dev/null; }
 ended() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.ticket.ended != null' "$root/show.json" >/dev/null; }
@@ -344,7 +335,7 @@ assignment_runs() {
   local assignment
   assignment=$(jq -r '.ticket.assignments[-1].id' "$root/show.json")
   note "\$ agency ticket show $ticket --json   -> binding $(jq -c '.binding | {state, name, address, recipe, core}' "$root/show.json")"
-  [[ "$worker" =~ ^fl-[a-z0-9-]+-${ticket:0:12}-a1$ ]] && [ "${#worker}" -le 32 ] || fail "worker name '$worker' is not fl-<words>-${ticket:0:12}-a1 within 32 characters"
+  [[ "$worker" =~ ^fl-[a-z0-9-]+-${ticket:0:8}[a-z0-9]*-a1$ ]] && [ "${#worker}" -le 32 ] || fail "worker name '$worker' is not fl-<words>-<the start of ${ticket}>-a1 within 32 characters"
   [ "$(jq -r .binding.core "$root/show.json")" = "$core_id" ] || fail "the binding names another core"
   # The worker holds in its working step (FAKE:hold) until the release below.
   until_true "agency ps showing $worker working" 20 working
@@ -382,19 +373,23 @@ ticket_ends() {
 }
 
 note ""
-note "== step 3: the Intent's candidate, accepted by a person"
-intent_candidate() { agq eval ls --json >"$root/evals.json" && jq -e 'any(.[]; any(.triggers[]; .source == "intent"))' "$root/evals.json" >/dev/null; }
-until_true "the Intent's candidate" 30 intent_candidate
-ag eval ls >/dev/null
-eval_id=$(jq -r '[.[] | select(any(.triggers[]; .source == "intent"))][0].evalId' "$root/evals.json")
-intent_trigger=$(jq -r '[.[] | select(any(.triggers[]; .source == "intent"))][0].triggers[0].id' "$root/evals.json")
-[ "$(jq -r --arg e "$eval_id" '.[] | select(.evalId == $e) | .strength' "$root/evals.json")" = explicit ] || fail "the Intent's candidate is not explicit"
-note "ok: candidate $eval_id for Trigger $intent_trigger (strength explicit: the owner's own request, no Policy rule seeded)"
-decided=$(ag eval decide "$eval_id" --accept --title hello --scope 'write one hello line, nothing else' \
-  --reason "the owner's Intent asks for it" --recipe fake --json)
-ticket=$(jq -r .ticketId <<<"$decided")
-[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the accept made no Ticket"
-note "ok: accepted as Ticket $ticket"
+note "== step 3: the Intent is admitted by rule: no decision, a Ticket on its own"
+intent_ticket_found() { ticket_of '^intent:'; }
+until_true "the Ticket of the Intent" 40 intent_ticket_found
+ag ticket show "$ticket" >/dev/null
+agq ticket show "$ticket" --json >"$root/show.json"
+[ "$(jq -r '.ticket.mandate.strength' "$root/show.json")" = explicit ] || fail "the Intent's Ticket is not explicit: $(jq -c '.ticket.mandate' "$root/show.json")"
+[ "$(jq -r '.ticket.title' "$root/show.json")" = 'Say hello' ] || fail "the Intent's Ticket is titled '$(jq -r .ticket.title "$root/show.json")', not by the Intent's heading"
+agq view recent --limit 200 --json | jq -e '[.rows[] | if type == "array" then {type: .[2], thread: .[4]} else . end]
+  | any(.[]; .type == "decision.recorded" and ((.thread // "") | startswith("intent:")))' >/dev/null || fail "view recent has no decision.recorded on the Intent's thread"
+note "ok: Ticket $ticket for the Intent, titled by its heading, strength explicit, admitted with no person and no agent deciding it"
+# The gate is gone from the table: no eval command, and a person who types one is told there is none.
+commands_ls=$(ag commands ls --json)
+jq -e '[.rows[][0]] | map(select(startswith("eval"))) | length == 0' <<<"$commands_ls" >/dev/null || fail "commands ls still lists an eval command: $(jq -c '[.rows[][0] | select(startswith("eval"))]' <<<"$commands_ls")"
+code=0
+agq eval ls >/dev/null 2>&1 || code=$?
+[ "$code" != 0 ] || fail "agency eval ls answered: the eval commands are not gone"
+note "ok: agency commands ls lists no eval command, and agency eval ls exits $code"
 
 note ""
 note "== step 4: the Assignment runs as an hc terminal"
@@ -414,16 +409,15 @@ jq -e --arg t "$ticket" '.[] | select(.type == "ticket.ended" and .ticket == $t)
 note "ok: view recent, oldest first, for this Ticket's thread: $(jq -r --arg t "$ticket" '[.[] | select(((.thread // "") | test("^intent:.+:hello$")) or .ticket == $t)] | sort_by(.seq) | map(.type) | join(" -> ")' <<<"$rows")"
 
 note ""
-note "== step 5b: agency say, accepted in the JSON form the fake brain types; the same life"
-said=$(ag say 'write the second hello line. FAKE:hold until the proof has seen it working' --json)
+note "== step 5b: agency say --recipe fake, admitted by rule; the same life"
+said=$(ag say 'write the second hello line. FAKE:hold until the proof has seen it working' --recipe fake --json)
 say_trigger=$(jq -r .trigger <<<"$said")
-until_true "the say candidate" 30 candidate_for "$say_trigger"
-eval_id=$(jq -r --arg want "$say_trigger" '.[] | select(any(.triggers[]; .id == $want)) | .evalId' "$root/evals.json")
-note "ok: candidate $eval_id for Trigger $say_trigger"
-decided=$(ag eval decide "$eval_id" '{"decision":"accept","title":"second hello","scope":"one more hello line","reason":"the owner said so","recipe":"fake"}' --json)
-ticket=$(jq -r .ticketId <<<"$decided")
-[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the JSON accept made no Ticket"
+say_ticket_found() { ticket_of "^${say_trigger}\$"; }
+until_true "the Ticket of the say" 40 say_ticket_found
+[ "$(agq ticket show "$ticket" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$say_trigger" ] || fail "Ticket $ticket is not the say's"
+note "ok: Ticket $ticket for Trigger $say_trigger, admitted by rule"
 assignment_runs
+[ "$(jq -r .binding.recipe "$root/show.json")" = fake ] || fail "the say's Ticket does not run under recipe fake: $(jq -c .binding "$root/show.json")"
 ticket_ends completed
 say_ticket=$ticket
 
@@ -431,10 +425,8 @@ note ""
 note "== step 5c: a person's closure of a worker that never reports"
 said=$(ag say 'FAKE:silent hold this terminal until a person closes the Ticket' --json)
 silent_trigger=$(jq -r .trigger <<<"$said")
-until_true "the silent candidate" 30 candidate_for "$silent_trigger"
-eval_id=$(jq -r --arg want "$silent_trigger" '.[] | select(any(.triggers[]; .id == $want)) | .evalId' "$root/evals.json")
-decided=$(ag eval decide "$eval_id" --accept --title 'silent hold' --scope 'FAKE:silent never reports' --reason 'closure drill' --recipe fake --json)
-ticket=$(jq -r .ticketId <<<"$decided")
+silent_ticket_found() { ticket_of "^${silent_trigger}\$"; }
+until_true "the Ticket of the silent say" 40 silent_ticket_found
 running_silent() { agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.binding.state == "running"' "$root/show.json" >/dev/null; }
 until_true "the silent worker running" 30 running_silent
 address=$(jq -r .binding.address "$root/show.json")
@@ -452,49 +444,25 @@ note "ok: Ticket $ticket ended by the person ($(jq -c .ticket.ended "$root/show.
 closed_ticket=$ticket
 
 note ""
-note "== step 5d: the standing brain decides a say: agency up --fresh, the card typed into it, agency down"
-[ "$(agq status --json | jq -c .brain)" = null ] || fail "a brain is bound before agency up"
-up=$(ag up --fresh --json)
-jq -e '.[] | select(.worker == "brain" and .role == "brain" and .action == "launched")' <<<"$up" >/dev/null || fail "agency up --fresh did not launch the brain"
-brain_address=$(jq -r '.[] | select(.worker == "brain") | .address' <<<"$up")
-brain_up() { agq status --json >"$root/status.json" && jq -e '.brain.live == true' "$root/status.json" >/dev/null; }
-until_true "the brain live in agency status" 30 brain_up
-note "\$ agency status --json   -> brain $(jq -c .brain "$root/status.json")"
-note "\$ hc get $brain_address   -> $(hc get "$brain_address" | jq -c '{name, state, labels}')"
-said=$(ag say 'brain, take this one. FAKE:hold until the proof has seen its worker working' --json)
-brain_trigger=$(jq -r .trigger <<<"$said")
-brain_ticket=''
-brain_decided() {
-  agq ticket ls --json >"$root/tickets.json" || return 1
-  brain_ticket=$(jq -r '[.[] | select(.title == "brain hello")][0].id // empty' "$root/tickets.json")
-  [ -n "$brain_ticket" ]
-}
-until_true "the brain's accept of $brain_trigger" 60 brain_decided
-# The Ticket's worker first, while it runs; the brain's screen keeps its own line until agency down.
-ticket=$brain_ticket
-assignment_runs
-ticket_ends completed
-ag read brain --lines 12 >/dev/null
-agq read brain --lines 40 --json | jq -r '.. | strings' | grep -q "accept, ticket $brain_ticket" \
-  || fail "the brain's screen does not show its own agency eval decide accepting into $brain_ticket"
-agq read brain --lines 40 --json | jq -r '.. | strings' | grep -q '(exit [1-9]' \
-  && fail "the brain's screen shows an agency eval decide that failed"
-note "ok: the brain was typed the card of $brain_trigger and ran agency eval decide as the brain: Ticket $brain_ticket"
-down=$(ag down --reason 'the proof is over' --json)
-brain_gone() { hc ls --all >"$root/terminals.json" && jq -e --arg a "$brain_address" 'all(.terminals[]; .address != $a)' "$root/terminals.json" >/dev/null; }
-until_true "the brain's terminal removed" 30 brain_gone
-note "ok: agency down took the brain down ($(jq -c '[.[] | {worker, action}]' <<<"$down")); its terminal $brain_address is gone"
+note "== step 5d: the one honest status screen"
+screen=$(ag status)
+grep -q '^state  *running$' <<<"$screen" || fail "the status screen does not say running"
+grep -q "^hc  *connected, core $core_id" <<<"$screen" || fail "the status screen does not say hc is connected to $core_id"
+grep -q 'intent ready' <<<"$screen" || fail "the status screen does not list the intent Source with its health"
+grep -q '^tickets  *[0-9]* open$' <<<"$screen" || fail "the status screen has no Ticket count"
+grep -q '^workers  *[0-9]* running$' <<<"$screen" || fail "the status screen has no worker count"
+grep -q '^needs you' <<<"$screen" || fail "the status screen does not say what needs a person"
+if grep -qi 'brain' <<<"$screen"; then fail "the status screen still has a brain line"; fi
+agq status --json | jq -e 'has("brain") | not' >/dev/null || fail "status --json still has a brain"
+note "ok: agency status is one screen: running, hc, the Sources that are on with their health, Tickets, workers, held launches, what needs a person; no brain"
 
 # ---------------------------------------------------------------- 6. a workflow run
 note ""
-note "== step 6: a 3-node workflow run, its nodes admitted without an Eval"
+note "== step 6: a 3-node workflow run, its nodes admitted by their run"
 started=$(ag workflow start "$fixture" --recipe fake --cwd "$floor/cwd" --args '{"tag":"e2e"}' --json)
 run=$(jq -r .run_id <<<"$started")
 [ -n "$run" ] && [ "$run" != null ] || fail "workflow start gave no run id"
-seen_workflow_candidate=0
 run_settled() {
-  agq eval ls --json >"$root/evals.json" || return 1
-  if jq -e 'any(.[]; any(.triggers[]; .source == "workflow"))' "$root/evals.json" >/dev/null; then seen_workflow_candidate=1; fi
   agq workflow status "$run" --json >"$root/run.json" || return 1
   jq -e '(.runs // .) | (if type == "array" then .[0] else . end) | .state != null and .state != "running"' "$root/run.json" >/dev/null
 }
@@ -502,19 +470,18 @@ until_true "the end of run $run" 90 run_settled
 ag workflow status "$run" >/dev/null
 runjson=$(jq -c '(.runs // .) | if type == "array" then .[0] else . end' "$root/run.json")
 [ "$(jq -r .state <<<"$runjson")" = completed ] || fail "run $run ended $(jq -c '{state, error}' <<<"$runjson")"
-[ "$seen_workflow_candidate" = 0 ] || fail "a workflow node was listed as a candidate"
 nodes=$(jq -c '[.nodes[] | {label, state, ticket_id}]' <<<"$runjson")
 [ "$(jq 'length' <<<"$nodes")" = 3 ] || fail "run $run has $(jq length <<<"$nodes") nodes, not 3"
 for node_ticket in $(jq -r '.[].ticket_id' <<<"$nodes"); do
   [ "$(agq ticket show "$node_ticket" --json | jq -r .ticket.ended.outcome)" = completed ] || fail "node Ticket $node_ticket did not complete"
 done
-note "ok: run $run completed; nodes $nodes, each node Ticket completed; no poll of eval ls listed a candidate for a node"
+note "ok: run $run completed; nodes $nodes, each node Ticket completed, admitted by the run, none by a rule or a person"
 # A worker whose report ended its Ticket keeps its terminal until its turn ends, at most the executor's stopGraceSeconds (5 s), then goes.
 run_terminals_gone() { hc ls --all --label "floor.run=$run" >"$root/terminals.json" && jq -e '.terminals | length == 0' "$root/terminals.json" >/dev/null; }
 until_true "the removal of the node terminals of run $run" 30 run_terminals_gone
 note "ok: every node's terminal is gone from the private core"
 # The event log: the core still opens an Eval record per node (eval.started), and the run's admission decides it at once
-# (the node-admit effect, rule run-node); no candidate reaches a person or the brain. Each node Ticket's Mandate says so.
+# (the node-admit effect, rule run-node); no candidate waits for anyone. Each node Ticket's Mandate says so.
 view=$(agq view recent --limit 500 --json)
 rows=$(jq -c '[.rows[] | if type == "array" then {seq: .[0], at: .[1], type: .[2], ticket: .[3], thread: .[4], run: .[5]} else . end]' <<<"$view")
 node_evals=$(jq -c '[group_by(.thread)[] | select(.[0].thread // "" | startswith("workflow:")) | sort_by(.seq)
@@ -527,8 +494,8 @@ for node_ticket in $(jq -r '.[].ticket_id' <<<"$nodes"); do
 done
 note "ok: each node Ticket's Mandate is the run's admission: $mandate"
 asked=$(jq -c '[.[] | select(.type == "eval.started" and ((.thread // "") | startswith("workflow:") | not)) | .thread]' <<<"$rows")
-[ "$(jq length <<<"$asked")" = 4 ] || fail "the event log has eval.started on $asked outside the run, not the four asked-for candidates"
-note "ok: outside the run, Evals started only for the four asked-for candidates: $asked"
+[ "$(jq length <<<"$asked")" = 3 ] || fail "the event log has eval.started on $asked outside the run, not the three requests"
+note "ok: outside the run, Evals started only for the three requests: $asked"
 trace=$(agq workflow trace "$run" --json)
 printf '%s\n' "$trace" >"$root/trace.json"
 zero=$(jq '[.. | objects | select(has("tokens") and .tokens == 0)] | length' <<<"$trace")
@@ -580,6 +547,6 @@ gone() { [ -z "$(marked "$root")" ]; }
 until_true "the end of every process of the test tree" 15 gone
 note "ok: the private core listed no terminal before it stopped, and no process of the test tree is left in the sandbox"
 note ""
-note "evidence: floor $floor_id on core $core_id; Intent Ticket $intent_ticket (worker $intent_worker), say Ticket $say_ticket, closed Ticket $closed_ticket, brain Ticket $brain_ticket, workflow run $run"
+note "evidence: floor $floor_id on core $core_id; Intent Ticket $intent_ticket (worker $intent_worker), say Ticket $say_ticket, closed Ticket $closed_ticket, workflow run $run"
 note "STEPS OK"
 if [ "$own_root" = 1 ]; then note "PROOF OK (inside runtime-test; the outer host checks ran only for tests/e2e/proof.sh run directly)"; fi
