@@ -95,7 +95,8 @@ export interface HcBinding {
 export interface StepRecord { program: string; sha256: string }
 /**
  * The git checkout of one Ticket: written before it is made, so a floor that dies in between finds what may exist. It outlives its
- * removal as the record that the checkout is gone; the branch and its commits stay in the repository either way.
+ * removal as the record that the checkout is gone, and a launch after a person's message resumed the Ticket makes it again from
+ * its branch; the branch and its commits stay in the repository either way.
  */
 export interface HcWorktree {
   /** The repository's own checkout, where `git worktree add` and `remove` run. */
@@ -107,7 +108,7 @@ export interface HcWorktree {
   createdAt: string
   /** When the checkout was removed. */
   removedAt?: string
-  /** Why the checkout was left: git refused to remove it (uncommitted work), or its repository is gone. Set once; it is not tried again. */
+  /** Why the checkout was left: uncommitted or untracked files, a detached HEAD, another branch, or its repository is gone. Not tried again unless the Ticket resumes and ends again. */
   kept?: string
 }
 /** The infrastructure failures (spawn, lost, cut) of one Ticket's workers since its last worker that ran to a verdict of its own. */

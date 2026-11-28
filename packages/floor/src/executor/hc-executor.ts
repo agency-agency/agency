@@ -21,7 +21,6 @@
  */
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { key, latestAssignment, liveTicket, runningAssignment, waitsForPerson, type AssessmentOutcome, type Assignment,
   type EngineForExecutor, type Ticket, type TicketInput, type WorkerReport } from '@factory-floor/core'
 import { issueToken, revokeToken, workerEnv } from '@agency/rpc'
@@ -30,6 +29,7 @@ import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, 
 import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
 import { ticketAgency } from '../agency.ts'
 import { atWork, freeStandingWorker, giveBack, lenderOf, lentBinding, type FreeWorker } from '../app/standing-loan.ts'
+import { checkoutDue, checkoutOf, checkoutsDue, removeCheckout, type CheckoutHost } from './checkout.ts'
 import { standingId, standingToken } from '../app/standing.ts'
 import { NO_RESUME, type ResumeCounts } from '../app/boot-summary.ts'
 import { executionRoot } from '../app/execution-environment.ts'
@@ -79,8 +79,6 @@ export const BINDING = KV.hc.binding
 export const INFRA = KV.hc.infra
 /** The recipe a person moved each Ticket to, by Ticket ID (`reroute`). */
 export const REROUTED = KV.hc.recipe
-/** The git checkout of each Ticket whose recipe asks for one, by Ticket ID. */
-export const WORKTREE = KV.hc.worktree
 /** Most `hc-rm` effects one start queues for ended workers whose removal never ran; later starts take the rest. */
 const SWEEP_TERMINALS = 64
 /** hc event types after which a bound worker is looked at again at once, ahead of its poll. */
@@ -231,7 +229,8 @@ export class HcExecutor implements ExecutorPort {
     effects.handle('hc-nudge', payload => this.nudge(payload), { limit: () => SHORT_CALLS, retry: [Math.min(watchMs, this.tunables.idleNudgeSeconds * 1000), 300_000] })
     effects.handle('hc-stop', payload => this.stopQueued(payload), { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
     effects.handle('hc-rm', payload => this.removeQueued(payload), { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
-    effects.handle('hc-worktree-rm', payload => this.removeCheckout(payload), { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
+    effects.handle('hc-worktree-rm', async ({ ticketId }) => { const host = this.checkouts(); if (host) await removeCheckout(host, ticketId) },
+      { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
     effects.handle('hc-ring', payload => this.doorbell(payload), { limit: () => SHORT_CALLS, retry: [2000, 60_000] })
   }
 
@@ -613,11 +612,14 @@ export class HcExecutor implements ExecutorPort {
     const { machine, store } = this.host
     const k = ticket.assignments.findIndex(item => item.id === assignment.id) + 1
     const worker = workerName(ticket.execution?.name, ticket.id, k)
-    const cwd = recipe.worktree ? await this.checkoutOf(ticket, recipeName) : this.directoryOf(ticket)
+    const checkout = recipe.worktree ? await this.checkout(ticket, recipeName) : undefined
+    const cwd = checkout ?? this.directoryOf(ticket)
     if (cwd === ticket.execution?.directory && cwd.startsWith(executionRoot(this.host.settings(), machine.stateDir))) await mkdir(cwd, { recursive: true })
     await this.directory(cwd)
+    // A worker in a checkout of its own is told that one as its Ticket's directory (the brief, AGENCY_TICKET_DIR), not the repository.
+    const told = checkout && ticket.execution ? { ...ticket, execution: { ...ticket.execution, directory: checkout } } : ticket
     const step = isStep(recipe) ? await this.stepOf(recipeName, recipe) : undefined
-    const { text, inputIds } = this.briefOf(ticket, assignment, cwd, step === undefined)
+    const { text, inputIds } = this.briefOf(told, assignment, cwd, step === undefined)
     const toFile = Buffer.byteLength(text) > this.tunables.briefArgvMaxChars || (recipe.argv !== undefined && placeholdersOf(recipe.argv).includes('briefFile'))
     let brief: BriefArg = { text }
     if (toFile) {
@@ -641,7 +643,7 @@ export class HcExecutor implements ExecutorPort {
     const env: Record<string, string> = {
       ...inherited(passEnv, this.options.environment?.() ?? process.env, entries => { this.storePathsLeft(entries) }),
       ...machine.env, ...recipe.env,
-      ...Object.fromEntries((this.host.ticketEnvironment?.(ticket) ?? []).map(variable => [variable.key, variable.value])),
+      ...Object.fromEntries((this.host.ticketEnvironment?.(told) ?? []).map(variable => [variable.key, variable.value])),
       ...workerEnv({ socket: this.options.controlSocket, tokenFile: token.file, ticket: ticket.id, assignment: assignment.id, worker, recipe: recipeName }),
     }
     const request: HcRunRequest = { argv, cwd, env, labels: this.labelsOf(ticket, assignment.id, recipeName, worker), name: worker, outlive_parent: true, no_parent: true, no_notify: true }
@@ -651,57 +653,20 @@ export class HcExecutor implements ExecutorPort {
     return { request, binding, launch }
   }
   /**
-   * The git checkout a Ticket's workers run in, made through hc on the first launch and found again by every later one (a retry,
-   * or a relaunch after a restart): `<worktreeRoot>/<repository>/<name>` on the branch `agency/<name>`, `name` being the Ticket's
-   * own (`execution.name`), of the repository its directory (`namedDirectory`, else the floor's `cwd`) is in. The record is kept
-   * before the checkout is made, and a checkout of another repository at that path is refused.
-   * @throws LaunchRefused when the floor has no worktree support, the directory is no repository, or git refuses the checkout.
+   * The checkout a Ticket whose recipe has `worktree: true` works in (`checkout.ts`), of the repository its directory is in: the
+   * one the Ticket names (`namedDirectory`), else the floor's `cwd`.
+   * @throws LaunchRefused when this floor has no hc worktree support, or there is no checkout to make (`checkoutOf`).
    */
-  private async checkoutOf(ticket: Ticket, recipeName: string): Promise<string> {
-    const { worktrees } = this.options
-    if (!worktrees) throw new LaunchRefused(`recipe ${recipeName} asks for a worktree, and this floor has no hc worktree support`)
-    const { store } = this.host
-    const refuse = (error: unknown): never => { throw error instanceof HcPortError && error.kind === 'invalid_params' ? new LaunchRefused(`recipe ${recipeName}: ${error.message}`) : error }
-    let record = store.get(WORKTREE(ticket.id))
-    if (record?.removedAt || record?.kept) throw new LaunchRefused(`the checkout of Ticket ${ticket.id} was already ${record.removedAt ? 'removed' : 'left'}; start a new Ticket`)
-    if (!record) {
-      const source = this.namedDirectory(ticket) ?? this.host.machine.cwd
-      const repository = await worktrees.repository(source).catch(refuse)
-      const name = ticket.execution?.name ?? ticket.id
-      const root = this.options.worktreeRoot ?? join(process.env.TMPDIR || tmpdir(), 'agency-worktrees')
-      record = { repo: repository.root, key: repository.key, path: join(root, repository.name, name), branch: `agency/${name}`, createdAt: this.iso() }
-      store.atomic(() => { store.set(WORKTREE(ticket.id), record!) })
-    }
-    await worktrees.add({ repo: record.repo, path: record.path, branch: record.branch }).catch(refuse)
-    if ((await worktrees.repository(record.path).catch(refuse)).key !== record.key) throw new LaunchRefused(`${record.path} is a checkout of another repository than ${record.repo}`)
-    return record.path
+  private async checkout(ticket: Ticket, recipeName: string): Promise<string> {
+    const host = this.checkouts()
+    if (!host) throw new LaunchRefused(`recipe ${recipeName} asks for a worktree, and this floor has no hc worktree support`)
+    const made = await checkoutOf(host, ticket, this.namedDirectory(ticket) ?? this.host.machine.cwd)
+    if ('refused' in made) throw new LaunchRefused(`recipe ${recipeName}: ${made.refused}`)
+    return made.path
   }
-  /**
-   * The `hc-worktree-rm` effect: removes a Ticket's checkout once the Ticket ended and every worker of it did. Git refuses a
-   * checkout with uncommitted or untracked files: it is left, said on the Ticket (`worktree.kept`), and not tried again. The branch
-   * and what it committed stay in the repository, which is where a landing step or a person finds the work.
-   */
-  private async removeCheckout({ ticketId }: { ticketId: string }): Promise<void> {
-    const { store } = this.host
-    const ticket = store.tickets.get(ticketId)
-    const record = store.get(WORKTREE(ticketId))
-    if (!ticket || liveTicket(ticket) || !record || record.removedAt || record.kept) return
-    if (!this.options.worktrees) return
-    for (const { id } of ticket.assignments) if (store.get(BINDING(id)) && store.get(BINDING(id))!.state !== 'ended') throw new Later(`a worker of Ticket ${ticketId} still runs in ${record.path}`)
-    let outcome: { state: 'removed' | 'gone' } | { state: 'kept'; why: string }
-    try { outcome = await this.options.worktrees.remove({ repo: record.repo, path: record.path }) }
-    catch (error) {
-      if (!(error instanceof HcPortError && error.kind === 'invalid_params')) throw error
-      outcome = { state: 'kept', why: error.message }
-    }
-    const at = this.iso()
-    store.atomic(() => {
-      const current = store.get(WORKTREE(ticketId)) ?? record
-      store.set(WORKTREE(ticketId), outcome.state === 'kept' ? { ...current, kept: outcome.why } : { ...current, removedAt: at })
-      store.appendEvent({ type: outcome.state === 'kept' ? 'worktree.kept' : 'worktree.removed', at, ticket: ticketId,
-        data: { path: record.path, branch: record.branch, repo: record.repo, ...outcome.state === 'kept' ? { why: outcome.why } : {} } })
-    })
-    if (outcome.state === 'kept') this.host.log.warn('ticket %s: its checkout %s was left: %s', ticketId, record.path, outcome.why)
+  private checkouts(): CheckoutHost | undefined {
+    const { worktrees, worktreeRoot } = this.options
+    return worktrees && { store: this.host.store, worktrees, ...worktreeRoot !== undefined ? { root: worktreeRoot } : {}, iso: () => this.iso(), log: this.host.log }
   }
   /** The directory the Ticket's worker starts in: the one the Ticket names (`namedDirectory`), else its own, else the floor's. */
   private directoryOf(ticket: Ticket): string {
@@ -1173,13 +1138,12 @@ export class HcExecutor implements ExecutorPort {
   private keeps(binding: HcBinding): boolean {
     return !this.tunables.removeEnded || !!this.host.machine.recipes[binding.recipe]?.keep
   }
-  /** Once a Ticket has ended, queues the removal of each of its ended workers, or records that each is kept. */
+  /** Once a Ticket has ended, queues the removal of its checkout (`checkoutDue`) and of each of its ended workers, or records that each is kept. */
   private removeLater(ticketId: string): void {
     const { store } = this.host
     const ticket = store.tickets.get(ticketId)
     if (!ticket || liveTicket(ticket)) return
-    const checkout = store.get(WORKTREE(ticketId))
-    if (checkout && !checkout.removedAt && !checkout.kept) this.host.effects.enqueue('hc-worktree-rm', ticketId, { ticketId })
+    if (checkoutDue(store, ticketId)) this.host.effects.enqueue('hc-worktree-rm', ticketId, { ticketId })
     for (const { id } of ticket.assignments) {
       const binding = store.get(BINDING(id))
       if (binding?.state !== 'ended' || binding.removedAt || binding.kept) continue
@@ -1187,7 +1151,7 @@ export class HcExecutor implements ExecutorPort {
       else this.host.effects.enqueue('hc-rm', id, { ticketId, assignmentId: id })
     }
   }
-  /** At a start: queues the removal of ended workers of ended Tickets that no removal reached, at most `SWEEP_TERMINALS`. */
+  /** At a start: queues the removal of ended workers of ended Tickets that no removal reached, at most `SWEEP_TERMINALS`, and of their checkouts. */
   private sweepEnded(): number {
     const { store, effects } = this.host
     const swept = store.keys(BINDING).flatMap(name => {
@@ -1197,12 +1161,7 @@ export class HcExecutor implements ExecutorPort {
       return ticket && !liveTicket(ticket) ? [{ ticketId: binding.ticket, assignmentId, at: binding.ended?.at ?? binding.launchedAt }] : []
     }).sort((a, b) => a.at.localeCompare(b.at)).slice(0, SWEEP_TERMINALS)
     for (const { ticketId, assignmentId } of swept) effects.enqueue('hc-rm', assignmentId, { ticketId, assignmentId })
-    // The checkouts of Tickets that ended while no floor ran, or before their removal was queued.
-    for (const name of store.keys(WORKTREE)) {
-      const ticketId = name.slice(WORKTREE.prefix.length)
-      const ticket = store.tickets.get(ticketId), record = store.get(name)
-      if (ticket && !liveTicket(ticket) && record && !record.removedAt && !record.kept) effects.enqueue('hc-worktree-rm', ticketId, { ticketId })
-    }
+    for (const ticketId of checkoutsDue(store)) effects.enqueue('hc-worktree-rm', ticketId, { ticketId })
     return swept.length
   }
   /** The `hc-rm` effect: removes an ended worker's terminal from hc, once its Ticket has ended; a gone terminal counts as removed. */

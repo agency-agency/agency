@@ -2,7 +2,7 @@
 // (`machine.exec` argv git, here run on the real git in a temporary repository) before a worker launches, and removes it once the
 // Ticket and its workers ended. Over FakeHc and the real Store and Engine.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -10,6 +10,7 @@ import { latestAssignment } from '@factory-floor/core'
 import { createHcWorktrees, type HcExec } from '@factory-floor/hc'
 import { KV } from '@factory-floor/store'
 import { Standing } from '../src/app/standing.ts'
+import { SOURCE, message } from './fixture.ts'
 import { AGENT, MASTER, hcFloor, type HcFloor } from './hc-harness.ts'
 
 let floors: HcFloor[] = []
@@ -37,11 +38,11 @@ const localExec: HcExec = async req => {
 const WORKTREE_AGENT = { ...AGENT, worktree: true, cwd: undefined }
 
 /** A floor whose recipe `agent` asks for a worktree (or not), over the temporary repository. */
-function floorOf(options: { worktree?: boolean; directory?: string; hc?: HcFloor['hc']; clock?: { now: number } } = {}) {
+function floorOf(options: { worktree?: boolean; directory?: string; hc?: HcFloor['hc']; clock?: { now: number }; root?: string } = {}) {
   const worktrees = createHcWorktrees(localExec)
   const f = hcFloor({ ...options.directory ? { directory: options.directory } : {}, ...options.hc ? { hc: options.hc } : {}, ...options.clock ? { clock: options.clock } : {},
     recipes: { agent: options.worktree === false ? { ...AGENT } : { ...WORKTREE_AGENT } }, tunables: { stopGraceSeconds: 0, resumeDelaySeconds: 0 },
-    extra: { worktrees, worktreeRoot: checkouts } })
+    extra: { worktrees, worktreeRoot: options.root ?? checkouts } })
   floors.push(f)
   return f
 }
@@ -77,6 +78,49 @@ describe('a recipe with worktree: true', () => {
     expect(f.store.get(KV.hc.worktree(one.id))).toMatchObject({ path: a, removedAt: expect.any(String) })
     expect(git(repo, ['log', '--format=%s', `agency/${one.execution!.name}`]).stdout.split('\n')).toContain('one')
     expect(eventsOf(f, one.id, 'worktree.removed')).toEqual([{ path: a, branch: `agency/${one.execution!.name}`, repo }])
+  })
+
+  it('tells the worker its checkout as the Ticket\'s directory, in its brief and in AGENCY_TICKET_DIR, never the shared repository', async () => {
+    const f = floorOf()
+    const t = await f.ticket('12', { meta: here() })
+    const path = cwdOf(f, t.id)
+    expect(f.launches[0]!.env.AGENCY_TICKET_DIR).toBe(path)
+    expect(f.launches[0]!.argv.at(-1)).toContain(path)
+    expect(f.launches[0]!.argv.at(-1)).not.toContain(repo)
+  })
+
+  it('makes the checkout again from its branch when a person\'s message resumes the Ticket after it ended', async () => {
+    const f = floorOf()
+    const t = await f.ticket('13', { meta: here() })
+    const path = cwdOf(f, t.id)
+    writeFileSync(join(path, 'first.txt'), 'first\n'); git(path, ['add', '.']); git(path, ['commit', '-q', '-m', 'first turn'])
+    await f.report(t.id, 'ready', 'done')
+    expect(existsSync(path)).toBe(false)
+    f.engine.receive(message('13b', 'one more thing', { at: new Date(f.clock.now + 1000).toISOString(), threads: [{ source: SOURCE, id: 'thread-13' }] }))
+    await f.settle()
+    expect(f.get(t.id).assignments).toHaveLength(2)
+    expect(f.binding(t.id)).toMatchObject({ state: 'running', cwd: path })
+    expect(existsSync(join(path, 'first.txt'))).toBe(true)
+    expect(f.store.get(KV.hc.worktree(t.id))?.removedAt).toBeUndefined()
+    await f.report(t.id, 'ready', 'done again')
+    expect(existsSync(path)).toBe(false)
+    expect(eventsOf(f, t.id, 'worktree.removed')).toHaveLength(2)
+  })
+
+  it('records the checkout where git has it when the folder of checkouts is reached through a symlink, so it is found and removed', async () => {
+    const real = join(base, 'real'); mkdirSync(real)
+    const link = join(base, 'link'); symlinkSync(real, link)
+    const f = floorOf({ root: link })
+    const t = await f.ticket('14', { meta: here() })
+    const path = cwdOf(f, t.id)
+    expect(path).toBe(join(real, 'fixture', t.execution!.name))
+    await f.report(t.id, 'failed', 'broke')
+    f.engine.retryTicket(t.id)
+    await f.settle()
+    expect(f.binding(t.id)).toMatchObject({ state: 'running', cwd: path })
+    await f.report(t.id, 'ready', 'done')
+    expect(listed()).toEqual([repo])
+    expect(existsSync(path)).toBe(false)
   })
 
   it('is off by default: a recipe without it works in the directory itself, and git is never called', async () => {
