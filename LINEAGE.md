@@ -219,7 +219,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/infra/environment.ts` | dropped | code-host credential helper and worker git config |
 | `packages/floor/src/limits.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/limits.ts` | near-verbatim | the `maxWorkers` bound dropped: no number limits workers (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/navigation.ts` | dropped | opens DSH Sessions |
-| `packages/floor/src/policy.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/policy.ts` | near-verbatim | role models and blocked worker commands dropped; imports re-pointed; the executor's `maxWorkers` dropped (a stored revision that has it still parses) (F5) |
+| `packages/floor/src/policy.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/policy.ts` | near-verbatim | role models and blocked worker commands dropped; imports re-pointed; the executor's `maxWorkers` dropped (a stored revision that has it still parses) (F5); no `assessmentOutcome`: no agent judges a candidate (H1) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/setup.ts` | dropped | no account setup |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/admission-context.ts` | dropped | the bounded thread window the brain read while assessing a candidate; removed with the brain (H1) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/feishu-channel.ts` | dropped | no Feishu Source (P2 §1.3) |
@@ -314,7 +314,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-source.spec.tsx` | dropped | the React panel and its specs; Z15 is cut, the panel is server-rendered HTML (`packages/web/src/panel.ts`) (F16) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/panel-trigger.spec.tsx` | dropped | the React panel and its specs; Z15 is cut, the panel is server-rendered HTML (`packages/web/src/panel.ts`) (F16) |
 | `packages/floor/test/lifted/passes.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/passes.spec.ts` | near-verbatim | no `configured` gate; a `direct` Trigger (Z8) |
-| `packages/floor/test/lifted/policy.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/policy.spec.ts` | port | the Policy's generic cases over the chat and tracker test kinds; 7 migration and kind-specific cases dropped, listed in the file (Z7) |
+| `packages/floor/test/lifted/policy.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/policy.spec.ts` | port | the Policy's generic cases over the chat and tracker test kinds; 7 migration and kind-specific cases dropped, listed in the file (Z7); 3 assessment-outcome cases dropped, listed in the file (H1) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/prompt-config.spec.ts` | dropped | its cases run through the DSH Runtime; Z8 ports `prompts.spec.ts` |
 | `packages/floor/test/lifted/prompts.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/prompts.spec.ts` | near-verbatim | no setup wait, no bundled Source skills; `AGENCY_*` variables; a Store with the floor settings (Z8) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/queue.spec.ts` | dropped | the DSH Session queue |
