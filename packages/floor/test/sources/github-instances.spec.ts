@@ -4,6 +4,7 @@ import { rmSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { key, type Ticket } from '@factory-floor/core'
+import { githubKeys, KV } from '@factory-floor/store'
 import { Commands } from '../../src/infra/commands.ts'
 import * as github from '../../src/sources/github.ts'
 import { Config, githubKind, idOf, pollRound, pollTicketPulls, type GithubConfig } from '../../src/sources/github.ts'
@@ -257,6 +258,11 @@ describe('the one unnamed copy', () => {
     expect(issueTrigger(issue, AGENT).id).toBe(key('github-issue', '5'))
     expect(issueTrigger(issue, AGENT)).toMatchObject({ source: 'github', threads: [{ source: 'github', id: '5' }], channel: { source: 'github', thread: 'github:5' } })
     expect(h.sources.kind('github')?.find?.('#12')).toEqual({ threads: ['github:12'], terms: [] })
+    // Its store keys are the names a store written before copies holds; a named copy's carry `@<name>` before any `:`.
+    const names = (keys: ReturnType<typeof githubKeys>) => [keys.since, keys.retries, keys.cursor(12), keys.stream('issues'), keys.branchCi, keys.ci(12)]
+    expect(names(KV.github)).toEqual(['github-since', 'github-retry', 'github-cursor:12', 'github-stream:issues', 'github-branch-ci', 'github-ci:12'])
+    expect(names(githubKeys('docs'))).toEqual(['github-since@docs', 'github-retry@docs', 'github-cursor@docs:12', 'github-stream@docs:issues',
+      'github-branch-ci@docs', 'github-ci@docs:12'])
   })
   it('takes a store written before copies existed: its cursors, retries and Threads are the one copy\'s, and a named copy beside it starts fresh', async () => {
     // The store as the floor left it before copies: the plain key names, and a subscribed Thread `github:12`.
