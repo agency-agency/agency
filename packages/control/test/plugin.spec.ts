@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Commands from '@agency/commands'
 import * as commandsSocket from '@agency/commands-socket'
 import * as plugin from '../src/plugin.ts'
-import { ControlClient, ControlError } from '../src/index.ts'
+import { ControlClient, ControlError } from '@agency/rpc'
 import { controlFloor, type ControlFixture } from './floor.ts'
 
 let fx: ControlFixture | undefined

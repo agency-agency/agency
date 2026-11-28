@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { ControlClient } from '@factory-floor/control'
+import { ControlClient } from '@agency/rpc'
 import { assertPrivateRuntime, type StartedTestCore, startTestCore, type StopReport } from '@factory-floor/hc-client/testing'
 
 const here = dirname(fileURLToPath(import.meta.url))

@@ -5,7 +5,8 @@ import { basename, dirname } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { KV } from '@factory-floor/store'
-import { ControlError, METHODS } from '../src/index.ts'
+import { METHODS } from '../src/index.ts'
+import { ControlError } from '@agency/rpc'
 import { controlFloor, MASTER, type ControlFixture } from './floor.ts'
 
 let fx: ControlFixture | undefined

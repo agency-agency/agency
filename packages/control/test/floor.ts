@@ -20,7 +20,7 @@ import { floorHost, newDirectory } from '../../floor/test/fixture.ts'
 import { Settings } from '../../floor/src/app/settings.ts'
 import { needsMe } from '../../floor/src/app/needs-me.ts'
 import { toolsHost } from '../../floor/test/tools-host.ts'
-import { ControlClient, issueToken } from '../src/index.ts'
+import { ControlClient, issueToken } from '@agency/rpc'
 import type { ControlFloor, ControlHc } from '../src/handlers/index.ts'
 import { installControl, type ControlOptions } from '../src/plugin.ts'
 

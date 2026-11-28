@@ -658,12 +658,12 @@ importers:
         specifier: workspace:*
         version: link:../../webserver
     devDependencies:
+      '@agency/rpc':
+        specifier: workspace:*
+        version: link:../../agency/rpc
       '@deepseek-ai/cordis':
         specifier: 'catalog:'
         version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
-      '@factory-floor/control':
-        specifier: workspace:*
-        version: link:../../control
       '@factory-floor/hc-client':
         specifier: workspace:*
         version: link:../../hc-client
@@ -1259,6 +1259,9 @@ importers:
 
   packages/service:
     devDependencies:
+      '@agency/rpc':
+        specifier: workspace:*
+        version: link:../agency/rpc
       '@factory-floor/control':
         specifier: workspace:*
         version: link:../control
