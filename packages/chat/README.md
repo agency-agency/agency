@@ -105,7 +105,7 @@ The workspace now covers the chat packages:
 | `send/` | `@factory-floor/chat-send` | C6 | per-worker send queue over `terminal.send`, never a blind retry |
 | `web/` | `@factory-floor/chat-web` | C8 | `/chat/<worker>` page, routes, SSE, `createChatHandler`, `mountChat` |
 | `service/` | `@factory-floor/chat` | C7 | `ChatService` (implements `ChatApi`) and the `chat-dev` server (`127.0.0.1:3182`) |
-| `plugin/` | `@factory-floor/chat-plugin` | C9 | the Cordis plugin `chat`: `ctx.chat`, the hc adapter, page mount, launch call-site |
+| `plugin/` | `@factory-floor/chat-plugin` | C9 | the Cordis plugins `chat` (headless: `ctx.chat`, the hc adapter, the launch call-site), `chat-commands` (`agency chat ls\|read`) and `chat-web` (the page mount) |
 | `e2e/` | `@factory-floor/chat-e2e` | C10, C11, C12 | fake-claude, package-level and page-level runs in the hc sandbox, the real-Claude proof |
 | `reader-pi/` | `@factory-floor/chat-reader-pi` | Y1 | pi transcript decoder |
 | `reader-opencode/` | `@factory-floor/chat-reader-opencode` | Y2 | opencode session decoder, and the binding to its SQLite store through a row export (I3) |

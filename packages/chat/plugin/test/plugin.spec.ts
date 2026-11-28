@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import Commands from '@agency/commands'
 import { ChatService } from '@factory-floor/chat'
 import type { WorkerLaunch, WorkerView } from '@factory-floor/floor/runtime-types'
 import { finishArgv } from '../../../floor/src/executor/recipes.ts'
@@ -49,10 +48,9 @@ async function floor(config: plugin.ConfigInput = {}, terminals = [terminal('t9'
   const stateDir = scratch()
   const hc = new FakeHcService(terminals)
   const ctx = new Context()
-  fibers.push(ctx.plugin(Commands))
   const standIns = ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('hc', hc); child.provide('store', { stateDir }) } })
   await standIns.await()
-  const fiber = ctx.plugin(plugin, { ...config })
+  const fiber = ctx.plugin(plugin, config)
   await fiber.await()
   fibers.push(standIns, fiber)
   const chat = ctx.get('chat') as ChatService | undefined
@@ -90,7 +88,7 @@ describe('the chat plugin', () => {
   it('exports name, inject, Config and apply, and no default', () => {
     expect(plugin).not.toHaveProperty('default')
     expect(plugin.name).toBe('chat')
-    expect(plugin.inject).toEqual(['hc', 'store', 'commands'])
+    expect(plugin.inject).toEqual(['hc', 'store'])
     expect(plugin.Config({})).toEqual({
       readers: ['claude', 'codex'], approvals: true, caller: 'floor:chat', livePollMs: 1000,
     })
@@ -110,7 +108,6 @@ describe('the chat plugin', () => {
   it('refuses an unknown reader id at start, and provides nothing', async () => {
     const stateDir = scratch()
     const ctx = new Context()
-    fibers.push(ctx.plugin(Commands))
     const standIns = ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('hc', new FakeHcService()); child.provide('store', { stateDir }) } })
     await standIns.await()
     const fiber = ctx.plugin(plugin, { readers: ['claude', 'nope'] })

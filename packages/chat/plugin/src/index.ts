@@ -1,15 +1,15 @@
-// The `chat` Cordis plugin (plan P3 C9; orchestrator resolutions 15-17), headless since T7b. It builds one ChatService
-// over the floor's `hc` service and provides it as `ctx.chat`:
+// The `chat` Cordis plugin (plan P3 C9; orchestrator resolutions 15-17). It builds one ChatService over the floor's
+// `hc` service and provides it as `ctx.chat`:
 // - hc: `hcAdapter(ctx.hc)`, the one shared stream and the service's own calls; no second connection (resolution 15);
 // - state: `<store state dir>/chat` and the approval hub in `<that>/approvals`;
 // - readers: Claude Code, then Codex, each reading its harness's own transcript and writing nothing;
 // - launch: `floor/worker-launch` decorates each worker launch, `floor/worker-started` binds its transcript (the
 //   `floor.chat.*` labels through `terminal.label`), `floor/worker-ended` forgets its held approvals (resolution 17);
-// - usage: `floor/worker-usage` answers the tokens a worker's transcript says it used (N4: a workflow budget's charge);
-// - commands: `chat.ls` and `chat.read` on the core's command table (`commands.ts`).
-// It imports no web page and no web server: the page is the separate plugin `@factory-floor/chat-plugin/web`, a row
-// that is off in the bundle. A row names this one `@factory-floor/chat-plugin` (bundle `@factory-floor/bundle-chat`).
-// A function plugin: named exports only, no default export (a default next to them makes the Loader drop `inject`).
+// - usage: `floor/worker-usage` answers the tokens a worker's transcript says it used (N4: a workflow budget's charge).
+// It is headless: it imports no web page and no web server. Two more plugins of this package inject `ctx.chat`, each its
+// own row in `@factory-floor/bundle-chat`: `chat-commands` (`./commands.ts`, `agency chat ls|read`) and `chat-web`
+// (`./web.ts`, the /chat page, off). A row names this one `@factory-floor/chat-plugin`. A function plugin: named
+// exports only, no default export (a default next to them makes the Loader drop `inject`).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -20,13 +20,10 @@ import type { HarnessReader } from '@factory-floor/chat-model/reader'
 import type {} from '@factory-floor/floor'
 import type {} from '@factory-floor/hc/service'
 import type {} from '@factory-floor/store/plugin'
-import type {} from '@agency/commands'
-import { registerChatCommands } from './commands.ts'
 import { hcAdapter } from './hc-adapter.ts'
 import { ChatLaunches } from './launch.ts'
 
 export { hcAdapter, type HcServiceSurface } from './hc-adapter.ts'
-export { commandErrorOf, READ_PROMPTS, registerChatCommands } from './commands.ts'
 export { ChatLaunches, isNodeWrapper, refOfView, SESSION_PLACEHOLDER, type ChatLaunchesOptions, type ChatLaunchSide } from './launch.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -37,7 +34,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export const name = 'chat'
-export const inject = ['hc', 'store', 'commands']
+export const inject = ['hc', 'store']
 
 export interface Config {
   /** The chat state folder; default `<store state dir>/chat`. */
@@ -69,9 +66,8 @@ export function apply(ctx: Context, config: Config): void {
   const log = (line: string): void => { ctx.logger.info('%s', line) }
   let chat: ChatService
   let hub: ApprovalsPort | undefined
-  let stateDir: string
   try {
-    stateDir = config.stateDir ?? join(ctx.store.stateDir, 'chat')
+    const stateDir = config.stateDir ?? join(ctx.store.stateDir, 'chat')
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })
     const readers = config.readers.map((id): HarnessReader => {
       const reader = readerOf(id)
@@ -97,5 +93,4 @@ export function apply(ctx: Context, config: Config): void {
     throw error
   }
   ctx.provide('chat', chat)
-  registerChatCommands(ctx, chat)
 }

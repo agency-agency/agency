@@ -1,7 +1,8 @@
-// The chat plugin under the real launcher: `bin/agency serve` on a temp profile that lists `@factory-floor/bundle-chat`
-// and inserts a store, a stand-in `hc` row (no core), the web server on 127.0.0.1 port 0 and a port probe. The Loader
-// resolves the bundle and the plugin from the CLI's dependencies, the plugin builds the page client into its state
-// folder and mounts `/chat` on the web server. No hc core, no runtime directory, no fixed port.
+// The chat plugins under the real launcher: `bin/agency serve` on a temp profile that lists `@factory-floor/bundle-chat`
+// and inserts the command table, a store, a stand-in `hc` row (no core), the web server on 127.0.0.1 port 0 and a port
+// probe, and turns the bundle's `chat-web` row on. The Loader resolves the bundle and the plugins from the CLI's
+// dependencies; `chat-web` builds the page client into the chat state folder and mounts `/chat` on the web server. No hc
+// core, no runtime directory, no fixed port.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

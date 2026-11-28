@@ -1,8 +1,7 @@
-// The `chat-web` Cordis plugin: the /chat page on the floor's web server, split from the headless `chat` plugin (T7b).
-// It injects the chat service and `webServer`, builds the page client into `<chat state dir>/client` at start and mounts the
-// page while the web server runs. It is the only module of this package that imports chat-web or the web server, and its
-// row is off in `@factory-floor/bundle-chat`: a profile that wants the page lists `bundle-web` and turns this row on.
-// A function plugin: named exports only.
+// The `chat-web` Cordis plugin: the /chat page on the floor's web server, over the `chat` plugin's `ctx.chat`. It builds
+// the page client into `<chat state dir>/client` at start and mounts the page while `webServer` runs. It is the only
+// module of this package that imports chat-web or the web server, and its row is off in `@factory-floor/bundle-chat`: a
+// profile that wants the page lists `bundle-web` and turns this row on. A function plugin: named exports only.
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'

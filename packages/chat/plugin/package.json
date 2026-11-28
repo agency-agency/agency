@@ -2,11 +2,12 @@
   "name": "@factory-floor/chat-plugin",
   "version": "0.1.0",
   "private": true,
-  "description": "The chat Cordis plugins: `chat`, headless (ctx.chat, a ChatService over the floor's hc service; the floor launch seam: session id, private approval hook, transcript binding; the chat.ls and chat.read commands), and `chat-web`, the /chat page on the floor's web server.",
+  "description": "The chat Cordis plugins: `chat`, headless (ctx.chat, a ChatService over the floor's hc service; the floor launch seam: session id, private approval hook, transcript binding), `chat-commands` (chat.ls and chat.read on the command table) and `chat-web` (the /chat page on the floor's web server).",
   "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./commands": "./src/commands.ts",
     "./web": "./src/web.ts",
     "./hc-adapter": "./src/hc-adapter.ts",
     "./launch": "./src/launch.ts"

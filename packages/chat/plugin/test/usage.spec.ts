@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import Commands from '@agency/commands'
 import { ChatService, USAGE_MAX_BYTES } from '@factory-floor/chat'
 import type {} from '@factory-floor/floor'
 import type { WorkerView } from '@factory-floor/floor/runtime-types'
@@ -31,7 +30,6 @@ function scratch(): string {
 async function floor(): Promise<Context> {
   const stateDir = scratch()
   const ctx = new Context()
-  fibers.push(ctx.plugin(Commands))
   const standIns = ctx.plugin({ name: 'stand-ins', apply: (child: Context) => { child.provide('hc', new FakeHcService([terminal('t9', 'w1')])); child.provide('store', { stateDir }) } })
   await standIns.await()
   const fiber = ctx.plugin(plugin, { approvals: false })

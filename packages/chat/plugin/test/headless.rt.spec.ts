@@ -1,9 +1,10 @@
-// T7b: `agency chat ls` and `agency chat read` on the default profile, with no web bundle. A private 0.1.22 core
+// `agency chat ls` and `agency chat read` on the default profile, with no web bundle. A private 0.1.22 core
 // (startTestCore, inside ~/.local/bin/runtime-test) and `bin/agency serve` on a temp profile of the default bundles
 // (bundle-core, bundle-base, bundle-chat) and a floor.jsonc whose one recipe runs fake-claude (packages/chat/e2e) as
 // `--session-id {sessionId}`. The person says something, the rule admits it, the executor launches the worker through
 // the waterfall and the chat plugin binds it; then the CLI itself, `bin/agency chat ls|read --socket <control socket>`,
-// lists the worker and reads its turns from its own transcript. No web server listens, no page is built.
+// lists the worker and reads its turns from its own transcript (the chat-commands rows). No web server listens, no page
+// is built.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -59,7 +60,7 @@ beforeAll(async () => {
       },
     },
   }, null, 2))
-  floor = spawn(agency, ['serve', '--profile', profile, '--require', 'chat'], {
+  floor = spawn(agency, ['serve', '--profile', profile, '--require', 'chat', '--require', 'chat-commands'], {
     cwd: root,
     env: {
       PATH: process.env['PATH'] ?? '', HOME: root, XDG_RUNTIME_DIR: process.env['XDG_RUNTIME_DIR'] ?? '',
@@ -143,7 +144,7 @@ it('lists a fake-claude worker with `agency chat ls` and reads its turns with `a
     const missing = await cli('chat', 'read', 'no-such-worker')
     expect(missing.code).not.toBe(0)
     expect(missing.err).toMatch(/no worker named/)
-    process.stderr.write(`T7B-RT worker=${worker} turns=${read.turns.length} source=${read.source}\n`)
+    process.stderr.write(`chat-headless-rt worker=${worker} turns=${read.turns.length} source=${read.source}\n`)
   } finally {
     control.close()
   }
