@@ -336,16 +336,23 @@ describe('requests, workers, tools', () => {
     expect(f.pressed).toEqual([{ terminal: w.address, keys: ['1'] }, { terminal: w.address, keys: ['esc'] }])
     // The answer is for the prompt it looked at: one that changes while the screen is read is not pressed into. The status is read,
     // then the screen (an await), then the keys; Claude can show its next queued dialog in between (a real worker does).
-    f.fake.print(w.address, 'Do you want to proceed?\n❯ 1. Yes\n  2. No')
-    f.fake.reportStatus(w.address, 'blocked', { kind: 'permission', msg: 'Bash: echo one' })
     const read = f.fake.read.bind(f.fake)
-    const reading = vi.spyOn(f.fake, 'read').mockImplementationOnce(async (...args) => {
+    const whileRead = (next: () => void) => vi.spyOn(f.fake, 'read').mockImplementationOnce(async (...args) => {
       const text = await read(...args)
-      f.fake.reportStatus(w.address, 'blocked', { kind: 'permission', msg: 'Bash: git push --force' })
+      next()
       return text
     })
+    f.fake.print(w.address, 'Do you want to proceed?\n❯ 1. Yes\n  2. No')
+    f.fake.reportStatus(w.address, 'blocked', { kind: 'permission', msg: 'Bash: echo one' })
+    whileRead(() => { f.fake.reportStatus(w.address, 'blocked', { kind: 'permission', msg: 'Bash: git push --force' }) })
     expect(await failure(person.call('approval.answer', { worker: w.name, decision: 'approve' }))).toMatchObject({ kind: 'conflict', message: expect.stringContaining('changed') })
-    reading.mockRestore()
+    // The same question asked again after the program went back to work is another prompt too: it is another turn.
+    whileRead(() => {
+      f.fake.reportStatus(w.address, 'working')
+      f.fake.reportStatus(w.address, 'blocked', { kind: 'permission', msg: 'Bash: git push --force' })
+    })
+    expect(await failure(person.call('approval.answer', { worker: w.name, decision: 'approve' }))).toMatchObject({ kind: 'conflict', message: expect.stringContaining('changed') })
+    vi.restoreAllMocks()
     expect(f.pressed).toHaveLength(2)
     // Looking again answers the prompt that is there now, and says which.
     expect(await person.call('approval.answer', { worker: w.name, decision: 'approve' })).toMatchObject({ asked: 'Bash: git push --force', keys: ['1'] })

@@ -117,11 +117,11 @@ export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler
           throw new ControlError('conflict', `worker ${found.worker}'s prompt numbers no choices, so a digit would not answer it`, {
             hint: 'worker.read shows it; answer it in its terminal (Claude\'s folder-trust dialog: down, then Enter)' })
         }
-        // The screen was read after the status was: Claude shows its queued dialogs one after another, so the prompt may have
-        // changed while it was read. The digit answers whatever is on the screen then, so it is pressed only for the prompt
-        // that was looked at.
-        const now = hc.terminal(found.address)?.status
-        if (now?.state !== 'blocked' || now.kind !== 'permission' || now.msg !== status.msg) {
+        // The screen was read after the status was, and Claude shows its queued dialogs one after another: the digit answers
+        // whatever is on the screen when it lands, so it is pressed only while the prompt is still the one looked at, in the
+        // same turn (a program that went back to work and asks again starts another) and with the same question.
+        const now = hc.terminal(found.address)
+        if (now?.turn !== found.terminal.turn || now.status?.state !== 'blocked' || now.status.kind !== 'permission' || now.status.msg !== status.msg) {
           throw new ControlError('conflict', `worker ${found.worker}'s prompt changed while it was being read; nothing was pressed`, { hint: 'look again: `agency view needs-me`' })
         }
       }
