@@ -713,7 +713,7 @@ export class HcExecutor implements ExecutorPort {
     if (!due.length) return
     const binding = store.get(BINDING(running.id))
     if (!binding || binding.state === 'launching' || !binding.address) throw new Later('The worker is still launching')
-    // A step reads no input, and an ended worker takes none: the message stays kept, for no worker that is here.
+    // A step reads no input and an ended worker takes none: nothing is typed, and the message waits unrung for its Assignment's end.
     if (binding.step || binding.state === 'ended') return
     const core = await this.coreId()
     const terminal = binding.core === core ? await this.hc.get(binding.address) : undefined

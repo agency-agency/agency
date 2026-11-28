@@ -45,7 +45,7 @@ export interface ViewResult { name: ViewName; columns: string[]; rows: unknown[]
 const BINDING = `LEFT JOIN kv b ON b.key = '${KV.hc.binding.prefix.replaceAll("'", "''")}' || (t.value ->> '$.assignments[#-1].id')`
 
 /** The messages of the Ticket's latest Assignment that its worker has not acknowledged (`mailbox.ts`). */
-const MAIL = `(SELECT COUNT(*) FROM kv m, json_each(m.value, '$.messages') j WHERE m.key = '${MAILBOX.prefix}' || t.id
+const MAIL = `(SELECT COUNT(*) FROM kv m, json_each(m.value, '$.messages') j WHERE m.key = '${MAILBOX.prefix.replaceAll("'", "''")}' || t.id
   AND j.value ->> '$.assignment' = t.value ->> '$.assignments[#-1].id' AND j.value ->> '$.ackedAt' IS NULL)`
 
 const SQL: Record<ViewName, { description: string; sql: string }> = {

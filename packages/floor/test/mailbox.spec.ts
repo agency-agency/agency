@@ -70,6 +70,14 @@ describe('the steering inbox: leaving a message', () => {
     expect(f.store.get(MAILBOX(t.id))!.messages).toHaveLength(1)
   })
 
+  it('gives a message without an id one that no caller\'s own id took', async () => {
+    const f = start()
+    const t = await f.ticket('m3b')
+    leave(host(f), { ticket: t.id, text: 'named like the next', id: 'm2' })
+    expect(leave(host(f), { ticket: t.id, text: 'unnamed' }).message).toMatchObject({ id: 'm3', seq: 3 })
+    expect(list(f.store, f.get(t.id)).map(message => message.id)).toEqual(['m2', 'm3'])
+  })
+
   it('refuses an unknown Ticket and an ended one, and records nothing', async () => {
     const f = start()
     const t = await f.ticket('m4')
@@ -133,6 +141,36 @@ describe('the doorbell: only after the ownership check, never over a dialog, nev
     expect(doorbells(f, address!)).toHaveLength(1)
     expect(f.store.get(MAILBOX(t.id))!.messages[0]).toMatchObject({ ringUncertain: true, rungAt: expect.any(String) })
     expect(list(f.store, f.get(t.id))[0]!.state).toBe('rung')
+  })
+
+  it('after a lost answer, rings for a later message only, and never covers the first again', async () => {
+    const f = start()
+    const t = await f.ticket('d4b')
+    const { address } = f.binding(t.id)!
+    f.hc.failNext('send', { kind: 'uncertain' })
+    leave(host(f), { ticket: t.id, text: 'maybe typed' })
+    await f.settle()
+    const first = f.store.get(MAILBOX(t.id))!.messages[0]!
+    leave(host(f), { ticket: t.id, text: 'surely typed' })
+    await f.settle()
+    await f.advance(60_000, 10_000)
+    expect(doorbells(f, address!)).toHaveLength(2)
+    expect(f.store.get(MAILBOX(t.id))!.messages).toEqual([first, expect.objectContaining({ id: 'm2', rungAt: expect.any(String) })])
+    expect(f.store.get(MAILBOX(t.id))!.messages[1]!.ringUncertain).toBeUndefined()
+  })
+
+  it('rings a message kept just before the floor stopped once the next floor starts, once', async () => {
+    const first = start()
+    const t = await first.ticket('d4c')
+    const { address } = first.binding(t.id)!
+    await first.effects.drain()
+    leave(host(first), { ticket: t.id, text: 'kept, not yet rung' })
+    expect(doorbells(first, address!)).toHaveLength(0)
+    await first.stop()
+    const next = current = hcFloor({ directory: first.directory, hc: first.hc, clock: first.clock })
+    await next.settle()
+    expect(doorbells(next, address!)).toHaveLength(1)
+    expect(list(next.store, next.get(t.id))[0]).toMatchObject({ text: 'kept, not yet rung', state: 'rung' })
   })
 
   it('types nothing for a worker that ended, and leaves the message kept', async () => {

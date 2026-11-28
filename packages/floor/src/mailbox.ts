@@ -64,13 +64,13 @@ export interface MailHost {
   ring?(ticketId: string): void
   now?(): string
 }
-type Reading = { store: Pick<Store, 'get'> }
+type Reading = Pick<Store, 'get'>
 
 const nowOf = (host: Pick<MailHost, 'now'>): string => host.now?.() ?? new Date().toISOString()
-const messagesOf = (store: Reading['store'], ticketId: string): MailMessage[] => store.get(MAILBOX(ticketId))?.messages ?? []
+const messagesOf = (store: Reading, ticketId: string): MailMessage[] => store.get(MAILBOX(ticketId))?.messages ?? []
 const save = (store: Pick<Store, 'set'>, ticketId: string, messages: MailMessage[]): void => store.set(MAILBOX(ticketId), { messages })
 
-/** Where `message` stands, given the Assignment its Ticket runs now. */
+/** Where `message` stands, given `current`, its Ticket's latest Assignment. */
 export function mailState(message: MailMessage, current: string | undefined): MailState {
   if (message.ackedAt !== undefined) return 'delivered'
   if (message.assignment !== current) return 'superseded'
@@ -79,13 +79,13 @@ export function mailState(message: MailMessage, current: string | undefined): Ma
 }
 
 /** The messages of `ticket` its worker has not acknowledged: those left for its latest Assignment, oldest first. */
-export function waiting(store: Reading['store'], ticket: Ticket): MailMessage[] {
+export function waiting(store: Reading, ticket: Ticket): MailMessage[] {
   const current = latestAssignment(ticket)?.id
   return messagesOf(store, ticket.id).filter(message => message.ackedAt === undefined && message.assignment === current)
 }
 
 /** Messages the doorbell has not covered, for the running Assignment `assignment`. */
-export function unrung(store: Reading['store'], ticketId: string, assignment: string): MailMessage[] {
+export function unrung(store: Reading, ticketId: string, assignment: string): MailMessage[] {
   return messagesOf(store, ticketId).filter(message => message.assignment === assignment && message.ackedAt === undefined
     && message.rungAt === undefined)
 }
@@ -111,7 +111,7 @@ export function leave(host: MailHost, request: MailRequest): { message: MailMess
     if (!ticket) throw new UserError('unknownTicket')
     if (!liveTicket(ticket)) throw new UserError('ticketEnded')
     const running = runningAssignment(ticket)
-    if (!running) throw new MailRefused('conflict', `ticket ${ticket.id} has no running worker to leave a message for; a message waits for no Assignment that has not started`)
+    if (!running) throw new MailRefused('conflict', `ticket ${ticket.id} has no running worker: a message is left only for a worker that runs`)
     const messages = messagesOf(host.store, ticket.id)
     const taken = parsed.id === undefined ? undefined : messages.find(message => message.id === parsed.id)
     if (taken) {
@@ -120,17 +120,19 @@ export function leave(host: MailHost, request: MailRequest): { message: MailMess
       }
       return { message: taken, state: mailState(taken, running.id), reused: true }
     }
-    const seq = (messages.at(-1)?.seq ?? 0) + 1
+    // A message without an id is `m<seq>`; a caller's own id may already hold that name, so the sequence steps past it.
+    const ids = new Set(messages.map(message => message.id))
+    let seq = (messages.at(-1)?.seq ?? 0) + 1
+    while (parsed.id === undefined && ids.has(`m${seq}`)) seq++
     const message: MailMessage = { id: parsed.id ?? `m${seq}`, seq, from: parsed.from, text: parsed.text, at: nowOf(host), assignment: running.id }
-    if (messages.some(item => item.id === message.id)) throw new MailRefused('conflict', `message ${message.id} of ticket ${ticket.id} already exists`)
     save(host.store, ticket.id, [...messages, message])
     host.ring?.(ticket.id)
     return { message, state: mailState(message, running.id), reused: false }
   })
 }
 
-/** A Ticket's messages (or every Ticket's) with the state each stands in, oldest first. */
-export function list(store: Reading['store'], ticket: Ticket): (MailMessage & { state: MailState })[] {
+/** A Ticket's messages with the state each stands in, oldest first. */
+export function list(store: Reading, ticket: Ticket): (MailMessage & { state: MailState })[] {
   const current = latestAssignment(ticket)?.id
   return messagesOf(store, ticket.id).map(message => ({ ...message, state: mailState(message, current) }))
 }
