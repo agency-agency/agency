@@ -346,6 +346,31 @@ importers:
         specifier: 'catalog:'
         version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
 
+  packages/agency/plugin-check:
+    dependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+    devDependencies:
+      '@agency/inventory':
+        specifier: workspace:*
+        version: link:../inventory
+      '@agency/scaffold':
+        specifier: workspace:*
+        version: link:../scaffold
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
   packages/agency/plugin-market-index:
     dependencies:
       semver:
