@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/storage/storage-json/src/single-unit.ts
-// Changed: dsh-storage -> @agency/storage; dsh-storage-json -> @agency/storage-json.
+// Changed: dsh-storage -> @agency/storage; dsh-storage-json -> @agency/storage-json; the unit file is written by @agency/atomic-write (durable, 0600, parents 0700) in place of the local writeAtomic.
 /**
  * One opened JSON unit in `single` layout: the whole unit is one document at
  * `<root>/<name>.json`. The in-memory state is authoritative; every write
@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { StorageError } from '@agency/storage'
 import type { KvUnit, KvUnitDescriptor } from '@agency/storage'
-import { writeAtomic } from './atomic.ts'
+import { writeFileAtomic } from '@agency/atomic-write'
 import { parse, serialize } from './format.ts'
 import type { UnitState } from './format.ts'
 
@@ -153,7 +153,7 @@ class SingleJsonUnit implements KvUnit {
   }
 
   private async publish(): Promise<void> {
-    const write = writeAtomic(this.path, serialize(this.descriptor.name, this.state))
+    const write = writeFileAtomic(this.path, serialize(this.descriptor.name, this.state), { mode: 0o600, dirMode: 0o700, durable: true })
     this.inFlight.add(write)
     // Swallow only on the tracking branch: the caller still awaits `write`
     // itself, so rejections stay observed exactly once.

@@ -1,9 +1,10 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), apps/cli/src/plugin.ts
 // Ported: the bundle-list edit of plugin-manager's reconcile() and anchorPathSpec(); no version exemptions, run records or rollback; pnpm runs only in a profile that owns its node_modules.
 import { spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { writeFileAtomic } from '@agency/atomic-write'
 import { expandHomePath } from '@agency/paths'
 import lockfile from 'proper-lockfile'
 import { MANIFEST_KEY, type PackageJson } from './manifest.ts'
@@ -107,14 +108,11 @@ function bundlesOf(manifest: PackageJson): string[] {
 }
 
 /** Write package.json with a new bundle list, keeping every other field, by rename (a watcher never reads half). */
-function writeBundles(dir: string, bundles: readonly string[]): void {
+async function writeBundles(dir: string, bundles: readonly string[]): Promise<void> {
   const manifest = readManifest(dir)
   const agency = (manifest[MANIFEST_KEY] ?? {}) as Record<string, unknown>
   manifest[MANIFEST_KEY] = { ...agency, profile: { ...(agency['profile'] as object | undefined), bundles: [...bundles] } }
-  const file = join(dir, 'package.json')
-  const temp = `${file}.agency-plugin-${process.pid}`
-  writeFileSync(temp, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 })
-  renameSync(temp, file)
+  await writeFileAtomic(join(dir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 })
 }
 
 /** Whether a bundle package declares `agency.bundle` (its package.json, already resolved). */
@@ -173,7 +171,7 @@ function rowIds(location: ProfileLocation, installation: PluginInstallation, bun
  * and recomposes; a floor started with `--no-watch` takes SIGHUP, and `agency serve` reads it at its next start.
  * @throws {PluginRefusal} when the new list does not compose; the manifest is left as it was.
  */
-function commit(location: ProfileLocation, installation: PluginInstallation, before: readonly string[], after: readonly string[], io: PluginIo): void {
+async function commit(location: ProfileLocation, installation: PluginInstallation, before: readonly string[], after: readonly string[], io: PluginIo): Promise<void> {
   const warn = (line: string): void => io.err(`${installation.binName} plugin: warning: ${line}`)
   let rowsBefore: string[] = []
   try {
@@ -188,7 +186,7 @@ function commit(location: ProfileLocation, installation: PluginInstallation, bef
     if (!(error instanceof ProfileError)) throw error
     throw new PluginRefusal(`the new bundle list does not compose, so it was not written: ${error.message}`)
   }
-  writeBundles(location.dir, after)
+  await writeBundles(location.dir, after)
   const added = rowsAfter.filter(id => !rowsBefore.includes(id))
   const removed = rowsBefore.filter(id => !rowsAfter.includes(id))
   io.out(`profile ${location.name}: bundles ${after.length === 0 ? '(none)' : after.join(', ')}`)
@@ -197,7 +195,7 @@ function commit(location: ProfileLocation, installation: PluginInstallation, bef
   io.out('a floor serving this profile recomposes on its own (profile watch); agency serve reads it at its next start')
 }
 
-function add(specs: readonly string[], location: ProfileLocation, installation: PluginInstallation, io: PluginIo): void {
+async function add(specs: readonly string[], location: ProfileLocation, installation: PluginInstallation, io: PluginIo): Promise<void> {
   const before = bundlesOf(readManifest(location.dir))
   const after = [...before]
   const toInstall: string[] = []
@@ -238,10 +236,10 @@ function add(specs: readonly string[], location: ProfileLocation, installation: 
     io.out(`profile ${location.name}: bundles unchanged (${before.join(', ') || 'none'})`)
     return
   }
-  commit(location, installation, before, after, io)
+  await commit(location, installation, before, after, io)
 }
 
-function remove(specs: readonly string[], location: ProfileLocation, installation: PluginInstallation, io: PluginIo): void {
+async function remove(specs: readonly string[], location: ProfileLocation, installation: PluginInstallation, io: PluginIo): Promise<void> {
   const manifest = readManifest(location.dir)
   const before = bundlesOf(manifest)
   let after = [...before]
@@ -256,7 +254,7 @@ function remove(specs: readonly string[], location: ProfileLocation, installatio
     if (dir === undefined && manifest.dependencies?.[spec] !== undefined) uninstall.push(spec)
   }
   // The list goes first, so the serving floor drops the rows before pnpm removes their package.
-  commit(location, installation, before, after, io)
+  await commit(location, installation, before, after, io)
   if (uninstall.length > 0 && ownsModules(location.dir).owns) {
     const code = io.pnpm(['remove', ...uninstall], location.dir)
     if (code !== 0) io.err(`${installation.binName} plugin: warning: pnpm remove ${uninstall.join(' ')} failed (exit ${String(code)}); the bundles are off the list, the packages stay installed`)
@@ -320,7 +318,7 @@ export async function runPlugin(argv: readonly string[], installation: PluginIns
     if (!existsSync(join(location.dir, 'package.json'))) {
       // `add` creates a named profile as `agency serve` would; reading or removing never creates one, nor does a typo'd directory.
       if (!location.named || command !== 'add') throw new ProfileError(`profile ${location.named ? location.name : location.dir}: no package.json in ${location.dir}`)
-      ensureProfile(location.dir, { nodeModules: installation.nodeModules })
+      await ensureProfile(location.dir, { nodeModules: installation.nodeModules })
       io.err(`${binName} plugin: created profile ${location.name} at ${location.dir}`)
     }
     if (command === 'ls') {
@@ -329,8 +327,8 @@ export async function runPlugin(argv: readonly string[], installation: PluginIns
     }
     const release = await lockfile.lock(join(location.dir, 'package.json'), { retries: LOCK_WAIT, stale: 30_000 })
     try {
-      if (command === 'add') add(specs, location, installation, io)
-      else remove(specs, location, installation, io)
+      if (command === 'add') await add(specs, location, installation, io)
+      else await remove(specs, location, installation, io)
     } finally {
       await release()
     }

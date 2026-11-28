@@ -9,12 +9,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { lstatSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs'
-import { access, mkdir, open, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { access, mkdir, open, readdir, rename, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
-import { lockSync } from 'proper-lockfile'
 import { z } from 'zod'
+import { writeFileAtomic } from '@agency/atomic-write'
 import { key, threadKey, type ThreadRef, type Trigger } from '@factory-floor/core'
-import { family, LOCK_STALE_MS, lockReleased } from '@factory-floor/store'
+import { family, holdDirectory, LOCK_STALE_MS } from '@factory-floor/store'
 import type { Machine } from '../machine.ts'
 import { health, sourceContext, type Health, type SourceContext } from './host.ts'
 import type { SourceKind } from './kind.ts'
@@ -229,7 +229,7 @@ async function quarantine(file: string, bad: string, reason: string): Promise<bo
     if (code(error) === 'ENOENT') return false
     throw error
   }
-  await writeFile(`${target}.error`, `${reason.replace(/\s*\n\s*/g, ' ')}\n`, { mode: 0o600 })
+  await writeFileAtomic(`${target}.error`, `${reason.replace(/\s*\n\s*/g, ' ')}\n`, { mode: 0o600 })
   return true
 }
 /** The valid record a file holds, or the reason it is not one; undefined when the file is gone or cannot be read. */
@@ -422,16 +422,15 @@ function roundHealth(total: InboxTotal, round: InboxTally, at: string): Health {
   return { state: round.unstarted ? 'error' : 'ready', at, detail }
 }
 /**
- * Creates the inbox (0700) and takes its proper-lockfile lock, so one process reads it; throws while another holds it, and
- * for an inbox another user owns or that group or others can write, since a record in it runs with this process's permissions.
+ * Creates the inbox (0700), and refuses an inbox another user owns or that group or others can write, since a record in it
+ * runs with this process's permissions.
  */
-function lockInbox(inbox: string, compromised: (error: Error) => void): () => void {
+function prepareInbox(inbox: string): void {
   mkdirSync(inbox, { recursive: true, mode: 0o700 })
   const info = statSync(inbox), uid = process.getuid?.()
   if ((uid !== undefined && info.uid !== uid) || info.mode & 0o022) {
     throw new Error(`The inbox ${inbox} must be owned by this user and not writable by group or others (mode ${(info.mode & 0o777).toString(8)}, uid ${info.uid})`)
   }
-  return lockSync(inbox, { stale: LOCK_STALE_MS, onCompromised: compromised })
 }
 async function watch(ctx: SourceContext, config: ScheduledConfig, signal: AbortSignal, startWorkflow: StartWorkflow): Promise<void> {
   await ctx.ready
@@ -439,14 +438,15 @@ async function watch(ctx: SourceContext, config: ScheduledConfig, signal: AbortS
   const inbox = inboxOf(config, ctx.machine)
   const total: InboxTotal = { read: 0, superseded: 0, invalid: 0, started: 0 }
   while (!signal.aborted) {
-    // A process killed before its shutdown leaves the inbox lock until it goes stale, possibly later than the state directory's: wait for
-    // that within the entry's `lockWaitMs`. A process that still holds it then is a second reader: `lockInbox` throws, and the Source
-    // reports it and reads nothing.
-    await lockReleased(inbox, ctx.machine.lockWaitMs, signal)
-    if (signal.aborted) return
-    // A lock lost or taken over may mean two readers: report it and stop reading at once, as the Runtime does for its state directory.
+    prepareInbox(inbox)
+    // A process killed before its shutdown leaves the inbox lock until it goes stale, possibly later than the state directory's:
+    // `holdDirectory` waits for that within the entry's `lockWaitMs`. A process that still holds it then is a second reader:
+    // `holdDirectory` throws, and the Source reports it and reads nothing. A lock lost or taken over later may mean two readers:
+    // report it and stop reading at once, as the Runtime does for its state directory.
     const lost = new AbortController()
-    const release = lockInbox(inbox, error => { ctx.report(SOURCE, { state: 'error', detail: `The inbox lock was lost: ${error.message}` }); lost.abort() })
+    const release = await holdDirectory(inbox, { what: 'inbox', waitMs: ctx.machine.lockWaitMs, signal,
+      onCompromised: error => { ctx.report(SOURCE, { state: 'error', detail: `The inbox lock was lost: ${error.message}` }); lost.abort() } })
+    if (release === undefined) return
     try { await rounds(ctx, config, inbox, AbortSignal.any([signal, lost.signal]), total, startWorkflow) } finally {
       try { release() } catch (error) {
         // A compromised lock is already released; nothing else is held.

@@ -12,6 +12,19 @@ import { KV } from '@factory-floor/store'
 import { workerName } from '../src/executor/names.ts'
 import { AGENT, MASTER, hcFloor, type HcFloor } from './hc-harness.ts'
 
+/** What the one writer, @agency/atomic-write, was asked to write. */
+const written = vi.hoisted(() => ({ calls: [] as { path: string; mode: number }[] }))
+vi.mock('@agency/atomic-write', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agency/atomic-write')>()
+  return {
+    ...actual,
+    writeFileAtomic: (async (...args: Parameters<typeof actual.writeFileAtomic>) => {
+      written.calls.push({ path: args[0], mode: args[2].mode })
+      return actual.writeFileAtomic(...args)
+    }) as typeof actual.writeFileAtomic,
+  }
+})
+
 let floors: HcFloor[] = []
 const floor = (options: Parameters<typeof hcFloor>[0] = {}): HcFloor => { const f = hcFloor(options); floors.push(f); return f }
 afterEach(async () => {
@@ -83,6 +96,8 @@ describe('hc executor: launch to report', () => {
     const request = runs(f)[0]!.args[0] as { argv: string[]; env: Record<string, string> }
     expect(request.argv.slice(0, 3)).toEqual(['fake-agent', '--session', 'sess-1'])
     expect(request.argv[4]).toMatch(/briefs\/.+\.json$/)
+    expect(written.calls).toContainEqual({ path: request.argv[4], mode: 0o600 })
+    expect(statSync(request.argv[4]!).mode & 0o777).toBe(0o600)
     expect(readFileSync(request.argv[4]!, 'utf8')).toContain(`Ticket ${ticket.id} (attempt 1)`)
     expect(request.argv[6]).toBe(binding.name)
     expect(request.env.FROM_LISTENER).toBe('1')

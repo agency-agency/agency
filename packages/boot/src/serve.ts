@@ -160,9 +160,9 @@ export async function serve(args: ServeArgs, installation: Installation, options
   try {
     const location = resolveProfile(args.profile)
     // A named profile is created on first use; a directory must already be a profile (a typo never creates one).
-    if (location.named) ensureProfile(location.dir, { nodeModules: nodeModulesOf(installation) })
+    if (location.named) await ensureProfile(location.dir, { nodeModules: nodeModulesOf(installation) })
     else if (!existsSync(join(location.dir, 'package.json'))) throw new ProfileError(`profile ${location.dir}: no package.json there`)
-    else prepareProfileDir(location.dir, nodeModulesOf(installation))
+    else await prepareProfileDir(location.dir, nodeModulesOf(installation))
     profile = loadProfile(location, { overlays: args.patches, installAnchor: installation.anchor })
   } catch (error) {
     // A profile mistake or a file-system refusal (EACCES, EROFS) is a start failure; anything else is a bug.

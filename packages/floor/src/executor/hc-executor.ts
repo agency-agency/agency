@@ -19,10 +19,11 @@
  * (`Later`, never expiring) only while hc is unreachable, and `held` says why; a paused floor and a relaunch after a
  * restart (`resumeDelaySeconds`) wait too, and say so. The effects' `limit`s below bound short hc calls in flight, never workers.
  */
-import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { key, latestAssignment, liveTicket, runningAssignment, waitsForPerson, type AssessmentOutcome, type Assignment,
   type EngineForExecutor, type Ticket, type TicketInput, type WorkerReport } from '@factory-floor/core'
+import { writeFileAtomic } from '@agency/atomic-write'
 import { issueToken, revokeToken, workerEnv } from '@agency/rpc'
 import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, HcPortError, HcStatusMismatch, HcUnavailable,
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
@@ -611,7 +612,7 @@ export class HcExecutor implements ExecutorPort {
     if (toFile) {
       const file = join(machine.stateDir, 'briefs', `${assignment.id}.json`)
       await mkdir(join(machine.stateDir, 'briefs'), { recursive: true, mode: 0o700 })
-      await writeFile(file, text, { mode: 0o600 })
+      await writeFileAtomic(file, text, { mode: 0o600 })
       brief = { text: `Read your brief at ${file}`, file }
     }
     const tokens = join(machine.stateDir, 'tokens')

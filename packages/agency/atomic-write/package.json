@@ -2,7 +2,7 @@
   "name": "@agency/atomic-write",
   "version": "0.1.0",
   "private": true,
-  "description": "Atomic file writes and advisory file locks.",
+  "description": "Atomic file writes, the one writer.",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -11,9 +11,6 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
-  },
-  "dependencies": {
-    "@agency/error": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

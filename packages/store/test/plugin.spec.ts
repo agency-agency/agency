@@ -53,7 +53,7 @@ it('refuses a second store on a state directory a live store holds: it waits loc
   await held
   const second = new Context()
   const started = Date.now()
-  await expect(second.plugin(plugin, { stateDir, lockWaitMs: 300 })).rejects.toThrow(/already being held/)
+  await expect(second.plugin(plugin, { stateDir, lockWaitMs: 300 })).rejects.toThrow(`The state directory ${stateDir} is held by another floor: Lock file is already being held`)
   expect(Date.now() - started).toBeGreaterThanOrEqual(250)
   expect(second.get('store')).toBeUndefined()
   // The first store still holds its directory and works on.

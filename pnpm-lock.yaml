@@ -128,10 +128,6 @@ importers:
         version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
 
   packages/agency/atomic-write:
-    dependencies:
-      '@agency/error':
-        specifier: workspace:*
-        version: link:../error
     devDependencies:
       '@types/node':
         specifier: 26.1.0
@@ -463,6 +459,9 @@ importers:
 
   packages/agency/storage-json:
     dependencies:
+      '@agency/atomic-write':
+        specifier: workspace:*
+        version: link:../atomic-write
       '@agency/storage':
         specifier: workspace:*
         version: link:../storage
@@ -507,6 +506,9 @@ importers:
 
   packages/boot:
     dependencies:
+      '@agency/atomic-write':
+        specifier: workspace:*
+        version: link:../agency/atomic-write
       '@agency/paths':
         specifier: workspace:*
         version: link:../agency/paths
@@ -1213,6 +1215,9 @@ importers:
       '@agency/agencies':
         specifier: workspace:*
         version: link:../agency/agencies
+      '@agency/atomic-write':
+        specifier: workspace:*
+        version: link:../agency/atomic-write
       '@agency/commands-socket':
         specifier: workspace:*
         version: link:../agency/commands-socket
@@ -1246,9 +1251,6 @@ importers:
       jsonc-parser:
         specifier: 'catalog:'
         version: 3.3.1
-      proper-lockfile:
-        specifier: 'catalog:'
-        version: 4.1.2
       zod:
         specifier: 'catalog:'
         version: 4.4.3
@@ -1271,6 +1273,9 @@ importers:
       '@types/proper-lockfile':
         specifier: 'catalog:'
         version: 4.1.4
+      proper-lockfile:
+        specifier: 'catalog:'
+        version: 4.1.2
 
   packages/hc:
     dependencies:

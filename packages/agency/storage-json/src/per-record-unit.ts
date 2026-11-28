@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/storage/storage-json/src/per-record-unit.ts
-// Changed: dsh-storage -> @agency/storage; dsh-storage-json -> @agency/storage-json.
+// Changed: dsh-storage -> @agency/storage; dsh-storage-json -> @agency/storage-json; documents are written by @agency/atomic-write (durable, 0600, parents 0700) in place of the local writeAtomic.
 /**
  * One opened JSON unit in `per-record` layout: the unit is a directory at
  * `dir`, holding one document per record under `<dir>/<table>/<key>.json`
@@ -29,12 +29,12 @@
  * @module @agency/storage-json/src/per-record-unit
  */
 
-import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
+import { readFile, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Dirent } from 'node:fs'
 import { StorageError } from '@agency/storage'
 import type { KvUnit, KvUnitDescriptor } from '@agency/storage'
-import { fsyncDirectory, writeAtomic } from './atomic.ts'
+import { fsyncDirectory, writeFileAtomic } from '@agency/atomic-write'
 import { parseRecord, serializeRecord } from './format.ts'
 import type { UnitState } from './format.ts'
 
@@ -153,8 +153,7 @@ async function bootstrapLegacyUnit(descriptor: KvUnitDescriptor, dir: string, st
     if (target === undefined) continue
     for (const [key, value] of Object.entries(records)) {
       const path = join(dir, table, `${key}.json`)
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-      await writeAtomic(path, serializeRecord(descriptor.version, value))
+      await writeFileAtomic(path, serializeRecord(descriptor.version, value), { mode: 0o600, dirMode: 0o700, durable: true })
       target.set(key, value)
     }
   }
@@ -353,8 +352,7 @@ export class PerRecordJsonUnit implements KvUnit {
   /** Durably replace one document, creating its parent directory. */
   private async writeDocument(path: string, value: unknown): Promise<void> {
     const text = serializeRecord(this.descriptor.version, value)
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-    await writeAtomic(path, text)
+    await writeFileAtomic(path, text, { mode: 0o600, dirMode: 0o700, durable: true })
   }
 
   /** Track one durable write so close() drains it. */

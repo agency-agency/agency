@@ -23,7 +23,7 @@ serve a profile.
 | Package | What it does |
 |---|---|
 | `@agency/error` | `AgencyError`, the error with a `code` (DSH `HarnessError`). |
-| `@agency/atomic-write` | Replace a file atomically, and a file lock (DSH, near-verbatim). |
+| `@agency/atomic-write` | Replace a file atomically (optionally durable): the one writer in the tree (DSH, near-verbatim). The one directory lock is `holdDirectory` in `@factory-floor/store`. |
 | `@agency/paths` | `~` expansion and the machine-level folders under `agency` (XDG, `AGENCY_HOME` overrides). Never a path inside a `.agency`. |
 | `@agency/agencies` | `discoverAgencies`, the same walk the heartbeat does. The `agencies` service (`ctx.agencies`). The `agencies.ls` and `agencies.show` commands (subpath `@agency/agencies/commands`). |
 | `@agency/commands` | The command table (`ctx.commands`) and its own `commands.ls` and `commands.schema`. |

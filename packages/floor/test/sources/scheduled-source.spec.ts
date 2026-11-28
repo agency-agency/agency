@@ -20,6 +20,19 @@ import { Config, OccurrenceRecordSchema, inboxOf, occurrenceThread, pruneDone, r
 import { workflowKind } from '../../src/sources/workflow.ts'
 import { testMachine } from '../fixture.ts'
 
+/** What the one writer, @agency/atomic-write, was asked to write. */
+const written = vi.hoisted(() => ({ calls: [] as { path: string; mode: number }[] }))
+vi.mock('@agency/atomic-write', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agency/atomic-write')>()
+  return {
+    ...actual,
+    writeFileAtomic: (async (...args: Parameters<typeof actual.writeFileAtomic>) => {
+      written.calls.push({ path: args[0], mode: args[2].mode })
+      return actual.writeFileAtomic(...args)
+    }) as typeof actual.writeFileAtomic,
+  }
+})
+
 const directories: string[] = []
 const stores: Store[] = []
 const lifetimes: AbortController[] = []
@@ -427,6 +440,7 @@ describe('scheduled Source', () => {
     for (const name of ['a-v2.json', 'b-schema.json', 'c-text.json', 'd-cwd.json', 'e-run.json']) {
       expect(reason(name)).toMatch(/^[^\n]+\n$/)
       expect(statSync(join(bad, `${name}.error`)).mode & 0o777).toBe(0o600)
+      expect(written.calls).toContainEqual({ path: join(bad, `${name}.error`), mode: 0o600 })
     }
     expect(reason('a-v2.json')).toMatch(/^v: /)
     expect(reason('b-schema.json')).toContain('item: ')
@@ -726,7 +740,7 @@ describe('scheduled plugin entry', () => {
     const release = lockSync(h.inbox, { stale: 30_000 })
     try {
       const stop = mount(h)
-      await vi.waitFor(() => { expect(h.board.all.scheduled).toMatchObject({ state: 'error', detail: expect.stringContaining('already being held') }) }, { timeout: 4_000 })
+      await vi.waitFor(() => { expect(h.board.all.scheduled).toMatchObject({ state: 'error', detail: expect.stringContaining(`The inbox ${h.inbox} is held by another floor`) }) }, { timeout: 4_000 })
       await stop()
     } finally { release() }
     expect(h.waiting()).toEqual(['a.json'])
@@ -778,7 +792,7 @@ describe('scheduled plugin entry', () => {
       drop(h.inbox, 'a.json', record(h.work))
       // The other process still holds the lock when the stale time and lockWaitMs are up: one process reads one directory.
       await vi.advanceTimersByTimeAsync(LOCK_STALE_MS)
-      await vi.waitFor(() => { expect(h.board.all.scheduled).toMatchObject({ state: 'error', detail: expect.stringContaining('already being held') }) }, { timeout: 4_000 })
+      await vi.waitFor(() => { expect(h.board.all.scheduled).toMatchObject({ state: 'error', detail: expect.stringContaining(`The inbox ${h.inbox} is held by another floor`) }) }, { timeout: 4_000 })
       expect(h.waiting()).toEqual(['a.json'])
       expect(h.receive).not.toHaveBeenCalled()
       await stop()

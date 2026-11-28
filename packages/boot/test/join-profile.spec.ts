@@ -14,26 +14,26 @@ const cliAnchor = join(repo, 'packages', 'cli', 'package.json')
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 
-function composed(bundles?: readonly string[]) {
+async function composed(bundles?: readonly string[]) {
   const root = mkdtempSync(join(tmpdir(), 'join-profile-'))
   roots.push(root)
   const dir = join(root, 'profiles', 'floor')
   mkdirSync(dir, { recursive: true })
-  ensureProfile(dir, { nodeModules: join(repo, 'packages', 'cli', 'node_modules'), ...bundles ? { bundles } : {} })
+  await ensureProfile(dir, { nodeModules: join(repo, 'packages', 'cli', 'node_modules'), ...bundles ? { bundles } : {} })
   const warnings: string[] = []
   const profile = loadProfile({ name: 'floor', dir }, { installAnchor: cliAnchor })
   return { dir, profile, rows: composeEntries(profile.layers, line => warnings.push(line)), warnings }
 }
 
 describe('the default profile', () => {
-  it('lists the core bundle, then the floor bundle, then the headless chat bundle, and nothing for the web', () => {
+  it('lists the core bundle, then the floor bundle, then the headless chat bundle, and nothing for the web', async () => {
     expect([...DEFAULT_BUNDLES]).toEqual(['@agency/bundle-core', '@factory-floor/bundle-base', '@factory-floor/bundle-chat'])
-    const { dir } = composed()
+    const { dir } = await composed()
     expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).agency.profile.bundles).toEqual([...DEFAULT_BUNDLES])
   })
 
-  it('boots one program: the core rows and the floor rows, each id once', () => {
-    const { rows, warnings, profile } = composed()
+  it('boots one program: the core rows and the floor rows, each id once', async () => {
+    const { rows, warnings, profile } = await composed()
     const ids = rows.map(row => row.id)
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids.filter(id => id === 'logger')).toHaveLength(1)
@@ -55,15 +55,15 @@ describe('the default profile', () => {
     expect(profile.required).toEqual(['commands', 'commands-socket', 'store', 'hc', 'orchestrator', 'control'])
   })
 
-  it('carries every Source of the floor bundle: direct, workflow, scheduled and intent on, GitHub off until a profile names a repository', () => {
-    const { rows } = composed()
+  it('carries every Source of the floor bundle: direct, workflow, scheduled and intent on, GitHub off until a profile names a repository', async () => {
+    const { rows } = await composed()
     const row = (id: string) => rows.find(item => item.id === id)
     for (const id of ['source-direct', 'source-workflow', 'source-scheduled', 'source-intent']) expect(row(id)?.disabled, id).not.toBe(true)
     expect(row('source-github')).toMatchObject({ name: '@factory-floor/floor/sources/github', disabled: true })
   })
 
-  it('lets a profile list the GitHub Source twice: the bundle\'s row turned on and named, and a second row under an id and a name of its own', () => {
-    const { profile } = composed()
+  it('lets a profile list the GitHub Source twice: the bundle\'s row turned on and named, and a second row under an id and a name of its own', async () => {
+    const { profile } = await composed()
     const patch = [{ id: 'source-github', disabled: false, config: { repository: 'acme/widgets', name: 'widgets' } },
       { insert: [{ id: 'source-github-docs', name: '@factory-floor/floor/sources/github', config: { repository: 'acme/docs', name: 'docs' } }] }]
     const rows = composeEntries([...profile.layers, { source: 'profile', file: 'profile.patch.yml', patches: patch as never }])
@@ -73,8 +73,8 @@ describe('the default profile', () => {
     expect(new Set(rows.map(row => row.id)).size).toBe(rows.length)
   })
 
-  it('requires the core rows from the floor bundle too, so a profile the old default wrote fails naming them', () => {
-    const { rows, profile } = composed(['@factory-floor/bundle-base', '@factory-floor/bundle-web'])
+  it('requires the core rows from the floor bundle too, so a profile the old default wrote fails naming them', async () => {
+    const { rows, profile } = await composed(['@factory-floor/bundle-base', '@factory-floor/bundle-web'])
     expect(rows.map(row => row.id)).not.toContain('commands')
     expect(profile.required.slice(0, 2)).toEqual(['commands', 'commands-socket'])
   })
