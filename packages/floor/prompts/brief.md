@@ -18,7 +18,7 @@ You are one worker of the agency floor, started in a terminal for Ticket {ticket
 ## Report
 Your report ends the assignment, and exiting without one fails it. Use the `orchestrator_report` tool; where you do not have it, run `agency report <state> "<summary>"`.
 - Finished: state `ready`, with a summary of what you did and the check you ran. Do not report ready while a command whose result you need still runs.
-- A code change: commit it on a branch, open a pull request, and give its number as `pr_number` with the ready report. The Ticket then follows that pull request.
+- A code change: commit it on a branch whose last path segment is `$AGENCY_TICKET_NAME` (for example `agent/$AGENCY_TICKET_NAME`), open a pull request, and give its number with the ready report: `pr_number` in the tool, or `agency report ready "<summary>" --pr <number>`. The Ticket then follows that pull request and ends when a person merges it.
 - If the request asks for a JSON-only result, your ready summary is that JSON value and nothing else.
 
 ## When you are blocked

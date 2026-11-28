@@ -32,6 +32,14 @@ describe('composeBrief', () => {
     expect(brief).not.toContain('<!--')
   })
 
+  it('tells a code change what the pull-request claim accepts: a branch ending in the Ticket\'s name, and its number by either report', () => {
+    const brief = composeBrief(ticket(), 1, facts(trigger('Fix the build')))
+    // claimPull binds a pull request by the floor's account only from a branch whose last path segment is AGENCY_TICKET_NAME.
+    expect(brief).toMatch(/a branch whose last path segment is `\$AGENCY_TICKET_NAME` \(for example `agent\/\$AGENCY_TICKET_NAME`\)/)
+    // The number goes with the ready report: the tool's pr_number, or the CLI's --pr.
+    expect(brief).toMatch(/`pr_number`[^\n]*`agency report ready "<summary>" --pr <number>`/)
+  })
+
   it('names the directory the worker is started in, which a Trigger\'s or a recipe\'s cwd may make another than the Ticket\'s', () => {
     const brief = composeBrief(ticket(), 1, facts(trigger('x'), { directory: '/srv/checkout' }))
     expect(brief).toContain('- Work in /srv/checkout, the directory you were started in.')
