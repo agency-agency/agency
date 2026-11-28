@@ -56,7 +56,8 @@ export const builtInParts = (): Readonly<Record<PartKey, BuiltInPart>> => parts 
   'runtime/subscriptions': { text: `## subscriptions\n${guides.subscriptions}` },
   'runtime/replies': { text: `## replies\n${guides.replies}` },
   'runtime/work': { text: `## work\n${guides.work}` },
-  'runtime/handoff/worker': { text: handoffPolicy },
+  // Headed as the other sections are, since the report tool's description points at it by name.
+  'runtime/handoff/worker': { text: `## handoff\n${handoffPolicy}` },
   'runtime/environment': { text: `${ENVIRONMENT_HEADING}\n{variables}`, placeholders: ['{variables}'] },
 }
 /** The key of a built-in text, which an override's `base` records. */

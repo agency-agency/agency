@@ -57,6 +57,8 @@ it('assembles the worker prompt from fixed sections around the team sections, wh
   const prompt = composePrompt(config)
   for (const fixed of [sharedPrompt, workerPrompt, guides.subscriptions!, guides.replies!, guides.work!, handoffPolicy]) expect(prompt).toContain(fixed)
   expect(prompt.endsWith(handoffPolicy)).toBe(true)
+  // Each section a worker tool's description points at is a heading of the prompt.
+  for (const section of ['replies', 'work', 'handoff']) expect(prompt).toContain(`## ${section}\n`)
 })
 
 it('reads a prompt file whatever its line ends and blank lines, and names a missing or empty one', () => {
@@ -81,7 +83,7 @@ it('ends the worker prompt with the fixed handoff rules and the execution enviro
   withStore(store => {
     const prompts = promptsOf(store)
     const preview = prompts.preview(defaultPrompts())
-    expect(promptParts(defaultPrompts()).at(-1)).toEqual({ name: 'runtime/handoff', kind: 'fixed', key: 'runtime/handoff/worker', text: handoffPolicy })
+    expect(promptParts(defaultPrompts()).at(-1)).toEqual({ name: 'runtime/handoff', kind: 'fixed', key: 'runtime/handoff/worker', text: `## handoff\n${handoffPolicy}` })
     expect(preview.worker).toBe(prompts.compose(defaultPrompts()))
     expect(preview.worker).toContain(`${handoffPolicy}\n\nExecution environment`)
     expect(preview.worker.endsWith(ENVIRONMENT_LINE)).toBe(true)
