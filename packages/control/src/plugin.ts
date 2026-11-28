@@ -5,8 +5,9 @@
 // launch token, and only the worker methods answer. It provides `ctx.control`, through which other plugins add methods
 // (`register(method, handler, {roles})` returns a disposer; wrap it in the plugin's own `ctx.effect`). A row names it
 // `@factory-floor/control/plugin`; the bundle lists the core's rows first. A start that fails (a method taken, a floor
-// already on the worker socket, a path too long) logs `start_failed` and rejects: the row fails, and the launcher's audit
-// (control is a required row) reports it and disposes the tree under its bound.
+// already on the worker socket, a path too long) logs `start_failed` and rejects, so the row fails: at startup the
+// launcher's audit (control is a required row) reports it and disposes the whole tree under its bound, the Store lock, the
+// hc service and the socket included; after a recompose the audit warns and the other rows keep running.
 import { readFileSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
@@ -134,8 +135,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     ctx.provide('control', { path: control.path, workerPath: control.workerPath, register: control.register, methods: control.methods })
     ctx.logger.info('control rows on the command table; the control socket at %s, the workers\' socket at %s', control.path, control.workerPath)
   } catch (error) {
-    // Not `process.exit`: the row fails, and the launcher's audit (a required row) reports `start_failed` and disposes the tree
-    // under its bound, which an exit from here would skip (the Store lock, the hc service and the socket would be left to the OS).
+    // The launcher's audit decides what a failed row means (see the head of this file).
     ctx.logger.error('start_failed: %s', error instanceof Error ? error.message : String(error))
     throw error
   }

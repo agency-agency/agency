@@ -53,7 +53,7 @@ it('ends a stream it serves when it is disposed, and keeps the core\'s socket an
   await socketFiber.dispose()
 })
 
-it('fails its own start without ending the process: boot audits the failed row and disposes the tree', async () => {
+it('fails its own start by rejecting, never by ending the process, so the launcher\'s audit sees a failed row', async () => {
   fx = await controlFloor()
   const { floor, hc } = fx
   const directory = mkdtempSync(join(tmpdir(), 'ctlp-')); directories.push(directory)
