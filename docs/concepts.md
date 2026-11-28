@@ -48,7 +48,7 @@ Code: `packages/boot/src/serve.ts`, `packages/store/src/lock.ts`, `packages/stor
 
 1. A **Source** records a **Trigger**, one immutable event with its sender. `direct` takes what the owner says
    (`agency say`). `intent` takes each version of an Intent file under `<root>/.agency/intent/` and only ever reads
-   them. `workflow` takes the nodes of a workflow run. `scheduled` takes occurrence records from an inbox directory.
+   them. `workflow` takes the nodes of a workflow run. `scheduled` takes occurrence records from an inbox directory (the record shape: `docs/scheduled-records.md`).
    `github`, off by default, follows a pull request's lifecycle. Accepting the same Trigger twice yields one Ticket.
 2. Each Trigger belongs to a **Thread**: `direct:<hash>` for one message, `intent:<slug>` for one Intent, and so on.
    Triggers that reach a Ticket subscribed to their Thread go to that Ticket as context. The others enter an **Eval**.

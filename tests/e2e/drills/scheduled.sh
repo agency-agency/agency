@@ -14,6 +14,10 @@
 #      between the receive and the move to .done/ leaves it, and under another name. The Source reads both into .done/ and
 #      nothing starts: the Tickets, the Evals started and the terminals on the core are what they were, and so are the
 #      Ticket's Assignments, counted after a settle rather than at the move.
+#   3. A record that carries a typed `workflow` request in place of `text` (a script path inside the agency, its arguments, the
+#      recipe of its nodes) starts that workflow run directly, with no Ticket of its own and no prose prompt handed to a worker:
+#      the three-node fixture runs to its end, each node a Ticket admitted by the run. The record replayed after another restart
+#      starts no second run.
 # It exits 0 only when every step held.
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
@@ -92,6 +96,47 @@ show "$first_ticket"
 [ -z "$(ls -A "$inbox/.bad")" ] || fail "a replay was set aside as invalid: $(ls -A "$inbox/.bad" | tr '\n' ' ')"
 note "ok: both replays were read into .done/ ($(ls "$inbox/.done" | tr '\n' ' ')); nothing started, and Ticket $first_ticket kept its one Assignment"
 
+step "3. a record with a typed workflow request starts the run, which runs its three nodes to the end"
+mkdir -p "$work/flows"
+cp "$repo/tests/e2e/fixture-3.workflow.js" "$work/flows/fixture-3.workflow.js"
+flow_occurrence='e2e+proof~nightly-flow@20261129T0200Z'
+flow_record=$(jq -n --arg cwd "$work" '{v: 1, kind: "schedule", namespace: "e2e/proof", item: "nightly-flow", name: "Nightly flow",
+  cwd: $cwd, due: "2026-11-29T02:00:00.000Z", missed: 0, revision: "5a1c7e9b3d20",
+  workflow: {script: "flows/fixture-3.workflow.js", args: {tag: "sched"}, recipe: "fake"}, by: "scheduled-heartbeat", at: "2026-11-29T02:00:03.000Z"}')
+drop_flow() { printf '%s\n' "$flow_record" >"$inbox/.$1.tmp" && mv "$inbox/.$1.tmp" "$inbox/$1.json"; note "dropped $inbox/$1.json"; }
+tickets_before=$(agq ticket ls --json | jq length)
+drop_flow "$flow_occurrence"
+until_true "the Source reading the workflow record out of the inbox" 40 read_away
+[ -f "$inbox/.done/$flow_occurrence.json" ] || fail "the workflow record is not in .done/: $(ls -A "$inbox" "$inbox/.done" "$inbox/.bad" | tr '\n' ' ')"
+[ ! -e "$inbox/.bad/$flow_occurrence.json" ] || fail "the workflow record was set aside: $(cat "$inbox/.bad/$flow_occurrence.json.error")"
+flow_run() { agq workflow ls --json >"$root/runs.json" && jq -e '(.runs // .) | length == 1' "$root/runs.json" >/dev/null; }
+until_true "the run the record asked for" 40 flow_run
+run=$(jq -r '(.runs // .)[0].run_id' "$root/runs.json")
+run_settled() {
+  agq workflow status "$run" --json >"$root/run.json" || return 1
+  jq -e '(.runs // .) | (if type == "array" then .[0] else . end) | .state != null and .state != "running"' "$root/run.json" >/dev/null
+}
+until_true "the end of run $run" 90 run_settled
+runjson=$(jq -c '(.runs // .) | if type == "array" then .[0] else . end' "$root/run.json")
+[ "$(jq -r .state <<<"$runjson")" = completed ] || fail "run $run ended $(jq -c '{state, error}' <<<"$runjson")"
+[ "$(jq -r .name <<<"$runjson")" = e2e-fixture-3 ] && [ "$(jq '.nodes | length' <<<"$runjson")" = 3 ] \
+  || fail "run $run is not the three-node fixture: $(jq -c '{name, nodes: (.nodes | length)}' <<<"$runjson")"
+for node_ticket in $(jq -r '.nodes[].ticket_id' <<<"$runjson"); do
+  [ "$(agq ticket show "$node_ticket" --json | jq -r .ticket.ended.outcome)" = completed ] || fail "node Ticket $node_ticket did not complete"
+done
+grep -q 'alpha-sched' "$root/run.json" || agq workflow trace "$run" --json | grep -q 'alpha-sched' || fail "the arguments of the record did not reach the script"
+# The occurrence is no request for a worker: the only new Tickets are the run's three nodes, and none is titled for the item.
+[ "$(agq ticket ls --json | jq length)" = "$((tickets_before + 3))" ] || fail "the Tickets are $(agq ticket ls --json | jq length), not $tickets_before and the run's three nodes"
+agq ticket ls --json | jq -e 'all(.[]; .title != "e2e/proof:nightly-flow")' >/dev/null || fail "the workflow occurrence became a Ticket of its own"
+note "ok: run $run completed, three node Tickets, none for the occurrence itself"
+stop_floor
+start_floor
+drop_flow "$flow_occurrence-copy"
+until_true "the Source reading the replayed workflow record" 40 read_away
+sleep 10
+[ "$(agq workflow ls --json | jq '(.runs // .) | length')" = 1 ] || fail "the replayed workflow record started another run"
+note "ok: after a restart the same record, replayed, started no second run"
+
 note ""
-note "evidence: floor $floor_id on core $core_id; Ticket $first_ticket from $inbox/.done/$occurrence.json"
+note "evidence: floor $floor_id on core $core_id; Ticket $first_ticket from $inbox/.done/$occurrence.json; run $run from $inbox/.done/$flow_occurrence.json"
 drill_done
