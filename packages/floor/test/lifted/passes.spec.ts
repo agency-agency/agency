@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/passes.spec.ts
-// Changed: no `configured` gate in the host (the floor has no setup step); the Trigger comes from the `direct` Source; imports re-pointed.
+// Changed: no `configured` gate; no timer case (`Passes.start` is dropped) in the host (the floor has no setup step); the Trigger comes from the `direct` Source; imports re-pointed.
 /** Pass scheduling, coalescing, and runtime health reporting. */
 import { expect, it, vi } from 'vitest'
 import type { Trigger } from '@factory-floor/core'
@@ -46,13 +46,4 @@ it('refuses a Trigger while the floor stops, before the Engine stores anything, 
   expect(h.engine.evaluateDue).toHaveBeenCalledOnce()
 })
 
-it('starts no timer once stopped, as a start-up that ends after a stop asks', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-  try {
-    const h = passes()
-    await h.passes.stop()
-    h.passes.start()
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(h.engine.evaluateDue).not.toHaveBeenCalled()
-  } finally { vi.useRealTimers() }
-})
+// Dropped: 'starts no timer once stopped': `Passes` keeps no timer; the composition's `every` requests the passes (composition.ts).
