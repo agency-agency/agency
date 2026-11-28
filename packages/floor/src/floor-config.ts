@@ -90,7 +90,7 @@ export const FloorConfigSchema = z.object({
   }
 })
 
-/** A `floor.jsonc` that cannot be read or does not hold a floor: the start fails with this message. */
+/** A configuration the floor cannot start on: a `floor.jsonc` that cannot be read or holds no floor, or a row naming a retired key. */
 export class FloorConfigError extends Error {}
 
 /** The host config read from `text`: the `Machine` for the floor whose state lives in `stateDir`, and every block as written. */

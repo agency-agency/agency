@@ -1,7 +1,7 @@
 /**
  * The `orchestrator` plugin (`src/index.ts`) on a bare Cordis Context with the `store` plugin, the timer and a stand-in
  * `hc` service: it reads floor.jsonc into the Machine, provides the composition as `ctx.orchestrator`, stops it with its
- * fiber, stays inert with `engine: false`, and exits 1 on a broken or missing host config.
+ * fiber, stays inert with `engine: false`, and exits 78 on a broken or missing host config or a row naming a retired key.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -69,19 +69,20 @@ it('provides the floor as ctx.orchestrator with the Machine from floor.jsonc, an
 
 it('refuses a profile whose orchestrator row still names the admission key, and says what to do', async () => {
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
-  for (const admission of ['queue', 'rules']) {
+  // Either value it once took, and a row kept inert with engine false: each names a gate the floor no longer has.
+  for (const [admission, engine] of [['queue', true], ['rules', true], ['queue', false]] as const) {
     const { ctx, close } = await base()
     const logged: unknown[][] = []
     ctx.logger.exporter({ export: entry => { if (entry.type === 'error') logged.push(entry.args) } })
-    await ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine: true, passSeconds: 2, admission } as never)
-    expect(logged).toEqual([['start_failed: the orchestrator row names %s, which it no longer takes: %s', 'admission',
-      expect.stringContaining('no agent and no person gates admission any more')]])
+    await ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine, passSeconds: 2, admission } as never)
+    expect(logged).toEqual([['start_failed: %s',
+      expect.stringMatching(/^the orchestrator row names admission, which it no longer takes: no agent and no person gates admission: .*remove the key from the profile$/)]])
     // Nothing started: no composition, no service.
     expect(ctx.get('orchestrator')).toBeUndefined()
     await close()
   }
   // The refusal is a configuration error (EX_CONFIG, 78), which the unit does not restart.
-  expect(exit.mock.calls).toEqual([[78], [78]])
+  expect(exit.mock.calls).toEqual([[78], [78], [78]])
 })
 
 it('reloads the recipes and defaultRecipe from floor.jsonc into the Machine the executor reads; a broken file keeps them', async () => {

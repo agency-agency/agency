@@ -4,7 +4,7 @@
  * The `orchestrator` Cordis service: the floor itself. It reads the host config (`floor.jsonc`), builds the composition
  * over the `store` service's Store with the hc executor on the `hc` service, provides it as `ctx.orchestrator` for the
  * Sources, the control server, the tools and the web API, and stops it with the plugin. A start that fails logs
- * `start_failed` and exits (78 for the host config, else 1), since Cordis would only log it. A row names it
+ * `start_failed` and exits (78 for its configuration, else 1), since Cordis would only log it. A row names it
  * `@factory-floor/floor`; with `engine: false` the row stays inert.
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -72,29 +72,33 @@ export function profileName(ctx: Context): string {
 }
 
 /**
- * The exit code of a start that failed on the host config (sysexits EX_CONFIG): `factory-floor.service` sets
- * `RestartPreventExitStatus=78`, so a floor.jsonc that cannot be read is not restarted in a loop. Any other start failure
- * exits 1, and the unit restarts it.
+ * The exit code of a start that failed on its configuration (sysexits EX_CONFIG): `factory-floor.service` sets
+ * `RestartPreventExitStatus=78`, so a floor.jsonc that cannot be read, or a row naming a retired key, is not restarted in a
+ * loop. Any other start failure exits 1, and the unit restarts it.
  */
 export const EXIT_CONFIG = 78
 
 /**
- * Configuration keys the orchestrator once took and now refuses, each with what replaced it. A profile that still names one
- * fails the start (EX_CONFIG) instead of running on a default its author did not choose.
+ * The keys this row once took and now refuses, each with what replaced it: a profile that still names one fails the start
+ * instead of running on a default its author did not choose.
  */
-export const RETIRED_KEYS: Readonly<Record<string, string>> = {
-  admission: 'no agent and no person gates admission any more: rules admit a typed request from the owner, an Intent and a scheduled occurrence, and ignore the rest with the reason; remove the key from the profile',
+const RETIRED_KEYS: Readonly<Record<string, string>> = {
+  admission: 'no agent and no person gates admission: rules admit a typed request from the owner, a scoped Intent and a scheduled occurrence, and ignore the rest with the reason; remove the key from the profile',
+}
+
+/** @throws FloorConfigError when the row names a key in `RETIRED_KEYS`. */
+function refuseRetiredKeys(config: Config): void {
+  const named = Object.keys(RETIRED_KEYS).filter(key => Object.hasOwn(config, key))
+  if (!named.length) return
+  throw new FloorConfigError(`the orchestrator row names ${named.join(', ')}, which it no longer takes: ${named.map(key => RETIRED_KEYS[key]).join('; ')}`)
 }
 
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  const retired = Object.keys(RETIRED_KEYS).filter(key => Object.hasOwn(config, key))
-  if (retired.length) {
-    ctx.logger.error('start_failed: the orchestrator row names %s, which it no longer takes: %s', retired.join(', '), retired.map(key => RETIRED_KEYS[key]).join('; '))
-    process.exit(EXIT_CONFIG)
-    return
-  }
-  if (!config.engine) { ctx.logger.info('the floor engine is off in this process; it opens nothing'); return }
-  try { await start(ctx, config) } catch (error) {
+  try {
+    refuseRetiredKeys(config)
+    if (!config.engine) { ctx.logger.info('the floor engine is off in this process; it opens nothing'); return }
+    await start(ctx, config)
+  } catch (error) {
     ctx.logger.error('start_failed: %s', error instanceof Error ? error.message : String(error))
     process.exit(error instanceof FloorConfigError ? EXIT_CONFIG : 1)
   }
