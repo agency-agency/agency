@@ -1,5 +1,5 @@
 // From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/control/src/plugin.ts
-// Changed: Lifted into commands-socket: serve ctx.commands over a local Unix control socket via @agency/rpc's createControlServer, with hello identity resolvers, an optional roles filter, CommandError converted into ControlError (its data and uncertain flag kept), an unexpected failure logged, and the socket closed (and its file removed) on dispose; now the `CommandsSocket` Service class. A `hello` answers what the resolver's caller carries as `hello` (a worker's Ticket, Assignment and recipe), and `listen` serves the same table on a second path with its own resolvers (the floor's worker-only socket).
+// Changed: Lifted into commands-socket: serve ctx.commands over a local Unix control socket via @agency/rpc's createControlServer, with hello identity resolvers, an optional roles filter, CommandError converted into ControlError (its data and uncertain flag kept), an unexpected failure logged, and the socket closed (and its file removed) on dispose; now the `CommandsSocket` Service class, whose resolvers and further sockets belong to the plugin that added them. A `hello` answers what the resolver's caller carries as `hello` (a worker's Ticket, Assignment and recipe), and `listen` serves the same table on a second path with its own resolvers (the floor's worker-only socket).
 
 import { createControlServer, ControlError, controlSocketPath, type ControlServer } from '@agency/rpc'
 import { CommandError, type Caller } from '@agency/commands'
@@ -165,20 +165,34 @@ export class CommandsSocket extends Service {
     return async () => { await Promise.all([...this.servers].map(server => server.close())) }
   }
 
-  /** Register an identity resolver for `hello`; the disposer removes only this resolver. */
+  /**
+   * Register an identity resolver for `hello`, for the lifetime of the calling plugin (`this.ctx` is the caller's Context
+   * when `ctx.commandsSocket` is reached from a plugin): a disposed plugin's resolver claims no further connection.
+   * @returns idempotent disposer that removes only this resolver, earlier than the plugin's disposal.
+   */
   identify(resolver: Resolver): () => void {
-    this.resolvers.push(resolver)
-    return () => {
-      const index = this.resolvers.indexOf(resolver)
-      if (index !== -1) this.resolvers.splice(index, 1)
-    }
+    return this.ctx.effect(() => {
+      this.resolvers.push(resolver)
+      return () => {
+        const index = this.resolvers.indexOf(resolver)
+        if (index !== -1) this.resolvers.splice(index, 1)
+      }
+    }, 'commandsSocket.identify()') as () => void
   }
 
-  /** Serve the same table on a second path, with its own resolvers; it closes with the plugin, or with `close`. */
+  /**
+   * Serve the same table on a second path, with its own resolvers, for the lifetime of the calling plugin: it closes (its
+   * socket file removed) when that plugin or this one is disposed, or with `close`.
+   */
   async listen(options: ListenOptions): Promise<Listener> {
-    const own = await serve(this.host, { path: options.path, roles: options.roles, resolvers: () => options.identify, implicitPerson: false })
-    this.servers.add(own)
-    return { path: own.path, close: async () => { this.servers.delete(own); await own.close() } }
+    let own: ControlServer | undefined
+    const close = await this.ctx.effect(async () => {
+      const server = await serve(this.host, { path: options.path, roles: options.roles, resolvers: () => options.identify, implicitPerson: false })
+      own = server
+      this.servers.add(server)
+      return async () => { this.servers.delete(server); await server.close() }
+    }, `commandsSocket.listen(${options.path})`)
+    return { path: own!.path, close: async () => { await close() } }
   }
 }
 

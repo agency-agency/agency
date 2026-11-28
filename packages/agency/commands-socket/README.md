@@ -7,6 +7,7 @@ Serves the command table on a local Unix control socket (`ctx.commandsSocket`), 
 - A Service class, default-exported: it listens when it starts and closes (and removes its socket file) when it is disposed. Its `path` is `config.path`, else `controlSocketPath({ profile })`: `$AGENCY_FLOOR_SOCKET`, else `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock`, for the profile `config.profile` names, else the one `agency serve` runs, else `floor`.
 - `identify(resolver)` adds an identity resolver for `hello`: `undefined` means "not mine", a thrown `ControlError` refuses the connection. On this socket a `hello` that nothing claims is the person.
 - `listen({ path, roles, identify })` serves the same table on a second path with its own resolvers and no implicit person: the floor's worker-only socket.
+- A resolver and a second socket belong to the plugin that added them, as a row of the table does: they go when it is disposed, or earlier through their disposer and `close`.
 - `rpc.discover` answers `commands.schema`. A `CommandError` crosses as a `ControlError` of the same kind, hint, data, uncertain flag and JSON-RPC code.
 
 ## Known Limitations and Deferred Work

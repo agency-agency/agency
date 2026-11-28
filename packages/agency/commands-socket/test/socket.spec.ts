@@ -161,6 +161,34 @@ it('identifies via a custom resolver, and removing it restores the default', asy
   expect((error as ControlError).kind).toBe('forbidden')
 })
 
+it('drops a plugin\'s resolver and closes its listener when that plugin is disposed, and keeps serving the table', async () => {
+  const directory = makeDirectory()
+  const { ctx, socket } = await plugIn(join(directory, 'commands.sock'))
+  ctx.commands.register({ name: 'cs.boss', summary: 'Workers only.', roles: ['worker'], handler: () => ({ ok: true }) })
+  const workerPath = join(directory, 'commands.worker.sock')
+  const tenant = ctx.plugin({
+    name: 'tenant',
+    inject: ['commandsSocket'],
+    async apply(inner: Context) {
+      inner.commandsSocket.identify(() => ({ role: 'worker' }))
+      await inner.commandsSocket.listen({ path: workerPath, identify: [() => ({ role: 'worker' })] })
+    },
+  })
+  await tenant
+  const before = await ControlClient.connect(socket.path)
+  clients.push(before)
+  expect(await before.call('cs.boss')).toEqual({ ok: true })
+  expect(existsSync(workerPath)).toBe(true)
+
+  await tenant.dispose()
+  // A hello the disposed plugin would have claimed is the person again, and its socket is gone.
+  const after = await ControlClient.connect(socket.path)
+  clients.push(after)
+  expect(await refused(after, 'cs.boss')).toMatchObject({ kind: 'forbidden' })
+  expect(existsSync(workerPath)).toBe(false)
+  expect(existsSync(socket.path)).toBe(true)
+})
+
 it('refuses a disallowed caller on hello when config.roles is set', async () => {
   const { socket } = await plugIn(join(makeDirectory(), 'commands.sock'), { roles: ['worker'] })
   const client = await ControlClient.connect(socket.path)
