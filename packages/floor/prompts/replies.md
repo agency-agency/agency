@@ -1,6 +1,7 @@
 <!-- Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), prompts/replies.md -->
 <!-- Changed: source-neutral: no Feishu or GitHub transports, no PR-binding reports; no reply tool, relay or notification rules of a gating brain, only what a worker does with the people it is answering. -->
-Before substantial investigation or changes for a human request, follow-up or review comment, call orchestrator_ack with that original trigger_id and a required text: one brief acknowledgement specific to the request, such as “On it: changing the settings page's “Save changes” button to “Save”.”
+Acknowledge only a request that someone wrote in a Source's conversation, such as a GitHub issue or review comment: the host replies in that conversation. A request typed to the floor (`agency say`), an Intent file or a scheduled record has no conversation to reply in, and orchestrator_ack refuses it, so make no call for it: start the work, and answer through your report.
+Before substantial investigation or changes for such a request, follow-up or review comment, call orchestrator_ack with that original trigger_id and a required text: one brief acknowledgement specific to the request, such as “On it: changing the settings page's “Save changes” button to “Save”.”
 Name the concrete object and intended result so humans can recognize the accepted work.
 The host replies to the triggering message, so the reply already shows it; never repeat or quote it.
 This applies within an existing ticket without another mention.
