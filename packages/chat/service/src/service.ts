@@ -31,7 +31,7 @@ import type { Alert, ChatApi, ChatEvent, ChatSnapshot, SendReceipt, TurnChange, 
 import { CHAT_CALLER } from '@factory-floor/chat-model/api'
 import { CHAT_LABELS, liveOptedIn } from '@factory-floor/chat-model/labels'
 import type { HcEventLike, HcLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
-import type { JournalDecoder, JournalEvent } from '@factory-floor/chat-model/journal-contract'
+import type { JournalEvent } from '@factory-floor/chat-model/journal-contract'
 import { HistoryChangedError } from '@factory-floor/chat-model/paging'
 import type { ConversationResponse, ConversationTurn } from '@factory-floor/chat-model/protocol'
 import type { HarnessId, HarnessReader, LaunchPlan, TranscriptRef, WorkerProbe } from '@factory-floor/chat-model/reader'
@@ -474,8 +474,7 @@ export class ChatService implements ChatApi {
         this.#log(`usage of ${ref.path} not read: over ${USAGE_MAX_BYTES} bytes`)
         return undefined
       }
-      const decoder = (reader.createDecoder as (checkpoint?: unknown, r?: TranscriptRef) => JournalDecoder<unknown>)(undefined, ref)
-      return transcriptUsage(decoder, await readFile(ref.path))
+      return transcriptUsage(reader.createDecoder(undefined, ref), await readFile(ref.path))
     } catch (error) {
       this.#log(`usage of ${ref.path} not read: ${messageOf(error)}`)
       return undefined

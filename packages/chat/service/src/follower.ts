@@ -275,7 +275,7 @@ export class TranscriptFollower {
     this.#cleared = false
     this.#unavailable = null
     if (this.#opens > 1) this.#log(why)
-    const decoder = (this.#reader.createDecoder as (checkpoint?: unknown, ref?: TranscriptRef) => JournalDecoder<unknown>)(undefined, this.ref)
+    const decoder = this.#reader.createDecoder(undefined, this.ref)
     this.#decoder = decoder
     this.#projector = this.#newProjector(`${st.dev}:${st.ino}`)
     const range = await alignedRange(fh, Math.max(0, st.size - this.#windowBytes), st.size)
@@ -325,7 +325,7 @@ export class TranscriptFollower {
       this.#projector.window.hasMore = false
       return false
     }
-    const decoder = (this.#reader.createDecoder as (checkpoint?: unknown, ref?: TranscriptRef) => JournalDecoder<unknown>)(undefined, this.ref)
+    const decoder = this.#reader.createDecoder(undefined, this.ref)
     let older: JournalEvent[] = []
     let clearedOlder = false
     for (const change of [...decoder.feed(range.bytes), ...decoder.finish()]) {

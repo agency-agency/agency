@@ -28,7 +28,7 @@ export const codexReader: HarnessReader<CodexDecoderState> = {
     const found = await locateCodex(probe)
     return found.kind === 'bound' ? found.ref : undefined
   },
-  createDecoder(checkpoint?: CodexDecoderState): CodexRolloutDecoder {
-    return checkpoint ? CodexRolloutDecoder.resume(checkpoint) : new CodexRolloutDecoder('codex:unbound')
+  createDecoder(checkpoint?: CodexDecoderState, ref?: TranscriptRef): CodexRolloutDecoder {
+    return codexDecoderFor(ref ?? { sessionId: 'unbound' }, checkpoint)
   },
 }

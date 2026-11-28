@@ -229,9 +229,12 @@ describe('codexReader', () => {
     expect(codexReader).toMatchObject({ harness: 'codex', source: 'codex-rollout', echoesClientId: false })
   })
 
-  it('decodes through createDecoder and codexDecoderFor', () => {
+  it('decodes through createDecoder and codexDecoderFor; a decoder given its rollout names the thread as its stream', () => {
     expect(ofType(replay(oneShot(codexReader.createDecoder(), Buffer.from(sampleRollout()))), 'user/message')).toHaveLength(2)
     const events = replay(oneShot(codexDecoderFor({ sessionId: 'abc' }), Buffer.from(sampleRollout())))
     expect(events[0]!.stream).toBe('codex:abc')
+    const ref = { harness: 'codex', path: '/codex/sessions/rollout.jsonl', sessionId: 'abc' }
+    expect(replay(oneShot(codexReader.createDecoder(undefined, ref), Buffer.from(sampleRollout())))[0]!.stream).toBe('codex:abc')
+    expect(replay(oneShot(codexReader.createDecoder(), Buffer.from(sampleRollout())))[0]!.stream).toBe('codex:unbound')
   })
 })

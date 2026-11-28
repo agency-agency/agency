@@ -24,7 +24,7 @@ export function claudeStream(sessionId: string, agentId?: string): string {
 }
 
 export interface ClaudeReader extends HarnessReader<ClaudeDecoderState> {
-  /** As HarnessReader's, plus the transcript the decoder reads (it names the journal stream). */
+  /** As HarnessReader's, answering the Claude decoder itself. */
   createDecoder(checkpoint?: ClaudeDecoderState, ref?: TranscriptRef): ClaudeJsonlDecoder
 }
 
