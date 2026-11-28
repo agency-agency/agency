@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/scheduled.ts
-// Changed: the record names a `recipe` (`pair` kept as its alias); `Deployment` is `Machine`; no setup gate; `AGENCY_SCHEDULED_*` variables; the default inbox is beside the state directory, where the heartbeat writes; `agency` in the meta; plugin name and imports re-pointed.
+// Changed: the record names a `recipe` (`pair` kept as its alias); `Deployment` is `Machine`; no setup gate; `AGENCY_SCHEDULED_*` variables; the default inbox is beside the state directory, where the heartbeat writes; `agency` in the meta; the receiving row is `OCCURRENCE_ROW`, which the floor's rule admits by; plugin name and imports re-pointed.
 /**
  * Scheduled source kind and Cordis plugin entry: one Trigger per occurrence record a scheduler drops into an inbox directory.
  * The inbox is where the heartbeat writes: `inbox/scheduled` beside the floor's own state directory, in the master agency's
@@ -22,6 +22,8 @@ import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
 import { pause } from './poll.ts'
 
 export const SOURCE = 'scheduled'
+/** The one receiving row of the Source: a due occurrence, with no sender. The floor's rule admits by it (`withScheduled`). */
+export const OCCURRENCE_ROW = 'occurrence'
 
 const Slug = z.string().regex(/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/)
 const Instant = z.iso.datetime({ offset: true })
@@ -398,7 +400,7 @@ export function scheduledKind(config: ScheduledConfig): SourceKind<ScheduledSett
     facts: machine => ({ inbox: inboxOf(config, machine) }),
     health: [SOURCE],
     // An older record of an item read in the same round is kept as filtered; every other occurrence is observed in one row.
-    scope: ({ meta }) => meta.superseded === true ? { listened: false, reason: 'superseded' } : { listened: true, observed: true, row: 'occurrence' },
+    scope: ({ meta }) => meta.superseded === true ? { listened: false, reason: 'superseded' } : { listened: true, observed: true, row: OCCURRENCE_ROW },
     // An occurrence's name, as a scheduler that names records `<namespace>~<item>@<instant>` writes it, names its Thread.
     find: query => ({ threads: /^\S+~[a-z0-9-]+@\S+$/.test(query.trim()) ? [`${SOURCE}:${query.trim()}`] : [], terms: query.trim() ? [query.trim()] : [] }),
     policy: {
@@ -406,7 +408,7 @@ export function scheduledKind(config: ScheduledConfig): SourceKind<ScheduledSett
       fields: [],
       explicit: { zh: '从不：发生没有发送者，也不会 @ 智能体。', en: 'Never: an occurrence has no sender and does not address the agent.' },
       // An occurrence has no sender, so only the cell of a sender off the list who does not address the agent applies.
-      rows: () => [{ id: 'occurrence', label: { zh: '到期的定时项', en: 'Due scheduled items' }, note: { zh: '没有发送者', en: 'No sender' },
+      rows: () => [{ id: OCCURRENCE_ROW, label: { zh: '到期的定时项', en: 'Due scheduled items' }, note: { zh: '没有发送者', en: 'No sender' },
         cells: { listedUnaddressed: false, unlistedAddressed: false, unlistedUnaddressed: true } }],
     },
     environment: {

@@ -28,6 +28,7 @@ import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, 
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
 import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
 import { ticketAgency } from '../agency.ts'
+import { NO_RESUME, type ResumeCounts } from '../app/boot-summary.ts'
 import { executionRoot } from '../app/execution-environment.ts'
 import type { Machine, Recipe } from '../machine.ts'
 import type { Settings } from '../policy.ts'
@@ -84,9 +85,6 @@ const STEP_ENDS: ReadonlySet<HcVerdict> = new Set<HcVerdict>(['completed', 'task
 export class LaunchRefused extends Error {}
 /** A launch the infrastructure failed (the brief was never typed, the spawn failed): retried on the infrastructure budget. */
 export class InfraFailure extends Error {}
-
-/** What the executor tells the boot line about the workers an earlier floor left. */
-export interface ResumeCounts { adopted: number; relaunched: number; cut: number; swept: number }
 
 /** What the floor gives its hc executor; F8's `ExecutorHost` is one. */
 export interface HcExecutorHost {
@@ -256,7 +254,7 @@ export class HcExecutor implements ExecutorPort {
   resume(): void {
     this.startedAt = this.now()
     this.byAddress = undefined
-    const counts: ResumeCounts = { adopted: 0, relaunched: 0, cut: 0, swept: 0 }
+    const counts: ResumeCounts = { ...NO_RESUME }
     const { store, engine } = this.host
     for (const ticket of store.tickets.open().sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
       const running = runningAssignment(ticket), latest = latestAssignment(ticket)
