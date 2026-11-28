@@ -2,6 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { expect, it } from 'vitest'
 import {
   WorkflowEngine,
+  WorkflowError,
   type WorkflowAgentEndInfo,
   type WorkflowAgentInfo,
   type WorkflowEmit,
@@ -464,7 +465,8 @@ it('runs under a caller-supplied id, and a repeated start of an open run returns
   gate.resolve({ value: 1, stopReason: 'completed' })
   expect(await run.result).toMatchObject({ value: 1, stopReason: 'completed' })
   expect(ends).toEqual(['wf-0123456789ab'])
-  expect(() => engine.start(makeRequest({ id: '' }))).toThrow(TypeError)
+  expect(() => engine.start(makeRequest({ id: '' }))).toThrow(WorkflowError)
+  expect(() => engine.start(makeRequest({ id: '' }))).toThrow(expect.objectContaining({ code: 'INVALID_ARGUMENT', fatal: true }))
 })
 
 it('starts a new run under the id of a settled open run, and the old run\'s dispose leaves the new one (WK)', async () => {
@@ -483,4 +485,52 @@ it('starts a new run under the id of a settled open run, and the old run\'s disp
   expect(engine.runs()).toEqual([second])
   second.dispose()
   expect(engine.runs()).toEqual([])
+})
+
+it('the engine\'s disposal waits for the runs it cancels to settle, as the donor\'s dispose waits for cleanup (S1)', async () => {
+  const { ctx, fiber, engine } = await bootEngine()
+  const ends: WorkflowResultInfo[] = []
+  ctx.on('workflow/end', (_info, end) => { ends.push(end) })
+  let providerSettled = false
+  engine.registerProvider({
+    name: 'slow-to-stop',
+    start: () => {
+      const gate = deferred<{ value: unknown; stopReason: WorkflowStopReason }>()
+      return {
+        result: gate.promise.then((raw) => { providerSettled = true; return raw }),
+        // A provider that needs a moment to wind down after it is asked to stop.
+        cancel() { setTimeout(() => { gate.resolve({ value: null, stopReason: 'cancelled' }) }, 30) },
+      }
+    },
+  })
+  const run = engine.start(makeRequest())
+  await fiber.dispose()
+  expect(providerSettled).toBe(true)
+  expect(ends).toHaveLength(1)
+  expect(await run.result).toMatchObject({ stopReason: 'cancelled', errorCode: 'CANCELLED' })
+})
+
+it('run.dispose() returns a promise that settles once the run has settled (S1)', async () => {
+  const { engine } = await bootEngine()
+  const gate = deferred<{ value: unknown; stopReason: WorkflowStopReason }>()
+  engine.registerProvider({
+    name: 'gated',
+    start: () => ({ result: gate.promise, cancel() { setTimeout(() => { gate.resolve({ value: null, stopReason: 'cancelled' }) }, 20) } }),
+  })
+  const run = engine.start(makeRequest())
+  let settled = false
+  void run.result.then(() => { settled = true })
+  await run.dispose()
+  expect(settled).toBe(true)
+  expect(engine.runs()).toEqual([])
+  await run.dispose()
+})
+
+it('a WorkflowError thrown by a provider settles the run with its own code, not RUN_FAILED (S1)', async () => {
+  const { engine } = await bootEngine()
+  engine.registerProvider({ name: 'refuses', start: () => { throw new WorkflowError('no agent could start', 'AGENT_START') } })
+  expect(await engine.start(makeRequest()).result).toMatchObject({ stopReason: 'error', errorCode: 'AGENT_START', error: 'no agent could start' })
+  const error = new WorkflowError('cap', 'AGENT_CAP', { fatal: false, cause: 'x' })
+  expect(error).toBeInstanceOf(Error)
+  expect(error).toMatchObject({ name: 'WorkflowError', code: 'AGENT_CAP', fatal: false, cause: 'x' })
 })

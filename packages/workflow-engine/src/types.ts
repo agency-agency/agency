@@ -1,5 +1,5 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/workflow/workflow/src/types.ts
-// Changed: merged runtime-types.ts, replaced DSH branded ids/SessionId/Agent with plain floor strings/terminal/assignment/parent, and added NO_PROVIDER, WorkflowEventMap, WorkflowEmit, and WorkflowProvider; a caller-supplied run id (WK); an optional token budget, `budgetTotal` (L2).
+// Changed: merged runtime-types.ts, replaced DSH branded ids/SessionId/Agent with plain floor strings/terminal/assignment/parent, and added NO_PROVIDER, WorkflowEventMap, WorkflowEmit, and WorkflowProvider; a caller-supplied run id (WK); an optional token budget, `budgetTotal` (L2); `dispose` settles once the run has (S1).
 
 export interface WorkflowPhase {
   title: string
@@ -90,8 +90,11 @@ export interface WorkflowRun {
   readonly result: Promise<WorkflowResult>
   /** Asks the provider to stop the run; the result then settles `cancelled`. A settled run ignores it. */
   cancel(reason?: string): void
-  /** Lets the engine forget the run, cancelling it first when it has not settled. The holder calls it on every path. */
-  dispose(): void
+  /**
+   * Lets the engine forget the run, cancelling it first when it has not settled, and settles once the run has (as the donor's
+   * `dispose` waits for cleanup). The holder calls it on every path; calling it again is the same wait.
+   */
+  dispose(): Promise<void>
 }
 
 export interface WorkflowEventMap {

@@ -1,7 +1,8 @@
 // Derived from deepseek-ai/deepseek-harness@4b399c3 (MIT), packages/workflow/workflow/src/index.ts
-// Changed: the abstract WorkflowEngine made concrete over a pluggable WorkflowProvider (one per context); emitWorkflowEvent and the listener-error rendering kept; a caller-supplied run id, and a repeated start of an open run returns that run (WK); a run's dispose cancels it when it has not settled, as the donor's contract says (X3).
+// Changed: the abstract WorkflowEngine made concrete over a pluggable WorkflowProvider (one per context); emitWorkflowEvent and the listener-error rendering kept; a caller-supplied run id, and a repeated start of an open run returns that run (WK); a run's dispose cancels it when it has not settled, as the donor's contract says (X3), and settles once the run has; the engine's own disposal waits for its open runs to settle; a typed `WorkflowError`, whose code a provider's throw keeps (S1).
 import { randomUUID } from 'node:crypto'
 import { Context, Service } from '@deepseek-ai/cordis'
+import { WorkflowError } from './error.ts'
 import type {
   WorkflowAgentEndInfo,
   WorkflowAgentInfo,
@@ -49,6 +50,11 @@ function renderError(error: unknown): string {
   }
 }
 
+/** The code a thrown value settles a run with: a `WorkflowError`'s own, else `RUN_FAILED`. */
+function errorCodeOf(error: unknown): WorkflowErrorCode {
+  return error instanceof WorkflowError ? error.code : 'RUN_FAILED'
+}
+
 function toResultInfo(result: WorkflowResult): WorkflowResultInfo {
   return {
     stopReason: result.stopReason,
@@ -67,10 +73,11 @@ class WorkflowEngine extends Service {
   constructor(ctx: Context) {
     super(ctx, 'workflowEngine')
     ctx.effect(
-      () => () => {
-        for (const run of [...this.openRuns.values()]) {
-          run.cancel('workflowEngine disposed')
-        }
+      () => async () => {
+        const open = [...this.openRuns.values()]
+        for (const run of open) run.cancel('workflowEngine disposed')
+        // As the donor's `dispose` does, wait for each run to settle, so nothing the providers journal outlives the service.
+        await Promise.all(open.map((run) => run.result))
       },
       'workflowEngine open runs',
     )
@@ -107,10 +114,10 @@ class WorkflowEngine extends Service {
    * caller mints its ids, else a fresh UUID. A start naming a run that is still open and has not settled is already started:
    * it returns that run, and neither starts the provider again nor emits anything. One that names a settled open run starts a
    * new run under that id, which replaces the settled one in `runs()`.
-   * @throws TypeError when `request.id` is the empty string.
+   * @throws WorkflowError (`INVALID_ARGUMENT`) when `request.id` is the empty string.
    */
   start(request: WorkflowStartRequest): WorkflowRun {
-    if (request.id === '') throw new TypeError('workflowEngine: a run id must not be empty')
+    if (request.id === '') throw new WorkflowError('workflowEngine: a run id must not be empty', 'INVALID_ARGUMENT')
     const already = request.id === undefined ? undefined : this.openRuns.get(request.id)
     if (already && !this.settledRuns.has(already)) return already
     const id = request.id ?? randomUUID()
@@ -180,11 +187,12 @@ class WorkflowEngine extends Service {
       return finalResult
     }
 
-    const dispose = (): void => {
+    const dispose = (): Promise<void> => {
       // A run detached while it still runs would be out of reach of the engine's own disposal: cancel it first.
       cancel('workflow run disposed')
       // A later run under the same id may have replaced this one; detach only this run.
       if (this.openRuns.get(id) === run) this.openRuns.delete(id)
+      return run.result.then(() => {})
     }
 
     this.emitWorkflowEvent('workflow/start', info)
@@ -231,7 +239,7 @@ class WorkflowEngine extends Service {
               value: null,
               stopReason: cancelRequested ? 'cancelled' : 'error',
               error: renderError(error),
-              errorCode: cancelRequested ? 'CANCELLED' : 'RUN_FAILED',
+              errorCode: cancelRequested ? 'CANCELLED' : errorCodeOf(error),
             }),
         )
       } catch (error: unknown) {
@@ -240,7 +248,7 @@ class WorkflowEngine extends Service {
             value: null,
             stopReason: cancelRequested ? 'cancelled' : 'error',
             error: renderError(error),
-            errorCode: cancelRequested ? 'CANCELLED' : 'RUN_FAILED',
+            errorCode: cancelRequested ? 'CANCELLED' : errorCodeOf(error),
           }),
         )
       }
