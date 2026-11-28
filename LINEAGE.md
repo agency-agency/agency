@@ -457,7 +457,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/agency/storage/src/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage/src/` | near-verbatim | KA4: `dsh-storage` to `@agency/storage`; `index.ts` cites `docs/conventions.md` for the plugin-export rule (Q1) |
 | `packages/agency/storage/test/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage/tests/` | near-verbatim | KA4: the shared backend suite (`contract.ts`) and the registry spec; `tests/` to `test/` |
 | `packages/agency/storage-sqlite/src/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage-sqlite/src/` | near-verbatim | KB1: package names |
-| `packages/agency/storage-sqlite/test/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage-sqlite/tests/` | near-verbatim | KB1: package names, `tests/` to `test/`; the mode case asserts nothing, as in the donor |
+| `packages/agency/storage-sqlite/test/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage-sqlite/tests/` | near-verbatim | KB1: package names, `tests/` to `test/`; the existing-file mode case now asserts the mode, and a new case asserts owner-only creation (Q1) |
 | `packages/agency/storage-json/src/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage-json/src/` | near-verbatim | KB2: package names |
 | `packages/agency/storage-json/test/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage-json/tests/` | near-verbatim | KB2: package names, `tests/` to `test/` |
 | `packages/agency/storage-domain/src/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage-domain/src/` | near-verbatim | KB7: package names |
