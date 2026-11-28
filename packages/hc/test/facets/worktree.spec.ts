@@ -134,8 +134,8 @@ describe('createHcWorktrees', () => {
     expect(seen.at(-1)).toMatchObject({ argv: ['git', 'worktree', 'add', '-b', 'agency/argv', '--', join(root, 'wt', 'argv')], cwd: repo })
   })
 
-  it('names an exec that timed out as git not answering', async () => {
+  it('names an exec that timed out as git not answering, which is no refusal of the request', async () => {
     const exec: HcExec = async () => ({ code: null, signal: 9, stdout: bytes(''), stderr: bytes(''), ms: 1, timedOut: true, truncated: false })
-    await expect(createHcWorktrees(exec).repository(repo)).rejects.toMatchObject({ kind: 'invalid_params' })
+    await expect(createHcWorktrees(exec).repository(repo)).rejects.toMatchObject({ kind: 'io', message: 'git rev-parse did not answer in 55 s' })
   })
 })

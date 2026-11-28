@@ -1,9 +1,9 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/worktrees.ts
 // Changed: git runs through `machine.exec` (the `HcExec` facet), never on this machine's own process table, so it runs where the core
 // does; the listing parser and the repository identity (`parseCheckouts`, `repositoryOf`) are kept, without Ovis's local realpath
-// (paths compare as git writes them, symlinks resolved); `add` and `remove` are new, and the `~/.herdr` default folder, the label and
-// the workspace facts are dropped. herdr-core 0.1.22 has no worktree method (its schema has `machine.exec` and nothing for git), so
-// this is the whole of what hc offers: argv git commands.
+// (paths compare as git writes them, symlinks resolved); `add` and `remove` are new (`remove` keeps what DSH's worktree removal
+// keeps: a detached HEAD, another branch), and the `~/.herdr` default folder, the label and the workspace facts are dropped.
+// herdr-core 0.1.22 has no worktree method (its schema has `machine.exec` and nothing for git), so argv git is what hc offers.
 import { basename, isAbsolute } from 'node:path'
 import { hcError } from '../port.ts'
 import type { HcExec } from './exec.ts'
@@ -72,9 +72,11 @@ const text = (bytes: Uint8Array): string => Buffer.from(bytes).toString('utf8')
 
 /** The worktree facet over one `machine.exec` (the `on` machine is the exec's own). */
 export function createHcWorktrees(exec: HcExec, options: { on?: string } = {}): HcWorktrees {
+  // A git that does not answer is no refusal of the request: its error is not `invalid_params`, so a caller tries again.
   const git = async (cwd: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> => {
     const done = await exec({ argv: ['git', ...args], cwd, env: GIT_ENV, timeoutS: GIT_TIMEOUT_S, ...options.on !== undefined ? { on: options.on } : {} })
-    return { ok: done.code === 0 && !done.timedOut, stdout: text(done.stdout), stderr: done.timedOut ? 'git did not answer in time' : text(done.stderr).trim() }
+    if (done.timedOut) throw hcError('io', `git ${args[0]} did not answer in ${GIT_TIMEOUT_S} s`, { method: 'machine.exec' })
+    return { ok: done.code === 0, stdout: text(done.stdout), stderr: text(done.stderr).trim() }
   }
   const refused = (message: string): Error => hcError('invalid_params', message, { method: 'machine.exec' })
   const absolute = (path: string): string => { if (!isAbsolute(path)) throw refused(`checkout path ${path} is not absolute`); return path }

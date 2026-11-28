@@ -10,9 +10,9 @@
  *   facets/stream.ts HC_NAMED_EVENTS), each told right after the `hc/event` that carries it (on a private 0.1.22
  *   core the shared stream, which names no documents, still carries `doc` events: facets.rt.spec.ts);
  * - the facets (facets/*.ts), named typed methods for the rest of hc's schema, each over the same connection, gate
- *   and caller as `port`: `launch`, `input`, `keep`, `put`, `waits`, `exec`, `worktrees` (git checkouts over `exec`), `files`, `docs`, `machines`, `server`,
- *   `attach`, `stream`, and `program` (program.ts, over `port`). A stream, a doc watch and an attachment end with the
- *   plugin that opened them, as a `subscribe` does.
+ *   and caller as `port`: `launch`, `input`, `keep`, `put`, `waits`, `exec`, `files`, `docs`, `machines`, `server`,
+ *   `attach`, `stream`, `worktrees` (git checkouts over `exec`) and `program` (program.ts, over `port`). A stream, a
+ *   doc watch and an attachment end with the plugin that opened them, as a `subscribe` does.
  * It never starts a core. With none, it stays active with `state.connected` false and follows the core once one is
  * up (the declared hc-core.service): a holder the floor cannot reach is not a failure of the floor.
  * A row names it `@factory-floor/hc/service` (this module default-exports the Service class and nothing else).
@@ -208,7 +208,7 @@ class HcService extends Service {
   readonly waits: HcWaits
   /** `file.read`, `file.write`, `file.edit` (facets/files.ts). */
   readonly files: HcFiles
-  /** Git checkouts of a repository on the core's machine, made and removed by `machine.exec` argv git (facets/worktree.ts); hc has no worktree method. */
+  /** Git checkouts on the core's machine, made and removed by argv git over `machine.exec` (facets/worktree.ts); hc has no worktree method. */
   readonly worktrees: HcWorktrees
   /** `machine.list`, `machine.connect`; read-only, no add, rename or rm (facets/fleet.ts). */
   readonly machines: HcMachines

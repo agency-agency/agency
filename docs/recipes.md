@@ -273,15 +273,18 @@ Source's config fails the start.
 ## A worktree per Ticket
 
 `worktree: true` on a recipe gives each of its Tickets a git checkout of the repository the Ticket's directory is in (a Trigger's `cwd`,
-else the recipe's `cwd`, else the top-level `cwd`; it must be inside a git repository, or the launch is refused with that said).
+else the recipe's `cwd`, else the top-level `cwd`; it must be inside a git repository, or the launch is refused with that said). The
+worker starts in the checkout, and its brief and `AGENCY_TICKET_DIR` name the checkout, not the repository.
 
-- **Where.** `${TMPDIR:-/tmp}/agency-worktrees/<repository>/<the Ticket's name>`, on the branch `agency/<the Ticket's name>`; never under
-  the home directory. herdr-core 0.1.22 has no worktree method, so the floor asks it to run `git worktree add` through `machine.exec`:
-  the process runs where the core runs, and the floor starts no git of its own.
+- **Where.** `${TMPDIR:-/tmp}/agency-worktrees/<repository>/<the Ticket's name>`, on the branch `agency/<the Ticket's name>` made from
+  the repository's HEAD; never under the home directory. herdr-core 0.1.22 has no worktree method, so the floor asks it to run
+  `git worktree add` through `machine.exec`: the process runs where the core runs, and the floor starts no git of its own.
 - **Reuse.** A retry, or a relaunch after a restart, finds the Ticket's own checkout again (the same repository, the same branch); one
-  at that path from another repository is refused.
+  at that path of another repository, or on another branch, is refused. A checkout whose folder is gone (a boot that empties the
+  temporary directory) is made again from its branch, and so is one removed when a person's message resumes the ended Ticket.
 - **Removal.** Once the Ticket has ended and every worker of it has, the floor runs `git worktree remove` (never `--force`). A checkout
-  with uncommitted or untracked files is left where it is, with a `worktree.kept` event on the Ticket saying why, and is not tried
-  again. The branch and its commits stay in the repository either way; the floor does not push or bundle them.
+  with uncommitted or untracked files, a detached HEAD or another branch checked out is left where it is, with a `worktree.kept` event
+  on the Ticket saying why, and is not tried again unless the Ticket resumes. No other checkout's record is touched. The branch and its
+  commits stay in the repository either way; the floor does not push or bundle them.
 - **Standing workers.** A recipe with `worktree: true` is never handed to a standing worker (`takesTickets`): a standing worker runs
   where it was started, so every such Ticket gets a terminal of its own.

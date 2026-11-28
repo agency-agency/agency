@@ -35,8 +35,9 @@ export interface Recipe {
   keep?: boolean
   /**
    * The worker starts in a git worktree of its own on a branch of the Ticket's name, of the repository the Ticket's directory
-   * (its Trigger's `cwd`, else the recipe's, else the floor's) is in. Made through hc when the worker launches, removed once the
-   * Ticket ended and its workers did, unless git finds uncommitted work in it. Absent: the worker starts in the directory itself.
+   * (its Trigger's `cwd`, else the recipe's, else the floor's) is in (`executor/checkout.ts`). Made through hc when the worker
+   * launches, removed once the Ticket ended and its workers did, unless it holds uncommitted work or left its branch. Absent:
+   * the worker starts in the directory itself.
    */
   worktree?: boolean
   /** Whether the harness reports its turn state over OSC 7501, so an idle turn is visible without polling. */
