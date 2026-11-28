@@ -30,6 +30,7 @@ serve a profile.
 | `@agency/rpc` | The socket protocol: newline-delimited JSON-RPC over a Unix socket, server and client, taken from this repository's `packages/control`, which now imports it. `controlSocketPath` names the one socket and `workerSocketPath` the workers' socket beside it; `ENV` names the environment the program and its workers share. |
 | `@agency/commands-socket` | Serves `ctx.commands` on the core socket (`ctx.commandsSocket`). |
 | `@agency/cmdline` | `ctx.cmdlineArgs`, `ctx.appExit`, `ctx.appReady` (DSH `boot/cmdline`), for a later one-shot mode. |
+| `@agency/protocols` | The read side of an agency's `.agency/protocols/`: `protocol ls`, `protocol show`, `receipt check`, `proposal ls`. Reads files; writes none. |
 | `@agency/inventory` | The `tree` command: the running plugin tree as the Cordis Loader has it. |
 | `@agency/storage` | The storage hub (`ctx.storage`) and the test suite every backend must pass (DSH). |
 | `@agency/storage-json` | Storage in files you can read (DSH). |
@@ -39,7 +40,7 @@ serve a profile.
 | `@agency/plugin-market-index` | The plugin store index: format 1 validator, Git index addresses, exact install targets (DSH, near-verbatim). A library: no service, not in the default profile. |
 | `@agency/plugin-check` | `checkPlugin(dir, { entry })`: is the plugin behind one export subpath well formed (name, injections, typed config, owned disposal, no forbidden runtime), read the way the Cordis 4.1.0 loader takes it; activation is opt-in. A library. |
 | `@agency/cli` | The generic client (`runCli`, streaming commands included) and `plugin new`; `bin/agency` (packages/cli) calls both. |
-| `@agency/bundle-core` | The patch that composes the core: nine rows (below). |
+| `@agency/bundle-core` | The patch that composes the core: ten rows (below). |
 
 herdr-core stays where it was and keeps its names tonight: `@factory-floor/hc` (the `hc` service, `ctx.hc`) and
 `@factory-floor/hc-client`. Tonight `ctx.hc` gained named methods for the rest of hc's schema. The new members are
@@ -63,7 +64,7 @@ The core and the floor are one program with one socket and one profile.
      no web bundle (boot's `DEFAULT_BUNDLES`).
    - A bare name means `<home>/profiles/<name>`.
 2. `@agency/bundle-core` composes these rows, in order: `logger`, `timer`, `commands`, `commands-socket`,
-   `storage`, `storage-json` (files under `<home>/storages`), `agencies`, `agencies-commands`, `inventory`. The floor's
+   `storage`, `storage-json` (files under `<home>/storages`), `agencies`, `agencies-commands`, `protocols`, `inventory`. The floor's
    bundle adds `store`, `hc`, `orchestrator`, `control` and the rest, and no second `logger` or `timer`.
 3. `commands-socket` listens at the one socket: `$AGENCY_FLOOR_SOCKET`, else
    `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock`. The floor's `control` row adds its methods to `ctx.commands` and its
@@ -78,7 +79,7 @@ The core and the floor are one program with one socket and one profile.
    `agency plugin new <name> [--kind service|function|bundle] [--dir <path>]` writes a new package.
 
 `packages/agency/cli/test/e2e.spec.ts` does this end to end in a temp folder, with the core's bundle alone: it serves a
-profile, lists two agencies, sees nine active rows, then stops on SIGTERM and checks that the socket is gone.
+profile, lists two agencies, sees ten active rows, then stops on SIGTERM and checks that the socket is gone.
 
 ## Where the factory floor plugs in
 

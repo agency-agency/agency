@@ -77,7 +77,7 @@ describe('the example profile', () => {
     expect(err).toBe('')
     expect(code).toBe(0)
     const rows = JSON.parse(out) as { id: string; name: string; disabled?: boolean; config?: unknown }[]
-    expect(rows.map(row => row.id)).toEqual(['logger', 'timer', 'commands', 'commands-socket', 'storage', 'storage-json', 'agencies', 'agencies-commands',
+    expect(rows.map(row => row.id)).toEqual(['logger', 'timer', 'commands', 'commands-socket', 'storage', 'storage-json', 'agencies', 'agencies-commands', 'protocols',
       'inventory', 'store', 'hc', 'orchestrator', 'control', 'standing', 'source-direct',
       'workflow-engine', 'source-workflow', 'source-scheduled', 'source-intent', 'source-github', 'webserver', 'web'])
     expect(rows.find(row => row.id === 'source-scheduled')!.disabled).not.toBe(true)

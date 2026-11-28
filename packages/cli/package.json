@@ -18,6 +18,7 @@
     "@agency/commands": "workspace:*",
     "@agency/commands-socket": "workspace:*",
     "@agency/inventory": "workspace:*",
+    "@agency/protocols": "workspace:*",
     "@agency/rpc": "workspace:*",
     "@agency/scaffold": "workspace:*",
     "@agency/storage": "workspace:*",

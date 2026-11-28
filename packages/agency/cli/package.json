@@ -26,6 +26,7 @@
     "@agency/agencies": "workspace:*",
     "@agency/commands-socket": "workspace:*",
     "@agency/inventory": "workspace:*",
+    "@agency/protocols": "workspace:*",
     "@deepseek-ai/cordis-plugin-logger-console": "catalog:",
     "@deepseek-ai/cordis-plugin-timer": "catalog:"
   },

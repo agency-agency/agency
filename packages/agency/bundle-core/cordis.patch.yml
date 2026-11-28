@@ -1,5 +1,5 @@
 # From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/bundle-base/cordis.patch.yml
-# Changed: the agency core row set - logger, timer, commands, commands-socket, storage, storage-json, agencies, agencies-commands, inventory; no hc row and no floor-domain names
+# Changed: the agency core row set - logger, timer, commands, commands-socket, storage, storage-json, agencies, agencies-commands, protocols, inventory; no hc row and no floor-domain names
 - insert:
     - id: logger
       name: '@deepseek-ai/cordis-plugin-logger-console'
@@ -19,5 +19,7 @@
       name: '@agency/agencies/service'
     - id: agencies-commands
       name: '@agency/agencies/commands'
+    - id: protocols
+      name: '@agency/protocols'
     - id: inventory
       name: '@agency/inventory'

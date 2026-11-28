@@ -452,7 +452,7 @@ describe('agency serve (spawned)', () => {
     })
     const r = run(['serve', '--profile', 'fresh', '--patch', join(fx.root, 'overlays', 'spine.patch.yml')], fx)
     await r.waitFor(READY)
-    expect(r.stderr()).toMatch(/serving profile fresh \(9 rows active/)
+    expect(r.stderr()).toMatch(/serving profile fresh \(10 rows active/)
     const dir = join(fx.home, 'profiles', 'fresh')
     expect(readFileSync(join(dir, 'cordis.yml'), 'utf8')).toBe(PROFILE_ROOT_CONFIG)
     expect(existsSync(join(dir, 'cordis.patch.yml'))).toBe(true)

@@ -73,7 +73,7 @@ A **bundle** is a package that holds only a patch of rows. A **profile** is a fo
 composes them in order and fails loudly when a bundle's required row is absent or inactive (`packages/boot`).
 
 - `@agency/bundle-core` is the core: `logger`, `timer`, `commands`, `commands-socket`, `storage`, `storage-json`,
-  `agencies`, `agencies-commands`, `inventory`. It has no herdr-core row.
+  `agencies`, `agencies-commands`, `protocols`, `inventory`. It has no herdr-core row.
 - `@factory-floor/bundle-base` is the floor: `store`, `hc`, `orchestrator`, `control`, the row of standing workers, the
   Sources and the workflow engine. It adds no second `logger` or `timer`. `agency --dump-config` prints every row.
 - `bundle-web` adds the panel; the default profile does not list it. `bundle-chat` is in the default profile with the chat

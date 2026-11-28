@@ -33,6 +33,7 @@ describe('against this repository', () => {
     ['inventory', '.', 'function'],
     ['agencies', './service', 'service'],
     ['agencies', './commands', 'function'],
+    ['protocols', '.', 'function'],
   ])('passes @agency/%s (%s) on every static check', async (dir, entry, shape) => {
     const report = await checkPlugin(join(packages, dir), { entry, knownServices: await workspaceServices(packages) })
     expect(report.shape).toBe(shape)
