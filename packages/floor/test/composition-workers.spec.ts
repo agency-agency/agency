@@ -1,7 +1,7 @@
 /**
  * `runtime.workers` and `needs-me` on the composition: workers are read from their bindings (`hc-binding:` per Assignment,
  * `worker-binding:` for standing ones) joined with the live hc terminal (here `FakeHc`), and one predicate says what needs
- * the person: a blocked worker, a report waiting on a person, exhausted nudges, an open question, a fresh `would_accept`.
+ * the person: a blocked worker, a report waiting on a person, exhausted nudges, an open question; no Decision does.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,7 +10,7 @@ import { latestAssignment, type Decision } from '@factory-floor/core'
 import { floorLabels } from '@factory-floor/hc'
 import { FakeHc } from '@factory-floor/hc/fake'
 import { KV, type HcBinding, type Store } from '@factory-floor/store'
-import { decisionNeedsMe, needsMe, ticketNeedsMe, WOULD_ACCEPT_MS } from '../src/app/needs-me.ts'
+import { needsMe, ticketNeedsMe } from '../src/app/needs-me.ts'
 import { floorEstate } from '../src/estate.ts'
 import { intentDir, intentKind } from '../src/sources/intent.ts'
 import { readRoots } from './intent-agencies.ts'
@@ -102,24 +102,20 @@ describe('workers and needs-me', () => {
     expect(ticketNeedsMe(floor.store.tickets.get(second.ticketId)!, floor.store.get(KV.hc.binding(second.assignmentId)), { idleNudgeMax: 3 })).toEqual([])
   })
 
-  it('shows an observe-mode would_accept Decision for a day, unless dismissed', async () => {
+  it('lists no Decision, not even an observe-mode would_accept the gating agent of an earlier floor recorded', async () => {
+    // Rules admit every request now, and no agent assesses an inferred one, so nothing records what it would have accepted.
     floor = await testFloor({ settings: DIRECT_SETTINGS })
     const now = Date.now()
-    const decision = (id: string, at: number, extra: Partial<Decision> = {}): Decision => ({ id, evalId: `e-${id}`, threadKey: `direct:say-${id}`,
-      triggerIds: [`direct:${id}`], policyVersion: 'v', at: new Date(at).toISOString(), kind: 'ignore', reason: [{ code: 'observed', values: { text: 'fits' } }],
-      strength: 'inferred', audit: { would_accept: true, proposal: { title: `Proposal ${id}` } }, ...extra })
     floor.store.atomic(() => {
-      floor!.store.decisions.save(decision('fresh', now - 60_000))
-      floor!.store.decisions.save(decision('old', now - WOULD_ACCEPT_MS - 60_000))
-      floor!.store.decisions.save(decision('dismissed', now - 60_000, { dismissed: true }))
-      floor!.store.decisions.save(decision('plain', now - 60_000, { audit: {} }))
+      floor!.store.decisions.save({ id: 'fresh', evalId: 'e-fresh', threadKey: 'direct:say-fresh', triggerIds: ['direct:fresh'], policyVersion: 'v',
+        at: new Date(now - 60_000).toISOString(), kind: 'ignore', reason: [{ code: 'observed', values: { text: 'fits' } }], strength: 'inferred',
+        audit: { would_accept: true, proposal: { title: 'Proposal fresh' } } })
     })
-    expect(needsMe(floor.store, { now })).toEqual([{ kind: 'decision', id: 'fresh', thread: 'direct:say-fresh', at: new Date(now - 60_000).toISOString(),
-      why: ['wouldAccept'], title: 'Proposal fresh' }])
-    expect(decisionNeedsMe(decision('fresh', now - 60_000), { now: now + WOULD_ACCEPT_MS })).toBe(false)
+    expect(needsMe(floor.store, { now })).toEqual([])
+    expect(runView(floor.store.db, 'needs-me', { now }, id => floor!.store.tickets.get(id)).rows).toEqual([])
   })
 
-  it('agrees with the needs-me view: the same Tickets and Decisions, for the same reasons, at any idleNudgeMax', async () => {
+  it('agrees with the needs-me view: the same Tickets, for the same reasons, at any idleNudgeMax', async () => {
     // The Engine stamps a report and a Ticket's input with its own clock, not the Trigger's `at`: the test moves that clock, so
     // the person's answer lands strictly after the failed report instead of in the same millisecond on a fast host.
     const clock = testClock(Date.now())
@@ -153,12 +149,13 @@ describe('workers and needs-me', () => {
     bind(store, plain.assignmentId, { name: 'fl-b8-a1', address: 't8', lastStatus: 'working' })
     f.engine.report(many.ticketId, { state: 'blocked', summary: 'Stuck', question: 'May I push?' })
     bind(store, many.assignmentId, { name: 'fl-b9-a1', address: 't9', lastStatus: 'blocked', nudges: 3 })
+    // Decisions an earlier floor's gating agent recorded, which neither lists.
     const decision = (id: string, at: number, extra: Partial<Decision> = {}): Decision => ({ id, evalId: `e-${id}`, threadKey: `direct:say-${id}`,
       triggerIds: [`direct:${id}`], policyVersion: 'v', at: new Date(at).toISOString(), kind: 'ignore', reason: [{ code: 'observed', values: { text: 'fits' } }],
       strength: 'inferred', audit: { would_accept: true, proposal: { title: `Proposal ${id}` } }, ...extra })
     store.atomic(() => {
       store.decisions.save(decision('fresh', now - 60_000))
-      store.decisions.save(decision('old', now - WOULD_ACCEPT_MS - 60_000))
+      store.decisions.save(decision('old', now - 2 * 24 * 3_600_000))
       store.decisions.save(decision('dismissed', now - 60_000, { dismissed: true }))
       store.decisions.save(decision('plain', now - 60_000, { audit: {} }))
       store.decisions.save(decision('accepted', now - 60_000, { kind: 'accept' }))
@@ -172,7 +169,7 @@ describe('workers and needs-me', () => {
     for (const max of [1, 2, 3, 4]) expect(fromView(max), `idleNudgeMax ${String(max)}`).toEqual(fromPredicate(max))
     // And what both say at the default ladder of two.
     expect(fromPredicate(2)).toEqual([`${blocked.ticketId} waitsForPerson`, `${terminalBlocked.ticketId} blocked`, `${nudgedTwice.ticketId} nudgesExhausted`,
-      `${asked.ticketId} attention`, `${many.ticketId} waitsForPerson,attention,blocked,nudgesExhausted`, 'fresh wouldAccept'].sort())
+      `${asked.ticketId} attention`, `${many.ticketId} waitsForPerson,attention,blocked,nudgesExhausted`].sort())
   })
 
   it('offers the worker set to the current Assignment\'s worker, and none to a person', async () => {

@@ -6,13 +6,14 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { waitsForPerson, type Ticket } from '@factory-floor/core'
 import { KV } from '@factory-floor/store'
+import { DEFAULT_TUNABLES } from './executor/recipes.ts'
 
 /** The built-in views, in the order `agency view` lists them. */
 export const VIEW_NAMES = ['needs-me', 'running', 'parked', 'held', 'recent'] as const
 export type ViewName = (typeof VIEW_NAMES)[number]
 
 /** What a view's parameters default to: the executor's idle-nudge ladder, a day of Decisions, fifty events. */
-export const VIEW_DEFAULTS = { nudgeMax: 2, sinceMs: 24 * 3_600_000, limit: 50 }
+export const VIEW_DEFAULTS = { nudgeMax: DEFAULT_TUNABLES.idleNudgeMax, sinceMs: 24 * 3_600_000, limit: 50 }
 /** The most rows a view returns. */
 export const VIEW_MAX_LIMIT = 1000
 
@@ -28,7 +29,7 @@ export function executorNudgeMax(executor: unknown): number {
 export interface ViewOptions {
   /** Idle nudges a running worker may get before it needs its person (the executor's `idleNudgeMax`). */
   nudgeMax?: number
-  /** How far back `held` and the `needs-me` Decisions look, in milliseconds. */
+  /** How far back `held` looks, in milliseconds. */
   sinceMs?: number
   /** At most this many rows (`recent`, and the cap of every view). */
   limit?: number
@@ -44,25 +45,19 @@ const BINDING = `LEFT JOIN kv b ON b.key = '${KV.hc.binding.prefix.replaceAll("'
 
 const SQL: Record<ViewName, { description: string; sql: string }> = {
   'needs-me': {
-    description: 'Open Tickets that wait for a person (a question, a blocked or failed report, a blocked terminal, idle nudges used up), then observe-mode Decisions that would have accepted, newest first.',
-    sql: `SELECT * FROM (
-  SELECT 'ticket' AS kind, t.id AS id, t.value ->> '$.title' AS title,
-    t.value ->> '$.assignments[#-1].report.state' AS report, t.value ->> '$.attention.question' AS question,
-    b.value ->> '$.name' AS worker,
-    CASE WHEN b.value ->> '$.state' = 'running' THEN b.value ->> '$.lastStatus' END AS status,
-    CASE WHEN b.value ->> '$.state' = 'running' THEN b.value ->> '$.nudges' END AS nudges,
-    t.value ->> '$.updatedAt' AS at
-  FROM ticket t ${BINDING}
-  WHERE t.open = 1 AND (t.value -> '$.attention' IS NOT NULL
-    OR t.value ->> '$.assignments[#-1].report.state' IN ('blocked', 'failed')
-    OR (b.value ->> '$.state' = 'running'
-      AND (b.value ->> '$.lastStatus' = 'blocked' OR CAST(b.value ->> '$.nudges' AS INTEGER) >= :nudgeMax)))
-  UNION ALL
-  SELECT 'decision', d.id, d.value ->> '$.audit.proposal.title', NULL, NULL, NULL, NULL, NULL, d.value ->> '$.at'
-  FROM decision d
-  WHERE d.value ->> '$.kind' = 'ignore' AND d.value ->> '$.audit.would_accept' = 1 AND d.value -> '$.dismissed' IS NULL
-    AND d.value ->> '$.at' > :since
-) ORDER BY at DESC LIMIT :limit`,
+    description: 'Open Tickets that wait for a person (a question, a blocked or failed report, a blocked terminal, idle nudges used up), newest first.',
+    sql: `SELECT 'ticket' AS kind, t.id AS id, t.value ->> '$.title' AS title,
+  t.value ->> '$.assignments[#-1].report.state' AS report, t.value ->> '$.attention.question' AS question,
+  b.value ->> '$.name' AS worker,
+  CASE WHEN b.value ->> '$.state' = 'running' THEN b.value ->> '$.lastStatus' END AS status,
+  CASE WHEN b.value ->> '$.state' = 'running' THEN b.value ->> '$.nudges' END AS nudges,
+  t.value ->> '$.updatedAt' AS at
+FROM ticket t ${BINDING}
+WHERE t.open = 1 AND (t.value -> '$.attention' IS NOT NULL
+  OR t.value ->> '$.assignments[#-1].report.state' IN ('blocked', 'failed')
+  OR (b.value ->> '$.state' = 'running'
+    AND (b.value ->> '$.lastStatus' = 'blocked' OR CAST(b.value ->> '$.nudges' AS INTEGER) >= :nudgeMax)))
+ORDER BY at DESC LIMIT :limit`,
   },
   running: {
     description: 'Open Tickets whose latest Assignment runs and has not parked, with its worker terminal and the status hc last showed, oldest start first.',
@@ -133,7 +128,6 @@ export function runView(db: DatabaseSync, name: ViewName, options: ViewOptions =
   const at = (column: string) => columns.indexOf(column)
   const nudgeMax = options.nudgeMax ?? VIEW_DEFAULTS.nudgeMax
   rows = rows.flatMap(row => {
-    if (row[at('kind')] !== 'ticket') return [[...row, 'wouldAccept']]
     const ticket = tickets?.(String(row[at('id')]))
     const why = [
       ...ticket && waitsForPerson(ticket) ? ['waitsForPerson'] : [],

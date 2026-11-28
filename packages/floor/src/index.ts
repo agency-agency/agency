@@ -131,7 +131,7 @@ async function start(ctx: Context, config: Config): Promise<void> {
 }
 
 export { FloorComposition, FloorWorkers, EVENT_RETENTION, type ExecutorFactory, type ExecutorHost, type FloorLog, type FloorOptions } from './app/composition.ts'
-export { needsMe, ticketNeedsMe, decisionNeedsMe, latestBinding, IDLE_NUDGE_MAX, WOULD_ACCEPT_MS, type NeedsMeItem, type NeedsMeWhy } from './app/needs-me.ts'
+export { needsMe, ticketNeedsMe, latestBinding, type NeedsMeItem, type NeedsMeWhy } from './app/needs-me.ts'
 export { BootSummary, bootLine, NO_RESUME, type BootCounts, type ResumeCounts } from './app/boot-summary.ts'
 export { floorConfig, readFloorConfig, reloadRecipes, FloorConfigError, RecipeReloadRefused, FloorConfigSchema, RecipeSchema, DEFAULT_CONFIG_PATH,
   CREDENTIAL_NAME } from './floor-config.ts'

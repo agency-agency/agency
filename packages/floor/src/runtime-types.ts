@@ -121,7 +121,7 @@ export interface FloorRuntime extends SourceHost {
   paused(): boolean
   /** Whether the floor is stopping. */
   closing(): boolean
-  /** Everything that needs the person now: the one `needs-me` predicate over open Tickets and recent `would_accept` Decisions. */
+  /** Every open Ticket that needs the person now: the one `needs-me` predicate. */
   needsMe(): NeedsMeItem[]
   /** Hands a Trigger to the Engine and schedules the pass that assesses it. */
   receive(trigger: Trigger): ReceiveResult

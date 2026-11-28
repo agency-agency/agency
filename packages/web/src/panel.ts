@@ -98,7 +98,6 @@ const WHY: Record<string, string> = {
   attention: 'it asks you a question',
   blocked: 'its terminal is blocked (a permission, a question or a login)',
   nudgesExhausted: 'idle nudges ran out without a report',
-  wouldAccept: 'observe mode would have accepted this',
 }
 
 export function problemText(problem: Problem): string {
@@ -130,13 +129,10 @@ function statusChips(status: StatusLine) {
 }
 
 function needsMeSection(model: PanelModel) {
-  const rows = model.needsMe.map(item => item.kind === 'ticket'
-    ? html`<li><strong>${item.title}</strong> <span class="dim" title="${item.id}">${short(item.id)}</span>
+  const rows = model.needsMe.map(item => html`<li><strong>${item.title}</strong> <span class="dim" title="${item.id}">${short(item.id)}</span>
         <div>${item.why.map(why => WHY[why] ?? why).join('; ')}</div>
         ${item.question ? html`<blockquote>${item.question}</blockquote>` : ''}
-        ${item.worker ? html`<div class="dim">worker <code>${item.worker}</code> · <code>agency attach ${item.worker}</code></div>` : ''}</li>`
-    : html`<li><strong>${item.title ?? item.thread}</strong> <span class="dim">${when(item.at, model.now)}</span>
-        <div>${WHY.wouldAccept}</div><div class="dim">thread <code>${item.thread}</code> · decision <code>${item.id}</code></div></li>`)
+        ${item.worker ? html`<div class="dim">worker <code>${item.worker}</code> · <code>agency attach ${item.worker}</code></div>` : ''}</li>`)
   return html`<section id="needs-me"><h2>Needs you <span class="count">${model.needsMe.length}</span></h2>
     ${rows.length ? html`<ul class="items">${rows}</ul>` : html`<p class="empty">Nothing needs you.</p>`}</section>`
 }
