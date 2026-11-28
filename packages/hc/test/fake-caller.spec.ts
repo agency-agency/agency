@@ -181,7 +181,10 @@ describe('FakeHcCaller', () => {
   it('waits: wait, children and screen through createHcWaits', async () => {
     const caller = new FakeHcCaller()
     const waits = createHcWaits(caller)
-    caller.addTerminal({ address: 't1', screen: 'first line\nsecond line', state: 'live', turn: 2 })
+    const record = caller.addTerminal({ address: 't1', state: 'live', turn: 2 })
+    caller.setScreen('t1', 'first line\nsecond line')
+    // the record's `screen` is hc's word for how exact a read is, never the text
+    expect(record.screen).toBe('exact')
     const result = await waits.wait('t1')
     expect(result).toMatchObject({ terminal: 't1', ended: true, turn: 2, children: [], from: null, reason: 'exit' })
     const kids = await waits.children(undefined, 'any')
