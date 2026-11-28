@@ -237,7 +237,7 @@ describe('each verb', () => {
 describe('human output', () => {
   it('recipe reload prints what changed, what waits for a restart, and a worker of a removed recipe', async () => {
     const { out } = await agency(['recipe', 'reload'])
-    expect(out).toMatch(/^reloaded 2 recipes from \/home\/tom\/\.config\/agency\/factory-floor\/floor\.jsonc$/m)
+    expect(out).toMatch(/^reloaded 2 recipes from \/home\/me\/\.config\/agency\/factory-floor\/floor\.jsonc$/m)
     expect(out).toMatch(/^added +fake-two$/m)
     expect(out).toMatch(/^not reloaded +executor \(a restart applies them\)$/m)
     expect(out).toContain('worker fl-old-t0-a1 still runs under the removed recipe gone; a relaunch of it is refused')
@@ -254,7 +254,7 @@ describe('human output', () => {
     const { out, code } = await agency(['status', '--estate'])
     expect(code).toBe(0)
     expect(out).toMatch(/^floor +3 in process$/m)
-    expect(out).toMatch(/^intents +\/home\/tom\/\.agency\/intent \(source off, read for this view only\): 2 with no live Ticket, 1 worked on$/m)
+    expect(out).toMatch(/^intents +\/home\/me\/\.agency\/intent \(source off, read for this view only\): 2 with no live Ticket, 1 worked on$/m)
     expect(out).toMatch(/^RECIPE +HARNESS +RUNNING +USE WHEN$/m)
     expect(out).toMatch(/^claude +claude +0 +real work$/m)
     expect(out).toMatch(/^fake +fake +3 +tests$/m)
