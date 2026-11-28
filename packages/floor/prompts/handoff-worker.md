@@ -5,5 +5,5 @@ Do not merely write the question in summary or leave it in your terminal and wai
 Omitting human_action preserves the pending request; human_action:null or a ready report clears it.
 Repeating the same question reuses its request; a different question replaces it with a new request.
 Clear a resolved question explicitly rather than treating later progress as its resolution.
-Keep full evidence in summary and let the orchestrator send the short question.
+Keep full evidence in summary and let the floor deliver the short question.
 Unspecified visual preferences are not permission to redesign; report such scope failures internally, without unsolicited clarification.
