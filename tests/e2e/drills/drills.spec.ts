@@ -19,6 +19,7 @@ const DRILLS: [name: string, what: string][] = [
   ['blocked', 'a blocked worker refuses a guarded send (exit 9) and is never killed'],
   ['silence', 'a silent worker gets idleNudgeMax reminders, then waits in needs-me'],
   ['scheduled', 'a scheduled occurrence record in the inbox is admitted by rule and runs; replayed after a restart, it starts nothing; a record with a typed workflow request runs its three-node workflow to the end'],
+  ['mailbox', 'a message left for a worker types one doorbell line into its terminal, never the message; the worker reads and acknowledges it, and until then needs-me lists it'],
   ['workflow-merged', "a workflow's nodes are Tickets admitted by its run; a node whose Ticket ends merged succeeds with its report's summary"],
   ['workflow-hold', 'a run held between nodes stays held across a floor restart, with one node done and none running; resumed, it finishes with each node run once'],
 ]

@@ -8,6 +8,8 @@
 //   FAKE:blocked         ask a question, wait for one stdin line, then report ready
 //   FAKE:hold            stay working until one stdin line arrives, then report ready (a test that must see the worker
 //                        working releases it: the worker leaves working on the test's word, never on a clock)
+//   FAKE:inbox           wait for the floor's doorbell line (a message waits), read the inbox with `agency inbox read` and print it as
+//                        `INBOX READ <text>`, wait for one more stdin line, acknowledge with `agency inbox ack`, then report ready
 //   FAKE:crash           write to stderr and exit 1
 //   FAKE:summary=<text>  use <text> as the report summary (up to the end of its line)
 // A brief that holds JSON (the floor's brief, in argv or in its file) is read as its string values, each starting a line.
@@ -33,7 +35,7 @@ import { createInterface } from 'node:readline'
 
 const APP = 'fake-worker'
 const STEP = Number(process.env.FAKE_WORKER_STEP_MS ?? 200)
-const MARKER = /FAKE:(fail|silent|exit0|blocked|crash|hold)\b/
+const MARKER = /FAKE:(fail|silent|exit0|blocked|crash|hold|inbox)\b/
 const SUMMARY = /FAKE:summary=([^\r\n]*)/
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -230,6 +232,28 @@ async function main() {
     if (line === undefined) return
     process.stdout.write(`released: ${line}\n`)
     osc('state=working')
+    if (report('ready', summary)) osc('state=done')
+    await stayAlive()
+  } else if (marker === 'inbox') {
+    process.stdout.write('INBOX waiting for the doorbell\n')
+    const bin = process.env.AGENCY_BIN ?? 'agency'
+    for (;;) {
+      const line = await nextLine()
+      if (line === undefined) return
+      if (!/message from the agency floor waits/.test(line)) continue
+      osc('state=working')
+      const read = spawnSync(bin, ['inbox', 'read'], { encoding: 'utf8' })
+      if (read.status !== 0) { process.stderr.write(`fake-worker: inbox read failed (${read.status}): ${read.stderr}\n`); osc('state=error'); return }
+      process.stdout.write(`INBOX READ ${read.stdout.replace(/\s+/g, ' ').trim()}\n`)
+      osc('state=done')
+      break
+    }
+    const go = await nextLine()
+    if (go === undefined) return
+    osc('state=working')
+    const ack = spawnSync(bin, ['inbox', 'ack'], { encoding: 'utf8' })
+    if (ack.status !== 0) { process.stderr.write(`fake-worker: inbox ack failed (${ack.status}): ${ack.stderr}\n`); osc('state=error'); return }
+    process.stdout.write(`INBOX ACK ${ack.stdout.trim()}\n`)
     if (report('ready', summary)) osc('state=done')
     await stayAlive()
   } else if (marker === 'fail') {

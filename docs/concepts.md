@@ -163,10 +163,19 @@ needs-me`, `agency status` and the web panel all use it:
 | `attention` | The Ticket carries an open question (a report's `--human-action`, or `agency ticket block`) |
 | `blocked` | hc shows the worker blocked on a permission, a question or a login (OSC 7501) |
 | `nudgesExhausted` | The worker sat idle with no report through `idleNudgeMax` reminders (default 2) |
+| `mailWaiting` | A message left for the Ticket's worker is not acknowledged yet (the steering inbox, below) |
 
 The **nudge ladder**: a worker idle (`idle` or `done` on 7501) for `idleNudgeSeconds` with no report gets one
 reminder typed into it to report. After `idleNudgeMax` reminders it is listed in needs-me. No more nudges come, and
 its Ticket stays open.
+
+The **steering inbox**: `agency inbox leave <ticket> <text>` (a person), or the floor itself, keeps a message for the
+Ticket's running worker. The body is stored once, beside the Ticket, never typed into the terminal: the worker's terminal is
+typed one constant doorbell line, after the same fresh ownership check that guards every typed input (a guarded send, never over
+a dialog; a lost answer is never typed again). The worker reads with `orchestrator_inbox_read` (or `agency inbox read`) and
+acknowledges with `orchestrator_inbox_ack` (or `agency inbox ack`). `agency inbox ls [ticket]` shows each message as `queued`,
+`rung` (the doorbell was typed), `read`, `delivered` (acknowledged) or `superseded` (left for an Assignment a retry replaced:
+it never enters its successor). Until it is delivered, a message is a `mailWaiting` reason in needs-me.
 
 A **view** is one named SQL query over the store: `needs-me`, `running`, `parked` (reported `ready` or `waiting`,
 waiting on a Thread or an answer), `held` (requests turned away in the last day, with the rule's reason) and `recent` (the event
@@ -181,7 +190,7 @@ To **close** a Ticket, a person names a reason (`agency ticket close <id> --reas
 `handed_off_to` need `--target` (at most 200 characters). The end is stored as `<reason>:<target>`. A missing or
 unknown reason exits 6 and changes nothing.
 
-Code: `packages/floor/src/app/needs-me.ts`, `packages/floor/src/views-sql.ts`, `packages/floor/src/executor/nudge.ts`,
+Code: `packages/floor/src/app/needs-me.ts`, `packages/floor/src/mailbox.ts`, `packages/floor/src/views-sql.ts`, `packages/floor/src/executor/nudge.ts`,
 `packages/floor/src/closure.ts`, `packages/core/src/model.ts` (`waitsForPerson`).
 
 ## 6. Evals and gates
