@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/kind.ts
-// Changed: `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed.
+// Changed: `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed; an optional `agencies` hook for the estate.
 /** SourceKind plugin contract: configuration schema, UI form fields, policy integration, channel adapter, and thread context reader. */
 import type { z } from 'zod'
 import type { OutboundMessage, ScopeResult, Ticket, Trigger } from '@factory-floor/core'

@@ -83,8 +83,8 @@ describe('the brain on a private core', () => {
   })
 
   afterAll(async () => {
-    // The socket goes first, as in this spec's older order: the brain's terminal loses it before the floor stops (measured: 12 of 12
-    // runs stop the core cleanly this way; with the floor stopped first, about 1 in 10 left the core to be killed).
+    // The socket goes first, and the floor and the control rows, which inject it, go with it. Torn down floor first instead, a
+    // terminal was at times still alive at `core.stop()` and had to be killed.
     await socketFiber?.dispose()
     for (const fiber of fibers.reverse()) await fiber.dispose()
     if (core) stopped = await core.stop()

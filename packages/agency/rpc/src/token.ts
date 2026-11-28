@@ -86,8 +86,8 @@ export interface WorkerHello { terminal: string; token?: string }
 /**
  * The `hello` this process says first on a control socket: the worker's own terminal (`HC_TERMINAL_ID`, else `AGENCY_WORKER`) with
  * the launch token its token file holds, or nothing when it is not in a worker's terminal, so the person's socket takes it as
- * the person. The worker-only socket refuses a connection that says nothing, so every client of it (the floor's verbs, the
- * generic client, the MCP bridge) says it through this one function.
+ * the person. The worker-only socket refuses a connection that says nothing, so the floor's verbs and the generic client both
+ * say it through this one function. (The MCP bridge says its own on every reconnect, retrying while the binding is written.)
  * @param options.required - the caller is a worker's by its nature (`what` names it): outside a terminal it fails `forbidden`.
  * @throws ControlError `forbidden` when `required` and there is no terminal, or the token file cannot be read.
  */

@@ -101,7 +101,8 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/hc-client` (Herdr v1 emulator) | `devswha/ovis` | `741a7f1d` | `server/herdr-core/adapter.ts` | dropped | the floor speaks hc directly (Tom: no Herdr v1 emulation) |
 | `packages/hc-client` (layout) | `devswha/ovis` | `741a7f1d` | `server/herdr-core/layout-ops.ts` | dropped | layout belongs to Imagine and Domicile; with `layout-doc.ts`, `pin-label.ts`, `seen-label.ts` |
 | `packages/hc-client` (browser attach) | `devswha/ovis` | `741a7f1d` | `server/herdr-core/attach-session.ts` | dropped | xterm.js concerns; kitty runs `herdr-core attach` |
-| `packages/core/src/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/core/**` | near-verbatim | the 15 core files; the header line added (F1), and `model.ts`'s Ticket gains the optional `agency` (H2) |
+| `packages/core/src/model.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/core/model.ts` | near-verbatim | the header line added (F1); the Ticket gains the optional `agency`, which the floor stamps and reads (H2) |
+| `packages/core/src/**` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/core/**` | verbatim | the other 14 core files; only the header line added (F1) |
 | `packages/core/LICENSE` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `LICENSE` | verbatim | the donor's MIT notice beside the verbatim core (F1) |
 | `packages/floor/LICENSE` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `LICENSE` | verbatim | the donor's MIT notice beside the lifted floor files (F5) |
 | `packages/core/test/core-engine.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/core-engine.spec.ts` | near-verbatim | import path only (F1) |
@@ -234,7 +235,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github-trigger.ts` | dropped | no GitHub Source (P2 §1.3) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github.ts` | dropped | no GitHub Source (P2 §1.3) |
 | `packages/floor/src/sources/host.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/host.ts` | near-verbatim | `machine` for `deployment`; no `configured`/`problem`; health texts `sourceOff`, `pollFailures` (F5) |
-| `packages/floor/src/sources/kind.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/kind.ts` | near-verbatim | `Machine` for `Deployment`; no images, dsh `Agent` or repository/chat link inputs (F5) |
+| `packages/floor/src/sources/kind.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/kind.ts` | near-verbatim | `Machine` for `Deployment`; no images, dsh `Agent` or repository/chat link inputs (F5); an optional `agencies` hook the estate reads (H2) |
 | `packages/floor/src/sources/poll.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/poll.ts` | near-verbatim | imports re-pointed (F5) |
 | `packages/floor/src/sources/github.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github.ts` | port | the plugin row's config in place of a stored `Deployment`, the account is the gh login, reads through `Github`, form fields as facts, `AGENCY_GITHUB_*` variables, plugin `source-github`; polling, retries, 404/410, CI and cursors as the donor (C) |
 | `packages/floor/src/sources/github-trigger.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github-trigger.ts` | near-verbatim | imports re-pointed (C) |
