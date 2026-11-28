@@ -13,8 +13,9 @@ import { runView } from '../src/views-sql.ts'
 import { hcFloor, type HcFloor } from './hc-harness.ts'
 import type { CallerIdentity } from '../src/runtime-types.ts'
 
-let f: HcFloor | undefined
-afterEach(async () => { await f?.stop(); f?.remove(); f = undefined })
+let current: HcFloor | undefined
+const start = (): HcFloor => (current = hcFloor())
+afterEach(async () => { await current?.stop(); current?.remove(); current = undefined })
 
 const host = (floor: HcFloor): MailHost => ({ store: floor.store, ring: id => floor.executor.ring(id), now: () => new Date(floor.clock.now).toISOString() })
 const doorbells = (floor: HcFloor, address: string) => floor.hc.sends(address).filter(call => call.args[1] === DOORBELL)
@@ -25,7 +26,7 @@ const identity = (floor: HcFloor, ticketId: string): CallerIdentity => {
 
 describe('the steering inbox: leaving a message', () => {
   it('keeps the message, then types the doorbell line once, never the message', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('m1')
     const { address } = f.binding(t.id)!
     const kept = leave(host(f), { ticket: t.id, text: 'the key is under the mat' })
@@ -44,7 +45,7 @@ describe('the steering inbox: leaving a message', () => {
   })
 
   it('lets the floor itself leave a message, and rings once for each batch', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('m2')
     const { address } = f.binding(t.id)!
     leave(host(f), { ticket: t.id, text: 'a fact the floor knows', from: 'floor' })
@@ -58,7 +59,7 @@ describe('the steering inbox: leaving a message', () => {
   })
 
   it('answers a repeated id with the message kept, and refuses the same id with other text', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('m3')
     const first = leave(host(f), { ticket: t.id, text: 'once', id: 'k1' })
     const again = leave(host(f), { ticket: t.id, text: 'once', id: 'k1' })
@@ -70,7 +71,7 @@ describe('the steering inbox: leaving a message', () => {
   })
 
   it('refuses an unknown Ticket and an ended one, and records nothing', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('m4')
     expect(() => leave(host(f), { ticket: 'nope', text: 'x' })).toThrow(/Unknown ticket/)
     await f.report(t.id, 'ready', 'done')
@@ -82,7 +83,7 @@ describe('the steering inbox: leaving a message', () => {
 
 describe('the doorbell: only after the ownership check, never over a dialog, never twice after a lost answer', () => {
   it('waits while the worker shows a dialog, keeps the message, and rings once it rests', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('d1')
     const { address } = f.binding(t.id)!
     f.hc.terminal(address!).status('blocked', { kind: 'permission' })
@@ -98,7 +99,7 @@ describe('the doorbell: only after the ownership check, never over a dialog, nev
   })
 
   it('types nothing into a terminal that is no longer the Assignment\'s', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('d2')
     const { address } = f.binding(t.id)!
     f.hc.stallEvents()
@@ -110,7 +111,7 @@ describe('the doorbell: only after the ownership check, never over a dialog, nev
   })
 
   it('types nothing into an address the core of a restart no longer knows', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('d3')
     const { address } = f.binding(t.id)!
     f.hc.stallEvents()
@@ -122,7 +123,7 @@ describe('the doorbell: only after the ownership check, never over a dialog, nev
   })
 
   it('never types the doorbell again after an answer was lost', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('d4')
     const { address } = f.binding(t.id)!
     f.hc.failNext('send', { kind: 'uncertain' })
@@ -135,7 +136,7 @@ describe('the doorbell: only after the ownership check, never over a dialog, nev
   })
 
   it('types nothing for a worker that ended, and leaves the message kept', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('d5')
     const { address } = f.binding(t.id)!
     f.hc.stallEvents()
@@ -150,7 +151,7 @@ describe('the doorbell: only after the ownership check, never over a dialog, nev
 
 describe('the worker reads and acknowledges', () => {
   it('reads what waits, keeps it until acknowledged, and refuses an ack before a read', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('r1')
     const assignment = latestAssignment(f.get(t.id))!.id
     leave(host(f), { ticket: t.id, text: 'first' })
@@ -168,11 +169,11 @@ describe('the worker reads and acknowledges', () => {
   })
 
   it('does the same through the worker tools, and gives another Ticket\'s worker nothing', async () => {
-    f = hcFloor()
+    const f = start()
     const a = await f.ticket('r2a')
     const b = await f.ticket('r2b')
     const prompts = new Prompts(f.store, () => 1000, () => [])
-    const tools = floorTools({ engine: f.engine, store: f.store, resources: { store: f.store, sources: new (await import('../src/sources/registry.ts')).SourceRegistry(() => f!.store.settings(), f.board), prompts, promptVersion: () => prompts.current(), mayRead: () => true },
+    const tools = floorTools({ engine: f.engine, store: f.store, resources: { store: f.store, sources: new (await import('../src/sources/registry.ts')).SourceRegistry(() => f.store.settings(), f.board), prompts, promptVersion: () => prompts.current(), mayRead: () => true },
       sources: { claim: () => undefined }, sendReplies: async () => {} })
     leave(host(f), { ticket: a.id, text: 'for a only' })
     const call = async (who: CallerIdentity, name: string, args: unknown = {}) => {
@@ -189,7 +190,7 @@ describe('the worker reads and acknowledges', () => {
   })
 
   it('never lets a message of an obsolete Assignment into its replacement', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('r3')
     const first = latestAssignment(f.get(t.id))!.id
     leave(host(f), { ticket: t.id, text: 'for the first worker' })
@@ -207,7 +208,7 @@ describe('the worker reads and acknowledges', () => {
 
 describe('an unacknowledged message needs the person', () => {
   it('shows in needs-me and in the needs-me view until the worker acknowledges it', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('n1')
     const assignment = latestAssignment(f.get(t.id))!.id
     expect(needsMe(f.store, { idleNudgeMax: 99 })).toEqual([])
@@ -215,18 +216,18 @@ describe('an unacknowledged message needs the person', () => {
     await f.settle()
     const item = needsMe(f.store, { idleNudgeMax: 99 })
     expect(item).toMatchObject([{ id: t.id, why: ['mailWaiting'], mail: 1 }])
-    const view = runView(f.store.db, 'needs-me', { nudgeMax: 99 }, id => f!.get(id))
+    const view = runView(f.store.db, 'needs-me', { nudgeMax: 99 }, id => f.get(id))
     const why = view.columns.indexOf('why')
     expect(view.rows.map(row => [row[view.columns.indexOf('id')], row[why]])).toEqual([[t.id, 'mailWaiting']])
     read(host(f), t.id, assignment)
     expect(needsMe(f.store, { idleNudgeMax: 99 })).toHaveLength(1)
     acknowledge(host(f), t.id, assignment)
     expect(needsMe(f.store, { idleNudgeMax: 99 })).toEqual([])
-    expect(runView(f.store.db, 'needs-me', { nudgeMax: 99 }, id => f!.get(id)).rows).toEqual([])
+    expect(runView(f.store.db, 'needs-me', { nudgeMax: 99 }, id => f.get(id)).rows).toEqual([])
   })
 
   it('drops out of needs-me with its Ticket', async () => {
-    f = hcFloor()
+    const f = start()
     const t = await f.ticket('n2')
     leave(host(f), { ticket: t.id, text: 'unread' })
     await f.report(t.id, 'ready', 'done')
