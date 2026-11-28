@@ -348,6 +348,9 @@ importers:
 
   packages/agency/plugin-check:
     dependencies:
+      '@agency/plugin-market-index':
+        specifier: workspace:*
+        version: link:../plugin-market-index
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
