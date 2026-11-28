@@ -20,7 +20,7 @@ import { RecipeReloadRefused, reloadRecipes } from '../floor-config.ts'
 import type { LoadedConfig, Machine, RecipeReload } from '../machine.ts'
 import { SettingsSchema, settingsPolicy, type Settings as SettingsValue } from '../policy.ts'
 import type { FloorRuntime, FloorTools, WorkerLaunch, WorkerView, Workers } from '../runtime-types.ts'
-import type { Health, SourceContext } from '../sources/host.ts'
+import type { Health, HealthCode, SourceContext } from '../sources/host.ts'
 import { withOwner } from '../sources/direct.ts'
 import { SourceRegistry } from '../sources/registry.ts'
 import { RuleAssessor, withScheduled } from '../sources/rule-admission.ts'
@@ -150,7 +150,7 @@ export class FloorComposition implements FloorRuntime {
   readonly tools: FloorTools
   readonly boot = new BootSummary()
   readonly ready: Promise<void>
-  private readonly board = new HealthBoard()
+  private readonly board = new HealthBoard<HealthCode>()
   private readonly runtimeHealth = this.board.claim('runtime', { state: 'starting', detail: '' })
   private readonly stopped = new AbortController()
   private readonly log: FloorLog
@@ -256,7 +256,7 @@ export class FloorComposition implements FloorRuntime {
     return { revision: version.revision, text: this.prompts.compose(version.config, this.ticketEnvironment(ticket)) }
   }
   /** Every health entry by name; the floor's parts report only the codes `sources/host.ts` names. */
-  get health(): Readonly<Record<string, Health>> { return this.board.all as Readonly<Record<string, Health>> }
+  get health(): Readonly<Record<string, Health>> { return this.board.all }
   /** Aborted when the floor stops. */
   get lifetime(): AbortSignal { return this.stopped.signal }
   context(kind: { kind: string; health: readonly string[] }): SourceContext { return sourceContextOf(this.sourceDeps, kind) }

@@ -1,11 +1,12 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/host.ts
 // Changed: `deployment` is `machine`; no setup gate (`configured`, `problem`) and no account health codes; imports re-pointed.
+// Changed (K3): `Health` is the store's, with this file's codes.
 /** Host and context interfaces connecting Source plugins to the application; also imported by the web panel, so it must not import Node-only modules. */
 import type { ChannelRef, Decision, ReceiveResult, OutboundMessage, Thread, ThreadFact, ThreadRef, Ticket, Trigger } from '@factory-floor/core'
 import type { Commands } from '../infra/commands.ts'
 import type { Machine } from '../machine.ts'
 import type { SourceRegistry } from './registry.ts'
-import type { Family, Key } from '@factory-floor/store'
+import type { Family, Health as StoreHealth, Key } from '@factory-floor/store'
 import { fill } from '@factory-floor/store'
 
 /** Fixed English health templates (`{name}` placeholders); the panel localizes each `code` in the interface language. */
@@ -14,7 +15,7 @@ export const HEALTH_TEXT = {
   pollFailures: '{count} consecutive failed polls; last: {error}',
 } as const
 export type HealthCode = keyof typeof HEALTH_TEXT
-export type Health = { state: 'starting' | 'ready' | 'paused' | 'error'; detail: string; at?: string; code?: HealthCode; values?: Record<string, string> }
+export type Health = StoreHealth<HealthCode>
 export function health(state: Health['state'], code: HealthCode, values: Record<string, string> = {}): Health {
   return { state, detail: fill(HEALTH_TEXT[code], values), code, ...Object.keys(values).length ? { values } : {} }
 }
