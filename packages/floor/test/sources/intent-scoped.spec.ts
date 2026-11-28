@@ -73,7 +73,7 @@ describe('intent Source: scoped files of the agencies the core finds', () => {
     const intents = reader([roots.alpha!])
     expect(await intents.poll()).toBe(0)
     expect(h.offered()).toEqual([])
-    // Listed with why: in the read (which the estate shows as `unscoped`), in the Source's health, and once in the log.
+    // Listed with why: in the read (which the estate shows as `unscoped`) and in the Source's health; the log counts them.
     const { dir } = agenciesAt([roots.alpha!])[0]!
     expect((await readIntents(dir, 'alpha', roots.alpha)).files.map(file => [file.slug, file.unscoped]))
       .toEqual([['bag', NOT_SCOPED], ['empty-done', NOT_SCOPED], ['fenced', NOT_SCOPED]])
@@ -81,7 +81,7 @@ describe('intent Source: scoped files of the agencies the core finds', () => {
       `3 not offered, ${NOT_SCOPED} (alpha/bag.md, alpha/empty-done.md, alpha/fenced.md); 1 skipped (alpha/Not A Slug.md: not a slug)`) })
     // One summary line for the three, not one each; the reasons are where a person lists them (the estate).
     expect(logger.info).toHaveBeenCalledTimes(1)
-    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('--estate'), 3, NOT_SCOPED)
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('--estate'), 3, 's', NOT_SCOPED)
     expect(await intents.poll()).toBe(0)
     expect(logger.info).toHaveBeenCalledTimes(1)
 
@@ -89,6 +89,10 @@ describe('intent Source: scoped files of the agencies the core finds', () => {
     expect(await intents.poll()).toBe(1)
     expect(h.offered().map(candidate => candidate.thread.key)).toEqual(['intent:alpha:bag'])
     expect(h.board.all.intent!.detail).toContain('2 not offered')
+    expect(logger.info).toHaveBeenCalledTimes(1)
+    write('alpha', 'loose', UNSCOPED)
+    expect(await intents.poll()).toBe(0)
+    expect(logger.info).toHaveBeenLastCalledWith(expect.stringContaining('--estate'), 1, '', NOT_SCOPED)
   })
 
   /** The Source as a plugin beside the core's real `agencies` service, which finds the agencies under the temporary HOME. */

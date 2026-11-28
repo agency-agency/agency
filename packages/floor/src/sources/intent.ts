@@ -7,8 +7,8 @@
  *
  * An Intent is offered only when it is scoped: this user's own file, carrying a "Done means" section (a Markdown heading of
  * that name with text under it). A file without one is not offered; the estate lists it as `unscoped` with that reason, the
- * Source's health counts and names it, and the log names it once per version. Adding the section is an edit, so a new
- * version, which is then offered.
+ * Source's health counts and names it, and the log counts the versions newly met in one line per poll. Adding the section
+ * is an edit, so a new version, which is then offered.
  *
  * Each Intent has its own Thread, `intent:<agency>:<slug>`, and each version of its file the Trigger
  * `intent:<agency>:<slug>@<sha256 12>`. The agency is its id as the `agencies` service names it (`master` for the home directory,
@@ -206,8 +206,8 @@ const named = (names: readonly string[]): string => names.slice(0, HEALTH_NAMES)
 export class IntentReader {
   /** The Intents the last poll found, as `<agency>:<slug>`. */
   private readonly seen = new Set<string>()
-  /** What was logged as not offered, so each is logged once. */
-  private readonly logged = new Set<string>()
+  /** The skipped names and unscoped versions this reader has met, so each is logged or counted once. */
+  private readonly met = new Set<string>()
   private stored = 0
   constructor(private readonly ctx: Pick<SourceContext, 'machine' | 'receive' | 'triggers' | 'threads' | 'report'>,
     private readonly read: AgencyRead, private readonly logger: IntentLogger) {}
@@ -223,14 +223,14 @@ export class IntentReader {
       try { round = await readIntents(dir, agency, agencyRoot) } catch (error) { unreadable.set(agency, String(error)); continue }
       for (const { name, why } of round.skipped) {
         skipped.push(`${agency}/${name}: ${why}`)
-        this.once(`${agency}:${name}:${why}`, () => this.logger.warn('intent: skipped %s in %s (%s)', name, dir, why))
+        if (this.firstTime(`${agency}:${name}:${why}`)) this.logger.warn('intent: skipped %s in %s (%s)', name, dir, why)
       }
       for (const file of round.files) {
         if (signal?.aborted) return stored
         present.add(`${agency}:${file.slug}`)
         if (file.unscoped) {
           unscoped.push(`${agency}/${file.slug}.md`)
-          if (this.once(`${agency}:${file.slug}@${file.sha256}`, () => {})) fresh += 1
+          if (this.firstTime(`${agency}:${file.slug}@${file.sha256}`)) fresh += 1
           continue
         }
         scoped += 1
@@ -238,7 +238,7 @@ export class IntentReader {
       }
     }
     // One line for the files newly met as unscoped, however many: the reasons are listed where a person asks (`status --estate`).
-    if (fresh) this.logger.info('intent: %d files not offered, %s; `agency status --estate` lists each with its reason', fresh, NOT_SCOPED)
+    if (fresh) this.logger.info('intent: %d file%s not offered, %s; `agency status --estate` lists each', fresh, fresh === 1 ? '' : 's', NOT_SCOPED)
     for (const key of this.seen) {
       if (!present.has(key) && !unreadable.has(agencyOfKey(key))) this.logger.info('intent: %s is gone; its Thread and Tickets stay', key)
     }
@@ -263,11 +263,10 @@ export class IntentReader {
     return result === 'stored'
   }
 
-  /** Runs `log` the first time this reader meets `key`; true when it ran. */
-  private once(key: string, log: () => void): boolean {
-    if (this.logged.has(key)) return false
-    this.logged.add(key)
-    log()
+  /** Whether this reader meets `key` for the first time. */
+  private firstTime(key: string): boolean {
+    if (this.met.has(key)) return false
+    this.met.add(key)
     return true
   }
 
