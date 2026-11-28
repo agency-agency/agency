@@ -36,7 +36,7 @@ export interface HcWorktrees {
   /**
    * Makes the checkout `path` of the repository at `repo` on `branch`: a new branch from the repository's HEAD, or the branch as
    * it is when it exists (so a checkout removed earlier is made again with its commits). A checkout already at `path` on that
-   * branch is returned as it is, so a relaunch finds its own.
+   * branch is returned as it is, so a relaunch finds its own; one whose folder is gone is made again.
    * @throws HcPortError `invalid_params` when `path` is relative, holds a checkout of this repository on another branch, or git refuses.
    */
   add(req: { repo: string; path: string; branch: string }): Promise<HcCheckout>
@@ -103,7 +103,10 @@ export function createHcWorktrees(exec: HcExec, options: { on?: string } = {}): 
       const here = found.checkouts.find(checkout => checkout.path === path)
       if (here) {
         if (here.branch !== branch) throw refused(`${path} is a checkout of ${found.name} on ${here.branch ?? 'a detached HEAD'}, not ${branch}`)
-        return here
+        if (!here.prunable) return here
+        // Its folder is gone (removed by hand, or a temporary directory emptied at boot): its record goes, and it is made again.
+        const dropped = await git(found.root, ['worktree', 'remove', '--', path])
+        if (!dropped.ok) throw refused(dropped.stderr || `git worktree remove ${path} failed`)
       }
       const known = (await git(found.root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).ok
       const made = await git(found.root, known ? ['worktree', 'add', '--', path, branch] : ['worktree', 'add', '-b', branch, '--', path])

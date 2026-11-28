@@ -215,6 +215,19 @@ describe('a recipe with worktree: true', () => {
     expect(f.binding(t.id)!.name).not.toBe('helper')
   })
 
+  it('makes the checkout again on a relaunch after its folder was emptied, as a boot that clears the temporary directory does', async () => {
+    const f = floorOf()
+    const t = await f.ticket('15', { meta: here() })
+    const path = cwdOf(f, t.id)
+    git(path, ['commit', '-q', '--allow-empty', '-m', 'before the boot'])
+    await f.report(t.id, 'failed', 'broke')
+    rmSync(path, { recursive: true })
+    f.engine.retryTicket(t.id)
+    await f.settle()
+    expect(f.binding(t.id)).toMatchObject({ state: 'running', cwd: path })
+    expect(git(path, ['log', '-1', '--format=%s']).stdout.trim()).toBe('before the boot')
+  })
+
   it('a retried Ticket\'s next worker works in the same checkout', async () => {
     const f = floorOf()
     const t = await f.ticket('10', { meta: here() })

@@ -74,6 +74,17 @@ describe('createHcWorktrees', () => {
     expect(existsSync(join(path, 'work.txt'))).toBe(true)
   })
 
+  it('makes a checkout again whose folder is gone, from its branch with its commits', async () => {
+    const worktrees = createHcWorktrees(localExec())
+    const path = join(root, 'wt', 'emptied')
+    await worktrees.add({ repo, path, branch: 'agency/emptied' })
+    git(path, ['commit', '-q', '--allow-empty', '-m', 'kept on the branch'])
+    rmSync(path, { recursive: true })
+    expect((await worktrees.repository(repo)).checkouts.find(item => item.path === path)?.prunable).toBe(true)
+    expect(await worktrees.add({ repo, path, branch: 'agency/emptied' })).toMatchObject({ path, prunable: false })
+    expect(git(path, ['log', '-1', '--format=%s']).stdout.trim()).toBe('kept on the branch')
+  })
+
   it('keeps a checkout with uncommitted work, says why, and drops the record of a folder removed by hand, then calls it gone', async () => {
     const worktrees = createHcWorktrees(localExec())
     const path = join(root, 'wt', 'dirty')
