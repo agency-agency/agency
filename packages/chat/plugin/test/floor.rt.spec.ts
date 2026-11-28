@@ -1,9 +1,10 @@
 // C9 step 6: the floor launches a Claude worker and its page has turns. A private 0.1.22 core (startTestCore, inside
-// ~/.local/bin/runtime-test), `bin/agency serve` on a temp profile of bundle-base, bundle-web and bundle-chat, and a
-// floor.jsonc whose one recipe runs fake-claude (packages/chat/e2e) as `--session-id {sessionId}`. The person says
-// something and accepts it over the control socket; the executor runs the worker through the `floor/worker-launch`
-// waterfall, the chat plugin binds it on `floor/worker-started`, and the page API sends it `say hello` and shows the
-// answer. No real agent, no credentials, the web server on an ephemeral loopback port.
+// ~/.local/bin/runtime-test), `bin/agency serve` on a temp profile of bundle-core, bundle-base, bundle-web and
+// bundle-chat, and a floor.jsonc whose one recipe runs fake-claude (packages/chat/e2e) as `--session-id {sessionId}`.
+// The person says something over the control socket and the rule admits it as the owner's request, with no decision
+// call; the executor runs the worker through the `floor/worker-launch` waterfall, the chat plugin binds it on
+// `floor/worker-started`, and the page API sends it `say hello` and shows the answer. No real agent, no credentials,
+// the web server on an ephemeral loopback port.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -95,12 +96,8 @@ it('launches fake-claude through the waterfall, binds it, and the page sends it 
     expect(status.web.port).toBeGreaterThan(0)
     const base = `http://127.0.0.1:${status.web.port}`
 
+    // The owner's request is admitted by rule and runs under the floor's default recipe, fake-claude.
     await control.call('say', { text: 'Run the chat proof: answer the page.' })
-    const candidate = await until('a candidate', async () => (await control.call<{ evalId: string }[]>('eval.ls'))[0])
-    await control.call('eval.decide', {
-      evalId: candidate.evalId,
-      outcome: { kind: 'accept', title: 'chat proof', scope: 'Answer the chat page once.', reason: 'the C9 floor proof', recipe: 'fake-claude' },
-    })
 
     type Card = { worker: string; id: string; bound: boolean; harness?: string; status: string }
     const card = await until('a bound fake-claude worker on the page', async () => {
