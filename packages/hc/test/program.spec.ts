@@ -102,3 +102,32 @@ describe('runProgram', () => {
     expect(hc.calls.some((c) => c.method === 'rm' && c.args[0] === 't1')).toBe(true)
   })
 })
+
+describe('runProgram against a program that reports status', () => {
+  it('a program at rest is still running: it is waited for to its exit, not read as ended', async () => {
+    const hc = new FakeHc()
+    hc.program('agent', {
+      start(terminal: FakeTerminal) {
+        terminal.status('idle', { app: 'fake-agent' })
+        setTimeout(() => terminal.print('all done').exit(0), 60)
+      },
+    })
+
+    const result = await runProgram(hc, spec({ remove: true }))
+
+    expect(result).toMatchObject({ status: 'completed', exitCode: 0, tail: 'all done', terminal: 't1' })
+    expect(await hc.get('t1')).toBeUndefined()
+  })
+
+  it('a program hc still holds after the deadline kill is left in place, not thrown over', async () => {
+    const hc = new FakeHc()
+    hc.program('agent', { start: (terminal: FakeTerminal) => { terminal.print('stuck') } })
+    // terminal.kill can return before its program ends: the record it answers with is still live
+    hc.kill = async (terminal: string) => (await hc.get(terminal))!
+
+    const result = await runProgram(hc, spec({ deadlineS: 0.05, remove: true }))
+
+    expect(result).toMatchObject({ status: 'killed', detail: 'deadline', tail: 'stuck', terminal: 't1' })
+    expect(await hc.get('t1')).toMatchObject({ state: 'live' })
+  })
+})
