@@ -58,7 +58,7 @@ export const METHODS = {
   'recipe.reload': { roles: PERSON, summary: 'Read the recipes from floor.jsonc again.' },
   'worker.read': { roles: PERSON, summary: 'The screen of one of the floor\'s workers.' },
   'worker.send': { roles: PERSON, summary: 'A guarded send to one of the floor\'s workers: a blocked program refuses it.' },
-  'approval.answer': { roles: PERSON, summary: 'Answer the permission prompt a worker\'s terminal is blocked on: approve or deny, typed through hc. No worker or agent may call it.' },
+  'approval.answer': { roles: PERSON, summary: 'Answer the permission prompt a worker\'s terminal is blocked on, approve (once) or deny, with keys pressed through hc.' },
   'worker.adopt': { roles: PERSON, summary: 'Bind an existing hc terminal as a standing worker.' },
   'worker.discover': { roles: PERSON, summary: 'hc terminals the floor has not bound.' },
   'worker.handover': { roles: PERSON, summary: 'Hand a standing worker over to a successor.' },

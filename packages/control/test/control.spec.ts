@@ -295,10 +295,18 @@ describe('requests, workers, tools', () => {
     expect((await failure(person.call('approval.answer', { worker: w.name, decision: 'approve' }))).kind).toBe('conflict')
     f.fake.reportStatus(w.address, 'blocked', { kind: 'question', msg: 'proceed?' })
     expect(await failure(person.call('approval.answer', { worker: w.name, decision: 'approve' }))).toMatchObject({ kind: 'conflict', hint: expect.stringContaining('question') })
+    // Claude's folder-trust dialog is a permission too, but its choices carry no numbers and its cursor starts on "No, exit":
+    // a digit would not answer it, so an approval is refused and nothing is pressed.
+    f.fake.print(w.address, 'Do you trust the files in this folder?\n❯ No, exit\n  Yes, I trust this folder')
+    f.fake.reportStatus(w.address, 'blocked', { kind: 'permission', msg: 'trust this folder' })
+    expect(await failure(person.call('approval.answer', { worker: w.name, decision: 'approve' }))).toMatchObject({ kind: 'conflict', hint: expect.stringContaining('down, then Enter') })
+    expect(f.pressed).toEqual([])
+    // A numbered prompt takes the digit alone: no Enter follows it into whatever the program shows next.
+    f.fake.print(w.address, 'Do you want to proceed?\n❯ 1. Yes\n  2. Yes, and don\'t ask again\n  3. No')
     f.fake.reportStatus(w.address, 'blocked', { kind: 'permission', msg: 'Bash: git push' })
-    expect(await person.call('approval.answer', { worker: w.name, decision: 'approve' })).toMatchObject({ worker: w.name, decision: 'approve', keys: ['1', 'enter'], asked: 'Bash: git push' })
+    expect(await person.call('approval.answer', { worker: w.name, decision: 'approve' })).toMatchObject({ worker: w.name, decision: 'approve', keys: ['1'], asked: 'Bash: git push' })
     expect(await person.call('approval.answer', { worker: w.name, decision: 'deny' })).toMatchObject({ keys: ['esc'] })
-    expect(f.pressed).toEqual([{ terminal: w.address, keys: ['1', 'enter'] }, { terminal: w.address, keys: ['esc'] }])
+    expect(f.pressed).toEqual([{ terminal: w.address, keys: ['1'] }, { terminal: w.address, keys: ['esc'] }])
     // A harness with no known answer keys is refused, not guessed at.
     const other = await f.worker(await f.ticket('another', 'another'), { harness: 'codex' })
     f.fake.reportStatus(other.address, 'blocked', { kind: 'permission' })

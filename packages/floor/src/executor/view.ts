@@ -29,11 +29,11 @@ export function workerViewOf(assignmentId: string, binding: HcBinding, terminal?
 }
 
 /**
- * What a terminal that shows `blocked` is asking, as hc reported it (the program's own `kind` and `msg`): the binding's
- * `lastAsk`, for needs-me to show and for a person's answer to check. Empty unless the terminal is blocked.
+ * What a terminal that shows `blocked` asks, in the program's own words as hc reports them (`kind` and `msg`): the binding's
+ * `lastAsk`, which needs-me shows. Undefined unless it is blocked and said at least one of them.
  */
-export function asked(terminal: Pick<HcTerminal, 'status'> | undefined): Pick<HcBinding, 'lastAsk'> {
-  const status = terminal?.status
-  if (status?.state !== 'blocked') return {}
-  return { lastAsk: { ...status.kind ? { kind: status.kind } : {}, ...status.msg ? { msg: status.msg } : {} } }
+export function askOf(terminal: Pick<HcTerminal, 'status'>): HcBinding['lastAsk'] {
+  const status = terminal.status
+  if (status?.state !== 'blocked' || (!status.kind && !status.msg)) return undefined
+  return { ...status.kind ? { kind: status.kind } : {}, ...status.msg ? { msg: status.msg } : {} }
 }

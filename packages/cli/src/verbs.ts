@@ -41,6 +41,12 @@ export function heldLine(hold: HeldLaunch): string {
   return `${hold.assignment} (ticket ${hold.ticket}) held: ${hold.reason}`
 }
 
+/** What a blocked worker asks, as the status line shows it: ` [permission: Bash: git push]`, or empty. */
+function askText(ask: StatusResult['needsMe'][number]['ask']): string {
+  if (!ask?.msg) return ask?.kind ? ` [${ask.kind}]` : ''
+  return ` [${ask.kind ?? 'asks'}: ${oneLine(ask.msg, 80)}]`
+}
+
 /** Whether a health entry is worth a line on the status screen: anything but ready. */
 const problem = (item: StatusResult['health'][number]): boolean => item.state !== 'ready'
 
@@ -61,7 +67,7 @@ export function statusText(status: StatusResult): string {
     ['workers', `${workers.running} running`],
     ...workers.held.map(hold => ['held', heldLine(hold)] as const),
     ['needs you', status.needsMe.length ? '' : 'nothing'],
-    ...status.needsMe.map(item => [' ', `${item.kind} ${item.id}${item.title ? ` ${oneLine(item.title, 60)}` : ''}: ${item.why.join(', ')}${item.question ? ` (${oneLine(item.question, 80)})` : ''}${item.ask?.msg ? ` [${item.ask.kind ?? 'asks'}: ${oneLine(item.ask.msg, 80)}]` : item.ask?.kind ? ` [${item.ask.kind}]` : ''}`] as const),
+    ...status.needsMe.map(item => [' ', `${item.kind} ${item.id}${item.title ? ` ${oneLine(item.title, 60)}` : ''}: ${item.why.join(', ')}${item.question ? ` (${oneLine(item.question, 80)})` : ''}${askText(item.ask)}`] as const),
     ...status.health.filter(problem).map(item => ['problem', `${item.name} ${item.state}${item.detail ? `: ${oneLine(item.detail, 100)}` : ''}`] as const),
   ])
 }
@@ -320,11 +326,14 @@ export const VERBS: readonly Verb[] = [
     },
     timeoutMs: call => flag(call.values, 'wait') ? Math.max(CALL_TIMEOUT_MS, ((count(call.values, 'timeout') ?? 600) + 15) * 1000) : CALL_TIMEOUT_MS,
     summary: 'A guarded send to one of the floor\'s workers: a program blocked on a question refuses it (exit 9).' }),
-  ...(['approve', 'deny'] as const).map(decision => rpc<{ worker: string; asked?: string }>({ name: decision, group: WORKERS, synopsis: '<worker>', args: [1, 1],
-    method: 'approval.answer', params: call => ({ worker: call.positionals[0], decision }),
-    human: r => `${decision === 'approve' ? 'approved' : 'denied'} ${r.worker}${r.asked ? `: ${oneLine(r.asked, 100)}` : ''}`,
-    summary: `${decision === 'approve' ? 'Approve' : 'Deny'} the permission prompt a worker is blocked on; the key goes through hc. Only a person can.`,
-    notes: ['`agency view needs-me` or `agency status` shows what each blocked worker asks; `agency read <worker>` shows its screen first.'] })),
+  ...([
+    { decision: 'approve', done: 'approved', summary: 'Approve, this once, the permission prompt a worker is blocked on: hc presses the prompt\'s choice 1 (Yes). Only a person can.',
+      refused: ' A prompt whose screen numbers no choices, such as Claude\'s folder-trust dialog, is refused: answer it with `agency attach`.' },
+    { decision: 'deny', done: 'denied', summary: 'Deny the permission prompt a worker is blocked on: hc presses Escape. Only a person can.', refused: '' },
+  ] as const).map(({ decision, done, summary, refused }) => rpc<{ worker: string; asked?: string }>({ name: decision, group: WORKERS, synopsis: '<worker>',
+    args: [1, 1], method: 'approval.answer', params: call => ({ worker: call.positionals[0], decision }),
+    human: r => `${done} ${r.worker}${r.asked ? `: ${oneLine(r.asked, 100)}` : ''}`, summary,
+    notes: [`\`agency status\` and \`agency view needs-me\` show what each blocked worker asks; \`agency read <worker>\` shows its screen.${refused}`] })),
   rpc({ name: 'adopt', group: WORKERS, synopsis: '<terminal> --as <name> [--role worker] [--recipe <name>] [--force]', args: [1, 1],
     method: 'worker.adopt',
     options: { as: { type: 'string', value: '<name>', help: 'The standing worker it becomes (required).' },

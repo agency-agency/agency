@@ -35,8 +35,8 @@ export function ticketNeedsMe(ticket: Ticket, binding: HcBinding | undefined, op
 
 /** One Ticket that needs the person. */
 export interface NeedsMeItem { kind: 'ticket'; id: string; title: string; why: NeedsMeWhy[]; question?: string; worker?: string; address?: string
-  /** What the worker's blocked terminal is asking (hc's own `kind` and `msg`), while it is blocked. */
-  ask?: { kind?: string; msg?: string } }
+  /** What the worker's blocked terminal asks (hc's own `kind` and `msg`), while it is blocked. */
+  ask?: HcBinding['lastAsk'] }
 
 /** The hc binding of `ticket`'s latest Assignment, when the hc executor launched one. */
 export function latestBinding(store: Pick<Store, 'get'>, ticket: Ticket): HcBinding | undefined {

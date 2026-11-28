@@ -164,12 +164,14 @@ needs-me`, `agency status` and the web panel all use it:
 | `blocked` | hc shows the worker blocked on a permission, a question or a login (OSC 7501) |
 | `nudgesExhausted` | The worker sat idle with no report through `idleNudgeMax` reminders (default 2) |
 
-A worker blocked on a **permission** prompt lists what it asks (the `msg` of its 7501 status) beside `blocked`, in `agency
-status` and in the `ask` column of `agency view needs-me`. A person answers from the command line with `agency approve
-<worker>` or `agency deny <worker>` (row `approval.answer`): the floor refuses unless hc shows the terminal blocked on a
-permission now, then presses `1` and Enter (approve) or Escape (deny) through hc's `terminal.keys`. Only the person role
-may call it; no worker or agent answers an approval. Only Claude Code's keys are known; for another harness type the
-answer with `agency send --force`. A `question` or `auth` block is answered with `agency ticket resolve` or `agency send --force`.
+A blocked worker lists what it asks (the `kind` and `msg` of its 7501 status) beside `blocked`, in `agency status` and
+in the `ask` column of `agency view needs-me`. A person answers a **permission** prompt from the command line with
+`agency approve <worker>` or `agency deny <worker>` (row `approval.answer`, person role only, so no worker answers one).
+The floor refuses unless hc shows the terminal blocked on a permission now, then presses keys through hc's
+`terminal.keys`: Claude Code's choice `1` ("Yes", this once) to approve, Escape to deny. The digit alone answers a
+numbered dialog, so no Enter follows it into the next one. A prompt whose screen numbers no choices, such as Claude's
+folder-trust dialog, is refused for approval; answer it in the terminal with `agency attach`, as for a `question` or
+`auth` block. Only Claude Code's keys are known; another harness's prompt is answered in its terminal too.
 
 The **nudge ladder**: a worker idle (`idle` or `done` on 7501) for `idleNudgeSeconds` with no report gets one
 reminder typed into it to report. After `idleNudgeMax` reminders it is listed in needs-me. No more nudges come, and

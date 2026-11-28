@@ -67,7 +67,7 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   ps: () => [LIVE, GONE],
   'worker.read': () => ({ worker: LIVE.worker, address: LIVE.address, text: 'line one\nline two' }),
   'worker.send': () => ({ worker: LIVE.worker, address: LIVE.address, sent: true }),
-  'approval.answer': params => ({ worker: LIVE.worker, address: LIVE.address, decision: (params as { decision: string }).decision, keys: ['enter'], asked: 'Bash: git push' }),
+  'approval.answer': params => ({ worker: LIVE.worker, address: LIVE.address, decision: (params as { decision: string }).decision, keys: ['1'], asked: 'Bash: git push' }),
   'worker.adopt': () => ({ worker: 'helper', address: 'abc' }),
   'ticket.ls': () => [{ id: 't1', title: 'hello', agency: 'design', stage: 'working', assignment: { id: 'a1', state: 'running' }, updatedAt: '2026-11-26T01:01:00Z' }],
   'ticket.show': () => ({ ticket: { id: 't1', title: 'hello', assignments: [{ id: 'a1', state: 'running', report: { state: 'progress', summary: 'half' } }] },
@@ -247,6 +247,11 @@ describe('human output', () => {
     expect(out).toMatch(/^added +fake-two$/m)
     expect(out).toMatch(/^not reloaded +executor \(a restart applies them\)$/m)
     expect(out).toContain('worker fl-old-t0-a1 still runs under the removed recipe gone; a relaunch of it is refused')
+  })
+
+  it('approve and deny print the worker and what its prompt asked', async () => {
+    expect((await agency(['approve', 'fl-w'])).out).toBe(`approved ${LIVE.worker}: Bash: git push\n`)
+    expect((await agency(['deny', 'fl-w'])).out).toBe(`denied ${LIVE.worker}: Bash: git push\n`)
   })
 
   it('status prints a held launch with why it waits', async () => {
