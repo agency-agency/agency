@@ -39,6 +39,7 @@ import { IDLE_NUDGE, nudgeStep, resting } from './nudge.ts'
 import type { ExecutorPort, HeldLaunch, WipCount } from './port.ts'
 import { DEFAULT_TUNABLES, finishArgv, passEnvOf, placeholdersOf, recipeArgv, snapshotOf, type BriefArg,
   type ExecutorTunables } from './recipes.ts'
+import { removeKilled } from './removal.ts'
 import { selectRecipe } from './route.ts'
 import { DEFAULT_TAIL_LINES, isStep, outputTail, stepFile, stepLabel, stepReport, type StepOutput } from './step.ts'
 import { endFacts, infraSummary, settlementOf, verdictOf, type EndFacts } from './verdict.ts'
@@ -457,16 +458,12 @@ export class HcExecutor implements ExecutorPort {
     }
     this.bind(ticket.id, assignment.id, binding, terminal)
   }
-  /**
-   * Kills and removes a worker hc never typed its brief into. `terminal.kill` can answer before the program has ended, and hc
-   * refuses to remove a live terminal: removal is tried only on a terminal the kill reported finished, and one still ending is
-   * said and left, never removed under it.
-   */
+  /** Kills and removes a worker hc never typed its brief into; a terminal still live after its kill stays in hc, and is said (`removeKilled`). */
   private async clearUnbriefed(name: string, address: string): Promise<void> {
     try {
-      const killed = await this.hc.kill(address)
-      if (killed.state === 'live') { this.host.log.warn('worker %s (%s), whose brief was never typed, was still ending after its kill; the floor leaves its terminal in hc', name, address); return }
-      await this.hc.rm(address)
+      if (await removeKilled(this.hc, await this.hc.kill(address)) === 'live') {
+        this.host.log.warn('worker %s (%s), whose brief was never typed, was still ending after its kill; its terminal stays in hc', name, address)
+      }
     } catch (error) {
       this.host.log.warn('the floor could not clear worker %s (%s), whose brief was never typed: %s', name, address, message(error))
     }

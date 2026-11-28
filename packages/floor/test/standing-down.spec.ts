@@ -1,5 +1,5 @@
-// `Standing.down` on a floor-started worker: the terminal is killed and removed from hc; a removal hc refuses is said in the log
-// instead of swallowed, and a terminal already gone is not a failure.
+// `Standing.down` on a floor-started worker: the terminal is killed and removed from hc. A terminal hc keeps (a removal it
+// refuses, a program still ending after its kill) is said in the log; a terminal already gone is not a failure.
 import { rmSync } from 'node:fs'
 import { FakeHc } from '@factory-floor/hc/fake'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -33,4 +33,14 @@ it('does not warn when the terminal is gone already', async () => {
   hc.failNext('rm', { kind: 'not_found' })
   await standing.down('night over')
   expect(warn).not.toHaveBeenCalled()
+})
+
+it('says a terminal still ending after its kill, which hc would refuse to remove, and leaves it in hc', async () => {
+  const { standing, hc, warn } = await standingUp()
+  const kill = hc.kill.bind(hc)
+  // `terminal.kill` answered before the program ended: the terminal it reports is still live.
+  vi.spyOn(hc, 'kill').mockImplementation(async address => ({ ...await kill(address), state: 'live' }))
+  expect(await standing.down('night over')).toEqual([expect.objectContaining({ worker: 'helper', action: 'stopped' })])
+  expect(hc.calls.some(call => call.method === 'rm')).toBe(false)
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('stays in hc'), 'helper', expect.any(String), expect.stringContaining('still ending after its kill'))
 })

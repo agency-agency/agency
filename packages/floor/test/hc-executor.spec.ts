@@ -470,6 +470,17 @@ describe('hc executor: adoption and the boot sweep', () => {
     expect(f.store.get(KV.hc.infra(t.id))?.count).toBe(1)
   })
 
+  it('says nothing when the template worker it clears is gone from hc before its removal: that is what a removal wants', async () => {
+    const { FakeHc } = await import('@factory-floor/hc/fake')
+    const hc = new FakeHc({ templates: [{ name: 'claude-tpl', description: 'claude', command: 'claude', firstMessage: { sent: false, reason: 'not ready' } }] })
+    hc.failNext('rm', { kind: 'not_found' })
+    const f = floor({ hc, recipes: { agent: { ...AGENT, argv: undefined, template: 'claude-tpl' } } })
+    const t = await f.ticket('35')
+    expect(f.hc.calls.some(call => call.method === 'rm')).toBe(true)
+    expect(f.warnings.join('\n')).not.toContain('could not clear')
+    expect(f.store.get(KV.hc.infra(t.id))?.count).toBe(1)
+  })
+
   it('resumes after a restart: adopts the running worker, relaunches pending work after the delay, sweeps and cuts', async () => {
     const clock = { now: Date.parse('2026-11-26T01:00:00.000Z') }
     const f = floor({ clock, tunables: { resumeDelaySeconds: 120, stopGraceSeconds: 0 } })
