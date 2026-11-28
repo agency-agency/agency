@@ -93,6 +93,9 @@ workers.
    `admission` key, and a profile that still names one is refused at start. To see why a request was not admitted, read
    what the rule recorded: `agency view held` lists the requests turned away in the last day with the rule's reason, and
    `agency view recent` is the event log.
+3. A message said to a Ticket (`agency say --to`, the text of `agency ticket resolve`) is that Ticket's, never a new
+   request. When the Ticket ends before its worker took the message up, the rule ignores it, and its Decision says to say
+   it again without `--to` to start new work.
 
 There are two retry budgets, and they never mix:
 - The **agent budget** covers the task itself. A worker that exits (with any code) or is killed by someone else
