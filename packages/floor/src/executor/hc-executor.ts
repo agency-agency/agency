@@ -26,7 +26,7 @@ import { issueToken, revokeToken, workerEnv } from '@agency/rpc'
 import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, HcPortError, HcStatusMismatch, HcUnavailable,
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
 import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
-import { ticketAgency, triggerAgency } from '../agency.ts'
+import { ticketAgency } from '../agency.ts'
 import type { BrainInbox } from '../app/brain-inbox.ts'
 import { reportRelay } from '../app/notices.ts'
 import { executionRoot } from '../app/execution-environment.ts'
@@ -201,7 +201,7 @@ export class HcExecutor implements ExecutorPort {
   /** The Ticket's execution attributes, with the directory its worker runs in (see `directoryOf`). */
   prepare(ticket: Ticket, outcome: Extract<AssessmentOutcome, { kind: 'accept' }>): Ticket {
     const execution = ticketExecution(ticket, outcome, this.host.settings(), this.host.machine.stateDir)
-    return { ...ticket, agency: triggerAgency(sourceTrigger(this.host, ticket)), execution: { ...execution, directory: this.namedDirectory(ticket) ?? execution.directory } }
+    return { ...ticket, execution: { ...execution, directory: this.namedDirectory(ticket) ?? execution.directory } }
   }
   start(ticket: Ticket, assignment: Assignment): void {
     this.host.effects.enqueue('launch', assignment.id, { ticketId: ticket.id, assignmentId: assignment.id })

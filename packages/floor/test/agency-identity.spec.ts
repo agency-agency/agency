@@ -1,7 +1,7 @@
-// The agency on every Ticket and worker: a Ticket records the agency its Trigger came from (the master agency when it names none), its
-// worker starts in that agency's folder and carries the agency's id in its hc labels, and a store written before the field existed
-// still opens and reads as the master agency's.
-import { mkdirSync, rmSync } from 'node:fs'
+// The agency on every Ticket and worker: a Ticket records the agency its Trigger came from (the master agency when it names none),
+// whichever executor runs it, and its worker starts in that agency's folder with the agency's id in its hc labels. A store written
+// before the field existed is `packages/store/test/store.spec.ts`'s.
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { latestAssignment, type Trigger } from '@factory-floor/core'
@@ -12,7 +12,8 @@ import { HcExecutor } from '../src/executor/hc-executor.ts'
 import { DEFAULT_TUNABLES } from '../src/executor/recipes.ts'
 import { SettingsSchema } from '../src/policy.ts'
 import { directKind, sayTrigger } from '../src/sources/direct.ts'
-import { intentKind, intentTrigger, type IntentFile } from '../src/sources/intent.ts'
+import { intentDir, IntentReader, intentKind } from '../src/sources/intent.ts'
+import { DIRECT_SETTINGS, said, testFloor } from './composition-fixture.ts'
 import { AGENT, followFake } from './hc-harness.ts'
 import { readRoots } from './intent-agencies.ts'
 import { newDirectory, testMachine } from './fixture.ts'
@@ -43,20 +44,19 @@ async function setup() {
   return { floor, store, hc, settle, ticketOf, directory }
 }
 
-const file = (agency: string, agencyRoot: string, slug: string): IntentFile => ({ slug, path: join(agencyRoot, '.agency', 'intent', `${slug}.md`),
-  text: `# ${slug}\n\nDo it.\n\n## Done means\n\nIt is done.`, sha256: slug.padEnd(64, 'c'), modified: new Date().toISOString(), agency, agencyRoot })
-
 describe('the agency of a Ticket and its worker', () => {
-  it('starts the worker of a Ticket from an agency\'s Intent in that agency\'s folder, with the agency in its labels', async () => {
-    const { floor, store, hc, settle, ticketOf, directory } = await setup()
+  it('starts the worker of a Ticket from a file in an agency\'s Intent folder in that agency\'s folder, with the agency in its labels', async () => {
+    const { floor, store, hc, settle, directory } = await setup()
+    // The agency `design`, as the core's agencies service names it under the home directory `directory`.
     const design = join(directory, 'design')
-    mkdirSync(design)
-    const trigger = intentTrigger(floor.machine.owner, file('design', design, 'new-logo'))
-    floor.receive(trigger)
+    mkdirSync(intentDir({ agencyRoot: design }), { recursive: true })
+    writeFileSync(join(intentDir({ agencyRoot: design }), 'new-logo.md'), '# New logo\n\nDraw it.\n\n## Done means\n\nThe logo is drawn.\n')
+    const intents = new IntentReader(floor.context({ kind: 'intent', health: ['intent'] }), readRoots([design], directory), { info: () => {}, warn: () => {} })
+    expect(await intents.poll()).toBe(1)
     await settle()
-    const ticket = ticketOf(trigger)!
-    expect(ticket.agency).toBe('design')
-    const binding = store.get(KV.hc.binding(latestAssignment(ticket)!.id))!
+    const [ticket] = store.tickets.list()
+    expect(ticket).toMatchObject({ title: 'New logo', agency: 'design' })
+    const binding = store.get(KV.hc.binding(latestAssignment(ticket!)!.id))!
     const terminal = hc.peek(binding.address!)
     expect([binding.cwd, terminal.cwd]).toEqual([design, design])
     expect(terminal.labels['floor.agency']).toBe('design')
@@ -70,5 +70,15 @@ describe('the agency of a Ticket and its worker', () => {
     const ticket = ticketOf(trigger)!
     expect(ticket.agency).toBe('master')
     expect(hc.peek(store.get(KV.hc.binding(latestAssignment(ticket)!.id))!.address!).labels['floor.agency']).toBe('master')
+  })
+
+  it('records the agency whichever executor runs the Ticket: the stand-in executor\'s Ticket has it too', async () => {
+    const f = await testFloor({ settings: DIRECT_SETTINGS, extra: { admission: 'rules' } })
+    cleanup.push(() => f.remove())
+    f.floor.receive({ ...said('logo', 'Draw the logo'), meta: { agency: 'design' } })
+    f.floor.receive(said('changelog', 'Tidy the changelog'))
+    await f.floor.idle()
+    expect(Object.fromEntries(f.store.tickets.list().map(ticket => [ticket.title, ticket.agency])))
+      .toEqual({ 'Draw the logo': 'design', 'Tidy the changelog': 'master' })
   })
 })
