@@ -1,5 +1,5 @@
 // FakeHc: an in-memory HcPort for specs. It keeps hc's rules where the floor depends on them (measured against a
-// private 0.1.22 core in spikes/hc-sandbox.md): addresses are never reused on one core, names only among live
+// private 0.1.22 core): addresses are never reused on one core, names only among live
 // terminals; `blocked` is checked before `if`, and `if` holds even under `force`; `turn` rises each time the root
 // status leaves `working`; exit clears status (status event, then turn, then finished); `seq` rises by one per event
 // and restarts with each core process. Specs drive the programs inside through `FakeTerminal` and the fake's

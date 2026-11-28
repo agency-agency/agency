@@ -8,7 +8,7 @@ export interface FacetOptions {
 
 export type FacetCall = <M extends HcMethod>(method: M, params: HcMethods[M]['params']) => Promise<HcMethods[M]['result']>
 
-/** connection.call behind the gate, with hc-client errors turned into port errors (portError, adapter.ts:149). */
+/** connection.call behind the gate, with hc-client errors turned into port errors (adapter.ts portError). */
 export function facetCall(connection: HcCaller, options: FacetOptions = {}): FacetCall {
   return async function call<M extends HcMethod>(method: M, params: HcMethods[M]['params']): Promise<HcMethods[M]['result']> {
     const refused = options.gate?.()
