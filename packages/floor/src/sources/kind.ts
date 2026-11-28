@@ -104,6 +104,12 @@ export interface SourceKind<C extends Record<string, unknown> = Record<string, u
   environment?: { variables: readonly VariableSpec[]; values(input: EnvironmentInput<C>): Record<string, string> }
   /** Brain tools the kind adds while it is registered; each name starts with `orchestrator_<kind>_`. */
   tools?: readonly SourceTool[]
+  /**
+   * Lets a worker's report name a pull request (or the like) of this kind. Called before the report's transaction, it reads the
+   * item over the network and returns the check to run inside that transaction: it binds the Ticket to the item and returns a
+   * refusal message, or undefined once bound. Present only while the kind can read (a Source with no repository has none).
+   */
+  claim?(number: number, signal?: AbortSignal): Promise<(ticketId: string) => string | undefined>
   /** Hears that a Ticket ended, once the transaction that ended it commits; an end that a rollback undid is never heard. */
   ticketEnded?(ticket: Ticket): void
 }

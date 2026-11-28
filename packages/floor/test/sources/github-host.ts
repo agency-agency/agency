@@ -21,7 +21,7 @@ export function githubHost(config: Partial<GithubConfig> = {}) {
   const directory = newDirectory()
   const h = floorHost(directory)
   const row = Config({ repository: REPOSITORY, ...config })
-  const kind = githubKind(row)
+  const kind = githubKind(row, () => ctx)
   h.sources.register(kind)
   const ctx = h.context(kind)
   const github = new Github(ctx.commands, REPOSITORY)

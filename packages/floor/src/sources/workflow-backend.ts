@@ -22,7 +22,7 @@ export function parseJsonReply(text: string): { object?: unknown; text?: string 
 }
 /**
  * What a node's Ticket answers once it settled, or undefined while it has not: the summary of its `ready` report, verbatim,
- * once it ended completed; no answer when that summary only says the unit exited 0, which the interpreter, as for any empty
+ * once it ended completed, or merged (the pull request it followed merged after the worker reported ready); no answer when that summary only says the unit exited 0, which the interpreter, as for any empty
  * answer, tries again while attempts remain and otherwise journals as the node's null; or a failure once the Ticket ended
  * otherwise or its worker reported failed or blocked.
  */
@@ -30,7 +30,7 @@ export function settle(ticket: Ticket | undefined, structured: boolean): AgentOu
   if (!ticket) return undefined
   const report = latestAssignment(ticket)?.report
   const outcome = ticket.ended?.outcome
-  if (outcome === 'completed' && report?.state === 'ready') {
+  if ((outcome === 'completed' || outcome === 'merged') && report?.state === 'ready') {
     if (isNoAnswer(report.summary)) return { agentId: ticket.id }
     return { ...structured ? parseJsonReply(report.summary) : { text: report.summary }, agentId: ticket.id }
   }

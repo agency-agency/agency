@@ -152,6 +152,12 @@ const current = (ticket: Ticket, assignmentId: string): boolean => {
   return liveTicket(ticket) && latest?.id === assignmentId && latest.state === 'running'
     && ticket.assignments.filter(assignment => assignment.state === 'running').length === 1
 }
+/** Whether the Assignment's last report is `ready` and no Input was delivered after it: the worker handed off and then exited. */
+const readyAndWaiting = (ticket: Ticket, assignmentId: string): boolean => {
+  const assignment = ticket.assignments.find(item => item.id === assignmentId)
+  const report = assignment?.report
+  return report?.state === 'ready' && !(assignment?.deliveredAt && assignment.deliveredAt >= report.at)
+}
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export class HcExecutor implements ExecutorPort {
@@ -824,6 +830,9 @@ export class HcExecutor implements ExecutorPort {
       }
       // A worker that ran to a verdict of its own resets the infrastructure budget.
       store.delete(INFRA(ticketId))
+      // A ready report on a Ticket that still follows its open pull request outlives the harness's exit: the Assignment ended as it
+      // reported, and the pull request's merge or close ends the Ticket. Only a report no Input followed counts.
+      if (settlement.kind === 'report' && readyAndWaiting(ticket, assignmentId)) return
       if (settlement.kind === 'report') this.report(ticketId, { state: 'failed', summary: settlement.summary }, binding.name)
     })
     // The boot line counts a bound worker as adopted before anyone looked at it; this says when it turned out gone.

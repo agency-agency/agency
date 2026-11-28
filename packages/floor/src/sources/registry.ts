@@ -47,6 +47,13 @@ export class SourceRegistry implements SourceScope {
   kind(id: string): SourceKind | undefined { return this.kinds.get(id) }
   /** The brain tools of every registered kind, which the brain holds while their kind is registered. */
   tools(): SourceTool[] { return [...this.kinds.values()].flatMap(kind => kind.tools ?? []) }
+  /** The claim of the enabled kind that lets a report name a pull request, or undefined while no such kind is on. */
+  claim(settings = this.settings()): NonNullable<SourceKind['claim']> | undefined {
+    for (const kind of this.kinds.values()) {
+      if (kind.claim && this.resolve(kind, settings.sources[kind.kind]).enabled) return kind.claim.bind(kind)
+    }
+    return undefined
+  }
   /** Every registered kind's instance ordered by ID, followed by stored instances whose kind is not installed (with their config kept as stored). */
   instances(settings = this.settings()): (SourceInstance & { installed: boolean })[] {
     const installed = [...this.kinds.values()].sort((a, b) => a.kind.localeCompare(b.kind)).map(kind => ({ ...this.resolve(kind, settings.sources[kind.kind]), installed: true }))

@@ -13,7 +13,7 @@ import { branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, githubAddres
   from './github-trigger.ts'
 import { githubLink, sendGithub } from './github-channel.ts'
 import type { GithubComment, PullRef } from './github-trigger.ts'
-import { observePull, pullsOf, readPull, type Pull } from './github-pull.ts'
+import { claimPull, observePull, pullsOf, readPull, type Pull } from './github-pull.ts'
 import { health, sourceContext, type Health, type SourceContext } from './host.ts'
 import type { SourceKind } from './kind.ts'
 import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
@@ -52,8 +52,11 @@ function scopeOf(meta: Record<string, unknown>): Scope | undefined {
   if (meta.kind === 'pull') return 'pulls'
   return meta.kind === 'conversation' || meta.kind === 'inline' || meta.kind === 'review' ? 'comments' : undefined
 }
-/** The GitHub kind of one configuration: the instance's own settings are empty, because the plugin row holds them. */
-export const githubKind = (config: GithubConfig): SourceKind<Record<string, never>> => ({
+/**
+ * The GitHub kind of one configuration: the instance's own settings are empty, because the plugin row holds them. With a
+ * Source `context` and a repository, a worker's report may claim a pull request through it.
+ */
+export const githubKind = (config: GithubConfig, context?: () => SourceContext): SourceKind<Record<string, never>> => ({
   kind: SOURCE,
   title: { zh: 'GitHub', en: 'GitHub' },
   description: { zh: '运行 floor 的人的 gh 账号；接收仓库里发给它的通知、已订阅 Issue 与 PR 的讨论、CI 状态变化和 PR 合并关闭。', en: 'The gh account of whoever runs the floor; receives notifications to it in the repository, discussion on subscribed Issues and PRs, CI changes, and PR merge or close.' },
@@ -107,7 +110,22 @@ export const githubKind = (config: GithubConfig): SourceKind<Record<string, neve
     },
   },
   facts: () => ({ repository: config.repository || '-', cli: config.cli }),
+  ...context && config.repository ? { claim: claimer(config, context) } : {},
 })
+/**
+ * The claim of a report's pull request: the pull request and the account are read first (the network), and the returned check
+ * binds an open pull request inside the report's transaction, as `claimPull` does.
+ */
+function claimer(config: GithubConfig, context: () => SourceContext): NonNullable<SourceKind['claim']> {
+  const who = {}
+  return async (number, signal) => {
+    const source = context()
+    const github = new Github(source.commands, config.repository, config.cli, who).withSignal(signal)
+    const pull = await readPull(github, number, signal)
+    const account = await github.account()
+    return ticketId => claimPull(source, account, ticketId, pull)
+  }
+}
 export const name = 'source-github'
 export const inject = SOURCE_INJECT
 /**
@@ -116,7 +134,8 @@ export const inject = SOURCE_INJECT
  * @throws through `knownKeys` (which exits the floor) when the row names a key this plugin does not use.
  */
 export function apply(ctx: Context, config: GithubConfig): void {
-  const kind = githubKind(knownKeys(ctx, name, config, Config.dict))
+  let claiming: SourceContext | undefined
+  const kind: SourceKind<Record<string, never>> = githubKind(knownKeys(ctx, name, config, Config.dict), () => claiming ??= sourceContext(orchestratorOf(ctx), kind))
   ctx.effect(() => orchestratorOf(ctx).sources.register(kind), 'github: source kind')
   ctx.effect(() => {
     const source = sourceContext(orchestratorOf(ctx), kind)

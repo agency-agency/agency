@@ -193,6 +193,23 @@ describe('hc executor: verdicts on the running Assignment', () => {
     expect(f.relays.some(text => text.includes('worker_report'))).toBe(true)
   })
 
+  it('keeps a ready report on a Ticket that follows its open PR when the worker then exits: no failure, the Ticket stays open', async () => {
+    const f = floor()
+    const t = await f.ticket('9')
+    f.engine.bindThread(t.id, { source: 'github', id: '5' }, true)
+    await f.report(t.id, 'ready', 'Opened PR 5.')
+    expect(f.get(t.id).ended).toBeUndefined()
+    f.hc.terminal(f.binding(t.id)!.address!).exit(0)
+    await f.settle()
+    expect(f.binding(t.id)!.ended?.verdict).toBe('completed')
+    expect(latestAssignment(f.get(t.id))!.report).toMatchObject({ state: 'ready', summary: 'Opened PR 5.' })
+    expect(f.get(t.id).ended).toBeUndefined()
+    expect(f.relays.some(text => text.includes('exited without a report'))).toBe(false)
+    // The merge the Source observes ends the Ticket with the worker's own report.
+    f.engine.threadClosed({ source: 'github', id: '5' }, 'merged', new Date(f.clock.now + 1000).toISOString())
+    expect(f.get(t.id).ended).toMatchObject({ outcome: 'merged' })
+  })
+
   it('fails an Assignment whose worker someone else killed', async () => {
     const f = floor()
     const t = await f.ticket('8')

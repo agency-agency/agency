@@ -18,7 +18,7 @@ export interface ToolsHost extends BrainToolsHost {
   readonly store: BrainToolsHost['store'] & ExecutorToolsHost['store']
   readonly brain: Pick<BrainInbox, 'relay' | 'notify' | 'delivery'>
   /** The registered Source kinds, whose tools join the brain's while each kind is registered. */
-  readonly sources: Pick<SourceRegistry, 'tools'>
+  readonly sources: Pick<SourceRegistry, 'tools' | 'claim'>
 }
 
 /** One tool as MCP lists it: the JSON Schema of what a caller sends. */
@@ -53,7 +53,7 @@ function toolset(host: ToolsHost, caller: CallerIdentity): Toolset {
       const ticket = host.store.tickets.get(caller.ticket)
       if (!ticket) return { tools: [], none: `Ticket ${caller.ticket} is unknown to this floor; this worker has no tools.` }
       const stale = staleAssignment(ticket, caller.assignment)
-      return stale ? { tools: [], none: stale } : { tools: executorTools(host, ticket) }
+      return stale ? { tools: [], none: stale } : { tools: executorTools(host, ticket, caller.assignment) }
     }
   }
 }

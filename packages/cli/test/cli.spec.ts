@@ -293,6 +293,15 @@ describe('exit codes', () => {
     expect(JSON.parse(json.err)).toEqual({ error: { kind, message: 'it did not work', hint: 'try the other one' } })
   })
 
+  it('ticket show prints the pull request a Ticket claimed and what it follows', async () => {
+    override['ticket.show'] = () => ({ ticket: { id: 't1', title: 'hello', assignments: [],
+      follows: [{ thread: 'github:42', own: true }, { thread: 'github:9', own: false, closed: { at: '2026-11-28T00:00:00Z', outcome: 'merged' } }] }, events: [] })
+    const ran = await agency(['ticket', 'show', 't1'])
+    expect(ran.out).toContain('claimed')
+    expect(ran.out).toMatch(/claimed\s+github:42 \(open\)/)
+    expect(ran.out).toMatch(/follows\s+github:42 \(open\), github:9 \(merged\)/)
+  })
+
   it('a handler that throws something else is internal: exit 1', async () => {
     override.status = () => { throw new Error('boom') }
     expect((await agency(['status'])).code).toBe(1)
@@ -369,6 +378,17 @@ describe('identity', () => {
     expect(seen).toEqual([{ method: 'report', params: { state: 'blocked', summary: 'need the keys', human_action: 'hand over the keys',
       reply_to_trigger_id: 'direct:x' }, who: { role: 'worker', terminal: 'term-1' } }])
     expect(ran.out).toBe('reported blocked on ticket t1\n')
+  })
+
+  it('report --pr names the pull request of the work; anything but a number is a usage error', async () => {
+    const env = { HC_TERMINAL_ID: 'term-1', AGENCY_FLOOR_TOKEN_FILE: token.file }
+    expect((await agency(['report', 'ready', 'opened', 'it', '--pr', '42'], env)).code).toBe(0)
+    expect(seen.at(-1)).toMatchObject({ method: 'report', params: { state: 'ready', summary: 'opened it', pr_number: 42 } })
+    const before = seen.length
+    const bad = await agency(['report', 'ready', 'opened', 'it', '--pr', 'forty'], env)
+    expect(bad.code).toBe(2)
+    expect(bad.err).toContain('--pr takes a pull request number')
+    expect(seen).toHaveLength(before)
   })
 
   it('report names the worker by AGENCY_WORKER when hc set no terminal id', async () => {

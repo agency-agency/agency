@@ -443,7 +443,7 @@ Control method: `ticket.resolve`.
 ### `agency report`
 
 ```
-agency report <state> <summary>... [--human-action <text>] [--question-for <trigger>] [--reply-to <trigger>]
+agency report <state> <summary>... [--pr <number>] [--human-action <text>] [--question-for <trigger>] [--reply-to <trigger>]
 ```
 
 A worker reports on its own Ticket: progress, ready, blocked, failed or dropped.
@@ -455,6 +455,7 @@ It says hello with `$HC_TERMINAL_ID` (else `$AGENCY_WORKER`) and the token in `$
 - `--human-action <text>`: What a person must do (required with blocked).
 - `--question-for <trigger>`: The Trigger whose asker the question is for.
 - `--reply-to <trigger>`: The Trigger this report answers.
+- `--pr <number>`: The pull request of this work: the Ticket follows it and ends when it merges.
 
 ## Workflow runs
 
