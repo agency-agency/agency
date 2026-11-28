@@ -153,6 +153,9 @@ importers:
       '@agency/inventory':
         specifier: workspace:*
         version: link:../inventory
+      '@agency/protocols':
+        specifier: workspace:*
+        version: link:../protocols
       '@agency/storage':
         specifier: workspace:*
         version: link:../storage
@@ -193,6 +196,9 @@ importers:
       '@agency/inventory':
         specifier: workspace:*
         version: link:../inventory
+      '@agency/protocols':
+        specifier: workspace:*
+        version: link:../protocols
       '@agency/rpc':
         specifier: workspace:*
         version: link:../rpc
@@ -382,6 +388,31 @@ importers:
       '@types/semver':
         specifier: 'catalog:'
         version: 7.8.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.8(@types/node@26.1.0)(vite@8.3.8(@types/node@26.1.0)(esbuild@0.28.2))
+
+  packages/agency/protocols:
+    dependencies:
+      '@agency/agencies':
+        specifier: workspace:*
+        version: link:../agencies
+      '@agency/commands':
+        specifier: workspace:*
+        version: link:../commands
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@types/node':
+        specifier: 26.1.0
+        version: 26.1.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -1000,6 +1031,9 @@ importers:
       '@agency/inventory':
         specifier: workspace:*
         version: link:../agency/inventory
+      '@agency/protocols':
+        specifier: workspace:*
+        version: link:../agency/protocols
       '@agency/rpc':
         specifier: workspace:*
         version: link:../agency/rpc

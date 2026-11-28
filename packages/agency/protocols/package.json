@@ -1,0 +1,29 @@
+{
+  "name": "@agency/protocols",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read an agency's protocols, check a receipt against its protocol and list proposals. Reads files; writes none.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "catalog:",
+    "@agency/agencies": "workspace:*",
+    "@agency/commands": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

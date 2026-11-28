@@ -34,7 +34,8 @@
     "@agency/agencies": "workspace:*",
     "@agency/commands": "workspace:*",
     "@agency/commands-socket": "workspace:*",
-    "@agency/inventory": "workspace:*"
+    "@agency/inventory": "workspace:*",
+    "@agency/protocols": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

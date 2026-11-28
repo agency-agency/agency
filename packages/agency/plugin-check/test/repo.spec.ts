@@ -34,6 +34,7 @@ describe('against this repository', () => {
     ['inventory', '.', 'function'],
     ['agencies', './service', 'service'],
     ['agencies', './commands', 'function'],
+    ['protocols', '.', 'function'],
     ['commands', '.', 'service'],
     ['storage', '.', 'service'],
   ])('passes @agency/%s (%s) on every static check', async (dir, entry, shape) => {

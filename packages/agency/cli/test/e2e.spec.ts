@@ -119,7 +119,7 @@ describe('agency e2e: the one binary, run as the core', () => {
     expect(stderr.length).toBeGreaterThan(0)
   })
 
-  it('serve boots, lists two agencies, shows 9 active rows, serves commands, then SIGTERM removes the socket', async () => {
+  it('serve boots, lists two agencies, shows 10 active rows, serves commands, then SIGTERM removes the socket', async () => {
     const base = tmpdir()
     root = mkdtempSync(join(base.length > 60 ? '/tmp' : base, 'agency-core-e2e-XXXXXX'))
 
@@ -164,12 +164,12 @@ describe('agency e2e: the one binary, run as the core', () => {
     const agenciesBody = JSON.parse(agencies.stdout) as { columns: string[]; rows: string[][] }
     expect(agenciesBody.rows.map((row) => row[0]).sort()).toEqual(['alpha', 'beta'])
 
-    // tree --json: 9 active loader rows.
+    // tree --json: 10 active loader rows.
     const tree = await runBin(['tree', '--json', '--socket', socketPath])
     expect(tree.code).toBe(0)
     const treeBody = JSON.parse(tree.stdout) as { columns: string[]; rows: string[][] }
     const activeRows = treeBody.rows.filter((row) => row[3] === 'active' && row[0] !== 'include')
-    expect(activeRows.length).toBe(9)
+    expect(activeRows.length).toBe(10)
 
     // commands ls: the command table is reachable over the socket.
     const commands = await runBin(['commands', 'ls', '--socket', socketPath])
