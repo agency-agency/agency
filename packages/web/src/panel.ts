@@ -186,12 +186,13 @@ function estateSection(model: PanelModel) {
   const rest = intents.open.length - listed.length
   const rows = listed.map(row => html`<tr><td><code title="${row.path}">${row.slug}</code></td><td>${intentState(row, model.now)}</td>
     <td>${when(row.modified, model.now)}</td><td>${row.title ?? html`<span class="dim">—</span>`}</td></tr>`)
-  const source = intents.source === 'on' ? 'the intent Source reads it' : 'the intent Source is off: read for this view only'
+  const source = intents.source === 'on' ? 'the intent Source reads them' : 'the intent Source is off: read for this view only'
   return html`<section id="estate"><h2>Estate <span class="count">${capacity} · ${intents.open.length} open ${intents.open.length === 1 ? 'Intent' : 'Intents'}</span></h2>
     <p>${estate.paused ? html`<span class="chip warn">paused: launches wait for resume</span> ` : ''}Floor: ${capacity}.</p>
     ${recipes.length ? html`<table><thead><tr><th>recipe</th><th>harness</th><th>running</th><th>use when</th></tr></thead><tbody>${recipes}</tbody></table>`
       : html`<p class="empty">No recipe is configured.</p>`}
-    <p class="dim">Intents in <code>${intents.directory}</code> (${source}): ${intents.open.length} with no live Ticket, ${intents.worked} worked on${intents.skipped ? `, ${String(intents.skipped)} skipped` : ''}.</p>
+    <p class="dim">Intents in <code>${intents.agencies.map(item => item.directory).join(', ')}</code> (${source}): ${intents.open.length} with no live Ticket, ${intents.worked} worked on${intents.skipped ? `, ${String(intents.skipped)} skipped` : ''}.</p>
+    ${intents.agencies.filter(item => item.error).map(item => html`<p class="empty">Intents in <code>${item.directory}</code> are unreadable: ${item.error}</p>`)}
     ${rows.length ? html`<table><thead><tr><th>intent</th><th>state</th><th>modified</th><th>title</th></tr></thead><tbody>${rows}</tbody></table>`
       : html`<p class="empty">No open Intent without a live Ticket.</p>`}
     ${rest > 0 ? html`<p class="dim">and ${rest} more: <code>agency status --estate</code></p>` : ''}</section>`

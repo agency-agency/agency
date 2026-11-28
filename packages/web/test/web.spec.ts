@@ -16,6 +16,7 @@ import type { HeldLaunch } from '../../floor/src/executor/port.ts'
 import { DIRECT_SETTINGS, said, testFloor } from '../../floor/test/composition-fixture.ts'
 import { floorEstate, type Estate } from '../../floor/src/estate.ts'
 import { intentDir, intentKind } from '../../floor/src/sources/intent.ts'
+import { readRoots } from '../../floor/test/intent-agencies.ts'
 import * as web from '../src/index.ts'
 import type { WebFloor, WebHc, WebTerminal } from '../src/index.ts'
 
@@ -294,7 +295,7 @@ describe('web plugin', () => {
     write('middle', 'no heading\n', 1_700_000_100)
     write('newest', '# Newest\n', 1_700_000_200)
     writeFileSync(join(dir, 'Not A Slug.md'), '# skipped\n')
-    const unregister = f.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
+    const unregister = f.sources.register(intentKind(readRoots([root])))
 
     const estate = await getJson<Estate>(port, '/api/floor/estate')
     const { at: _at, ...same } = await floorEstate({ machine: f.machine, store: f.store, sources: f.sources, workers: f.workers,
@@ -302,7 +303,7 @@ describe('web plugin', () => {
     expect({ ...estate, at: undefined }).toEqual({ ...same, at: undefined })
     expect(estate.floor).toEqual({ running: 1 })
     expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', running: 1, use_when: 'tests' }])
-    expect(estate.intents).toMatchObject({ source: 'on', directory: dir, worked: 0, skipped: 1 })
+    expect(estate.intents).toMatchObject({ source: 'on', agencies: [{ directory: dir }], worked: 0, skipped: 1 })
     expect(estate.intents.open.map(row => [row.slug, row.state])).toEqual([['oldest', 'unscoped'], ['middle', 'unscoped'], ['newest', 'unscoped']])
     expect((await send(port, '/api/floor/estate/more')).status).toBe(404)
     expect((await send(port, '/api/floor/estate', { method: 'POST' })).status).toBe(405)
@@ -310,7 +311,7 @@ describe('web plugin', () => {
     const body = (await send(port, '/')).body
     const section = body.slice(body.indexOf('id="estate"'), body.indexOf('id="events"'))
     expect(section).toContain('<code>stand-in</code>')
-    expect(section).toContain('the intent Source reads it')
+    expect(section).toContain('the intent Source reads them')
     expect(section).toContain('1 in process · 3 open Intents')
     expect(section).toContain('3 with no live Ticket, 0 worked on, 1 skipped')
     // estateIntents 2: the two oldest are listed, the third counted; the title is text, never markup.
@@ -321,16 +322,17 @@ describe('web plugin', () => {
     expect(section).not.toContain('>newest</code>')
     expect(section).toContain('and 1 more: <code>agency status --estate</code>')
 
-    // An intent directory that cannot be read leaves the page whole and says why in the estate section; its API answer is a 500.
+    // An intent directory that cannot be read leaves the page whole and says why in the estate section, and the API answer names it.
     unregister()
     const broken = join(floor!.directory, 'broken')
     mkdirSync(join(broken, '.agency'), { recursive: true })
     writeFileSync(intentDir({ agencyRoot: broken }), 'a file, not a directory\n')
-    f.sources.register(intentKind({ agencies: [broken], pollSeconds: 30 }))
+    f.sources.register(intentKind(readRoots([broken])))
     const page = await send(port, '/')
     expect(page.status).toBe(200)
-    expect(page.body).toMatch(/The estate could not be read: ENOTDIR/)
+    expect(page.body).toMatch(/unreadable.*ENOTDIR/)
     expect(page.body).toContain('id="events"')
-    expect((await send(port, '/api/floor/estate')).status).toBe(500)
+    const answer = JSON.parse((await send(port, '/api/floor/estate')).body) as Estate
+    expect(answer.intents.agencies).toEqual([expect.objectContaining({ directory: intentDir({ agencyRoot: broken }), error: expect.stringContaining('ENOTDIR') })])
   })
 })

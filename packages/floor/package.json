@@ -13,6 +13,7 @@
     "./sources/scheduled": "./src/sources/scheduled.ts",
     "./sources/workflow": "./src/sources/workflow.ts",
     "./sources/workflow-admission": "./src/sources/workflow-admission.ts",
+    "./agency": "./src/agency.ts",
     "./closure": "./src/closure.ts",
     "./estate": "./src/estate.ts",
     "./views-sql": "./src/views-sql.ts",
@@ -30,6 +31,8 @@
   },
   "dependencies": {
     "@agency/agencies": "workspace:*",
+    "@agency/commands-socket": "workspace:*",
+    "@agency/rpc": "workspace:*",
     "@deepseek-ai/schemastery": "catalog:",
     "@factory-floor/control": "workspace:*",
     "@factory-floor/core": "workspace:*",

@@ -14,8 +14,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 
-import { ControlClient, ControlError, ENV, controlSocketPath, readToken, tokenFileOf } from '@factory-floor/control'
-import type { Env } from '@factory-floor/control'
+import { ControlClient, ControlError, ENV, controlSocketPath, readToken, tokenFileOf, type Env } from '@agency/rpc'
 
 export interface BridgeOptions {
   /** The floor's control socket. */

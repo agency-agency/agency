@@ -9,9 +9,10 @@
 #   HC_SOCKET                the core hc follows        (default $XDG_RUNTIME_DIR/herdr-core/default.sock; never started)
 #   AGENCY_FLOOR_SOCKET      the one control socket     (default $XDG_RUNTIME_DIR/agency-floor/<profile>.sock; the commands-socket row serves it)
 # The scheduled and intent Sources are on. scheduled reads the heartbeat's inbox beside the state directory
-# (~/.agency/state/master/inbox/scheduled); intent reads no folder until a profile names agencies:
+# (~/.agency/state/master/inbox/scheduled); intent reads the Intent folder of every agency the core's agencies row finds,
+# and a profile may narrow it to some, by agency id (`master` is the home directory's):
 #   - id: source-intent
-#     config: { agencies: [/home/me, /home/me/agency/communications] }
+#     config: { agencies: [master, agency/communications] }
 # The GitHub Source is off: a profile turns it on with `- id: source-github` / `disabled: false` and a repository in its
 # row's config (`repository: owner/name`); it uses the gh of whoever runs the floor.
 - insert:

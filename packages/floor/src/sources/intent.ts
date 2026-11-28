@@ -1,6 +1,7 @@
 /**
- * The intent Source: reads the owner's Intents, `<agency root>/.agency/intent/<slug>.md`, of the agencies its row names and of
- * no other folder, and gives each version of each scoped file one Trigger, so the floor can take an Intent up as a Ticket. It
+ * The intent Source: reads the owner's Intents, `<agency root>/.agency/intent/<slug>.md`, of the agencies the core's `agencies`
+ * service finds (its row's `agencies` only narrows which, by id) and of no other folder, and gives each version of each
+ * scoped file one Trigger, so the floor can take an Intent up as a Ticket. It
  * only reads: every file is opened read-only and nothing under the directory is ever written, moved or deleted (an Intent is
  * fulfilled, and resolved by its owner, never by a run). `README.md` and the `resolved/` folder are not Intents.
  *
@@ -10,8 +11,8 @@
  * version, which is then offered.
  *
  * Each Intent has its own Thread, `intent:<agency>:<slug>`, and each version of its file the Trigger
- * `intent:<agency>:<slug>@<sha256 12>`. The agency is its id as the heartbeat names it (`master` for the home directory, else
- * the path from home to its root), so two agencies' `same-slug.md` never meet. An unchanged file is the same Trigger (the
+ * `intent:<agency>:<slug>@<sha256 12>`. The agency is its id as the `agencies` service names it (`master` for the home directory,
+ * else the path from home to its root), so two agencies' `same-slug.md` never meet. An unchanged file is the same Trigger (the
  * Engine answers `duplicate`), and a changed one is a follow-up on the Intent's Thread, which reaches the Ticket that took the
  * Intent up. A file that vanished is only logged. Every Trigger's meta names its `agency` and its `cwd`, the agency's root,
  * where the Ticket's worker starts.
@@ -22,13 +23,14 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { z } from 'zod'
-import { agencyId, MASTER } from '@agency/agencies'
+import type Agencies from '@agency/agencies/service'
+import { MASTER, type Agency } from '@agency/agencies'
 import { threadKey, type ThreadRef, type Trigger } from '@factory-floor/core'
 import type { Owner } from '../machine.ts'
 import { health, sourceContext, type SourceContext } from './host.ts'
-import type { SourceKind } from './kind.ts'
+import type { SourceAgency, SourceKind } from './kind.ts'
 import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
 import { pause } from './poll.ts'
 
@@ -42,8 +44,8 @@ const HEALTH_NAMES = 5
 
 /** Plugin configuration of the intent Source's row; changing a key remounts the plugin. */
 export const Config = s.object({
-  agencies: s.array(s.string().pattern(/^\//)).default([])
-    .description('The agency roots whose .agency/intent directories are read, as absolute paths. None by default: the Source reads no folder its row does not name, the master agency\'s (the home directory) included.'),
+  agencies: s.array(s.string()).default([])
+    .description('Narrows which agencies are read, by id (`master` is the home directory\'s). None, the default, reads every agency the core\'s agencies service finds.'),
   pollSeconds: s.number().min(2).max(3600).step(1).default(30)
     .description('How often the intent directories are read, in seconds.'),
 })
@@ -52,11 +54,21 @@ export type IntentConfig = ReturnType<typeof Config>
 export const intentDir = (config: { agencyRoot: string }): string => join(config.agencyRoot || homedir(), '.agency', 'intent')
 
 /** One agency the Source reads: its id, its root and the Intent directory in it. */
-export interface IntentAgency { agency: string; agencyRoot: string; dir: string }
-/** The agencies a row names, each root once whatever its spelling; a row naming none reads nothing. */
-export function intentDirs(config: Pick<IntentConfig, 'agencies'>, home: string = homedir()): IntentAgency[] {
-  return [...new Set(config.agencies.map(root => resolve(root)))]
-    .map(agencyRoot => ({ agency: agencyId(agencyRoot, resolve(home)), agencyRoot, dir: intentDir({ agencyRoot }) }))
+export type IntentAgency = SourceAgency
+/** The Intent directory of an agency the core's `agencies` service found. */
+export const intentAgency = (agency: Pick<Agency, 'id' | 'root'>): IntentAgency => ({ agency: agency.id, agencyRoot: agency.root, dir: intentDir({ agencyRoot: agency.root }) })
+/** The agencies one read of the Source covers, and the names its row's `agencies` gives that the core does not know. */
+export interface IntentAgencies { agencies: IntentAgency[]; missing: string[] }
+/** Reads the agencies the Source covers now. */
+export type AgencyRead = () => Promise<IntentAgencies>
+/**
+ * The agencies the core knows, narrowed by the row's `agencies` when it names any: the one lookup of who the agencies are is
+ * the core's `agencies` service, and the row only chooses among what it finds.
+ */
+export async function readAgencies(service: Pick<Agencies, 'list'>, config: Pick<IntentConfig, 'agencies'>): Promise<IntentAgencies> {
+  const known = await service.list()
+  const chosen = config.agencies.length ? known.filter(agency => config.agencies.includes(agency.id)) : known
+  return { agencies: chosen.map(intentAgency), missing: config.agencies.filter(name => !known.some(agency => agency.id === name)) }
 }
 /** The Thread of an Intent: the agency's id and the slug, so two agencies' files of one name are two Threads. */
 export const intentThread = (agency: string, slug: string): ThreadRef => ({ source: SOURCE, id: `${agency}:${slug}` })
@@ -186,8 +198,8 @@ const agencyOfKey = (key: string): string => key.slice(0, key.lastIndexOf(':'))
 const named = (names: readonly string[]): string => names.slice(0, HEALTH_NAMES).join(', ') + (names.length > HEALTH_NAMES ? ', …' : '')
 
 /**
- * The intent reader of one Source instance: each `poll` reads the Intent directory of each agency it was given, and of nothing
- * else, once, and hands the Engine the Trigger of each scoped Intent version it has not stored yet. A skipped name and an
+ * The intent reader of one Source instance: each `poll` reads the Intent directory of each agency its `read` names now, and of
+ * nothing else, once, and hands the Engine the Trigger of each scoped Intent version it has not stored yet. A skipped name and an
  * unscoped version are logged once each; an Intent seen by the last poll that is gone is logged once, unless its agency's
  * directory could not be read this time.
  */
@@ -198,13 +210,14 @@ export class IntentReader {
   private readonly logged = new Set<string>()
   private stored = 0
   constructor(private readonly ctx: Pick<SourceContext, 'machine' | 'receive' | 'triggers' | 'threads' | 'report'>,
-    private readonly agencies: readonly IntentAgency[], private readonly logger: IntentLogger) {}
+    private readonly read: AgencyRead, private readonly logger: IntentLogger) {}
 
   /** Reads each agency's directory once; returns how many new Triggers it stored. */
   async poll(signal?: AbortSignal): Promise<number> {
     let stored = 0, scoped = 0
+    const { agencies, missing } = await this.read()
     const present = new Set<string>(), unscoped: string[] = [], skipped: string[] = [], unreadable = new Map<string, string>()
-    for (const { agency, agencyRoot, dir } of this.agencies) {
+    for (const { agency, agencyRoot, dir } of agencies) {
       let round: IntentRound
       // One agency's directory that cannot be read does not stop the others.
       try { round = await readIntents(dir, agency, agencyRoot) } catch (error) { unreadable.set(agency, String(error)); continue }
@@ -231,8 +244,10 @@ export class IntentReader {
     this.seen.clear()
     for (const key of present) this.seen.add(key)
     this.stored += stored
-    this.ctx.report(SOURCE, { state: unreadable.size ? 'error' : 'ready', at: new Date().toISOString(),
-      detail: this.detail(scoped, unscoped, skipped, unreadable) })
+    // A directory that cannot be read and an agency the row names that the core does not find are both the Source failing to read
+    // what it should, so either makes it an error.
+    this.ctx.report(SOURCE, { state: unreadable.size || missing.length ? 'error' : 'ready', at: new Date().toISOString(),
+      detail: this.detail(agencies.length, missing, scoped, unscoped, skipped, unreadable) })
     return stored
   }
 
@@ -255,10 +270,11 @@ export class IntentReader {
   }
 
   /** The health detail of a poll: what it read, what it did not offer and why, and which directories it could not read. */
-  private detail(scoped: number, unscoped: readonly string[], skipped: readonly string[], unreadable: ReadonlyMap<string, string>): string {
-    if (!this.agencies.length) return 'No agency is named on the row, so no Intent directory is read'
-    const parts = [`${this.agencies.length} ${this.agencies.length === 1 ? 'agency' : 'agencies'}`, `${scoped} scoped intents`,
-      `${this.stored} new versions taken in`]
+  private detail(count: number, missing: readonly string[], scoped: number, unscoped: readonly string[], skipped: readonly string[],
+    unreadable: ReadonlyMap<string, string>): string {
+    if (!count && !missing.length) return 'The core finds no agency, so no Intent directory is read'
+    const parts = [`${count} ${count === 1 ? 'agency' : 'agencies'}`, `${scoped} scoped intents`, `${this.stored} new versions taken in`]
+    if (missing.length) parts.push(`not found by the core: ${missing.join(', ')}`)
     if (unscoped.length) parts.push(`${unscoped.length} not offered, ${NOT_SCOPED} (${named(unscoped)})`)
     if (skipped.length) parts.push(`${skipped.length} skipped (${named(skipped)})`)
     if (unreadable.size) parts.push(`unreadable: ${[...unreadable].map(([agency, error]) => `${agency}: ${error}`).join('; ')}`)
@@ -266,26 +282,24 @@ export class IntentReader {
   }
 }
 
-/** The intent kind: one Thread per Intent, observed, on the `intent` row. */
-export function intentKind(config: IntentConfig): SourceKind<Record<string, never>> {
-  const agencies = intentDirs(config)
+/** The intent kind: one Thread per Intent, observed, on the `intent` row; `read` says which agencies it covers now. */
+export function intentKind(read: AgencyRead): SourceKind<Record<string, never>> {
   return {
     kind: SOURCE,
     title: { zh: '意图', en: 'Intents' },
-    description: { zh: '只读地读取所配置各机构 .agency/intent 下的、带“完成标准”的意图文件；每个文件版本一个触发。', en: 'Reads the scoped Intent files (with a "Done means" section) of .agency/intent of the configured agencies, read-only; one Trigger per version of a file.' },
+    description: { zh: '只读地读取核心所发现各机构 .agency/intent 下的、带“完成标准”的意图文件；每个文件版本一个触发。', en: 'Reads the scoped Intent files (with a "Done means" section) of .agency/intent of the agencies the core finds, read-only; one Trigger per version of a file.' },
     schema: z.object({}).strict(),
-    fields: [{ key: 'directories', type: 'fact', label: { zh: '目录', en: 'Directories' } }],
-    // `directory` and `agency` are the first agency's: the one directory the estate reads.
-    facts: () => ({ directories: agencies.map(item => item.dir).join('\n'), directory: agencies[0]?.dir ?? '', agency: agencies[0]?.agency ?? '' }),
+    fields: [],
+    agencies: async () => (await read()).agencies,
     health: [SOURCE],
     scope: () => ({ listened: true, observed: true, row: SOURCE }),
     find: query => ({ threads: /^intent:[^\s@]+:[a-z0-9-]+$/.test(query.trim()) ? [query.trim()] : [], terms: query.trim() ? [query.trim()] : [] }),
   }
 }
 
-async function watch(ctx: SourceContext, config: IntentConfig, logger: IntentLogger, signal: AbortSignal): Promise<void> {
+async function watch(ctx: SourceContext, config: IntentConfig, read: AgencyRead, logger: IntentLogger, signal: AbortSignal): Promise<void> {
   await ctx.ready
-  const reader = new IntentReader(ctx, intentDirs(config), logger)
+  const reader = new IntentReader(ctx, read, logger)
   let failures = 0
   while (!signal.aborted) {
     if (!ctx.config(SOURCE)) ctx.report(SOURCE, health('paused', 'sourceOff'))
@@ -300,15 +314,17 @@ async function watch(ctx: SourceContext, config: IntentConfig, logger: IntentLog
 }
 
 export const name = 'source-intent'
-export const inject = SOURCE_INJECT
+export const inject = [...SOURCE_INJECT, 'agencies']
 export function apply(ctx: Context, config: IntentConfig): void {
-  const kind = intentKind(knownKeys(ctx, name, config, Config.dict))
+  knownKeys(ctx, name, config, Config.dict)
+  const read: AgencyRead = () => readAgencies(ctx.agencies, config)
+  const kind = intentKind(read)
   ctx.effect(() => orchestratorOf(ctx).sources.register(kind), 'intent: source kind')
   ctx.effect(() => {
     const source = sourceContext(orchestratorOf(ctx), kind)
     const controller = new AbortController()
     // An unhandled rejection would end the floor, so a failure escaping the loop is reported as source health instead.
-    const running = watch(source, config, ctx.logger(name), controller.signal)
+    const running = watch(source, config, read, ctx.logger(name), controller.signal)
       .catch((error: unknown) => { source.report(SOURCE, { state: 'error', detail: String(error) }) })
     return async () => { controller.abort(); await running }
   }, 'intent: directory watch')

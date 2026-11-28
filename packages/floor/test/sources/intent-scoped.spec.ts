@@ -1,13 +1,17 @@
-// The intent Source reads only the Intent directories of the agencies its row names, offers only scoped Intents (this user's
-// file with a "Done means" section), and gives each a Trigger carrying its agency; an unscoped file is listed with its reason.
+// The intent Source reads the Intent directories of the agencies the core's `agencies` service finds (its row only narrows
+// which), offers only scoped Intents (this user's file with a "Done means" section), and gives each a Trigger carrying its
+// agency; an unscoped file is listed with its reason.
 // HOME is a temporary directory in every case, so the master agency's folder is never the person's own.
 import { chmodSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
+import { discoverAgencies } from '@agency/agencies'
+import Agencies from '@agency/agencies/service'
 import * as intent from '../../src/sources/intent.ts'
-import { Config, doneMeans, IntentReader, intentDirs, intentKind, intentThread, NOT_SCOPED, readIntents } from '../../src/sources/intent.ts'
+import { doneMeans, IntentReader, intentKind, intentThread, NOT_SCOPED, readAgencies, readIntents } from '../../src/sources/intent.ts'
 import { floorHost, newDirectory, type FloorHost } from '../fixture.ts'
+import { agenciesAt, readRoots } from '../intent-agencies.ts'
 import { until } from './workflow-host.ts'
 
 let fibers: Fiber[] = [], hosts: FloorHost[] = [], directories: string[] = []
@@ -31,13 +35,13 @@ function setup(names: string[] = ['alpha']) {
   const write = (name: string, slug: string, text: string) => writeFileSync(join(roots[name]!, '.agency', 'intent', `${slug}.md`), text)
   const logger = { info: vi.fn<(format: string, ...args: unknown[]) => void>(), warn: vi.fn<(format: string, ...args: unknown[]) => void>() }
   const reader = (agencies: string[]) => {
-    h.sources.register(intentKind({ agencies, pollSeconds: 30 }))
-    return new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), intentDirs({ agencies }), logger)
+    h.sources.register(intentKind(readRoots(agencies)))
+    return new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), readRoots(agencies), logger)
   }
-  return { h, roots, write, reader, logger }
+  return { h, home, roots, write, reader, logger }
 }
 
-describe('intent Source: scoped files of the agencies its row names', () => {
+describe('intent Source: scoped files of the agencies the core finds', () => {
   it('turns a scoped Intent into one candidate carrying its agency and cwd, an edit into one new version, and the same bytes into none', async () => {
     const { h, roots, write, reader } = setup()
     write('alpha', 'tidy-docs', SCOPED)
@@ -70,7 +74,7 @@ describe('intent Source: scoped files of the agencies its row names', () => {
     expect(await intents.poll()).toBe(0)
     expect(h.offered()).toEqual([])
     // Listed with why: in the read (which the estate shows as `unscoped`), in the Source's health, and once in the log.
-    const { dir } = intentDirs({ agencies: [roots.alpha!] })[0]!
+    const { dir } = agenciesAt([roots.alpha!])[0]!
     expect((await readIntents(dir, 'alpha', roots.alpha)).files.map(file => [file.slug, file.unscoped]))
       .toEqual([['bag', NOT_SCOPED], ['empty-done', NOT_SCOPED], ['fenced', NOT_SCOPED]])
     expect(h.board.all.intent).toMatchObject({ state: 'ready', detail: expect.stringContaining(
@@ -85,20 +89,60 @@ describe('intent Source: scoped files of the agencies its row names', () => {
     expect(h.board.all.intent!.detail).toContain('2 not offered')
   })
 
-  it('with its default row reads no folder at all, not even the master agency\'s Intents in the home directory', async () => {
-    const { h, write } = setup(['master'])
-    write('master', 'tidy-docs', SCOPED)
+  /** The Source as a plugin beside the core's real `agencies` service, which finds the agencies under the temporary HOME. */
+  async function plugin(h: FloorHost, home: string, config: Record<string, unknown>) {
     const ctx = new Context()
     ctx.plugin({ name: 'orchestrator-stand-in', apply: (child: Context) => { child.provide('orchestrator', { ...h, ready: Promise.resolve() }) } })
-    const fiber = ctx.plugin(intent, { pollSeconds: 2 }); fibers.push(fiber)
+    fibers.push(ctx.plugin(Agencies, { home }))
+    const fiber = ctx.plugin(intent, { pollSeconds: 2, ...config }); fibers.push(fiber)
     await fiber
-    await until(() => h.board.all.intent?.state === 'ready')
-    expect(h.offered()).toEqual([])
-    expect(h.board.all.intent!.detail).toBe('No agency is named on the row, so no Intent directory is read')
-    expect(intentDirs(Config({}))).toEqual([])
+    // After the first poll: `ready`, or `error` when the row names an agency the core does not find.
+    await until(() => ['ready', 'error'].includes(h.board.all.intent?.state ?? ''))
+  }
+
+  it('with its default row reads every agency the core\'s agencies service finds, the master agency\'s included', async () => {
+    const { h, home, write } = setup(['master', 'alpha', 'beta'])
+    write('master', 'home-work', SCOPED)
+    write('alpha', 'tidy-docs', SCOPED)
+    write('beta', 'beta-work', SCOPED)
+    await plugin(h, home, {})
+    expect(h.offered().map(candidate => candidate.thread.key).sort()).toEqual(['intent:alpha:tidy-docs', 'intent:beta:beta-work', 'intent:master:home-work'])
+    expect(h.board.all.intent!.detail).toContain('3 agencies')
   })
 
-  it('reads the agencies its row names and no other', async () => {
+  it('narrows to the agencies its row names by id, and says which name the core does not know', async () => {
+    const { h, home, write } = setup(['master', 'alpha', 'beta'])
+    write('master', 'home-work', SCOPED)
+    write('alpha', 'tidy-docs', SCOPED)
+    write('beta', 'beta-work', SCOPED)
+    await plugin(h, home, { agencies: ['alpha', 'nowhere'] })
+    expect(h.offered().map(candidate => candidate.thread.key)).toEqual(['intent:alpha:tidy-docs'])
+    expect(h.board.all.intent).toMatchObject({ state: 'error', detail: expect.stringContaining('1 agency; 1 scoped intents') })
+    expect(h.board.all.intent!.detail).toContain('not found by the core: nowhere')
+  })
+
+  it('reports that the core finds no agency, and reads no folder', async () => {
+    const { h, home } = setup([])
+    await plugin(h, home, {})
+    expect(h.offered()).toEqual([])
+    expect(h.board.all.intent!.detail).toBe('The core finds no agency, so no Intent directory is read')
+  })
+
+  it('asks the core again on each poll: an agency made after the Source started is read on the next poll, with no remount', async () => {
+    const { h, home, roots, write, logger } = setup(['alpha'])
+    write('alpha', 'tidy-docs', SCOPED)
+    const read = () => readAgencies({ list: async () => (await discoverAgencies({ home })).agencies }, { agencies: [] })
+    h.sources.register(intentKind(read))
+    const intents = new IntentReader(h.context({ kind: 'intent', health: ['intent'] }), read, logger)
+    expect(await intents.poll()).toBe(1)
+    mkdirSync(join(home, 'design', '.agency', 'intent'), { recursive: true })
+    writeFileSync(join(home, 'design', '.agency', 'intent', 'new-logo.md'), SCOPED)
+    expect(await intents.poll()).toBe(1)
+    expect(h.offered().map(candidate => [candidate.thread.key, candidate.triggers[0]!.meta.cwd]).sort())
+      .toEqual([['intent:alpha:tidy-docs', roots.alpha], ['intent:design:new-logo', join(home, 'design')]])
+  })
+
+  it('reads the agencies its read names and no other', async () => {
     const { h, roots, write, reader } = setup(['master', 'alpha', 'beta'])
     write('master', 'home-work', SCOPED)
     write('alpha', 'tidy-docs', SCOPED)
@@ -135,10 +179,15 @@ describe('intent Source: scoped files of the agencies its row names', () => {
     } finally { chmodSync(locked, 0o700) }
   })
 
-  it('names each agency as the heartbeat does, once whatever the spelling of its root', () => {
-    expect(intentDirs({ agencies: ['/home/me', '/home/me/', '/home/me/agency/communications/'] }, '/home/me')).toEqual([
+  it('names each agency as the core\'s agencies service does, and narrows by id', async () => {
+    const found = [{ id: 'master', root: '/home/me', dir: '/home/me/.agency' },
+      { id: 'agency/communications', root: '/home/me/agency/communications', dir: '/home/me/agency/communications/.agency' }]
+    const service = { list: async () => found }
+    expect(await readAgencies(service, { agencies: [] })).toEqual({ missing: [], agencies: [
       { agency: 'master', agencyRoot: '/home/me', dir: '/home/me/.agency/intent' },
-      { agency: 'agency/communications', agencyRoot: '/home/me/agency/communications', dir: '/home/me/agency/communications/.agency/intent' }])
+      { agency: 'agency/communications', agencyRoot: '/home/me/agency/communications', dir: '/home/me/agency/communications/.agency/intent' }] })
+    expect(await readAgencies(service, { agencies: ['agency/communications', 'gone'] })).toEqual({ missing: ['gone'], agencies: [
+      { agency: 'agency/communications', agencyRoot: '/home/me/agency/communications', dir: '/home/me/agency/communications/.agency/intent' }] })
   })
 
   it('finds a Done means section only under a heading of that name, with text under it', () => {

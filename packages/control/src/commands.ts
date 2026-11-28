@@ -22,10 +22,10 @@ const id = str('The Ticket id.', { positional: true })
 export const PARAMS: Readonly<Record<string, Record<string, ParamSpec>>> = {
   pause: { reason: str('Why (required).') },
   resume: { reason: str('Why.') },
-  ps: { all: flag('Include the ended workers.') },
+  ps: { all: flag('Include the ended workers.'), agency: str('Only the workers of this agency, by its id.') },
   say: { text: str('What to tell the floor.', { positional: true, many: false }), to: str('Tell this Ticket\'s worker instead of the floor.'), id: str('An id for the request.'),
     recipe: str('Run the request under this recipe instead of the floor\'s default.') },
-  'ticket.ls': { open: flag('Open Tickets only.'), limit: num('At most this many (default 100).') },
+  'ticket.ls': { open: flag('Open Tickets only.'), agency: str('Only the Tickets of this agency, by its id.'), limit: num('At most this many (default 100).') },
   'ticket.show': { id },
   'ticket.note': { id, text: str('The fact the worker is told.', { positional: true }) },
   'ticket.retry': { id, recipe: str('Run the retry under this recipe.') },

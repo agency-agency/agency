@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/kind.ts
-// Changed: `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed.
+// Changed: `Deployment` is `Machine`; images, the dsh `Agent` and the repository/chat link inputs dropped; imports re-pointed; an optional `agencies` hook for the estate.
 /** SourceKind plugin contract: configuration schema, UI form fields, policy integration, channel adapter, and thread context reader. */
 import type { z } from 'zod'
 import type { OutboundMessage, ScopeResult, Ticket, Trigger } from '@factory-floor/core'
@@ -73,6 +73,8 @@ export interface TriggerContext {
   readonly messageId: string
   read(commands: Commands, part: ContextPartName, cursor?: string): Promise<ContextPart>
 }
+/** One agency a Source reads: its id, its root and the directory of its that the Source reads. */
+export interface SourceAgency { agency: string; agencyRoot: string; dir: string }
 /** Pluggable source kind descriptor registered with SourceRegistry. */
 export interface SourceKind<C extends Record<string, unknown> = Record<string, unknown>> {
   /** Stable ID; a default instance with the same ID exists when none is stored. */
@@ -81,6 +83,8 @@ export interface SourceKind<C extends Record<string, unknown> = Record<string, u
   description: Localized
   /** Read-only status facts derived from `machine`, keyed by field key. */
   facts?(machine: Machine): Record<string, Localized | string>
+  /** The agencies the kind reads from now, for the estate; kinds that read no agency's folder have none. */
+  agencies?(): Promise<readonly SourceAgency[]>
   /** Validates stored and submitted configuration and fills defaults. */
   schema: z.ZodType<C>
   fields: FieldSpec[]

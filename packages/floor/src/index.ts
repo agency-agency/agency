@@ -10,7 +10,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
 import Schema from '@deepseek-ai/schemastery'
-import { controlSocketPath, workerEnv, workerSocketPath } from '@factory-floor/control'
+import type {} from '@agency/commands-socket'
+import { workerEnv, workerSocketPath } from '@agency/rpc'
 import { caller } from '@factory-floor/hc'
 import type {} from '@factory-floor/hc/service'
 import { removeMcpConfig, writeMcpConfig } from '@factory-floor/mcp/config'
@@ -50,7 +51,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export const name = 'orchestrator'
-export const inject = ['store', 'hc', 'timer']
+export const inject = ['store', 'hc', 'timer', 'commandsSocket']
 
 export interface Config {
   /** The host config: owner, recipes, worker defaults. */
@@ -65,11 +66,6 @@ export const Config: Schema<Config> = Schema.object({
   engine: Schema.boolean().default(true).description('False keeps the floor inert in this process.'),
   passSeconds: Schema.natural().min(1).default(2).description('How often the due-Eval pass runs, in seconds.'),
 })
-
-/** The profile this process serves (`agency serve --profile <name>`), else `floor`: it names the default control socket. */
-export function profileName(ctx: Context): string {
-  return (ctx.get('profileContext' as never) as { name?: string } | undefined)?.name ?? 'floor'
-}
 
 /**
  * The exit code of a start that failed on its configuration (sysexits EX_CONFIG): `factory-floor.service` sets
@@ -109,9 +105,9 @@ async function start(ctx: Context, config: Config): Promise<void> {
   const { machine, raw } = readFloorConfig(config.configPath, stateDir)
   let tunables: ReturnType<typeof executorTunables>
   try { tunables = executorTunables(raw) } catch (error) { throw new FloorConfigError(`${config.configPath}: ${(error as Error).message}`) }
-  // The control plugin listens on the same paths: both read $AGENCY_FLOOR_SOCKET, else the profile's default socket, and a
-  // worker gets the worker-only socket beside it (R22), where a hello without its terminal and launch token is refused.
-  const controlSocket = workerSocketPath(controlSocketPath({ profile: profileName(ctx) }))
+  // A worker gets the worker-only socket beside the one `commands-socket` serves, wherever that row put it (R22): a hello
+  // without its terminal and launch token is refused there.
+  const controlSocket = workerSocketPath(ctx.commandsSocket.path)
   const hc = ctx.hc
   const floor = new FloorComposition({
     store: ctx.store, machine, log: ctx.logger, idleNudgeMax: tunables.idleNudgeMax, config: { path: config.configPath, raw },

@@ -11,6 +11,7 @@ describe('floor labels', () => {
       'floor.recipe',
       'floor.worker',
       'floor.role',
+      'floor.agency',
       'floor.run',
       'floor.node',
     ])

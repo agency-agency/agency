@@ -14,7 +14,7 @@
 import { open, rm } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { join } from 'node:path'
-import { issueToken, privateDir, revokeToken, workerEnv } from '@factory-floor/control'
+import { issueToken, privateDir, revokeToken, workerEnv } from '@agency/rpc'
 import { floorLabels, HcPortError, LABEL, type HcPort, type HcTerminal } from '@factory-floor/hc'
 import { KV, type Store, type WorkerBinding } from '@factory-floor/store'
 import { inherited } from '../executor/brief.ts'

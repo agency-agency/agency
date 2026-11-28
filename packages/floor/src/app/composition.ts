@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto'
 import { Engine, type DomainEvent, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '@factory-floor/core'
 import type { HcTerminal } from '@factory-floor/hc'
 import { domainEventRow, Effects, HealthBoard, KV, type HcBinding, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
+import { triggerAgency } from '../agency.ts'
 import { floorEstate } from '../estate.ts'
 import { sourceTrigger } from '../executor/brief.ts'
 import type { ExecutorPort } from '../executor/port.ts'
@@ -199,8 +200,10 @@ export class FloorComposition implements FloorRuntime {
       workerStarted: worker => { options.events?.started(worker) },
       workerEnded: worker => { options.events?.ended(worker) },
     })
+    // A new Ticket belongs to the agency its origin Trigger names, whichever executor runs it; the executor then adds its own attributes.
     const engine = this.engine = new Engine({ repo: store, scope: sources, policy, assessor: nodes, executor, outbox,
-      prepareTicket: (ticket, outcome) => executor.prepare(ticket, outcome), ...options.now ? { now: options.now } : {},
+      prepareTicket: (ticket, outcome) => executor.prepare({ ...ticket, agency: triggerAgency(sourceTrigger({ store }, ticket)) }, outcome),
+      ...options.now ? { now: options.now } : {},
       emit: event => { this.emitted(event) } })
     // Mark the `evals` health entry on every pass while an Eval ended unavailable within the last hour.
     const evals = board.claim('evals', { state: 'ready', detail: 'No unavailable Eval in the last hour' })

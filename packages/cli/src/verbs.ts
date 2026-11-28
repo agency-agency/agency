@@ -78,20 +78,21 @@ export function estateText(answer: Estate): string {
   const head = fields([
     ['paused', answer.paused ? 'yes: launches wait for resume' : 'no'],
     ['floor', `${floor.running} in process`],
-    ['intents', `${intents.directory} (source ${intents.source}${intents.source === 'off' ? ', read for this view only' : ''}): ${intents.open.length} with no live Ticket, ${intents.worked} worked on${intents.skipped ? `, ${intents.skipped} skipped` : ''}`],
+    ['intents', `source ${intents.source}${intents.source === 'off' ? ', read for this view only' : ''}: ${intents.open.length} with no live Ticket, ${intents.worked} worked on${intents.skipped ? `, ${intents.skipped} skipped` : ''}`],
+    ...intents.agencies.map(item => [`  ${item.agency}`, `${item.directory}${item.error ? ` (unreadable: ${oneLine(item.error, 80)})` : ''}`] as const),
   ])
   const recipes = answer.recipes.length ? table(['RECIPE', 'HARNESS', 'RUNNING', 'USE WHEN'], answer.recipes.map(row => [row.recipe,
     row.harness, String(row.running), oneLine(row.use_when, 50)])) : 'no recipes'
-  const open = intents.open.length ? table(['INTENT', 'STATE', 'MODIFIED', 'TITLE'], intents.open.map(row => [row.slug, intentState(row), row.modified,
+  const open = intents.open.length ? table(['AGENCY', 'INTENT', 'STATE', 'MODIFIED', 'TITLE'], intents.open.map(row => [row.agency, row.slug, intentState(row), row.modified,
     oneLine(row.title ?? '', 60) || '-'])) : 'no open Intent without a live Ticket'
   return [head, '', recipes, '', open].join('\n')
 }
 
-interface WorkerRow extends PsRow { role: string; recipe: string; ticket?: string; hc: { state: string; status: string | null } | null }
+interface WorkerRow extends PsRow { role: string; agency: string; recipe: string; ticket?: string; hc: { state: string; status: string | null } | null }
 
 function psText(rows: WorkerRow[]): string {
   if (!rows.length) return 'no workers'
-  return table(['WORKER', 'ROLE', 'STATE', 'HC', 'TICKET', 'RECIPE', 'ADDRESS'], rows.map(row => [row.worker, row.role, row.state,
+  return table(['WORKER', 'AGENCY', 'ROLE', 'STATE', 'HC', 'TICKET', 'RECIPE', 'ADDRESS'], rows.map(row => [row.worker, row.agency, row.role, row.state,
     row.hc ? row.hc.status ?? row.hc.state : 'gone', cell(row.ticket), row.recipe, row.address]))
 }
 
@@ -100,12 +101,12 @@ function whoamiText(hello: HelloResult): string {
     ['recipe', hello.recipe], ['floor', `${hello.floor.id} (agency ${hello.floor.version})`]])
 }
 
-interface TicketRow { id: string; title: string; stage: string; action?: string; assignment?: { id: string; state: string }
+interface TicketRow { id: string; title: string; agency: string; stage: string; action?: string; assignment?: { id: string; state: string }
   report?: { state: string; summary: string }; attention?: string; updatedAt: string }
 
 function ticketLsText(rows: TicketRow[]): string {
   if (!rows.length) return 'no tickets'
-  return table(['TICKET', 'STAGE', 'ASSIGNMENT', 'REPORT', 'UPDATED', 'TITLE'], rows.map(row => [row.id,
+  return table(['TICKET', 'AGENCY', 'STAGE', 'ASSIGNMENT', 'REPORT', 'UPDATED', 'TITLE'], rows.map(row => [row.id, row.agency,
     row.action ? `${row.stage}/${row.action}` : row.stage, row.assignment ? `${row.assignment.id} ${row.assignment.state}` : '-',
     cell(row.report?.state), row.updatedAt, oneLine(row.title, 60)]))
 }
@@ -219,7 +220,7 @@ export const VERBS: readonly Verb[] = [
     name: 'status', group: FLOOR, synopsis: '[--estate]', args: [0, 0], method: 'status',
     options: { estate: { type: 'boolean', help: 'Show the estate instead: the work in process of each recipe beside the open Intents no live Ticket works on.' } },
     summary: 'One screen: running or paused, hc, the Sources that are on with their health, Tickets and workers, launches held with why, what needs a person.',
-    notes: ['`--estate` calls the method `estate`. Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file in the intent Source\'s directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.'],
+    notes: ['`--estate` calls the method `estate`. Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file of each agency the intent Source reads (the master agency\'s `~/.agency/intent` alone while the Source is off) that no live Ticket works on, with its agency and where it stands. It writes nothing.'],
     run: async call => {
       const estate = flag(call.values, 'estate')
       const result = await call.call(estate ? 'estate' : 'status')
@@ -263,10 +264,10 @@ export const VERBS: readonly Verb[] = [
     },
     human: viewText, summary: 'A named view as a table: needs-me, running, parked, held, recent.' }),
 
-  rpc<WorkerRow[]>({ name: 'ps', group: WORKERS, synopsis: '[--all]', args: [0, 0], method: 'ps',
-    options: { all: { type: 'boolean', help: 'Include the ended workers.' } },
-    params: call => flag(call.values, 'all') ? { all: true } : {}, human: psText,
-    summary: 'The floor\'s workers: each binding joined with its hc terminal.' }),
+  rpc<WorkerRow[]>({ name: 'ps', group: WORKERS, synopsis: '[--all] [--agency <id>]', args: [0, 0], method: 'ps',
+    options: { all: { type: 'boolean', help: 'Include the ended workers.' }, agency: { type: 'string', value: '<id>', help: 'Only the workers of this agency.' } },
+    params: call => ({ ...flag(call.values, 'all') ? { all: true } : {}, ...optional(call.values, 'agency') }), human: psText,
+    summary: 'The floor\'s workers, with their agency: each binding joined with its hc terminal.' }),
   {
     name: 'relay', group: WORKERS, synopsis: '[--watch]', args: [0, 0], method: 'events.watch',
     options: { watch: { type: 'boolean', help: 'Keep printing a frame per change until the floor or the reader goes away.' } },
@@ -328,10 +329,11 @@ export const VERBS: readonly Verb[] = [
     params: call => ({ worker: call.positionals[0], to: required(call.values, 'to') }),
     summary: 'Hand a standing worker over to a successor.', notes: [NOT_BUILT] }),
 
-  rpc<TicketRow[]>({ name: 'ticket ls', group: TICKETS, synopsis: '[--open] [--limit <n>]', args: [0, 0], method: 'ticket.ls',
-    options: { open: { type: 'boolean', help: 'Open Tickets only.' }, limit: { type: 'string', value: '<n>', help: 'At most this many (default 100).' } },
-    params: call => { const limit = count(call.values, 'limit'); return { ...flag(call.values, 'open') ? { open: true } : {}, ...limit ? { limit } : {} } },
-    human: ticketLsText, summary: 'Tickets, newest first.' }),
+  rpc<TicketRow[]>({ name: 'ticket ls', group: TICKETS, synopsis: '[--open] [--agency <id>] [--limit <n>]', args: [0, 0], method: 'ticket.ls',
+    options: { open: { type: 'boolean', help: 'Open Tickets only.' }, agency: { type: 'string', value: '<id>', help: 'Only the Tickets of this agency.' },
+      limit: { type: 'string', value: '<n>', help: 'At most this many (default 100).' } },
+    params: call => { const limit = count(call.values, 'limit'); return { ...flag(call.values, 'open') ? { open: true } : {}, ...optional(call.values, 'agency'), ...limit ? { limit } : {} } },
+    human: ticketLsText, summary: 'Tickets with their agency, newest first.' }),
   rpc<TicketShow>({ name: 'ticket show', group: TICKETS, synopsis: '<id>', args: [1, 1], method: 'ticket.show',
     params: call => ({ id: call.positionals[0] }), human: ticketShowText, summary: 'One Ticket with its hc binding and its events.' }),
   rpc<{ ticket: string; undelivered: number }>({ name: 'ticket note', group: TICKETS, synopsis: '<id> <text>...', args: [2, Infinity],

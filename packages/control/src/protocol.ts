@@ -1,5 +1,6 @@
 // The control protocol (plan P2 §2.7): every method the floor's control socket answers, who may call it, and the shapes of
-// the answers the CLI and the MCP bridge read. It holds no floor code, so a client imports it without the floor.
+// the answers the CLI and the MCP bridge read. It holds no floor code (its one floor import is a type), so a client imports it
+// without the floor.
 import type { HeldLaunch } from '@factory-floor/floor/executor/port'
 
 /** Who a connection is, as `hello` resolves it: the floor's person, or a worker on a Ticket. */
@@ -79,7 +80,7 @@ export interface HelloResult {
   floor: { id: string; version: string }
 }
 
-/** One launch waiting, as status prints it: its Assignment, its Ticket and why (hc is unreachable); the executor's own type. */
+/** One launch waiting, as status prints it: the executor's own type, so the wire and the executor never disagree. */
 export type { HeldLaunch }
 
 /** A Source that is on, with the worst health its kind reports; `unreported` when its kind reports none. */

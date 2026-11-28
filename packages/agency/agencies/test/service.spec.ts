@@ -234,6 +234,25 @@ describe('agencies-commands plugin', () => {
     await fiber.dispose()
   })
 
+  it('refuses a worker on both rows: it has no business listing the agencies of the person\'s home, and the person may', async () => {
+    testHome = createTempDir()
+    makeAgency(testHome)
+
+    const ctx = new Context()
+    await ctx.plugin(Commands)
+    await ctx.plugin(Agencies, { home: testHome })
+    const fiber = ctx.plugin(agenciesCommands)
+    await fiber
+
+    for (const [name, params] of [['agencies.ls', {}], ['agencies.show', { id: 'master' }]] as const) {
+      const refused = await ctx.commands.dispatch(name, params, makeCall('worker')).then(() => undefined, (error: unknown) => error)
+      expect(refused, name).toBeInstanceOf(CommandError)
+      expect((refused as CommandError).kind).toBe('forbidden')
+      await expect(ctx.commands.dispatch(name, params, makeCall('person'))).resolves.toBeDefined()
+    }
+    await fiber.dispose()
+  })
+
   it('commands are disposed when agencies-commands fiber disposes', async () => {
     testHome = createTempDir()
     makeAgency(testHome)

@@ -1,4 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/core/model.ts
+// Changed: Ticket gains the optional `agency` (the agency its origin Trigger came from), which the floor stamps and reads.
 /** Domain model of a proactive agent: the concepts and their invariants, independent of any source, policy, or executor. */
 import type { Reason } from './reasons.ts'
 
@@ -304,6 +305,11 @@ export interface Ticket {
   origin: { triggerId: string; triggerIds: string[] }
   /** What its Executor chose: its short name, directory and assignment text. */
   execution?: Execution
+  /**
+   * The agency the ticket came from, by its id: the agency of its origin Trigger (`meta.agency`), the master agency's when that
+   * names none. Absent on a ticket stored before the field existed, which the floor reads as the master agency's.
+   */
+  agency?: string
   /** The latest failed delivery of an Input to its worker, until a delivery succeeds. */
   delivery?: { error: string; at: string }
 }

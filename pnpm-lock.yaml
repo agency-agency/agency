@@ -1161,6 +1161,12 @@ importers:
       '@agency/agencies':
         specifier: workspace:*
         version: link:../agency/agencies
+      '@agency/commands-socket':
+        specifier: workspace:*
+        version: link:../agency/commands-socket
+      '@agency/rpc':
+        specifier: workspace:*
+        version: link:../agency/rpc
       '@deepseek-ai/schemastery':
         specifier: 'catalog:'
         version: 3.19.0
@@ -1231,9 +1237,9 @@ importers:
 
   packages/mcp:
     dependencies:
-      '@factory-floor/control':
+      '@agency/rpc':
         specifier: workspace:*
-        version: link:../control
+        version: link:../agency/rpc
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.2(supports-color@9.4.0)(zod@4.4.3)

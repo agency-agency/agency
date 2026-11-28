@@ -367,3 +367,34 @@ describe('events.watch', () => {
     stream.close()
   })
 })
+
+describe('the agency of Tickets and workers', () => {
+  /** Two accepted Tickets: one of the design agency, one that names no agency (a Ticket written before the field existed). */
+  async function twoAgencies(f: ControlFixture) {
+    const designed = await f.ticket('draw the logo', 'draw-the-logo')
+    const plain = await f.ticket('tidy the changelog', 'tidy-the-changelog')
+    f.h.store.tickets.save({ ...designed, agency: 'design' })
+    return { designed, plain }
+  }
+
+  it('shows the agency on each Ticket of `ticket ls`, the master agency\'s where none is recorded, and filters by it', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const { designed, plain } = await twoAgencies(f)
+    const all = await person.call<{ id: string; agency: string }[]>('ticket.ls')
+    expect(Object.fromEntries(all.map(row => [row.id, row.agency]))).toEqual({ [designed.id]: 'design', [plain.id]: 'master' })
+    expect((await person.call<{ id: string }[]>('ticket.ls', { agency: 'design' })).map(row => row.id)).toEqual([designed.id])
+    expect((await person.call<{ id: string }[]>('ticket.ls', { agency: 'master' })).map(row => row.id)).toEqual([plain.id])
+    expect(await person.call('ticket.ls', { agency: 'humanities' })).toEqual([])
+  })
+
+  it('shows the agency on each worker of `ps` and filters by it', async () => {
+    const f = await setup()
+    const person = await f.connect()
+    const { designed, plain } = await twoAgencies(f)
+    const a = await f.worker(designed), b = await f.worker(plain)
+    const rows = await person.call<{ worker: string; agency: string }[]>('ps')
+    expect(Object.fromEntries(rows.map(row => [row.worker, row.agency]))).toEqual({ [a.name]: 'design', [b.name]: 'master' })
+    expect((await person.call<{ worker: string }[]>('ps', { agency: 'design' })).map(row => row.worker)).toEqual([a.name])
+  })
+})

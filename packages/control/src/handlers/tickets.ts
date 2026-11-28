@@ -4,6 +4,7 @@
 import { z } from 'zod'
 import { canRetry, key, latestAssignment, liveTicket, latestReport, ticketStage, UserError, type Ticket } from '@factory-floor/core'
 import { KV } from '@factory-floor/store'
+import { ticketAgency } from '@factory-floor/floor/agency'
 import { encodeClosure, validateClosure } from '@factory-floor/floor/closure'
 import { say } from '@factory-floor/floor/sources/direct'
 import { ControlError } from '@agency/rpc'
@@ -16,7 +17,7 @@ const LIST_MAX = 500
 const SHOW_EVENTS = 100
 
 const Id = z.string().trim().min(1)
-const ListSchema = z.object({ open: z.boolean().optional(), limit: z.number().int().min(1).max(LIST_MAX).optional() }).strict()
+const ListSchema = z.object({ open: z.boolean().optional(), agency: z.string().trim().min(1).optional(), limit: z.number().int().min(1).max(LIST_MAX).optional() }).strict()
 const ShowSchema = z.object({ id: Id }).strict()
 const NoteSchema = z.object({ id: Id, text: z.string().trim().min(1).max(8000) }).strict()
 const RetrySchema = z.object({ id: Id, recipe: z.string().trim().min(1).optional() }).strict()
@@ -31,7 +32,7 @@ function row(ticket: Ticket) {
   const stage = ticketStage(ticket)
   const assignment = latestAssignment(ticket)
   const report = latestReport(ticket)
-  return { id: ticket.id, title: ticket.title, ...stage, ...ticket.ended ? { ended: ticket.ended } : {},
+  return { id: ticket.id, title: ticket.title, agency: ticketAgency(ticket), ...stage, ...ticket.ended ? { ended: ticket.ended } : {},
     ...assignment ? { assignment: { id: assignment.id, state: assignment.state } } : {},
     ...report ? { report: { state: report.state, summary: report.summary, at: report.at } } : {},
     ...ticket.attention ? { attention: ticket.attention.question } : {}, updatedAt: ticket.updatedAt }
@@ -65,8 +66,8 @@ export function ticketHandlers(deps: HandlerDeps): Record<string, ControlHandler
   }
   return {
     'ticket.ls': params => {
-      const { open: only, limit } = parse(ListSchema, params)
-      const tickets = only ? store.tickets.open() : store.tickets.list()
+      const { open: only, agency, limit } = parse(ListSchema, params)
+      const tickets = (only ? store.tickets.open() : store.tickets.list()).filter(ticket => agency === undefined || ticketAgency(ticket) === agency)
       return tickets.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit ?? 100).map(row)
     },
     'ticket.show': params => {

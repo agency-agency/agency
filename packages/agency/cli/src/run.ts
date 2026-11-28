@@ -1,7 +1,7 @@
 // From this repository at 9344f50 (same repository, so no LINEAGE.md row): packages/cli/src/cli.ts
-// Changed: Schema-driven runCli over @agency/rpc: globals (--json/--socket/--profile/--help/--version), commands.schema discovery, findCommand + argvToParams, client.call or client.subscribe, render output, exit codes 2/3/5/6/13; no verb table, no hello, no spawn. A streaming command keeps its subscription open and prints each notification as a JSON line until the server closes it or the reader goes away (the stream handler and the reader watch of packages/cli/src/cli.ts relay: the answer, then each item, then the race of the connection closing against the reader leaving).
+// Changed: Schema-driven runCli over @agency/rpc: globals (--json/--socket/--profile/--help/--version), commands.schema discovery, findCommand + argvToParams, client.call or client.subscribe, render output, exit codes 2/3/5/6/13; a worker's hello from its terminal (workerHello), no verb table, no spawn. A streaming command keeps its subscription open and prints each notification as a JSON line until the server closes it or the reader goes away (the stream handler and the reader watch of packages/cli/src/cli.ts relay: the answer, then each item, then the race of the connection closing against the reader leaving).
 import { fstatSync } from 'node:fs'
-import { controlSocketPath, ControlClient, ControlError, type Env, exitCode } from '@agency/rpc'
+import { controlSocketPath, ControlClient, ControlError, type Env, exitCode, workerHello } from '@agency/rpc'
 import type { CommandDescriptor } from '@agency/commands'
 import { findCommand, argvToParams, UsageError } from './args.ts'
 import { render } from './render.ts'
@@ -73,35 +73,42 @@ export interface RunCliOptions {
   version: string
 }
 
-interface Globals {
+export interface Globals {
   json: boolean
   socket: string | undefined
   profile: string
   help: boolean
   version: boolean
+  /** What is left: the verb and its arguments. */
   rest: string[]
+  /** The `--json`, `--socket` and `--profile` tokens as written, for a caller that hands them on to its own option parser. */
+  globals: string[]
 }
 
-/** Pull the global flags out of anywhere in `argv`; the rest is the verb and its arguments. */
-function splitGlobals(argv: readonly string[]): Globals {
+/**
+ * Pull the global flags out of anywhere in `argv` before a `--`; the rest is the verb and its arguments, with the `--` and
+ * every word after it as written. The one splitter of the agency program.
+ */
+export function splitGlobals(argv: readonly string[]): Globals {
   let json = false
   let socket: string | undefined
   let profile = 'floor'
   let help = false
   let version = false
-  const rest: string[] = []
+  const rest: string[] = [], globals: string[] = []
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
-    if (arg === '--json') { json = true; continue }
+    if (arg === '--') { rest.push(...argv.slice(i)); break }
+    if (arg === '--json') { json = true; globals.push(arg); continue }
     if (arg === '--help' || arg === '-h') { help = true; continue }
     if (arg === '--version' || arg === '-V') { version = true; continue }
-    if (arg === '--socket') { socket = argv[++i]; continue }
-    if (arg.startsWith('--socket=')) { socket = arg.slice('--socket='.length); continue }
-    if (arg === '--profile') { profile = argv[++i]!; continue }
-    if (arg.startsWith('--profile=')) { profile = arg.slice('--profile='.length); continue }
+    if (arg === '--socket') { socket = argv[++i]; globals.push(arg, ...socket === undefined ? [] : [socket]); continue }
+    if (arg.startsWith('--socket=')) { socket = arg.slice('--socket='.length); globals.push(arg); continue }
+    if (arg === '--profile') { profile = argv[++i]!; globals.push(arg, profile); continue }
+    if (arg.startsWith('--profile=')) { profile = arg.slice('--profile='.length); globals.push(arg); continue }
     rest.push(arg)
   }
-  return { json, socket, profile, help, version, rest }
+  return { json, socket, profile, help, version, rest, globals }
 }
 
 function helpText(binName: string, commands: readonly CommandDescriptor[]): string {
@@ -164,16 +171,19 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
   }
   let client: ControlClient | undefined
   let commands: CommandDescriptor[] = []
+  let refused: ControlError | undefined
   try {
     client = await ControlClient.connect(socketPath)
+    // Inside a worker's terminal the socket it was handed is the worker-only one, which takes no connection that does not say
+    // which worker it is first.
+    const hello = await workerHello(io.env)
+    if (hello !== undefined) await client.call('hello', hello)
     const schema = await client.call<{ version: number; commands: CommandDescriptor[] }>('commands.schema', {})
     commands = schema.commands
   } catch (error) {
     client?.close()
     client = undefined
-    if (!(error instanceof ControlError)) {
-      error = new ControlError('unavailable', `cannot reach the core at ${socketPath}: ${error instanceof Error ? error.message : String(error)}`)
-    }
+    refused = error instanceof ControlError ? error : new ControlError('unavailable', `cannot reach the core at ${socketPath}: ${error instanceof Error ? error.message : String(error)}`)
   }
   if (help || rest.length === 0) {
     io.out(helpText(options.binName, commands))
@@ -182,6 +192,11 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
     return 0
   }
   if (client === undefined) {
+    // A core that refused this caller is running: say what it said.
+    if (refused !== undefined && refused.kind !== 'unavailable') {
+      io.err(`${refused.kind}: ${refused.message}\n`)
+      return exitCode(refused.kind)
+    }
     io.err(`core is not running at ${socketPath}\n`)
     return exitCode('unavailable')
   }

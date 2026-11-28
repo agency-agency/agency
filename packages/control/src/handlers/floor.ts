@@ -1,6 +1,7 @@
 // The floor's own methods: `whoami`, `status`, `pause`/`resume`, `ps` and `say`. Nothing here decides a request: rules admit
 // them, and what a rule decided is in the estate and the event log.
 import { z } from 'zod'
+import { ticketAgency } from '@factory-floor/floor/agency'
 import { say } from '@factory-floor/floor/sources/direct'
 import type { WorkerView } from '@factory-floor/floor/runtime-types'
 import type { NeedsPerson, SourceStatus, StatusResult } from '../protocol.ts'
@@ -50,11 +51,12 @@ export function status(deps: HandlerDeps): StatusResult {
 /** A worker as `ps` shows it: its binding joined with what hc's stream says of its terminal now. */
 function psRow(deps: HandlerDeps, view: WorkerView) {
   const terminal = deps.hc.state.core?.id === view.core ? deps.hc.terminal(view.address) : undefined
-  return { ...view, hc: terminal ? { state: terminal.state, status: terminal.status?.state ?? null, turn: terminal.turn } : null }
+  const ticket = view.ticket ? deps.floor.store.tickets.get(view.ticket) : undefined
+  return { ...view, agency: ticketAgency(ticket), hc: terminal ? { state: terminal.state, status: terminal.status?.state ?? null, turn: terminal.turn } : null }
 }
 
 const PauseSchema = z.object({ reason: z.string().trim().min(1).max(500) }).strict()
-const PsSchema = z.object({ all: z.boolean().optional() }).strict()
+const PsSchema = z.object({ all: z.boolean().optional(), agency: z.string().trim().min(1).optional() }).strict()
 const SaySchema = z.object({ text: z.string(), to: z.string().min(1).optional(), id: z.string().optional(), recipe: z.string().optional() }).strict()
 
 export function floorHandlers(deps: HandlerDeps): Record<string, ControlHandler> {
@@ -72,8 +74,8 @@ export function floorHandlers(deps: HandlerDeps): Record<string, ControlHandler>
     pause: pause(true),
     resume: pause(false),
     ps: params => {
-      const { all } = parse(PsSchema, params)
-      return floor.workers.list(all ? { all } : {}).map(view => psRow(deps, view))
+      const { all, agency } = parse(PsSchema, params)
+      return floor.workers.list(all ? { all } : {}).map(view => psRow(deps, view)).filter(row => agency === undefined || row.agency === agency)
     },
     say: params => say(floor, { ...parse(SaySchema, params), by: 'person' }),
   }

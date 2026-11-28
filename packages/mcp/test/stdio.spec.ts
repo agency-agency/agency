@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { ControlError, createControlServer, issueToken, type ControlServer } from '@factory-floor/control'
+import { ControlError, createControlServer, issueToken, type ControlServer } from '@agency/rpc'
 import { mcpConfig } from '../src/config.ts'
 
 describe('agency mcp over stdio', () => {

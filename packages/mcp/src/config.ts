@@ -9,7 +9,7 @@ import { open, rename, rm } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { privateDir } from '@factory-floor/control'
+import { privateDir } from '@agency/rpc'
 
 /** The state-dir subdirectory that holds the MCP configs. */
 export const MCP_DIR = 'mcp'
