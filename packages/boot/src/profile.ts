@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { format } from 'node:util'
+import { writeFileAtomic } from '@agency/atomic-write'
 import { applyEntryPatches, entryListSchema, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import yaml from 'js-yaml'
@@ -304,7 +305,7 @@ export interface EnsureProfileOptions {
  * then prepare it for a boot ({@link prepareProfileDir}). An existing package.json or patch file is kept.
  * @returns whether a new package.json was written.
  */
-export function ensureProfile(dir: string, options: EnsureProfileOptions): boolean {
+export async function ensureProfile(dir: string, options: EnsureProfileOptions): Promise<boolean> {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const manifestPath = join(dir, 'package.json')
   let created = false
@@ -314,8 +315,8 @@ export function ensureProfile(dir: string, options: EnsureProfileOptions): boole
     created = true
   }
   const patchPath = join(dir, PROFILE_PATCH_FILENAME)
-  if (!existsSync(patchPath)) writeFileSync(patchPath, PROFILE_PATCH_TEMPLATE, { mode: 0o600 })
-  prepareProfileDir(dir, options.nodeModules)
+  if (!existsSync(patchPath)) await writeFileAtomic(patchPath, PROFILE_PATCH_TEMPLATE, { mode: 0o600 })
+  await prepareProfileDir(dir, options.nodeModules)
   return created
 }
 
@@ -324,8 +325,8 @@ export function ensureProfile(dir: string, options: EnsureProfileOptions): boole
  * installation's, so row and bundle names resolve from the profile's own scope (the communications launcher's
  * shape). A real `node_modules` directory (a profile with its own installs) is left alone.
  */
-export function prepareProfileDir(dir: string, nodeModules: string): void {
-  writeFileSync(join(dir, PROFILE_ROOT_FILENAME), PROFILE_ROOT_CONFIG, { mode: 0o600 })
+export async function prepareProfileDir(dir: string, nodeModules: string): Promise<void> {
+  await writeFileAtomic(join(dir, PROFILE_ROOT_FILENAME), PROFILE_ROOT_CONFIG, { mode: 0o600 })
   const link = join(dir, 'node_modules')
   let stat
   try {

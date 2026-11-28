@@ -90,12 +90,12 @@ const roots: string[] = []
 afterAll(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 
 /** The rows of a new profile with the default bundles, as boot composes them for `agency serve`. */
-function defaultRows(): { id: string; name: string; disabled?: boolean }[] {
+async function defaultRows(): Promise<{ id: string; name: string; disabled?: boolean }[]> {
   const root = mkdtempSync(join(tmpdir(), 'chat-headless-'))
   roots.push(root)
   const dir = join(root, 'profiles', 'floor')
   mkdirSync(dir, { recursive: true })
-  ensureProfile(dir, { nodeModules: join(repo, 'packages', 'cli', 'node_modules') })
+  await ensureProfile(dir, { nodeModules: join(repo, 'packages', 'cli', 'node_modules') })
   const profile = loadProfile({ name: 'floor', dir }, { installAnchor: join(repo, 'packages', 'cli', 'package.json') })
   return composeEntries(profile.layers) as { id: string; name: string; disabled?: boolean }[]
 }
@@ -103,9 +103,9 @@ function defaultRows(): { id: string; name: string; disabled?: boolean }[] {
 const UI = ['@factory-floor/chat-web', '@factory-floor/webserver', '@factory-floor/web']
 const OTHER_READERS = ['@factory-floor/chat-reader-dsh', '@factory-floor/chat-reader-opencode']
 
-describe('the default profile runs the chat service with no UI', () => {
+describe('the default profile runs the chat service with no UI', async () => {
   const packages = workspace()
-  const rows = defaultRows()
+  const rows = await defaultRows()
   const running = rows.filter((row) => row.disabled !== true).map((row) => row.name)
   const reached = graph(running, packages)
   const under = (files: Set<string>, name: string) => [...files].some((file) => file.startsWith(`${packages.get(name)!}/`))

@@ -510,6 +510,9 @@ importers:
 
   packages/boot:
     dependencies:
+      '@agency/atomic-write':
+        specifier: workspace:*
+        version: link:../agency/atomic-write
       '@agency/paths':
         specifier: workspace:*
         version: link:../agency/paths

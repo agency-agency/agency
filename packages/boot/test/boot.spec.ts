@@ -2,11 +2,11 @@
 // cases spawn bin/agency on temp profiles whose rows name the fixture plugins in ./fixtures/plugins. They bind no
 // socket and touch no runtime directory; every path is under a fresh temp dir with AGENCY_FLOOR_HOME inside it.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   composeEntries,
   createProcessShutdown,
@@ -25,6 +25,20 @@ import {
   type FailLoudEvent,
   type PluginIo,
 } from '../src/index.ts'
+
+/** What the one writer, @agency/atomic-write, was asked to write: `agency plugin` and the profile files go through it. */
+const written = vi.hoisted(() => ({ calls: [] as { path: string; mode: number }[] }))
+vi.mock('@agency/atomic-write', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agency/atomic-write')>()
+  return {
+    ...actual,
+    writeFileAtomic: (async (...args: Parameters<typeof actual.writeFileAtomic>) => {
+      written.calls.push({ path: args[0], mode: args[2].mode })
+      return actual.writeFileAtomic(...args)
+    }) as typeof actual.writeFileAtomic,
+  }
+})
+beforeEach(() => { written.calls.length = 0 })
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../../..')
@@ -233,20 +247,23 @@ describe('profile composition', () => {
     expect(() => resolveProfile('bad name', '/h')).toThrow(ProfileError)
   })
 
-  it('creates a missing profile once, rewrites the root on every prepare, and keeps a real node_modules', () => {
+  it('creates a missing profile once, rewrites the root on every prepare, and keeps a real node_modules', async () => {
     const fx = fixture({})
     const dir = join(fx.home, 'profiles', 'fresh')
     const nodeModules = join(repo, 'packages', 'cli', 'node_modules')
-    expect(ensureProfile(dir, { nodeModules })).toBe(true)
+    expect(await ensureProfile(dir, { nodeModules })).toBe(true)
     expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).agency.profile.bundles)
       .toEqual(['@agency/bundle-core', '@factory-floor/bundle-base', '@factory-floor/bundle-chat'])
     expect(readlinkSync(join(dir, 'node_modules'))).toBe(nodeModules)
     writeFileSync(join(dir, 'cordis.yml'), '- id: baked\n  name: x\n')
-    expect(ensureProfile(dir, { nodeModules, bundles: [] })).toBe(false)
+    written.calls.length = 0
+    expect(await ensureProfile(dir, { nodeModules, bundles: [] })).toBe(false)
     expect(readFileSync(join(dir, 'cordis.yml'), 'utf8')).toBe(PROFILE_ROOT_CONFIG)
+    // The root is rewritten through the one atomic writer, so a watcher never reads half of it.
+    expect(written.calls).toEqual([{ path: join(dir, 'cordis.yml'), mode: 0o600 }])
     const own = join(fx.root, 'own')
     mkdirSync(join(own, 'node_modules'), { recursive: true })
-    prepareProfileDir(own, nodeModules)
+    await prepareProfileDir(own, nodeModules)
     expect(lstatSync(join(own, 'node_modules')).isDirectory()).toBe(true)
   })
 })
@@ -568,7 +585,7 @@ describe('profile watch and agency plugin', () => {
 
   it('adds an installed bundle by name with no install, and refuses what would need pnpm in a linked profile', async () => {
     const fx = fixture({})
-    prepareProfileDir(fx.profile, installation.nodeModules)
+    await prepareProfileDir(fx.profile, installation.nodeModules)
     const a = io(fx.root)
     expect(await runPlugin(['--profile', fx.profile, 'add', '@factory-floor/bundle-web'], installation, a.io)).toBe(0)
     expect(bundlesOf(fx.profile)).toEqual(['@factory-floor/bundle-web'])
@@ -590,6 +607,16 @@ describe('profile watch and agency plugin', () => {
       expect(await runPlugin(argv, installation, io(fx.root).io)).toBe(2)
     }
     expect(readFileSync(join(fx.profile, 'package.json'), 'utf8')).toBe(before)
+  })
+
+  it('writes the new bundle list through the one atomic writer, 0600, and leaves no temp file beside it', async () => {
+    const fx = fixture({})
+    await prepareProfileDir(fx.profile, installation.nodeModules)
+    written.calls.length = 0
+    expect(await runPlugin(['--profile', fx.profile, 'add', '@factory-floor/bundle-web'], installation, io(fx.root).io)).toBe(0)
+    expect(written.calls).toEqual([{ path: join(fx.profile, 'package.json'), mode: 0o600 }])
+    expect(lstatSync(join(fx.profile, 'package.json')).mode & 0o777).toBe(0o600)
+    expect(readdirSync(fx.profile).filter(name => name.endsWith('.tmp') || name.includes('agency-plugin-'))).toEqual([])
   })
 
   it('refuses a bundle list that does not compose, and writes nothing', async () => {
