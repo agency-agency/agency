@@ -16,8 +16,8 @@
 #      Ticket's Assignments, counted after a settle rather than at the move.
 #   3. A record that carries a typed `workflow` request in place of `text` (a script path inside the agency, its arguments, the
 #      recipe of its nodes) starts that workflow run directly, with no Ticket of its own and no prose prompt handed to a worker:
-#      the three-node fixture runs to its end, each node a Ticket admitted by the run. The record replayed after another restart
-#      starts no second run.
+#      the three-node fixture runs to its end, each node a Ticket admitted by the run, and the Source's health names the run.
+#      The script is edited, and the record replayed after another restart starts no second run.
 # It exits 0 only when every step held.
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
@@ -128,14 +128,21 @@ grep -q 'alpha-sched' "$root/run.json" || agq workflow trace "$run" --json | gre
 # The occurrence is no request for a worker: the only new Tickets are the run's three nodes, and none is titled for the item.
 [ "$(agq ticket ls --json | jq length)" = "$((tickets_before + 3))" ] || fail "the Tickets are $(agq ticket ls --json | jq length), not $tickets_before and the run's three nodes"
 agq ticket ls --json | jq -e 'all(.[]; .title != "e2e/proof:nightly-flow")' >/dev/null || fail "the workflow occurrence became a Ticket of its own"
-note "ok: run $run completed, three node Tickets, none for the occurrence itself"
+# The Source's health names the record and the run it started, which is how a person reads the outcome against the item.
+scheduled_health=$(agq status --json | jq -c '.sources[] | select(.id == "scheduled")')
+jq -e --arg last "last: $flow_occurrence.json as $run" '.state == "ready" and (.detail | contains($last))' <<<"$scheduled_health" >/dev/null \
+  || fail "the scheduled Source's health does not name run $run: $scheduled_health"
+note "ok: run $run completed, three node Tickets, none for the occurrence itself; the Source's health: $(jq -r .detail <<<"$scheduled_health")"
+# The script is edited before the replay. A run's own identity follows its script, so only the Source's note of the run the
+# occurrence started makes the replay start nothing.
+printf '%s\n' '// edited after the run' >>"$work/flows/fixture-3.workflow.js"
 stop_floor
 start_floor
 drop_flow "$flow_occurrence-copy"
 until_true "the Source reading the replayed workflow record" 40 read_away
-sleep 10
+# The Source starts a run before it moves the record to .done/, so a second run would be listed by now.
 [ "$(agq workflow ls --json | jq '(.runs // .) | length')" = 1 ] || fail "the replayed workflow record started another run"
-note "ok: after a restart the same record, replayed, started no second run"
+note "ok: after a restart, with the script edited, the same record replayed started no second run"
 
 note ""
 note "evidence: floor $floor_id on core $core_id; Ticket $first_ticket from $inbox/.done/$occurrence.json; run $run from $inbox/.done/$flow_occurrence.json"

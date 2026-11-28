@@ -7,10 +7,15 @@ and this page restates it for the writer.
 ## The inbox
 
 One file per due occurrence, in `inbox/scheduled` beside the floor's state directory (for the default
-`~/.agency/state/master/factory-floor`, that is `~/.agency/state/master/inbox/scheduled`). The writer writes a dot-file, then
-renames it to `<namespace, '/' as '+'>~<item>@<due, to the minute>.json`, so the Source never reads half a record. The Source
-moves a record it received to `.done/`, and one it refuses to `.bad/` with a one-line `<name>.json.error` beside it: `ls
-.bad` lists what was refused and why. `.done/` means received, never that the work ended.
+`~/.agency/state/master/factory-floor`, that is `~/.agency/state/master/inbox/scheduled`), owned by the floor's user and
+writable by no one else. The writer makes each record appear whole under its final name, by a rename or a link from a
+temporary file the Source does not read (a dot-file, or one outside the inbox). The Source reads every `*.json` name that does
+not start with `.`, oldest name first. The heartbeat names a record `<namespace, '/' as '+'>~<item>@<due as
+yyyymmddThhmmZ>.json`, and a manual run's `<namespace, '/' as '+'>~<item>@run~<run>.json`; the name, without `.json`, names
+the occurrence's Thread, and what tells one occurrence from another is in the record, not in its name.
+
+The Source moves a record it received to `.done/`, and one it refuses to `.bad/` with a one-line `<name>.json.error` beside
+it: `ls .bad` lists what was refused and why. `.done/` means received, never that the work ended.
 
 ## The record, version 1
 
@@ -64,14 +69,20 @@ or `neither text nor workflow is given`.
 ## What the Source does with a workflow occurrence
 
 - It makes no Ticket and no worker of the occurrence, and hands no prose prompt to a chat. It stores the occurrence as a
-  Trigger (its id is namespace, `cwd`, item and due, as for any occurrence) that its scope filters with the reason `workflow`.
+  Trigger (its id is a hash of namespace, `cwd`, item and due, as for any occurrence) that its scope filters with the reason
+  `workflow`.
 - It starts the run through the workflow Source's own tool, `orchestrator_workflow_start`, the one `agency workflow start`
-  calls, with `trigger_id` set to the occurrence's Trigger id. Each `agent()` call of the run is a node Ticket admitted by the run.
-- It notes the run in its own state under that Trigger id. A record replayed after a restart, or under another file name, is
-  received as a duplicate and starts nothing, even if the script has changed since.
-- Only the latest due occurrence of an item starts a run; older ones read in the same round are superseded, and counted in
-  its `missed`. A manual run always starts one.
+  calls, with `trigger_id` set to the occurrence's Trigger id. Each `agent()` call of the run is a node Ticket admitted by the
+  run, under the request's `recipe`.
+- It notes the run under that Trigger id (`scheduled-run:<Trigger id>` in the Store) before it moves the record to `.done/`. A
+  record replayed after a restart, or under another file name, is received as a duplicate and starts nothing, even if the
+  script has changed since.
+- Only the latest due occurrence of an item starts a run. Older ones read in the same round are superseded, and counted in
+  its `missed` unless they already ran. A manual run always starts one.
 - If the run cannot be started (the workflow Source is off, the script cannot be read, its meta is wrong), the record stays in
-  the inbox, the Source's health detail says `workflow not started` with the file and the reason, and the next round tries again.
-- To read the outcome against the item: `agency workflow ls` shows the run, and the run's `requestedBy` in the Store is the
-  occurrence's Trigger id, which names namespace, item and due.
+  the inbox and the next round tries again. Meanwhile the Source's health is `error`, which `agency status` lists as a problem,
+  with `workflow not started`, the record's name and the reason.
+- To read the outcome against the item: the Source's health detail names the last record that started a run and the run's
+  id (`runs started 1, last: <record> as wf-…`), and `agency workflow status <run>` shows how it ended. In the Store, the
+  run's `requestedBy` is the occurrence's Trigger id, whose meta holds namespace, item and due. A listing of every occurrence
+  beside its run is not built yet.
