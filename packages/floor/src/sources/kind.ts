@@ -81,7 +81,7 @@ export interface SourceKind<C extends Record<string, unknown> = Record<string, u
   kind: string
   /**
    * The ID of this configured copy of the kind, which its Triggers carry as `source`, its Threads as the key's prefix, and its
-   * settings, policy and health entries are filed under. Absent, it is `kind`: a kind with one unnamed copy is as it always was.
+   * settings, policy and health entries are filed under. Absent, it is `kind`: the kind's one unnamed copy.
    */
   id?: string
   title: Localized

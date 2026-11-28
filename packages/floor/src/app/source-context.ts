@@ -5,6 +5,7 @@ import type { EngineForSources, ReceiveResult, Trigger } from '@factory-floor/co
 import type { Commands } from '../infra/commands.ts'
 import type { Machine } from '../machine.ts'
 import type { SourceContext } from '../sources/host.ts'
+import { sourceId } from '../sources/kind.ts'
 import type { SourceRegistry } from '../sources/registry.ts'
 import type { Outbox } from './outbox.ts'
 import type { Store } from '@factory-floor/store'
@@ -22,7 +23,7 @@ export interface SourceContextDeps {
 }
 
 /**
- * Builds the context for one Source kind. Health reports are restricted to entries declared by the kind and
+ * Builds the context for one Source instance. Health reports are restricted to entries declared by its kind and
  * bound to the active registration, becoming no-ops once unregistered.
  */
 export function sourceContextOf(deps: SourceContextDeps, kind: { kind: string; id?: string | undefined; health: readonly string[] }): SourceContext {
@@ -62,7 +63,7 @@ export function sourceContextOf(deps: SourceContextDeps, kind: { kind: string; i
     },
     notify: message => { deps.outbox.send(message) },
     report: (entry, value) => {
-      if (!kind.health.includes(entry)) throw new Error(`The ${kind.id ?? kind.kind} Source has no health entry ${entry}`)
+      if (!kind.health.includes(entry)) throw new Error(`The ${sourceId(kind)} Source has no health entry ${entry}`)
       health.get(entry)?.set(value)
     },
   }
