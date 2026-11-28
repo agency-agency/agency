@@ -46,7 +46,12 @@ export function apply(ctx: Context): void {
       if (!agency) {
         throw new CommandError('not_found', `agency "${id}" not found`)
       }
-      const entries = await readdir(agency.dir, { withFileTypes: true })
+      const entries = await readdir(agency.dir, { withFileTypes: true }).catch((error: unknown) => {
+        // Discovery found it a moment ago: a directory gone since is absent, any other failure is the agency's being unreadable.
+        const code = (error as NodeJS.ErrnoException).code
+        const absent = code === 'ENOENT' || code === 'ENOTDIR'
+        throw new CommandError(absent ? 'not_found' : 'unavailable', `agency "${id}": cannot read ${agency.dir}: ${(error as Error).message}`, { cause: error })
+      })
       const folders = entries
         .filter((d) => d.isDirectory())
         .map((d) => d.name)
