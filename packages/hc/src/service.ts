@@ -1,20 +1,23 @@
-// The `hc` Cordis service (plan P2 F11, §3): the floor's one connection to herdr-core. It provides
-// - `port`, the HcPort the domain code uses (adapter.ts), and `portAs(caller)` for another hc caller;
-// - `connection`, the HcConnection itself, and `call(method, params, opts)` for any hc method;
-// - `subscribe(handlers)`, a consumer of the one shared event stream (shaped as the chat track's HcLike.subscribe);
-// - `state`, `terminals()` and `terminal(address)`: what the stream says now;
-// - the Cordis events `hc/event`, `hc/created`, `hc/status`, `hc/turn`, `hc/finished`, `hc/removed`, `hc/missed` and
-//   `hc/connection` (feed.ts says when each is told), and the eight named after the rest of hc's event types
-//   (`hc/lost`, `hc/restarted`, `hc/keep`, `hc/title`, `hc/labels`, `hc/size`, `hc/foreground`, `hc/doc`;
-//   facets/stream.ts HC_NAMED_EVENTS), each told right after the `hc/event` that carries it (on a private 0.1.22
-//   core the shared stream, which names no documents, still carries `doc` events: facets.rt.spec.ts);
-// - the facets (facets/*.ts), named typed methods for the rest of hc's schema, each over the same connection, gate
-//   and caller as `port`: `launch`, `input`, `keep`, `put`, `waits`, `exec`, `files`, `docs`, `machines`, `server`,
-//   `attach`, `stream`, and `program` (program.ts, over `port`). A stream, a doc watch and an attachment end with the
-//   plugin that opened them, as a `subscribe` does.
-// It never starts a core. With none, it stays active with `state.connected` false and follows the core once one is
-// up (the declared hc-core.service): a holder the floor cannot reach is not a failure of the floor.
-// A row names it `@factory-floor/hc/service` (this module default-exports the Service class and nothing else).
+/**
+ * The `hc` Cordis service (plan P2 F11, §3): the floor's one connection to herdr-core. It provides
+ * - `port`, the HcPort the domain code uses (adapter.ts), and `portAs(caller)` for another hc caller;
+ * - `connection`, the HcConnection itself, and `call(method, params, opts)` for any hc method;
+ * - `subscribe(handlers)`, a consumer of the one shared event stream (shaped as the chat track's HcLike.subscribe);
+ * - `state`, `terminals()` and `terminal(address)`: what the stream says now;
+ * - the Cordis events `hc/event`, `hc/created`, `hc/status`, `hc/turn`, `hc/finished`, `hc/removed`, `hc/missed` and
+ *   `hc/connection` (feed.ts says when each is told), and the eight named after the rest of hc's event types
+ *   (`hc/lost`, `hc/restarted`, `hc/keep`, `hc/title`, `hc/labels`, `hc/size`, `hc/foreground`, `hc/doc`;
+ *   facets/stream.ts HC_NAMED_EVENTS), each told right after the `hc/event` that carries it (on a private 0.1.22
+ *   core the shared stream, which names no documents, still carries `doc` events: facets.rt.spec.ts);
+ * - the facets (facets/*.ts), named typed methods for the rest of hc's schema, each over the same connection, gate
+ *   and caller as `port`: `launch`, `input`, `keep`, `put`, `waits`, `exec`, `files`, `docs`, `machines`, `server`,
+ *   `attach`, `stream`, and `program` (program.ts, over `port`). A stream, a doc watch and an attachment end with the
+ *   plugin that opened them, as a `subscribe` does.
+ * It never starts a core. With none, it stays active with `state.connected` false and follows the core once one is
+ * up (the declared hc-core.service): a holder the floor cannot reach is not a failure of the floor.
+ * A row names it `@factory-floor/hc/service` (this module default-exports the Service class and nothing else).
+ * @module @factory-floor/hc
+ */
 
 import { basename } from 'node:path'
 import { type Context, Service } from '@deepseek-ai/cordis'
@@ -288,6 +291,7 @@ class HcService extends Service {
     return this.feed.state
   }
 
+  /** @returns whether a snapshot of a compatible core is in and no gap opened since */
   get connected(): boolean {
     return this.feed.state.connected
   }
@@ -297,11 +301,19 @@ class HcService extends Service {
     return this.feed.terminals()
   }
 
+  /**
+   * @param address the terminal's hc address
+   * @returns that terminal as the shared stream has it, or undefined
+   */
   terminal(address: string): HcTerminal | undefined {
     return this.feed.terminal(address)
   }
 
-  /** An HcPort whose calls carry hc caller `caller` (one per actor: a send then a wait follows that actor's turn). */
+  /**
+   * An HcPort whose calls carry hc caller `caller` (one per actor: a send then a wait follows that actor's turn).
+   * @param caller the hc caller name; undefined for the unnamed one
+   * @returns the same port for the same caller
+   */
   portAs(caller: string | undefined): HcPort {
     const key = caller ?? ''
     let port = this.ports.get(key)
@@ -319,6 +331,10 @@ class HcService extends Service {
   /**
    * Any hc method, as hc-client's HcConnection.call: errors are HcError {kind, uncertain, hint}. A core the floor
    * refused (an incompatible one) is refused here too, unsent, as HcError `incompatible`.
+   * @param method the hc method
+   * @param params its params; none for a method that takes none
+   * @param options a timeout in ms, or `{ timeoutMs, signal }`
+   * @returns hc's result
    */
   call<M extends HcMethod>(method: M, params?: HcMethods[M]['params'], options?: number | CallOptions): Promise<HcMethods[M]['result']> {
     const refused = this.feed.gate()
@@ -330,6 +346,8 @@ class HcService extends Service {
    * A consumer of the one shared stream (the chat track's HcLike.subscribe): `snapshot` once a core is followed and
    * after every gap, `event` in between, `lost` when the stream goes. It ends with the plugin that subscribed, or with
    * the returned unsubscribe.
+   * @param on the consumer's handlers; one that throws is logged
+   * @returns the unsubscribe
    */
   subscribe(on: HcFeedHandlers): () => void {
     const feed = this.feed
@@ -337,22 +355,41 @@ class HcService extends Service {
     return () => void dispose()
   }
 
-  /** `terminal.run` with its whole surface, beside `port.run` and its floor policy (facets/launch.ts). */
+  /**
+   * `terminal.run` with its whole surface, beside `port.run` and its floor policy (facets/launch.ts).
+   * @param req the program and everything hc's run takes
+   * @returns the terminal, and its output or wait result when asked for
+   */
   launch(req: HcLaunchRequest): Promise<HcLaunchResult> {
     return this.facets.launch(req)
   }
 
-  /** `terminal.keep`: keep a finished terminal (or stop keeping it); the record after (facets/lifecycle.ts). */
+  /**
+   * `terminal.keep`: keep a finished terminal (or stop keeping it) (facets/lifecycle.ts).
+   * @param terminal an address or a name
+   * @param keep whether to keep it
+   * @returns the record after
+   */
   keep(terminal: string, keep: boolean): Promise<HcTerminal> {
     return this.facets.lifecycle.keep(terminal, keep)
   }
 
-  /** `terminal.put`: one file of at most 8 MiB into the terminal's directory (facets/lifecycle.ts). */
+  /**
+   * `terminal.put`: one file of at most 8 MiB into the terminal's directory (facets/lifecycle.ts).
+   * @param terminal an address or a name
+   * @param name the file's name in that directory
+   * @param data the bytes
+   * @returns the bytes written and the path
+   */
   put(terminal: string, name: string, data: Uint8Array): Promise<HcPutResult> {
     return this.facets.lifecycle.put(terminal, name, data)
   }
 
-  /** `machine.exec`: one command to its end, bytes in and out (facets/exec.ts). */
+  /**
+   * `machine.exec`: one command to its end, bytes in and out (facets/exec.ts).
+   * @param req `argv` or `line`, its directory, environment, input, the machine (`on`) and a timeout
+   * @returns its exit code or signal, stdout and stderr, and whether it timed out or was cut short
+   */
   exec(req: HcExecRequest): Promise<HcExecResult> {
     return this.facets.exec(req)
   }
@@ -378,6 +415,10 @@ class HcService extends Service {
   /**
    * `terminal.attach` as a typed channel (facets/attach.ts); it detaches when the plugin that opened it unloads. A
    * handler that throws is logged.
+   * @param terminal an address or a name
+   * @param options the grid and the other `terminal.attach` params (facets/attach.ts)
+   * @param handlers `onData` for the terminal's bytes, `onClose` with its exit code
+   * @returns the attachment: write, resize, close
    */
   async attach(terminal: string, options: HcAttachOptions, handlers: HcAttachHandlers): Promise<HcAttachment> {
     const ctx = this.ctx
@@ -394,6 +435,9 @@ class HcService extends Service {
    * `events.subscribe` with all four filters (`labels`, `terminal`, `children_of`, `docs`), on a channel of its own
    * (facets/stream.ts); the shared feed is `subscribe`. A handler that throws is logged; the stream ends with the
    * plugin that opened it.
+   * @param filter the four `events.subscribe` filters
+   * @param on every item; one that throws is logged
+   * @returns hc's snapshot and `close()`
    */
   async stream(filter: HcFullSubscribeFilter, on: (item: HcStreamItem) => void): Promise<HcSubscription> {
     const ctx = this.ctx
@@ -402,7 +446,11 @@ class HcService extends Service {
     return { seq: subscription.seq, terminals: subscription.terminals, close: () => void dispose() }
   }
 
-  /** One program as a labelled terminal, to its end, in DSH's job words (program.ts, over `port`). */
+  /**
+   * One program as a labelled terminal, to its end, in DSH's job words (program.ts, over `port`).
+   * @param spec the argv, directory, name and labels; check-in and deadline seconds; whether to remove the terminal after
+   * @returns the status (`completed`, `failed`, `killed`), exit code, detail and the screen's tail
+   */
   program(spec: ProgramSpec): Promise<ProgramOutcome> {
     return runProgram(this.port, spec)
   }

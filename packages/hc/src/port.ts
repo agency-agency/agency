@@ -1,9 +1,12 @@
-// HcPort: the one view of herdr-core (hc) the floor's domain code uses. The executor, the control handlers and the
-// tools take an HcPort; the `hc` service (service.ts) implements it over `@factory-floor/hc-client` (adapter.ts), and
-// FakeHc (fake.ts) implements it in memory for specs. Shapes follow the hc 0.1.22 OpenRPC schema (Terminal, Status,
-// FirstMessage, WaitResult, SendResult, SubscribeResult and the `event`/`missed`/`heartbeat` notifications); see
-// LINEAGE.md. adapter.ts converts the generated records of `hc-api.generated.ts` into these, so a schema change that
-// breaks a field here fails the typecheck there.
+/**
+ * HcPort: the one view of herdr-core (hc) the floor's domain code uses. The executor, the control handlers and the
+ * tools take an HcPort; the `hc` service (service.ts) implements it over `@factory-floor/hc-client` (adapter.ts), and
+ * FakeHc (fake.ts) implements it in memory for specs. Shapes follow the hc 0.1.22 OpenRPC schema (Terminal, Status,
+ * FirstMessage, WaitResult, SendResult, SubscribeResult and the `event`/`missed`/`heartbeat` notifications); see
+ * LINEAGE.md. adapter.ts converts the generated records of `hc-api.generated.ts` into these, so a schema change that
+ * breaks a field here fails the typecheck there.
+ * @module @factory-floor/hc/port
+ */
 
 import { HcError, type HcMethod, type HcMethods } from '@factory-floor/hc-client'
 
@@ -236,25 +239,61 @@ export interface HcSubscription {
 }
 
 export interface HcPort {
+  /** @returns what the core said of itself: its version, id, methods and features */
   hello(): Promise<HcHello>
-  /** Errors: invalid_params name_taken spawn_failed unavailable invalid_template not_found machine_unknown config. */
+  /**
+   * Starts one program as a terminal. Errors: invalid_params name_taken spawn_failed unavailable invalid_template not_found machine_unknown config.
+   * @param req the program, its directory, environment, labels and name
+   * @returns the new terminal's record
+   */
   run(req: HcRunRequest): Promise<HcTerminal>
-  /** `not_found` → undefined. Takes an address or a name. */
+  /**
+   * @param terminal an address or a name
+   * @returns the record, or undefined for `not_found`
+   */
   get(terminal: string): Promise<HcTerminal | undefined>
-  /** Live terminals, or finished ones too with `all`. Label filters AND together. */
+  /**
+   * Live terminals, or finished ones too with `all`. Label filters AND together.
+   * @param query the label filter and `all`
+   * @returns the matching records
+   */
   list(query: { labels?: Record<string, string>; all?: boolean }): Promise<HcTerminal[]>
-  /** `ended: false` on timeout (a check-in). */
+  /**
+   * @param terminal an address or a name
+   * @param timeoutS the check-in, in seconds
+   * @returns how it ended; `ended: false` on timeout (a check-in)
+   */
   wait(terminal: string, timeoutS: number): Promise<HcWaitResult>
-  /** Errors: finished blocked status_mismatch not_found unavailable cancelled. */
+  /**
+   * Types text into the terminal. Errors: finished blocked status_mismatch not_found unavailable cancelled.
+   * @param terminal an address or a name
+   * @param text what to type
+   * @param options the status guard `if`, `force`, and `wait` with its `timeout` in seconds
+   * @returns what hc answered (SendResult)
+   */
   send(terminal: string, text: string, options?: HcSendOptions): Promise<HcSendResult>
-  /** Hangup, then terminate, then kill. */
+  /**
+   * Hangup, then terminate, then kill. hc may answer before the program has ended.
+   * @returns the record as hc has it then
+   */
   kill(terminal: string): Promise<HcTerminal>
   /** Finished terminals only: a live one raises `HcLive`. */
   rm(terminal: string): Promise<void>
+  /**
+   * @param lines how many of the last lines; hc's default when absent
+   * @returns the screen text
+   */
   read(terminal: string, lines?: number): Promise<string>
   /** `key: ""` removes a label. */
   label(terminal: string, labels: Record<string, string>): Promise<void>
+  /**
+   * The shared reader of hc's events (facets/stream.ts): the snapshot is returned, then the events follow, held until the caller has taken it.
+   * @param filter labels and a terminal
+   * @param on every event, heartbeat, `missed` and the one `closed` that ends the stream; a throw is logged, not fatal
+   * @returns hc's snapshot and `close()`
+   */
   subscribe(filter: HcSubscribeFilter, on: (item: HcStreamItem) => void): Promise<HcSubscription>
+  /** @returns the program templates the core knows */
   templates(): Promise<HcTemplate[]>
 }
 

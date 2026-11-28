@@ -1,5 +1,8 @@
-// hc's records (the generated `hc-api.generated.ts` types) as the port's records (port.ts): what adapter.ts and the
-// facets convert every answer and event with. A schema field that no longer fits the port fails the typecheck here.
+/**
+ * hc's records (the generated `hc-api.generated.ts` types) as the port's records (port.ts): what adapter.ts and the
+ * facets convert every answer and event with. A schema field that no longer fits the port fails the typecheck here.
+ * @module @factory-floor/hc/records
+ */
 
 import {
   type FirstMessage,

@@ -1,7 +1,10 @@
-// The HcPort over `@factory-floor/hc-client` (plan P2 F11): each port method is one hc call on an HcConnection, with
-// that client's per-method timeouts. hc's records become the port's in records.ts, and `subscribe` is the one event
-// reader of facets/stream.ts. Errors become the port's typed errors by hc's `data.kind` (port.ts portError);
-// a call whose answer never came (a timeout, the line ending after the write) is `HcUncertain` and is never retried here: a send or a run may have happened, and only evidence says whether.
+/**
+ * The HcPort over `@factory-floor/hc-client` (plan P2 F11): each port method is one hc call on an HcConnection, with
+ * that client's per-method timeouts. hc's records become the port's in records.ts, and `subscribe` is the one event
+ * reader of facets/stream.ts. Errors become the port's typed errors by hc's `data.kind` (port.ts portError);
+ * a call whose answer never came (a timeout, the line ending after the write) is `HcUncertain` and is never retried here: a send or a run may have happened, and only evidence says whether.
+ * @module @factory-floor/hc/adapter
+ */
 
 import type { HcConnection } from '@factory-floor/hc-client'
 import { facetCall } from './facets/call.ts'
@@ -29,7 +32,13 @@ export interface HcPortOptions {
 
 // ---- the port -----------------------------------------------------------------------------------------------------
 
-/** HcPort over an HcConnection. */
+/**
+ * HcPort over an HcConnection: one hc call per method, errors as the port's (port.ts portError), `subscribe` the one
+ * event reader (facets/stream.ts).
+ * @param connection what the port calls through: an HcConnection, or a stand-in in specs
+ * @param options the hc `caller` every call names, the gate that refuses calls unsent, and where a throwing subscribe listener goes
+ * @returns a port; it keeps no state of its own
+ */
 export function createHcPort(connection: HcCaller, options: HcPortOptions = {}): HcPort {
   const caller = options.caller !== undefined ? { caller: options.caller } : {}
   const listenerError = options.onListenerError ?? ((error: unknown) => queueMicrotask(() => { throw error }))
