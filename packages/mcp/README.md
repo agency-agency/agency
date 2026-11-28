@@ -37,7 +37,15 @@ Assignment is still that Ticket's current one.
 | A known caller with no tools (a person, a replaced Assignment) | only `whoami`, which returns the identity and `none` |
 | The floor is not up | `whoami` until it answers, then `notifications/tools/list_changed` |
 | The floor restarts | the last tool list. Calls fail with "Nothing was sent" until it reconnects (backoff 1 s to 30 s). |
+| The harness closes stdin or signals the bridge | calls the floor is still answering finish first (at most `closeWaitMs`, default 10 s); a call that arrives while the bridge closes is refused as unsent |
 | A call that gets no answer (timeout 120 s, or the connection closes) | `isError`, saying it may have been carried out. It is never repeated. |
+
+`orchestrator_read`, `orchestrator_workflow_status`, `orchestrator_workflow_trace` and `whoami` carry `readOnlyHint`; the server's `instructions` say what the tools are for and that an unanswered call may have run.
+
+## Known limitations
+
+- The read-only names (`READ_ONLY_TOOLS`) are kept in the bridge, since the floor's `tools.list` carries no annotations. `packages/floor/test/mcp-bridge.spec.ts` fails when the floor stops defining one of them; a new read-only floor tool has to be added to the set by hand.
+- The floor's tools have no other annotations, so a harness takes every other tool as possibly destructive (the MCP default).
 
 ## Configuration for `{mcpConfig}`
 

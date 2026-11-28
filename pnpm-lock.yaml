@@ -1213,6 +1213,9 @@ importers:
       '@factory-floor/testkit':
         specifier: workspace:*
         version: link:../testkit
+      '@modelcontextprotocol/sdk':
+        specifier: 'catalog:'
+        version: 1.32.2(supports-color@9.4.0)(zod@4.4.3)
       '@types/proper-lockfile':
         specifier: 'catalog:'
         version: 4.1.4
@@ -1237,6 +1240,9 @@ importers:
 
   packages/mcp:
     dependencies:
+      '@agency/atomic-write':
+        specifier: workspace:*
+        version: link:../agency/atomic-write
       '@agency/rpc':
         specifier: workspace:*
         version: link:../agency/rpc
@@ -1246,16 +1252,6 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.4.3
-    devDependencies:
-      '@factory-floor/core':
-        specifier: workspace:*
-        version: link:../core
-      '@factory-floor/floor':
-        specifier: workspace:*
-        version: link:../floor
-      '@factory-floor/store':
-        specifier: workspace:*
-        version: link:../store
 
   packages/service:
     devDependencies:

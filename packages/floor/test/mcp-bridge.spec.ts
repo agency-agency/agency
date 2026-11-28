@@ -10,11 +10,12 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { ControlError, createControlServer, issueToken, type ControlServer } from '@agency/rpc'
-import type { Ticket } from '@factory-floor/core'
-import { Bridge, WHOAMI, type BridgeOptions } from '../src/bridge.ts'
-import { ALICE, SOURCE, message, restartableHost } from '../../floor/test/fixture.ts'
-import { WORKER_TOOLS, toolsHost, workerOf, type ToolsFixture } from '../../floor/test/tools-host.ts'
-import type { CallerIdentity, FloorTools } from '../../floor/src/runtime-types.ts'
+import { Bridge, READ_ONLY_TOOLS, WHOAMI, type BridgeOptions } from '@factory-floor/mcp'
+import { ALICE, SOURCE, message, restartableHost } from './fixture.ts'
+import { WORKER_TOOLS, toolsHost, workerOf, type ToolsFixture } from './tools-host.ts'
+import type { CallerIdentity, FloorTools } from '../src/runtime-types.ts'
+import { readTool } from '../src/app/tools/tool.ts'
+import { workflowTools, type WorkflowToolRuns } from '../src/sources/workflow-tools.ts'
 
 const SETTINGS = { eval: { mode: 'auto' }, policy: { sources: { [SOURCE]: { allowed: [ALICE] } } } }
 /** A tool the test floor never answers, to lose a call's answer. */
@@ -67,7 +68,7 @@ describe('agency mcp bridge', () => {
     cleanup.push(() => { rmSync(directory, { recursive: true, force: true }) })
     const host = restartableHost({ settings: SETTINGS })
     cleanup.push(() => host.remove())
-    const made: Ticket[] = tickets.map(id => {
+    const made = tickets.map(id => {
       host.host.receive(message(id, `@floor please do ${id}`))
       return host.host.accept(`${SOURCE}:${id}`, { title: `Do ${id}`, name: `do-${id}` })
     })
@@ -105,7 +106,9 @@ describe('agency mcp bridge', () => {
     await f.up()
     const [mine, other] = f.tickets
     const { client } = await connect({ socket: f.path, terminal: 't1', tokenFile: await f.tokenFile('t1', workerOf(mine!)) })
-    expect(names(await client.listTools())).toEqual(WORKER_TOOLS)
+    const listed = await client.listTools()
+    expect(names(listed)).toEqual(WORKER_TOOLS)
+    expect(listed.tools.filter(item => item.annotations?.readOnlyHint).map(item => item.name)).toEqual(['orchestrator_read'])
 
     const named = await client.callTool({ name: 'orchestrator_report', arguments: { state: 'ready', summary: 'x', ticket_id: other!.id } })
     expect(named.isError).toBe(true)
@@ -116,6 +119,12 @@ describe('agency mcp bridge', () => {
     expect(store.tickets.get(mine!.id)!.ended?.outcome).toBe('completed')
     expect(store.tickets.get(other!.id)!.ended).toBeUndefined()
     expect(store.tickets.get(other!.id)!.assignments.every(item => item.report === undefined)).toBe(true)
+  })
+
+  it('marks read-only only names the floor defines as tools', () => {
+    // The bridge keeps these names itself (the floor's list carries no annotations): a rename here must fail this spec.
+    const defined = [readTool('', async () => null).name, ...workflowTools({} as WorkflowToolRuns).map(item => item.name)]
+    expect(defined).toEqual(expect.arrayContaining([...READ_ONLY_TOOLS]))
   })
 
   it('refuses a blocked report without human_action', async () => {

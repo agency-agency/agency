@@ -3,12 +3,12 @@
 // worker's terminal. The file holds no secret (the token stays in its own file), but it names the launch, so it is 0600
 // in a 0700 directory like the tokens.
 
-import { randomBytes } from 'node:crypto'
-import { constants, existsSync } from 'node:fs'
-import { open, rename, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { writeFileAtomic } from '@agency/atomic-write'
 import { privateDir } from '@agency/rpc'
 
 /** The state-dir subdirectory that holds the MCP configs. */
@@ -65,19 +65,7 @@ export async function writeMcpConfig(stateDir: string, id: string, options: McpC
   const file = mcpConfigFile(stateDir, id)
   const body = `${JSON.stringify(mcpConfig(options), null, 2)}\n`
   await privateDir(join(stateDir, MCP_DIR))
-  const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`
-  const handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
-  try {
-    await handle.writeFile(body, 'utf8')
-  } finally {
-    await handle.close()
-  }
-  try {
-    await rename(temporary, file)
-  } catch (error) {
-    await rm(temporary, { force: true })
-    throw error
-  }
+  await writeFileAtomic(file, body, { mode: 0o600, dirMode: 0o700 })
   return file
 }
 

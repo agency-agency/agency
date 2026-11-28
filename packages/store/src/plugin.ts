@@ -1,8 +1,10 @@
 /**
  * The `store` Cordis service: the floor database in its state directory (0700, the file 0600), opened while the plugin
  * holds the directory's lock, and closed with the lock released when the plugin goes. A row names it
- * `@factory-floor/store/plugin`. A start that fails (a foreign database, a lock another live process holds) logs one
- * `start_failed` line and exits 1, since Cordis would only log it and leave a floor without its store running.
+ * `@factory-floor/store/plugin`. A start that fails (a foreign database, a lock another live process holds) fails the
+ * plugin; the launcher lists `store` among the rows that must be active, so it exits 1
+ * (`packages/boot` audit). A lock lost while running is thrown from proper-lockfile's own timer: that is an uncaught
+ * exception, which the launcher's fail-loud handler turns into exit 1 (`packages/boot/src/fail-loud.ts`).
  */
 import { chmodSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -34,14 +36,8 @@ export const Config: Schema<Config> = Schema.object({
     .description('How long to wait for the lock a killed floor left behind to go stale before giving up.'),
 })
 
-export async function apply(ctx: Context, config: Config): Promise<void> {
-  try { await open(ctx, config) } catch (error) {
-    ctx.logger.error('start_failed: %s', error instanceof Error ? error.message : String(error))
-    process.exit(1)
-  }
-}
-
-async function open(ctx: Context, { stateDir, lockWaitMs }: Config): Promise<void> {
+/** A start that fails rejects, and the plugin is not active. */
+export async function apply(ctx: Context, { stateDir, lockWaitMs }: Config): Promise<void> {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
   // A floor killed before its shutdown leaves the lock until it goes stale; wait for that within `lockWaitMs`.
   const waiting = new AbortController()
@@ -50,7 +46,8 @@ async function open(ctx: Context, { stateDir, lockWaitMs }: Config): Promise<voi
   if (waiting.signal.aborted) return
   const release = lockSync(stateDir, {
     stale: LOCK_STALE_MS,
-    // Another process took the directory: writing on would corrupt the floor, so fail loud (the launcher exits 1).
+    // Another process took the directory: writing on would corrupt the floor, so fail loud: a throw from this timer is an
+    // uncaught exception, and the launcher exits 1 on one.
     onCompromised: error => { ctx.logger.error('lock_compromised %s: %s', stateDir, error.message); throw error },
   })
   let store: Store

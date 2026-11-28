@@ -1,7 +1,8 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/store.ts
 // Changed: no migration; an existing file is read read-only first and anything but schema floor-1 is refused before any
 // write; the event table is added; settings are parsed with the schema the floor registers (useSettings); no re-export of core's
-// `key`, `threadKey` and `ChannelRef`, which nothing imported from here.
+// `key`, `threadKey` and `ChannelRef`, which nothing imported from here; a new database's tables are STRICT, and a failed rollback
+// leaves the store refusing every later transaction.
 /** SQLite persistence for domain aggregates, key-value state, settings history, the channel outbox and the event log. */
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { chmodSync, existsSync, mkdirSync } from 'node:fs'
@@ -110,21 +111,23 @@ export class Store implements Repositories {
       chmodSync(path, 0o600)
       this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL')
       this.atomic(() => {
+        // STRICT tables for a new database. One an earlier build wrote keeps its plain tables: `IF NOT EXISTS` leaves them as they are,
+        // nothing is converted, and the file opens as before.
         this.db.exec(`
-          CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-          CREATE TABLE IF NOT EXISTS trigger (id TEXT PRIMARY KEY, value TEXT NOT NULL, at TEXT NOT NULL);
-          CREATE TABLE IF NOT EXISTS disposition (id TEXT PRIMARY KEY, value TEXT NOT NULL);
-          CREATE TABLE IF NOT EXISTS thread (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-          CREATE TABLE IF NOT EXISTS ticket (id TEXT PRIMARY KEY, value TEXT NOT NULL);
-          CREATE TABLE IF NOT EXISTS decision (id TEXT PRIMARY KEY, thread TEXT NOT NULL, value TEXT NOT NULL);
-          CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+          CREATE TABLE IF NOT EXISTS trigger (id TEXT PRIMARY KEY, value TEXT NOT NULL, at TEXT NOT NULL) STRICT;
+          CREATE TABLE IF NOT EXISTS disposition (id TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+          CREATE TABLE IF NOT EXISTS thread (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+          CREATE TABLE IF NOT EXISTS ticket (id TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+          CREATE TABLE IF NOT EXISTS decision (id TEXT PRIMARY KEY, thread TEXT NOT NULL, value TEXT NOT NULL) STRICT;
+          CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
           CREATE TABLE IF NOT EXISTS trigger_thread (thread TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, human INTEGER NOT NULL,
-            PRIMARY KEY (thread, id));
+            PRIMARY KEY (thread, id)) STRICT;
           CREATE TABLE IF NOT EXISTS effect (kind TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, seq INTEGER NOT NULL,
             generation INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', due INTEGER NOT NULL,
-            since TEXT NOT NULL, PRIMARY KEY (kind, key));
+            since TEXT NOT NULL, PRIMARY KEY (kind, key)) STRICT;
           CREATE TABLE IF NOT EXISTS event (seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, type TEXT NOT NULL,
-            ticket TEXT, thread TEXT, run TEXT, value TEXT NOT NULL);
+            ticket TEXT, thread TEXT, run TEXT, value TEXT NOT NULL) STRICT;
           CREATE INDEX IF NOT EXISTS trigger_at ON trigger(at);
           CREATE INDEX IF NOT EXISTS trigger_thread_at ON trigger_thread(thread, at);
           CREATE INDEX IF NOT EXISTS decision_thread ON decision(thread);
@@ -172,20 +175,33 @@ export class Store implements Repositories {
     for (const ref of trigger.threads) insert.run(threadKey(ref), trigger.id, trigger.at, trigger.human ? 1 : 0)
   }
   private depth = 0
+  /** Set when a rollback failed: what the database holds is unknown, so every later `atomic` throws it. */
+  private broken: Error | undefined
   /** Callbacks queued to run once the outermost transaction commits, indexed by savepoint level; rolling back a level discards its callbacks. */
   private readonly committed: (() => void)[][] = []
   /**
    * Executes `operation` in a savepoint transaction (nested inside the current transaction if any); a failure rolls back its changes.
    * Post-commit callbacks run only after the outermost transaction commits, and callback errors are reported without failing the committed transaction.
+   * @throws the operation's error; or, when its rollback fails too, an error naming both, which every later call throws again.
    */
   atomic<T>(operation: () => T): T {
+    if (this.broken) throw this.broken
     const level = this.depth++
     const name = `orchestrator_atomic_${level}`
     this.committed[level] = []
     this.db.exec(`SAVEPOINT ${name}`)
     let value: T
     try { value = operation(); this.db.exec(`RELEASE ${name}`) }
-    catch (error) { this.db.exec(`ROLLBACK TO ${name}`); this.db.exec(`RELEASE ${name}`); throw error }
+    catch (error) {
+      // Some errors (a full disk, an I/O error) make SQLite end the whole transaction itself: at the outermost level nothing is left to undo.
+      if (level === 0 && !this.db.isTransaction) throw error
+      try { this.db.exec(`ROLLBACK TO ${name}`); this.db.exec(`RELEASE ${name}`) } catch (rollback) {
+        this.broken = new Error('The store is unusable: a transaction failed and so did its rollback; restart the floor',
+          { cause: new AggregateError([error, rollback], String(rollback)) })
+        throw this.broken
+      }
+      throw error
+    }
     finally { this.depth-- }
     const actions = this.committed.splice(level)[0]!
     if (level) this.committed[level - 1]!.push(...actions)

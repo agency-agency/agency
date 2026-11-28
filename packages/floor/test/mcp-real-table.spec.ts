@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import { Bridge, WHOAMI } from '../src/bridge.ts'
+import { Bridge, WHOAMI } from '@factory-floor/mcp'
 import { controlFloor, type ControlFixture } from '../../control/test/floor.ts'
 
 let fx: ControlFixture | undefined

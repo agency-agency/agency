@@ -39,6 +39,11 @@ export interface BridgeOptions {
    * starts its MCP servers, so the first hello can come too early. Default 4.
    */
   helloRetries?: number
+  /**
+   * How long `close` waits for tool calls the floor is still answering before it lets the link go. Default 10 s: the
+   * answer of a call in flight is the harness's, and a call that never answers must not hold the exit.
+   */
+  closeWaitMs?: number
   /** One line per change of the floor link (stderr under `agency mcp`). */
   log?(line: string): void
 }
@@ -58,7 +63,19 @@ const WHOAMI_TOOL: Tool = {
   name: WHOAMI,
   description: 'Say who the floor takes this terminal to be, and why it has no orchestrator tools.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true },
 }
+
+/**
+ * The floor's tools that only read, marked `readOnlyHint`; the rest change the floor's state. The floor's tool list carries
+ * no annotations, so the names are kept here, and a floor spec checks that the floor still defines each of them.
+ */
+export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(['orchestrator_read', 'orchestrator_workflow_status', 'orchestrator_workflow_trace'])
+
+/** What a harness is told about this server when it connects. */
+const INSTRUCTIONS = 'The floor\'s own tools for this worker. Each acts on your own Ticket and the floor decides which you hold: '
+  + `call ${WHOAMI} to see who the floor takes this terminal to be and why a tool list is empty. A call that returns no answer `
+  + 'may still have been carried out: read the current state with orchestrator_read before you repeat it.'
 
 const asControlError = (error: unknown): ControlError =>
   error instanceof ControlError ? error : new ControlError('internal', error instanceof Error ? error.message : String(error))
@@ -76,7 +93,7 @@ function listing(value: unknown): Listing {
   const tools = (Array.isArray(answer.tools) ? answer.tools : []).flatMap((item): Tool[] => {
     if (!isRecord(item) || typeof item.name !== 'string' || !isRecord(item.inputSchema) || item.inputSchema.type !== 'object') return []
     return [{ name: item.name, ...typeof item.description === 'string' ? { description: item.description } : {},
-      inputSchema: item.inputSchema as Tool['inputSchema'] }]
+      inputSchema: item.inputSchema as Tool['inputSchema'], ...READ_ONLY_TOOLS.has(item.name) ? { annotations: { readOnlyHint: true } } : {} }]
   })
   return { tools, ...typeof answer.none === 'string' ? { none: answer.none } : {} }
 }
@@ -99,13 +116,15 @@ export class Bridge {
   private refusals = 0
   private timer: NodeJS.Timeout | undefined
   private closed = false
+  /** Tool calls the floor has not answered yet, which `close` waits for. */
+  private readonly inFlight = new Set<Promise<unknown>>()
 
   constructor(private readonly options: BridgeOptions) {
     this.link = { state: 'down', error: new ControlError('unavailable', 'not connected to the floor yet') }
-    this.server = new Server({ name: 'agency-orchestrator', version: options.version }, { capabilities: { tools: { listChanged: true } } })
+    this.server = new Server({ name: 'agency-orchestrator', version: options.version }, { capabilities: { tools: { listChanged: true } }, instructions: INSTRUCTIONS })
     this.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: this.advertised = this.tools(await this.ensure()) }))
     this.server.setRequestHandler(CallToolRequestSchema, async (request, extra) =>
-      this.call(request.params.name, request.params.arguments ?? {}, extra.signal))
+      this.track(this.call(request.params.name, request.params.arguments ?? {}, extra.signal)))
   }
 
   /** Serve MCP on `transport` and connect to the floor. */
@@ -114,13 +133,30 @@ export class Bridge {
     void this.ensure()
   }
 
-  /** Stop reconnecting, leave the floor and close the MCP side. */
+  /**
+   * Stop reconnecting, let the calls in flight finish (for at most `closeWaitMs`), then leave the floor and close the MCP
+   * side. A call that arrives after this is refused as unsent.
+   */
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
     clearTimeout(this.timer)
+    if (this.inFlight.size > 0) {
+      let timer: NodeJS.Timeout | undefined
+      const waited = new Promise<void>(resolve => { timer = setTimeout(resolve, this.options.closeWaitMs ?? 10_000) })
+      await Promise.race([Promise.allSettled([...this.inFlight]), waited])
+      clearTimeout(timer)
+      // The SDK writes a handler's answer a few microtasks after the handler settles: let it go out before the transport closes.
+      await new Promise(resolve => setImmediate(resolve))
+    }
     if (this.link.state === 'up') this.link.client.close()
     await this.server.close()
+  }
+
+  private track<T>(call: Promise<T>): Promise<T> {
+    this.inFlight.add(call)
+    void call.finally(() => this.inFlight.delete(call)).catch(() => undefined)
+    return call
   }
 
   /** The current floor link, connecting when there is none. */
@@ -218,6 +254,7 @@ export class Bridge {
 
   private async call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<CallToolResult> {
     const link = await this.ensure()
+    if (this.closed) return text('The bridge is closing. Nothing was sent.', true)
     if (name === WHOAMI) return this.whoami(link)
     if (link.state !== 'up') {
       return text(link.state === 'down' ? this.unsent(link.error)

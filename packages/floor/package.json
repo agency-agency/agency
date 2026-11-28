@@ -55,6 +55,7 @@
     "@deepseek-ai/cordis-plugin-timer": "catalog:",
     "@factory-floor/hc-client": "workspace:*",
     "@factory-floor/testkit": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
     "@types/proper-lockfile": "catalog:"
   }
 }
