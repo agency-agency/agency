@@ -173,8 +173,9 @@ session_id=$(cat /proc/sys/kernel/random/uuid)
 hcdir="$root/hc"
 floor="$root/floor"
 mkdir -p "$hcdir"/{home,state,config/herdr-core,run} "$floor"/{state,config,work/profiles/floor,home}
-# The default profile has no web bundle: this run reads the panel, so its profile lists the web bundle itself.
-printf '%s\n' '{"private":true,"type":"module","agency":{"profile":{"bundles":["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-web"]}}}' >"$floor/work/profiles/floor/package.json"
+# The default profile (bundle-core, bundle-base, bundle-chat) has no web bundle: this run reads the panel, so its profile
+# is the default's with the web bundle added. bundle-chat's chat row binds the worker's transcript; its page row stays off.
+printf '%s\n' '{"private":true,"type":"module","agency":{"profile":{"bundles":["@agency/bundle-core","@factory-floor/bundle-base","@factory-floor/bundle-chat","@factory-floor/bundle-web"]}}}' >"$floor/work/profiles/floor/package.json"
 chmod 0700 "$hcdir/run" "$floor/state" "$floor/home"
 floor_log="$root/floor.log"
 floor_pid=''
@@ -312,7 +313,7 @@ note "== step 3: a host whose default recipe is the shipped claude recipe, and b
 # - AGENCY_MCP_LOG: Claude keeps the bridge's stderr to itself, so the bridge also writes its link lines to this file
 #   (Claude passes its own environment, the recipe's env included, to the stdio server);
 # - --session-id: a uuid this script made, so the transcript is the account's projects/<cwd>/<uuid>.jsonl, found by name
-#   (no floor/worker-launch listener sets {sessionId} without bundle-chat).
+#   (the shipped recipe has no {sessionId}, and bundle-chat's reader leaves an argv that already names a session alone).
 # HOME is the floor's own (passEnv), under the test root: Claude writes its MCP logs (~/.cache/claude-cli-nodejs), browser
 # native-messaging manifests and a URL handler there, none of which belong in a real home.
 recipe=$(jq -c --arg claude "$claude" --arg model "$model" --arg cwd "$cwd" --arg account "$account" --arg log "$mcp_log" \
