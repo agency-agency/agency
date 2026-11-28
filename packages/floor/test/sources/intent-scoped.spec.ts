@@ -2,7 +2,7 @@
 // which), offers only scoped Intents (this user's file with a "Done means" section), and gives each a Trigger carrying its
 // agency; an unscoped file is listed with its reason.
 // HOME is a temporary directory in every case, so the master agency's folder is never the person's own.
-import { chmodSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
@@ -169,20 +169,32 @@ describe('intent Source: scoped files of the agencies the core finds', () => {
     expect(await intents.poll()).toBe(0)
   })
 
-  it('starts a worker of an agency rooted at the home folder in no folder named by the Intent, and says in its text where the agency\'s folder is', async () => {
+  it('names no cwd for an Intent of the master agency, whose root is the home folder, and says in its text where that folder is', async () => {
     const { h, home, roots, write, reader } = setup(['master', 'alpha'])
     write('master', 'tidy-docs', SCOPED)
     write('alpha', 'tidy-docs', SCOPED)
     expect(await reader([roots.master!, roots.alpha!]).poll()).toBe(2)
     const triggers = Object.fromEntries(h.offered().map(candidate => [candidate.triggers[0]!.meta.agency as string, candidate.triggers[0]!]))
-    // The master agency's root is the home folder, where Claude never records trust: the Trigger names no folder, so the
-    // executor gives the worker its Ticket's own folder, and the agency keeps its id and says where its folder is.
+    // With no cwd the executor starts the worker in its Ticket's own folder; the Trigger keeps the agency and its root.
     expect(triggers.master!.meta).not.toHaveProperty('cwd')
     expect(triggers.master!.meta).toMatchObject({ agency: 'master', agencyRoot: home })
-    expect(triggers.master!.text).toContain(`Agency folder: ${home}`)
-    // Any other agency is unchanged: its worker starts in its root.
+    expect(triggers.master!.text.split('\n')[2]).toBe(`Agency folder: ${home} (the home folder; you are started in a folder of your own instead)`)
+    // Any other agency is unchanged: its worker starts in its root, and its text names no other folder.
     expect(triggers.alpha!.meta).toMatchObject({ agency: 'alpha', cwd: roots.alpha, agencyRoot: roots.alpha })
     expect(triggers.alpha!.text).not.toContain('Agency folder:')
+  })
+
+  it('knows the master agency by the id the core gives it, so a home folder spelled through a link names no cwd either', async () => {
+    const { h, home, write } = setup(['master'])
+    write('master', 'tidy-docs', SCOPED)
+    // HOME is a link to the home folder: the core's agencies service finds the master agency at the folder's real path.
+    const link = `${home}-link`
+    symlinkSync(home, link); directories.push(link)
+    vi.stubEnv('HOME', link)
+    await plugin(h, link, {})
+    const [trigger] = h.offered().map(candidate => candidate.triggers[0]!)
+    expect(trigger!.meta).toMatchObject({ agency: 'master', agencyRoot: home })
+    expect(trigger!.meta).not.toHaveProperty('cwd')
   })
 
   it('goes on with the other agencies when one directory cannot be read, and does not take its Intents as gone', async () => {

@@ -1,8 +1,9 @@
 // The agency on every Ticket and worker: a Ticket records the agency its Trigger came from (the master agency when it names none),
-// whichever executor runs it, and its worker starts in that agency's folder with the agency's id in its hc labels. A store written
+// whichever executor runs it, and its worker starts in that agency's folder with the agency's id in its hc labels. The master
+// agency's worker starts in its Ticket's own folder instead, since the agency's folder is the home folder. A store written
 // before the field existed is `packages/store/test/store.spec.ts`'s.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { latestAssignment, type Trigger } from '@factory-floor/core'
 import { FakeHc, reportingAgent } from '@factory-floor/hc/fake'
@@ -64,6 +65,29 @@ describe('the agency of a Ticket and its worker', () => {
     const run = hc.calls.filter(call => call.method === 'run').at(-1)!.args[0] as { argv: string[]; cwd: string }
     expect(run.cwd).toBe(design)
     expect(run.argv.at(-1)).toContain(`- Work in ${design}, the directory you were started in.`)
+  })
+
+  it('starts the worker of a master agency Intent in its Ticket\'s own folder under the work root, not in the home folder', async () => {
+    const { floor, store, hc, settle, directory } = await setup()
+    // The master agency is the home directory `directory` itself, which is also the floor's state directory here.
+    mkdirSync(intentDir({ agencyRoot: directory }), { recursive: true })
+    writeFileSync(join(intentDir({ agencyRoot: directory }), 'tidy-notes.md'), '# Tidy notes\n\nTidy them.\n\n## Done means\n\nThe notes are tidy.\n')
+    const intents = new IntentReader(floor.context({ kind: 'intent', health: ['intent'] }), readRoots([directory], directory), { info: () => {}, warn: () => {} })
+    expect(await intents.poll()).toBe(1)
+    await settle()
+    const [ticket] = store.tickets.list()
+    expect(ticket).toMatchObject({ title: 'Tidy notes', agency: 'master' })
+    // The Ticket's own folder, `<state>/work/<name>`, as a typed request's worker gets.
+    const own = ticket!.execution!.directory
+    expect(dirname(own)).toBe(join(directory, 'work'))
+    const binding = store.get(KV.hc.binding(latestAssignment(ticket!)!.id))!
+    const terminal = hc.peek(binding.address!)
+    expect([binding.cwd, terminal.cwd]).toEqual([own, own])
+    expect(terminal.labels['floor.agency']).toBe('master')
+    // Its brief says it works in that folder, and the Intent it quotes says where the agency's folder is.
+    const brief = (hc.calls.filter(call => call.method === 'run').at(-1)!.args[0] as { argv: string[] }).argv.at(-1)!
+    expect(brief).toContain(`- Work in ${own}, the directory you were started in.`)
+    expect(brief).toContain(`> Agency folder: ${directory} (the home folder; you are started in a folder of your own instead)`)
   })
 
   it('gives a request that names no agency to the master agency, in its label and on its Ticket', async () => {

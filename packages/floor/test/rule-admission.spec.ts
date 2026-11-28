@@ -24,9 +24,9 @@ import { AGENT, followFake } from './hc-harness.ts'
 const OWNER = { id: 'test-owner' }
 const RECORD: OccurrenceRecord = { v: 1, kind: 'schedule', namespace: 'master', item: 'nightly-notes', name: 'Nightly notes', cwd: '/tmp', due: '2026-11-27T02:00:00.000Z',
   missed: 0, revision: 'abcdef012345', text: 'Summarise the day.', by: 'heartbeat', at: '2026-11-27T02:00:01.000Z' }
-/** A scoped Intent file of the master agency, as the intent Source reads it. */
+/** A scoped Intent file of the agency `agency`, at `/agency`, as the intent Source reads it. */
 const INTENT_FILE: IntentFile = { slug: 'say-hello', path: '/agency/.agency/intent/say-hello.md', text: '# Say hello\n\nWrite one line.\n\n## Done means\n\nOne line.',
-  sha256: 'a'.repeat(64), modified: '2026-11-27T00:00:00Z', agency: 'master', agencyRoot: '/agency' }
+  sha256: 'a'.repeat(64), modified: '2026-11-27T00:00:00Z', agency: 'agency', agencyRoot: '/agency' }
 const reasonOf = (outcome: AssessmentOutcome) => outcome.reason as Reason
 /** A candidate of `triggers` as the gate judged it: explicit unless said. */
 const candidate = (triggers: Trigger[], strength: Strength = 'explicit') => ({ triggers, strength })
