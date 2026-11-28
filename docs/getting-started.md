@@ -23,7 +23,8 @@ here with `…`. Output was taken from a run of the demo on a private floor on 2
 
 For a first try without touching anything of yours, run `scripts/demo --private`: it starts a core and a floor of its
 own inside `runtime-test`. To follow the steps by hand, start your own, as the [README](../README.md#start-it-and-the-first-commands)
-shows, then, in a shell at the root of the checkout:
+shows, with `fake` as the `defaultRecipe` (steps 3 and 4 hold its worker on a marker), then, in a shell at the root of
+the checkout:
 
 ```sh
 alias agency=$PWD/bin/agency

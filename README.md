@@ -10,8 +10,9 @@ The repository is early. Read [What is not there yet](#what-is-not-there-yet) be
 
 ## What is in it
 
-One binary, `bin/agency`, one command table and one socket. Plugins register commands in the table, and the client
-learns its verbs from the socket, so a plugin that loads adds its verbs at once and removes them when it unloads.
+One binary, `bin/agency`, one command table and one socket. Plugins register commands in the table while they are
+loaded. The floor's own verbs are written out in `packages/cli`, so they print as text; any other word is looked up in
+the running table, so a plugin's command is there as soon as the plugin loads, with no verb written for it.
 
 | Family | What it holds | Today |
 |---|---|---|
@@ -45,12 +46,15 @@ refuses to run without it.
 ## Start it, and the first commands
 
 A floor needs a herdr-core to follow (hc 0.1.22), and a host file that names its recipes. The floor never starts a
-core itself.
+core itself. Copy the example host file, and before you start the floor edit the copy: give the `fake` recipe the
+absolute paths it marks HOST (a node binary and this checkout), and set `"defaultRecipe": "fake"` for a first try. The
+example's own default, `shell`, opens a shell that waits for you to do the work and end it with
+`agency report ready "<summary>"`.
 
 ```sh
 herdr-core server start
 mkdir -p ~/.config/agency/factory-floor
-cp packages/service/examples/floor.jsonc ~/.config/agency/factory-floor/floor.jsonc   # edit the paths it marks HOST
+cp packages/service/examples/floor.jsonc ~/.config/agency/factory-floor/floor.jsonc   # then edit it, as above
 bin/agency-service &
 ```
 
@@ -67,9 +71,10 @@ agency ps                              # its worker, while it runs
 agency commands ls                     # every command, the core's and the floor's, from one table
 ```
 
-Also try `agency tree` (the running plugin tree), `agency recipe check` and `agency agencies ls`. The `fake` recipe in
-the example host file does no work: it reports `ready` and the Ticket ends `completed`. A recipe for a real harness is
-in [`docs/recipes.md`](docs/recipes.md).
+The `fake` worker does no work: it reports `ready` within seconds, and `agency ticket ls` then shows the Ticket `ended`
+with report `ready`. Also try `agency tree` (the running plugin tree), `agency recipe check` (each recipe against hc and
+this machine: a missing folder or step program is a problem) and `agency agencies ls`. A recipe for a real harness is in
+[`docs/recipes.md`](docs/recipes.md).
 
 ## Where the docs are
 
@@ -93,17 +98,20 @@ Several packages have a README of their own, and `packages/agency/README.md` cov
 - **Linux only.** The flake lists Linux systems, and the runtime checks use bubblewrap. There is no macOS or Windows
   path yet.
 - **herdr-core 0.1.22 is the one core it has been checked against.** The floor connects to it and never starts it.
-- **The `protocols` plugin.** The scheduled and intent Sources exist. The commands that list, show and run a protocol do not.
+- **The `protocols` plugin.** The scheduled and intent Sources exist. The commands that list, show and run a protocol
+  do not.
 - **A plugin index and a plugin check.** `agency plugin` edits a profile. Nothing yet checks that a plugin's manifest and
   wiring are sound.
 - **A finished UI.** The panel and the chat page exist, are mostly read-only, and are off in the default profile.
 - **Accounts and sign-in.** The floor has one owner, named in the host file, and trusts its local socket.
 - **Harnesses.** Claude Code is the first harness. Others have recipes in the examples, and the chat page reads their
   transcripts only partly (`packages/chat/README.md` says which).
-- **What a worker is allowed to do.** A worker runs with the permissions its recipe gives it. The floor does not sandbox it.
+- **What a worker is allowed to do.** A worker runs with the permissions its recipe gives it. The floor does not
+  sandbox it.
 
 ## Lineage and licence
 
 MIT (`LICENSE`). The repository lifts code from other projects, and says where from: every lifted file names its donor
 in its first lines, `LINEAGE.md` has one row per lifted file or concept, and `NOTICE` names each donor and its licence.
-`scripts/lineage-check` enforces both. How the repository follows Cordis is in [`docs/cordis.md`](docs/cordis.md).
+`scripts/lineage-check` enforces both. agency runs on `@deepseek-ai/cordis`, the Cordis build that DeepSeek Harness
+publishes, at its latest stable release; how the repository follows it is in [`docs/cordis.md`](docs/cordis.md).

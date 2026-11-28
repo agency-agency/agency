@@ -461,11 +461,13 @@ describe('the binaries and docs', () => {
     expect(readFileSync(join(REPO, 'docs/cli.md'), 'utf8')).toBe(cliDocs(VERBS))
   })
 
-  // The words after `agency` in a line of text name a verb of the table, or one main.ts runs itself.
-  // `commands`, `tree` and `agencies` are the core's commands: main.ts sends them to the socket as a client call, with no verb of the floor's table.
-  const PROCESS_WORDS = new Set(['serve', 'plugin', 'mcp', '--dump-config', '--version', '--help', 'help', 'commands', 'tree', 'agencies'])
+  // The words after `agency` in a line of text name a verb of the floor's table, one main.ts runs itself, or a command
+  // of the core, which main.ts hands to the generic client (@agency/cli) as a call on the socket.
+  const PROCESS_WORDS = new Set(['serve', 'plugin', 'mcp', '--dump-config', '--version', '--help', 'help'])
+  const CORE_COMMANDS = new Set(['commands', 'tree', 'agencies'])
   const verbsNamed = (text: string) => [...text.matchAll(/(?:^|[\s(])agency((?: [a-z-]+)+)/gm)].map(match => match[1]!.trim().split(' '))
-  const unknown = (lines: string[][]) => lines.filter(words => !PROCESS_WORDS.has(words[0]!) && !findVerb(VERBS, words))
+  const unknown = (lines: string[][]) => lines.filter(words => !PROCESS_WORDS.has(words[0]!) && !CORE_COMMANDS.has(words[0]!) && !findVerb(VERBS, words))
+  const shBlocks = (page: string) => [...page.matchAll(/^```sh\n([\s\S]*?)^```/gm)].map(match => match[1]!).join('\n')
 
   it('bin/agency with no arguments prints the ten-line start here, naming docs/getting-started.md, and exits 0', () => {
     const ran = spawnSync(join(REPO, 'bin/agency'), [], { env: node, encoding: 'utf8' })
@@ -481,11 +483,15 @@ describe('the binaries and docs', () => {
   })
 
   it('every agency command in docs/getting-started.md names a verb (scripts/demo runs the page\'s steps)', () => {
-    const page = readFileSync(join(REPO, 'docs/getting-started.md'), 'utf8')
-    const blocks = [...page.matchAll(/^```sh\n([\s\S]*?)^```/gm)].map(match => match[1]!)
-    const named = verbsNamed(blocks.join('\n'))
+    const named = verbsNamed(shBlocks(readFileSync(join(REPO, 'docs/getting-started.md'), 'utf8')))
     expect(named.length).toBeGreaterThan(30)
     expect(unknown(named)).toEqual([])
     expect(existsSync(join(REPO, 'scripts/demo'))).toBe(true)
+  })
+
+  it('every agency command in the README\'s start block names a verb', () => {
+    const named = verbsNamed(shBlocks(readFileSync(join(REPO, 'README.md'), 'utf8')))
+    expect(named.map(words => words[0])).toEqual(expect.arrayContaining(['status', 'say', 'ps']))
+    expect(unknown(named)).toEqual([])
   })
 })
