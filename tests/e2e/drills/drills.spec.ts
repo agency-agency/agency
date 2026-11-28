@@ -18,7 +18,7 @@ const DRILLS: [name: string, what: string][] = [
   ['exit', 'a worker that exits before it reports fails its task and waits for a person'],
   ['blocked', 'a blocked worker refuses a guarded send (exit 9) and is never killed'],
   ['silence', 'a silent worker gets idleNudgeMax reminders, then waits in needs-me'],
-  ['scheduled', 'a scheduled occurrence record in the inbox is admitted by rule and runs; replayed after a restart, it starts nothing'],
+  ['scheduled', 'a scheduled occurrence record in the inbox is admitted by rule and runs; replayed after a restart, it starts nothing; a record with a typed workflow request runs its three-node workflow to the end'],
   ['workflow-merged', "a workflow's nodes are Tickets admitted by its run; a node whose Ticket ends merged succeeds with its report's summary"],
 ]
 
