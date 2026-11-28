@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/dshd-executor.spec.ts
-// Changed: the spec pattern (a real Store and Engine, a fake worker runtime, the test as the brain) over FakeHc and the hc
+// Changed: the spec pattern (a real Store and Engine, a fake worker runtime, the test deciding each candidate) over FakeHc and the hc
 // executor: report-based ending, guarded delivery and its ownership check, no count of workers (rules R3 and R5),
 // name_taken adoption, a core id change and the boot sweep.
 import { existsSync, readFileSync, statSync } from 'node:fs'

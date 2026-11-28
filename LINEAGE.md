@@ -266,7 +266,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/test/hc-executor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-briefs.spec.ts` | concept | brief cases re-expressed in the hc executor spec: the brief in argv, a file past `briefArgvMaxChars` or for `{briefFile}` (F9) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-cleanup.spec.ts` | dropped | dshd units |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-cli.spec.ts` | dropped | dshd units |
-| `packages/floor/test/hc-executor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-executor.spec.ts` | port | the spec pattern (real Store and Engine, a fake worker runtime, the test as the brain) over FakeHc (F9) |
+| `packages/floor/test/hc-executor.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-executor.spec.ts` | port | the spec pattern (real Store and Engine, a fake worker runtime, the test deciding each candidate) over FakeHc (F9) |
 | `packages/floor/test/verdict.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-outcome.spec.ts` | port | the hc verdict table row by row, and each verdict's settlement (F9) |
 | `packages/floor/test/recipe-route.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/dshd-route.spec.ts` | port | `selectRecipe` routes, plus `recipes.ts` tunables, placeholders and refusals (F9) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/engine.spec.ts` | dropped | the Runtime-level engine cases; core's are F1's `core-engine.spec.ts` |

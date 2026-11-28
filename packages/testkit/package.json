@@ -2,7 +2,7 @@
   "name": "@factory-floor/testkit",
   "version": "0.1.0",
   "private": true,
-  "description": "Test programs and encoders: OSC 7501 reports, the fake worker and the fake brain.",
+  "description": "Test programs and encoders: OSC 7501 reports, the fake worker.",
   "license": "MIT",
   "type": "module",
   "exports": {

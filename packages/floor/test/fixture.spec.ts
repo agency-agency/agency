@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { threadKey } from '@factory-floor/core'
 import { ALICE, SOURCE, message, restartableHost } from './fixture.ts'
 
-/** The settings a test states: Alice may ask on the test Source, and the brain assesses every candidate. */
+/** The settings a test states: Alice may ask on the test Source, and the test decides every candidate. */
 const SETTINGS = { eval: { mode: 'auto' }, policy: { sources: { [SOURCE]: { allowed: [ALICE] } } } }
 
 describe('floor fixture', () => {

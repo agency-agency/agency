@@ -136,8 +136,7 @@ export async function estate(input: EstateInput): Promise<Estate> {
 
 /**
  * What the estate reads of a running floor: the `orchestrator` service (`FloorRuntime`) or the control socket's view of it.
- * The control method `estate` (`agency status --estate`) and the brain's `orchestrator_estate` both read it through
- * `floorEstate`, so the two answer the same data.
+ * The control method `estate` (`agency status --estate`) reads it through `floorEstate`, and so does the web API.
  */
 export interface EstateFloor {
   readonly machine: Machine

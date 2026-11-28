@@ -1,6 +1,6 @@
 /**
  * The hc executor on a real Store and Engine over `FakeHc`, with one clock for the Engine, the effect queue and the
- * executor, so a spec can let hours pass. The test is the brain (it accepts candidates) and the worker's control client (it
+ * executor, so a spec can let hours pass. The test decides each candidate (it accepts them) and the worker's control client (it
  * reports through the Engine, as `agency report` does over the control socket).
  */
 import { rmSync } from 'node:fs'
@@ -106,7 +106,7 @@ export function hcFloor(options: HcFloorOptions = {}) {
       await settle()
     }
   }
-  /** A person's request on its own Thread, accepted at once as the brain would; returns its Ticket. */
+  /** A person's request on its own Thread, accepted at once, as a rule would; returns its Ticket. */
   async function ticket(id: string, options: { name?: string; meta?: Trigger['meta'] } = {}): Promise<Ticket> {
     const trigger = message(id, `@floor please do ${id}`, { at: new Date(clock.now).toISOString(), ...options.meta ? { meta: options.meta } : {} })
     engine.receive(trigger)
