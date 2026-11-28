@@ -9,7 +9,7 @@
 import { randomBytes } from 'node:crypto'
 import { Engine, type DomainEvent, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '@factory-floor/core'
 import type { HcTerminal } from '@factory-floor/hc'
-import { domainEventRow, Effects, HealthBoard, KV, TextCache, type HcBinding, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
+import { domainEventRow, Effects, HealthBoard, KV, type HcBinding, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
 import { floorEstate } from '../estate.ts'
 import { sourceTrigger } from '../executor/brief.ts'
 import type { ExecutorPort } from '../executor/port.ts'

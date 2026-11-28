@@ -59,7 +59,7 @@ const SaySchema = z.object({ text: z.string(), to: z.string().min(1).optional(),
 
 export function floorHandlers(deps: HandlerDeps): Record<string, ControlHandler> {
   const { floor } = deps
-  const pause = (paused: boolean): ControlHandler => async (params, _call) => {
+  const pause = (paused: boolean): ControlHandler => async params => {
     const reason = paused ? parse(PauseSchema, params).reason : parse(z.object({ reason: z.string().max(500).optional() }).strict(), params).reason
     const result = await floor.settings.pause(paused, 'panel')
     floor.store.appendEvent({ type: paused ? 'floor.paused' : 'floor.resumed', at: new Date().toISOString(),

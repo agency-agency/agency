@@ -1,11 +1,11 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/cards.spec.ts
-// Changed: the prompt rules follow the source-neutral prompts (rules of deleted text dropped, listed at the end; reworded ones re-pointed at the new wording); no PR number on a card; the brain and workers named as such; cards on a `direct` Thread; imports re-pointed.
+// Changed: the prompt rules follow the source-neutral prompts (rules of deleted text dropped, listed at the end; reworded ones re-pointed at the new wording); no PR number on a card; the brain and workers named as such; cards on a `direct` Thread; no Decision cards (a worker reads none); imports re-pointed.
 import { expect, it } from 'vitest'
-import { key, said, type Decision, type Thread, type Ticket, type Trigger } from '@factory-floor/core'
+import { key, type Thread, type Ticket, type Trigger } from '@factory-floor/core'
 import { masterPrompt, workerPrompt } from '../../src/app/context.ts'
 import { composePrompt, defaultPrompts } from '../../src/app/prompts.ts'
 import { promptFile } from '../../src/app/skill-files.ts'
-import { TICKET_STATES, decisionCard, decisionDetails, ticketCard, ticketDetails, triggerCard, threadCard } from '../../src/app/cards.ts'
+import { TICKET_STATES, ticketCard, ticketDetails, triggerCard, threadCard } from '../../src/app/cards.ts'
 
 /**
  * Built-in prompt contract: target file (`*` for both composed prompts), required phrases, and forbidden phrases
@@ -130,16 +130,16 @@ it('shows a trigger and a ticket as cards with a short preview and references to
   const threads = [{ thread: 'direct:say-42', bound: true as const }]
   const batch = [{ ...trigger, id: 'request-2', text: 'Also the flaky one.' }]
   expect(ticketDetails(ticket, threads, batch)).toEqual({ ticket_id: 'ticket-1', title: 'Inspect failing check',
-    state: 'person/review', strength: 'explicit', read: 'ticket/ticket-1', trigger_id: 'request-1', decision_id: 'd1',
+    state: 'person/review', strength: 'explicit', read: 'ticket/ticket-1', trigger_id: 'request-1',
     batch: [{ trigger_id: 'request-2', from: 'alice', at: trigger.at, preview: 'Also the flaky one.', read: 'trigger/request-2' }],
     threads, directory: '/worktrees/ticket-1', scope: mandate.scope, requested_by: 'alice', inputs: { items: [] },
     assignments: { items: [{ id: 'a1', state: 'running', at: '2026-09-09T00:00:00Z', report: { state: 'ready', at: '', preview: expect.stringMatching(/^The focused/),
       chars: SUMMARY.length, read: 'ticket/ticket-1/report/a1' } }] },
     assignment: 'ticket/ticket-1/assignment', result: 'ticket/ticket-1/result', transcript: 'ticket/ticket-1/transcript' })
   // Its worker reads no Decision, so it sees no Decision's id.
-  expect(ticketDetails({ ...ticket, inputs: [{ id: 'r', kind: 'reopen', decisionId: 'd2', at: '1' }] }, threads, [], true)).toMatchObject({
+  expect(ticketDetails({ ...ticket, inputs: [{ id: 'r', kind: 'reopen', decisionId: 'd2', at: '1' }] }, threads, [])).toMatchObject({
     inputs: { items: [{ kind: 'reopen', read: `ticket/ticket-1/input/${key('r')}` }] } })
-  expect(JSON.stringify(ticketDetails({ ...ticket, inputs: [{ id: 'r', kind: 'reopen', decisionId: 'd2', at: '1' }] }, threads, [], true))).not.toMatch(/"d[12]"/)
+  expect(JSON.stringify(ticketDetails({ ...ticket, inputs: [{ id: 'r', kind: 'reopen', decisionId: 'd2', at: '1' }] }, threads, []))).not.toMatch(/"d[12]"/)
   // The latest ten Inputs, newest first, each read by the name its line gives; the next page reads from the Inputs' own list.
   const inputs = Array.from({ length: 12 }, (_, n) => ({ id: `text:${n}`, kind: 'text' as const, text: `Note ${n}`, at: String(n) }))
   const page = ticketDetails({ ...ticket, inputs: [...inputs, { id: 'text:long', kind: 'text', text: 'Long note. '.repeat(10), at: '12' }], undelivered: ['text:11'] },
@@ -166,16 +166,6 @@ it('shows a ticket card\'s state from a closed set: the open ticket\'s stage, th
   expect(ticketCard(ticket)).not.toHaveProperty('pr_number')
   expect(ticketCard(ticket)).not.toHaveProperty('attention')
   expect(ticketCard({ ...ticket, attention: { id: 'q', question: 'Desktop too?' } })).toMatchObject({ attention: { question: 'Desktop too?' } })
-})
-it('shows a decision with snake_case keys and a reference to its details', () => {
-  const decision: Decision = { id: 'd1', evalId: 'e1', threadKey: 'direct:say-42', triggerIds: ['request-1'], policyVersion: 'v1', at: 'a', kind: 'accept', reason: [said('r')],
-    strength: 'explicit', ticketId: 'ticket-1', audit: { matches: [] } }
-  expect(decisionCard(decision)).toEqual({ decision_id: 'd1', kind: 'accept', reason: 'r', strength: 'explicit', thread: 'direct:say-42', trigger_ids: ['request-1'],
-    ticket_id: 'ticket-1', at: 'a', read: 'decision/d1' })
-  expect(decisionDetails(decision)).toMatchObject({ decision_id: 'd1', audit: { matches: [] } })
-  // An Eval's id and a Policy version are hashes nothing reads by.
-  expect(decisionDetails(decision)).not.toHaveProperty('eval_id')
-  expect(decisionDetails(decision)).not.toHaveProperty('policy_version')
 })
 it('summarizes threads with their subscriptions and assessment state', () => {
   const evaluating = { id: 'e1', threadKey: 'direct:say-42', triggerIds: ['x'], strength: 'inferred' as const, actor: trigger.actor, basis: { via: 'followup' as const }, policyVersion: 'v1',

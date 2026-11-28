@@ -120,14 +120,14 @@ const ROUTES: readonly Route[] = [
         ({ thread: key, ...context ? { context: true } : {}, ...bound.has(key) ? { bound: true } : {} })
       const threads = [...subscribed.map(thread => marked(thread.key, !!thread.context?.includes(id))),
         ...[...bound].filter(key => !subscribed.some(thread => thread.key === key)).map(key => marked(key, false))]
-      return ticketDetails(ticket, threads, batchOf(host, ticket), true)
+      return ticketDetails(ticket, threads, batchOf(host, ticket))
     }
     if (section === 'assignments' || section === 'inputs') {
       if (part !== undefined) throw new Error('Unknown context resource')
       const size = Math.min(read.limit ?? (section === 'assignments' ? ASSIGNMENTS : INPUTS), 50)
       const { items, next_offset } = section === 'assignments'
         ? newestPage(ticket.assignments, read.offset, size, item => assignmentLine(ticket, item), resource)
-        : newestPage(ticket.inputs, read.offset, size, input => inputLine(ticket, input, true), resource)
+        : newestPage(ticket.inputs, read.offset, size, input => inputLine(ticket, input), resource)
       return { items, next_offset: next_offset ?? null }
     }
     let body: string

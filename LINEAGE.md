@@ -175,7 +175,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/admission.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/admission.ts` | near-verbatim | imports re-pointed (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/api.ts` | dropped | the typed route table of the React client; the floor API is plain JSON (`packages/web/src/api.ts`, which keeps `TICKET_FILTERS`) (F16) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/assessment.ts` | dropped | the queue Assessor (`QueueAssessor`, `decideFromPerson`) removed with the gate (H1): rules admit every request, and no agent or person decides one |
-| `packages/floor/src/app/cards.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/cards.ts` | near-verbatim | no PR number on a ticket card; helpers from `executor/brief.ts` (F5) |
+| `packages/floor/src/app/cards.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/cards.ts` | near-verbatim | no PR number on a ticket card; helpers from `executor/brief.ts` (F5); a worker's view only: no Decision cards or ids (H1) |
 | `packages/floor/src/app/context.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/context.ts` | port | the prompt builders only: no Source skills, CLI notes or DSH transcript projection (F5) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/delivery.ts` | dropped | DSH Session delivery; the brain inbox is `app/brain-inbox.ts` |
 | `packages/floor/src/app/execution-environment.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/execution-environment.ts` | near-verbatim | variables `AGENCY_TICKET_DIR`, `AGENCY_TICKET_NAME`, `AGENCY_TICKET`; `Machine` for `Deployment` (F5) |
@@ -254,7 +254,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/background.spec.ts` | dropped | DSH background jobs |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/bundle-patch.spec.ts` | dropped | DSH bundle patch |
 | `packages/floor/test/lifted/cache.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cache.spec.ts` | near-verbatim | `TextCache` from `@factory-floor/store` (Z8) |
-| `packages/floor/test/lifted/cards.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cards.spec.ts` | port | the prompt-rule table on the source-neutral prompts (6 rows of deleted text dropped, 6 re-pointed at new wording); cards on a `direct` Thread, no PR number (Z8) |
+| `packages/floor/test/lifted/cards.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/cards.spec.ts` | port | the prompt-rule table on the source-neutral prompts (6 rows of deleted text dropped, 6 re-pointed at new wording); cards on a `direct` Thread, no PR number (Z8); no Decision cards (H1) |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/class-docs.spec.ts` | dropped | repository doc lint |
 | — | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/client.spec.tsx` | dropped | the React panel and its specs; Z15 is cut, the panel is server-rendered HTML (`packages/web/src/panel.ts`) (F16) |
 | `packages/floor/test/lifted/commands.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/commands.spec.ts` | port | the cases of `run`, `git`, the environment, signals, error shapes and `validItems`; 14 account-CLI and channel cases dropped (Z8) |

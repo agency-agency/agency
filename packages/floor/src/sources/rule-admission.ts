@@ -35,7 +35,7 @@ declare module '@factory-floor/store' {
  * The worktree name of a Ticket a rule admitted: up to four words of its title, the first all letters, within 32 characters
  * (`WorktreeNameSchema`); `work` when the title has no such word.
  */
-export function personTicketName(title: string): string {
+export function requestTicketName(title: string): string {
   const words = title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
   const first = words.findIndex(word => /^[a-z]+$/.test(word))
   let name = first < 0 ? 'work' : words[first]!.slice(0, 32)
@@ -98,7 +98,7 @@ export function admitByRule(candidate: Pick<Candidate, 'triggers' | 'strength'>,
   const why = isOccurrence(trigger)
     ? `A scheduled occurrence is due (${threadKey(trigger.threads[0]!)}); the owner's schedule admits it.`
     : `Typed by the owner ${trigger.actor.id} on ${trigger.source}; the owner's own requests are admitted.`
-  return { kind: 'accept', title, scope: clip(trigger.text.trim() || title, SCOPE_CHARS), name: personTicketName(title), reason: said(why) }
+  return { kind: 'accept', title, scope: clip(trigger.text.trim() || title, SCOPE_CHARS), name: requestTicketName(title), reason: said(why) }
 }
 
 /**

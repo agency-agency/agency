@@ -15,7 +15,7 @@ import { DEFAULT_TUNABLES } from '../src/executor/recipes.ts'
 import { SettingsSchema } from '../src/policy.ts'
 import { directKind, say, sayTrigger } from '../src/sources/direct.ts'
 import { intentKind, intentTrigger, type IntentFile } from '../src/sources/intent.ts'
-import { admitByRule } from '../src/sources/rule-admission.ts'
+import { admitByRule, requestTicketName } from '../src/sources/rule-admission.ts'
 import { scheduledKind, scheduledTrigger, type OccurrenceRecord } from '../src/sources/scheduled.ts'
 import { ALICE, SOURCE, message, newDirectory, testMachine } from './fixture.ts'
 import { AGENT, followFake } from './hc-harness.ts'
@@ -37,6 +37,14 @@ describe('the rule', () => {
     const outcome = admitByRule(candidate([sayTrigger(OWNER, { text: '# Tidy the changelog\n\nOne line per release.' }, '2026-11-27T00:00:00Z')]), OWNER)
     expect(outcome).toMatchObject({ kind: 'accept', title: 'Tidy the changelog', name: 'tidy-the-changelog' })
     expect(reasonText(reasonOf(outcome))).toMatch(/Typed by the owner test-owner on direct/)
+  })
+
+  it('names the worktree by up to four words of the title, from the first all-letters one, within 32 characters', () => {
+    expect(requestTicketName('Tidy the changelog for 2026 and more')).toBe('tidy-the-changelog-for')
+    expect(requestTicketName('2026: rename the build job')).toBe('rename-the-build-job')
+    expect(requestTicketName('Internationalization localization')).toBe('internationalization')
+    expect(requestTicketName('x'.repeat(40))).toBe('x'.repeat(32))
+    expect(requestTicketName('42 / 1999')).toBe('work')
   })
 
   it('accepts a scoped Intent the owner wrote, titled by its heading, and a scheduled occurrence, titled by namespace and item', () => {
