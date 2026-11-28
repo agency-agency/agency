@@ -293,12 +293,13 @@ The default recipe: Claude Code started in the Ticket's folder with every permis
 To change the model, edit `model` and run `agency recipe reload`; the next launch uses it. A running worker keeps its own.
 
 The worker's first message is its brief, built from the Ticket by `packages/floor/prompts/brief.md`: the goal in the
-requester's words, where to work, what done means (the request's own "Done means" section, else the default), how to
-report (`ready` with a summary, and the pull-request number as `pr_number` when the work is a code change) and what to
-do when blocked (report `blocked`, with the question as `human_action`).
+requester's words (who wrote it, when, and the Trigger id the worker's tools take), the directory the worker was started
+in, what done means (the request's own "Done means" section, else the default), how to report (`ready` with a summary,
+and the pull-request number as `pr_number` when the work is a code change) and what to do when blocked (report
+`blocked`, with the question as `human_action`).
 
 `agency recipe check claude` says plainly when the harness is missing (`the harness program <path> is not installed (no
-such file); install it there, or point argv[0] at it`).
+such file); install it there, or point argv[0] at it`). A bare program name is looked up on the PATH the worker gets.
 
 Measured on Claude Code 2.1.331 under hc 0.1.22 (`tests/e2e/claude-worker.sh`):
 - **Put `{brief}` first.** `--mcp-config` takes several values, so a brief after it is read as one more value, and
@@ -309,8 +310,13 @@ Measured on Claude Code 2.1.331 under hc 0.1.22 (`tests/e2e/claude-worker.sh`):
 - **Set `CLAUDE_CONFIG_DIR`.** It picks the account, and the floor never copies its credentials. The chat plugin also
   reads it to find the transcript.
 - **A new cwd stops on the folder-trust dialog.** It shows as `blocked:permission` and lands in needs-me. Its cursor
-  starts on "No, exit", so a person presses down, then Enter (`agency attach`). A recipe `cwd` that Claude already
-  trusts avoids it. The permission flag does not skip this dialog.
+  starts on "No, exit", so a person presses down, then Enter (`agency attach`). The permission flag does not skip this
+  dialog.
+- **A trusted folder above the cwd counts**, when the cwd is not in a git repository (in one, Claude looks up only to
+  the repository's root). So trust the floor's work root once (`<stateDir>/work`, or settings `executor.directory`): run
+  `claude` there and answer the dialog, and every Ticket's folder under it starts with no dialog. A fresh folder under a
+  trusted one started without it (28 Nov). The trusted folder's project settings, hooks and MCP servers then apply to
+  the sessions below it.
 - **`--strict-mcp-config` drops the account's MCP servers**, but Claude's built-in claude-in-chrome and plugin servers
   still start.
 - **The report tool** is `mcp__orchestrator__orchestrator_report`. Claude loads it through ToolSearch once the
@@ -320,8 +326,8 @@ Measured on Claude Code 2.1.331 under hc 0.1.22 (`tests/e2e/claude-worker.sh`):
 
 With `bundle-chat` in the profile, the chat plugin adds `--session-id` and a private `--settings` approval hook to
 every Claude launch, so the worker shows at `/chat/<worker>` with its permission dialogs as cards.
-`tests/e2e/claude-worker.sh` runs one such worker through the floor on a private core, admitted by rule from one
-`agency say`.
+`tests/e2e/claude-worker.sh` runs one worker of this recipe, read from the example, through the floor on a private
+core (without `bundle-chat`), admitted by rule from one `agency say`; `--cwd` runs it in a folder the account trusts.
 
 ### Other harnesses
 

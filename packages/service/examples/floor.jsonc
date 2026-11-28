@@ -102,7 +102,7 @@
       "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
       "reportsStatus": true,
       "use_when": "Code and writing tasks in one folder that a person would hand to Claude Code: the default.",
-      "caveat": "Interactive TUI with every permission open: it runs any command in its folder and beyond, so give it work you would hand to a person with your shell. It reports OSC 7501 under hc (app claude-code); the folder-trust dialog of a new cwd shows as blocked:permission (its cursor starts on No, exit)."
+      "caveat": "Interactive TUI with every permission open: it runs any command in its folder and beyond, so give it work you would hand to a person with your shell. It reports OSC 7501 under hc (app claude-code); the folder-trust dialog of a new cwd shows as blocked:permission (its cursor starts on No, exit); trusting the work root once spares every Ticket's folder below it (docs/recipes.md)."
     }
   }
 }
