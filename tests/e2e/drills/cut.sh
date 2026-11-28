@@ -35,7 +35,7 @@ settled_k() { show && [ "$(verdict_k "$1")" != none ]; }
 
 # ---------------------------------------------------------------- A. server restart
 step "A. hc server restart while a worker runs: the worker continues"
-accept 'FAKE:summary=survived the core restart' gated 'cut restart'
+request 'FAKE:summary=survived the core restart' gated 'cut restart'
 assignment_runs 1
 until_true "agency ps showing $worker working" 20 working
 before=$(hc_view "$address")
@@ -81,7 +81,7 @@ restart_ticket=$ticket
 
 # ---------------------------------------------------------------- B. a lost holder
 step "B. the holder is killed: the worker is cut and its Assignment relaunched"
-accept 'FAKE:summary=relaunched after the holder loss' gated 'cut holder'
+request 'FAKE:summary=relaunched after the holder loss' gated 'cut holder'
 assignment_runs 1
 until_true "agency ps showing $worker working" 20 working
 a1_address=$address
@@ -109,7 +109,7 @@ holder_ticket=$ticket
 
 # ---------------------------------------------------------------- C. the infrastructure budget
 step "C. the infrastructure budget: five cuts are absorbed, the sixth waits for a person"
-accept 'FAKE:summary=ran after the person retried' gated 'cut budget'
+request 'FAKE:summary=ran after the person retried' gated 'cut budget'
 for k in 1 2 3 4 5 6; do
   assignment_runs "$k"
   holder=$(holder_pid)
@@ -141,7 +141,7 @@ budget_ticket=$ticket
 
 # ---------------------------------------------------------------- D. server stop, then start
 step "D. hc server stop while a worker runs, then start: the worker is cut and relaunched on the restarted core"
-accept 'FAKE:summary=relaunched after the core stop' gated 'cut stop'
+request 'FAKE:summary=relaunched after the core stop' gated 'cut stop'
 assignment_runs 1
 until_true "agency ps showing $worker working" 20 working
 a1_address=$address
