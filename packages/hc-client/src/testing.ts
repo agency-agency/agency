@@ -1,5 +1,5 @@
 // Derived from devswha/ovis@741a7f1d (MIT), scripts/test-hc.ts
-// Changed: node:child_process instead of the Bun spawn; roots under /var/tmp/ff-hc-<pid>-<n>; assertPrivateRuntime (the runtime-test marker), startTestCore, testHcBin and a private config.toml added; signalChildGroup and the adopt path left out.
+// Changed: node:child_process instead of the Bun spawn; roots made by mkdtemp as /var/tmp/ff-hc-XXXXXX (a pid-and-counter name collided between concurrent runtime-test runs, whose PID namespaces repeat pids); assertPrivateRuntime (the runtime-test marker), startTestCore, testHcBin and a private config.toml added; signalChildGroup and the adopt path left out.
 /**
  * The one helper for a test's own herdr-core: its environment (isolatedHcEnv), a fresh folder for it
  * (coreFolder), a core started and stopped there (startTestCore), or the stop of cores a test started
@@ -11,7 +11,7 @@
  */
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { HcConnection, type HcConnectionOptions } from './connection.ts'
@@ -289,17 +289,14 @@ export async function stopTestCores(bin: string, cores: TestCore[], waitMs = STO
   return { stopped, killed, unproven, socketsLeft: cores.map((core) => core.env['HC_SOCKET']!).filter((socket) => existsSync(socket)) }
 }
 
-let folders = 0
-
 /**
- * A fresh folder for one core, `<base>/ff-hc-<pid>-<n>` (short, so hc's socket paths fit), with
- * home, state, config and run under it, and the environment hc runs in there. Throws before anything
- * runs when the environment is not isolated.
+ * A fresh folder for one core, `<base>/ff-hc-XXXXXX` made by mkdtemp (short, so hc's socket paths fit), with
+ * home, state, config and run under it, and the environment hc runs in there. The name is never chosen from the pid:
+ * concurrent runtime-test runs share `/var/tmp` and each sees the same small pids. Throws before anything runs when the
+ * environment is not isolated.
  */
 export function coreFolder(base = '/var/tmp', extra: Record<string, string> = {}): { root: string; env: Record<string, string> } {
-  const root = join(base, `ff-hc-${process.pid}-${++folders}`)
-  rmSync(root, { recursive: true, force: true })
-  mkdirSync(root, { mode: 0o700 })
+  const root = mkdtempSync(join(base, 'ff-hc-'))
   for (const sub of ['home', 'state', 'config', 'run']) mkdirSync(join(root, sub), { mode: 0o700 })
   const env = isolatedHcEnv(root, extra)
   const problem = isolationProblem(env, root)
