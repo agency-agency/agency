@@ -3,7 +3,7 @@
 Donor: devswha/ovis @741a7f1d, `server/claude-settings-file.test.ts`. C5 kept `settingsFile` only and dropped the
 Windows launch path (see the header of `src/settings-file.ts`), so these cases have no export to run against:
 
-## settingsFileArgs (C5: dropped; factory-floor launches Claude with a settings file's path from the start)
+## settingsFileArgs (C5: dropped; agency launches Claude with a settings file's path from the start)
 
 - "swaps an inline JSON --settings for a file's path in both spellings"
 - "reads JSON as Claude Code does, trimmed, and writes the text as it was given"
@@ -26,4 +26,4 @@ Windows launch path (see the header of `src/settings-file.ts`), so these cases h
 - "hands the JSON on as it is when the file cannot be written"
 
 The Windows-only expectation in "names a file by its text and writes the same text once" (`process.platform !==
-"win32"` around the mode check) is kept unconditionally: factory-floor runs on Linux only.
+"win32"` around the mode check) is kept unconditionally: agency runs on Linux only.

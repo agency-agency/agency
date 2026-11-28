@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { realConfigDir } from '../real/run-real.ts'
 
 const LAUNCHER = join(import.meta.dirname, '..', 'real', 'run-real.mjs')
 
@@ -16,5 +17,15 @@ describe('the real-Claude run\'s sandbox gate', () => {
     })
     expect(live.status).toBe(2)
     expect(live.stderr).toMatch(/live session's socket/)
+  })
+})
+
+describe('the real-Claude run\'s account', () => {
+  it('is named by E2E_CLAUDE_CONFIG_DIR, an absolute path, and by nothing else', () => {
+    expect(realConfigDir({})).toBeNull()
+    expect(realConfigDir({ E2E_CLAUDE_CONFIG_DIR: '' })).toBeNull()
+    expect(realConfigDir({ E2E_CLAUDE_CONFIG_DIR: 'relative/dir' })).toBeNull()
+    expect(realConfigDir({ CLAUDE_CONFIG_DIR: '/somewhere/else' })).toBeNull()
+    expect(realConfigDir({ E2E_CLAUDE_CONFIG_DIR: '/path/to/claude-config' })).toBe('/path/to/claude-config')
   })
 })

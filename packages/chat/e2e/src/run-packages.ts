@@ -1,6 +1,6 @@
 // The package-level end-to-end run (plan P3 C10): the chat packages against a real, private hc core, with fake-claude
-// as the worker. Run it only through run-packages.mjs inside tools/hc-sandbox.sh, which sets HC_SANDBOX_ROOT and
-// HC_SOCKET. Nothing here starts a core, binds a port, or reads or writes outside the sandbox root.
+// as the worker. Run it only through run-packages.mjs, under runtime-test with a private core that sets HC_SANDBOX_ROOT
+// and HC_SOCKET (packages/chat/e2e/README.md). Nothing here starts a core, binds a port, or reads or writes outside the sandbox root.
 //
 // The packages it joins, as ChatService (C7) does: hc-client (connectHc + hcLikeOf, the floor's one hc client) to
 // $HC_SOCKET; StatusModel (C4) from events.subscribe; claudeReader (C2) for the launch decoration, the binding and the
@@ -35,7 +35,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export function sandboxRefusal(env: NodeJS.ProcessEnv = process.env): string | null {
   const root = env['HC_SANDBOX_ROOT']
   const socket = env['HC_SOCKET']
-  if (!root) return 'HC_SANDBOX_ROOT is unset: run me through tools/hc-sandbox.sh'
+  if (!root) return 'HC_SANDBOX_ROOT is unset: run me under runtime-test with a private core (packages/chat/e2e/README.md)'
   if (!socket) return 'HC_SOCKET is unset'
   if (['default.sock', 'kitty-hc.sock'].includes(basename(socket))) return `${socket} is a live session's socket`
   let comm = ''

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// run-packages.mjs: the package-level end-to-end run of the chat packages (plan P3 C10). Run it ONLY inside
-// tools/hc-sandbox.sh, which starts a private hc core and sets HC_SANDBOX_ROOT and HC_SOCKET:
+// run-packages.mjs: the package-level end-to-end run of the chat packages (plan P3 C10). Run it ONLY under
+// runtime-test with a private hc core that sets HC_SANDBOX_ROOT and HC_SOCKET (the hc-private script of
+// packages/chat/e2e/README.md):
 //
 //   NODE=$(nix shell nixpkgs#nodejs_24 nixpkgs#pnpm -c which node)
-//   <overnight>/tools/hc-sandbox.sh -- $NODE packages/chat/e2e/run-packages.mjs [--report <copy.json>]
+//   runtime-test -- ./hc-private $NODE packages/chat/e2e/run-packages.mjs [--report <copy.json>]
 //
 // The chat packages run from their .ts sources, and chat-approvals uses constructor parameter properties, which
 // Node's default type stripping refuses. So this launcher runs itself again under --experimental-transform-types

@@ -161,7 +161,7 @@ core_env=(PATH="$(dirname "$hcbin"):/run/current-system/sw/bin" HOME="$hcdir/hom
   HC_SESSION=e2e HC_SOCKET="$hcdir/run/hc.sock" HC_SETTLE_MS=0 "$MARK=$root")
 hc() { env -i "${core_env[@]}" "$hcbin" --json "$@"; }
 # The person at the floor: a cleared environment, the sandbox's private runtime dir, so the CLI finds the floor's default
-# control socket there (as `agency` does on the NAS), and no HC_TERMINAL_ID or token file, so the floor takes it as its person.
+# control socket there (as `agency` does in a shell of your own), and no HC_TERMINAL_ID or token file, so the floor takes it as its person.
 person_env=(PATH="$PATH" HOME="$floor/home" LANG=C.UTF-8 XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR")
 agq() { env -i "${person_env[@]}" "$repo/bin/agency" "$@" 2>>"$root/agency.err"; }
 # ag ARGS...: one verb, written to the transcript with its answer (cut to 40 lines); the answer also goes to stdout.

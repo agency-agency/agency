@@ -1,5 +1,5 @@
 // adopt (plan P3 C13): bind a worker the floor did not launch to its transcript. A person opens a terminal (Mod+Enter
-// on the NAS) and types `claude` there: no --session-id, no private --settings, no floor.chat.* labels. What is left is
+// on a workstation) and types `claude` there: no --session-id, no private --settings, no floor.chat.* labels. What is left is
 // hc's `foreground`, and that names only the FIRST process of the terminal's foreground job: under `sh -c`, a launcher
 // script or npx, the agent is a process below it. So adopt asks, in this order:
 //   1. each reader that takes the worker as hc shows it (7501 app, foreground argv, launch argv), with hc's own pid;

@@ -39,5 +39,5 @@ scripts/with-node pnpm --filter @factory-floor/chat-reader-codex run test
 
 ## Provenance
 
-The decoder's skeleton is Tom's M4b journal spike (`codex-decoder.ts`, 20 Nov 2026). Ovis's rollout rules were ported
+The decoder's skeleton is the author's M4b journal spike (`codex-decoder.ts`, 20 Nov 2026). Ovis's rollout rules were ported
 into it from `devswha/ovis@741a7f1d` (MIT), `server/codex.ts`. Each file's header and `LINEAGE.md` say what changed.

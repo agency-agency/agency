@@ -4,7 +4,7 @@ Donor: devswha/ovis @741a7f1d, `server/core/`. Each line names the donor file an
 
 ## card-wait-send.test.ts
 
-- (all four cases ported; the fourth with the opposite assertion: factory-floor holds a send to a blocked worker and never passes `force`)
+- (all four cases ported; the fourth with the opposite assertion: agency holds a send to a blocked worker and never passes `force`)
 
 ## claude-draft-send.test.ts
 
@@ -17,7 +17,7 @@ Donor: devswha/ovis @741a7f1d, `server/core/`. Each line names the donor file an
 
 ## codex-data-send.test.ts
 
-- "sends a bare /plan to the Codex server Ovis started, typing nothing, and takes its answer as the result" : Codex app-server data route; factory-floor runs no Codex server.
+- "sends a bare /plan to the Codex server Ovis started, typing nothing, and takes its answer as the result" : Codex app-server data route; agency runs no Codex server.
 - "types /plan where Ovis has no server for the pane, the TUI shows another thread, or the server sent nothing" : the fallback from that data route to typing.
 - "routes only Codex's bare /plan and /compact" : `commandDataRoute`, the data-route selector.
 - "offers /plan again only in a pane whose Codex server Ovis serves" : the Ovis slash palette.

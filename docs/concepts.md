@@ -33,7 +33,7 @@ The boot line counts each kind: `boot adopted=… relaunched=… cut=… swept=�
 | Term | Meaning |
 |---|---|
 | profile | A directory with `package.json` (its bundle list) and `cordis.patch.yml`: what `agency serve` composes |
-| bundle | A patch layer of rows: `bundle-base` (store, hc, orchestrator, control, standing, Sources), `bundle-web`, `bundle-chat` |
+| bundle | A patch layer of rows: `bundle-core` (the core), `bundle-base` (store, hc, orchestrator, control, standing, Sources), `bundle-web`, `bundle-chat` |
 | host config | `floor.jsonc`: owner, recipes, executor tunables, standing workers. Nothing in it is a secret. |
 | pause | Sources still record Triggers, but evaluation, launches and replies wait (`agency pause --reason`, `agency resume`) |
 | standing workers | Helpers kept with no Ticket, which decide nothing: `agency up`, `agency down` (section 4) |
@@ -46,10 +46,10 @@ Code: `packages/boot/src/serve.ts`, `packages/store/src/lock.ts`, `packages/stor
 
 ## 2. Work: from Trigger to report
 
-1. A **Source** records a **Trigger**, one immutable event with its sender. Four Source kinds exist. `direct` takes
-   what the owner says (`agency say`). `intent` takes each version of an Intent file under `<root>/.agency/intent/`
-   and only ever reads them. `workflow` takes the nodes of a workflow run. `scheduled` takes occurrence records from
-   an inbox directory. Accepting the same Trigger twice yields one Ticket.
+1. A **Source** records a **Trigger**, one immutable event with its sender. `direct` takes what the owner says
+   (`agency say`). `intent` takes each version of an Intent file under `<root>/.agency/intent/` and only ever reads
+   them. `workflow` takes the nodes of a workflow run. `scheduled` takes occurrence records from an inbox directory.
+   `github`, off by default, follows a pull request's lifecycle. Accepting the same Trigger twice yields one Ticket.
 2. Each Trigger belongs to a **Thread**: `direct:<hash>` for one message, `intent:<slug>` for one Intent, and so on.
    Triggers that reach a Ticket subscribed to their Thread go to that Ticket as context. The others enter an **Eval**.
 3. The Eval ends in a **Decision**: `accept` (a new Ticket, with a Mandate that records the scope and why), `ignore`,
@@ -78,8 +78,8 @@ Code: `packages/core/src/engine.ts`, `packages/core/src/model.ts`, `packages/flo
 ## 3. Admission by rule, and no count
 
 No agent and no person stands in front of a request, and no number limits how many workers run. A request becomes work
-by rule (`packages/floor/src/sources/rule-admission.ts`): a typed request from the owner (`agency say`), an Intent the
-owner wrote and a due scheduled occurrence are admitted; anything else is ignored, and its Decision says why. The recipe
+by rule (`packages/floor/src/sources/rule-admission.ts`): a typed request from the owner (`agency say`), a scoped
+Intent the owner wrote (one with a "Done means" section) and a due scheduled occurrence are admitted; anything else is ignored, and its Decision says why. The recipe
 is the Trigger's own (`meta.recipe`), else `defaultRecipe` of `floor.jsonc`. Order is first come, first served.
 
 A launch waits only while herdr-core is unreachable. It is never failed and never expires, `agency status` lists it with
@@ -104,7 +104,7 @@ There are two retry budgets, and they never mix:
   (`infraAttempts` + 1) records a `failed` report.
 
 `agency status --estate` shows, per recipe, the work in process, beside the open Intents no live Ticket works on. The
-panel shows it in its Estate section (JSON: `/api/floor/estate`).
+panel shows the same answer in its Estate section (JSON: `/api/floor/estate`).
 
 Code: `packages/floor/src/sources/rule-admission.ts`, `packages/floor/src/executor/hc-executor.ts`,
 `packages/floor/src/estate.ts`.
@@ -112,7 +112,8 @@ Code: `packages/floor/src/sources/rule-admission.ts`, `packages/floor/src/execut
 ## 4. Workers and recipes
 
 A **worker** is one hc terminal that runs a **recipe** in the Ticket's directory, with the brief as its first
-message. A recipe is one way to run a worker: an argv, an environment, a harness name and an optional cap.
+message. A recipe is one way to run a worker: an argv, an environment, a harness name and, optionally, the model and
+effort a route picks it by. No number limits how many workers of a recipe run.
 [`docs/recipes.md`](recipes.md) covers how to write one.
 
 | Term | Meaning |
@@ -210,9 +211,8 @@ Substrate's ultracode interpreter, vendored with a small delta (recipe routing, 
 `packages/workflow/VENDORED.md` lists each change). The run is accepted once, when
 a person (`agency workflow start`) or a Ticket starts it.
 
-1. Each `agent()` call becomes a node Trigger of the run. The run admits it without an Eval: no candidate waits for anyone.
-   The node is still a real Ticket, with a Mandate, an Assignment, a report and events, labelled `floor.run` and
-   `floor.node`.
+1. Each `agent()` call becomes a node Trigger of the run. The run admits it without an Eval. The node is still a real
+   Ticket, with a Mandate, an Assignment, a report and events, labelled `floor.run` and `floor.node`.
 2. `agent(prompt, {recipe})` picks the node's recipe by name, or by `model` and `effort`. A route that is unknown or
    ambiguous fails and never falls back to another harness.
 3. The node's report is the call's answer. A schema-checked JSON answer is parsed for the script.
@@ -286,7 +286,8 @@ Every `agency` verb is one JSON-RPC call on the floor's control socket. A person
 commands. The floor, not the caller, decides the role.
 
 1. Inside a terminal the floor launched, `$AGENCY_FLOOR_TOKEN_FILE` and `$HC_TERMINAL_ID` (or `$AGENCY_WORKER`) are
-   set. Each verb first says `hello` with them. The floor answers `worker`, bound to its own Ticket; a standing helper has no control identity.
+   set. Each verb first says `hello` with them. The floor answers `worker`, bound to its own Ticket; a standing helper
+   has no control identity.
 2. Anywhere else, the CLI is the floor's **person**. The socket is 0600 in a 0700 directory, the same trust as hc's
    own socket.
 3. `agency whoami` prints what `hello` answered.

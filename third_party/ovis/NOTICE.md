@@ -1,10 +1,10 @@
-# Ovis material in factory-floor
+# Ovis material in agency
 
 Repository: https://github.com/devswha/ovis (MIT, Copyright (c) 2026 devswha; the full text is in `LICENSE` here).
 Pinned commit: `741a7f1d2a49c1c2264dbf61c1cd19bbd381a8b7` (short `741a7f1d`), cloned 25 Nov 2026.
 
-Orchestrator resolution 11 (25 Nov 2026): factory-floor takes Ovis's hc client, core model, approval hub, alert
-policy and card model, and ports Ovis's transcript rules into Tom's own journal decoder contract instead of copying
+Orchestrator resolution 11 (25 Nov 2026): agency takes Ovis's hc client, core model, approval hub, alert
+policy and card model, and ports Ovis's transcript rules into the author's own journal decoder contract instead of copying
 Ovis's Claude reader cluster. It speaks hc directly; nothing of Ovis's Herdr v1 emulation is taken.
 
 Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/lineage-check` parses):
@@ -15,9 +15,9 @@ Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/li
 - It is listed in the table below, by the work package that ripped it.
 - Messages, labels and seals it shows say `factory-floor`, never the donor's name.
 
-| factory-floor file | Ovis path | Mode | WP | What was kept |
+| agency file | Ovis path | Mode | WP | What was kept |
 |---|---|---|---|---|
-| `packages/chat/model/src/protocol.ts` | `shared/protocol.ts` | near-verbatim | C0 | `ConversationTurn`, `SkillActivity`, `ConversationPart` (without the OmO-only kinds `task_result` and `goal_wait`), `PaneContext`, `ConversationMetadata`, `ConversationResponse` (its `source` also takes a factory-floor reader's own name) |
+| `packages/chat/model/src/protocol.ts` | `shared/protocol.ts` | near-verbatim | C0 | `ConversationTurn`, `SkillActivity`, `ConversationPart` (without the OmO-only kinds `task_result` and `goal_wait`), `PaneContext`, `ConversationMetadata`, `ConversationResponse` (its `source` also takes an agency reader's own name) |
 | `packages/chat/send/src/text.ts` | `server/core/composer.ts` (and `withoutTrailingBreaks` from `shared/launch-rules.ts`) | port | C6 | `closeMention`, `closeBackslash` (claude and pi), `TYPED_LINE_MAX` 200, the typed submit limit 32768, and `pendingText`'s checks as `prepareText` (trailing breaks, CRLF, at most 20000 characters, no control bytes) |
 | `packages/chat/send/src/queue.ts` | `docs/agent-commands.md` "The three contracts" | concept | C6 | the rules only: never retry an uncertain send, nothing typed after a disconnect, an outcome only on evidence tied to that send; the code is new |
 | `packages/chat/approvals/bin/approval-relay.mjs` | `server/approvals/relay.ts` | port | C5 | the relay and the wire (seal, unseal, keyDigest, nonces, relayOptions, preloaded, relay), as plain Node ESM |
@@ -39,12 +39,12 @@ Rules for every ripped file (plan P3 §3.4, with the header spelling `scripts/li
 | `packages/chat/model/src/tool-summary.ts` | `server/transcript-records.ts`, `server/tool-output.ts` | near-verbatim | C1 | `toolSummary` (with `record`, `label`); `trimOutput`, `WHOLE_OUTPUT_CHARS` and the whole-output goal tools |
 | `packages/chat/model/src/records.ts` | `server/transcript-records.ts` | near-verbatim | C1 | `isContextClear` (its envelope test exported as `isClearEnvelope`), `hcNotes`, `withHcNotes` |
 | `packages/chat/model/test/records.spec.ts` | `server/conversation.test.ts`, `server/conversation-history.test.ts`, `server/tool-output.test.ts` | port | C1 | the hc-note, `isContextClear` and `trimOutput` cases (bun:test to vitest), beside new cases |
-| `packages/chat/reader-dsh/src/decoder.ts` | `server/dsh.ts` | port | C3 | `projectDsh`'s fail-closed rules (header, version 4, delegation, contiguous seq, unknown surface events, malformed rows and content, tool pairing), request/header metadata, compact checkpoints and a failed turn's recorded error, inside Tom's spike decoder |
+| `packages/chat/reader-dsh/src/decoder.ts` | `server/dsh.ts` | port | C3 | `projectDsh`'s fail-closed rules (header, version 4, delegation, contiguous seq, unknown surface events, malformed rows and content, tool pairing), request/header metadata, compact checkpoints and a failed turn's recorded error, inside the author's spike decoder |
 | `packages/chat/reader-dsh/src/store.ts` | `server/dsh.ts` | port | C3 | `dshSessionsDirectory`, `isDshProcess`, `explicitResume`, `authorizeDshTranscript`, `resolveDshTranscript` (held `session.lock` over procfs), `completeDshFrames`, the bounded read (node:zlib per frame) |
 | `packages/chat/reader-dsh/src/proc.ts` | `server/omp-process.ts` (+ `process-start.ts`) | port | C3 | `processStartTicks`, `processAlive`, the start time from `btime`; `jobProcessesBelow` (`server/foreground-job.ts`) is hc-client's since X1, re-exported |
 | `packages/chat/reader-dsh/test/store.spec.ts` | `server/dsh.test.ts` | port | C3 | the store, lock and launcher specs, bun:test to vitest, with injected probes instead of spies |
 | `packages/chat/reader-dsh/fixtures/*.jsonl` | `server/fixtures/dsh-*.jsonl` | verbatim | C3 | three recorded dsh logs (headless 0.2.1-rc.5, dsh-tui 0.17.0, dsh-tui 0.19.0 error) |
-| `packages/chat/reader-codex/src/decoder.ts` | `server/codex.ts` | port | C3 | `createCodexTranscriptParser`'s rules inside Tom's spike decoder: context-only and image-envelope parts, question replies, plain `user_message`, analysis channel, recipients, memory citations, failed tool output, a failed turn's error, sub-agent turn ends and items |
+| `packages/chat/reader-codex/src/decoder.ts` | `server/codex.ts` | port | C3 | `createCodexTranscriptParser`'s rules inside the author's spike decoder: context-only and image-envelope parts, question replies, plain `user_message`, analysis channel, recipients, memory citations, failed tool output, a failed turn's error, sub-agent turn ends and items |
 | `packages/chat/reader-codex/src/rules.ts` | `server/codex.ts` | near-verbatim | C3 | `contextOnly`, `questionReply`, the image envelope test, `codexCallFailed`, `codexTurnEnd` |
 | `packages/chat/reader-codex/src/citations.ts` | `server/codex.ts` | near-verbatim | C3 | `withoutMemoryCitations` |
 | `packages/chat/reader-codex/src/binding.ts` | `server/codex.ts` | port | C3 | `ROLLOUT_NAME`, `rolloutThread`, `interactiveCodexRollout`, `rolloutInsideStore`, the header read, the open-descriptor scan, CODEX_HOME from the environment, `resumedThread` |

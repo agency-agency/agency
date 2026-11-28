@@ -235,10 +235,10 @@ describe('loopback and Host', () => {
   })
 
   it('accepts a Host listed in allowedHosts', async () => {
-    const s = await serve(api, { assetsDir: fakeAssets(), allowedHosts: ['nas.tailnet'] })
+    const s = await serve(api, { assetsDir: fakeAssets(), allowedHosts: ['host.example'] })
     try {
-      expect((await call(s.port, { path: '/chat/demo', headers: { host: 'nas.tailnet:3082' } })).status).toBe(200)
-      expect((await call(s.port, { path: '/chat/demo', headers: { host: 'other.tailnet' } })).status).toBe(403)
+      expect((await call(s.port, { path: '/chat/demo', headers: { host: 'host.example:3082' } })).status).toBe(200)
+      expect((await call(s.port, { path: '/chat/demo', headers: { host: 'other.example' } })).status).toBe(403)
     } finally {
       await s.close()
     }

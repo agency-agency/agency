@@ -1,7 +1,7 @@
-factory-floor (the agency CLI)
+agency
 Copyright (c) 2026 mecattaf
 
-factory-floor is licensed under the MIT License (LICENSE). It contains code lifted or ported from the projects
+agency is licensed under the MIT License (LICENSE). It contains code lifted or ported from the projects
 below. Each such file names its donor, pin and original path in its first lines; LINEAGE.md lists every one.
 
 MIT License (the permission notice in LICENSE applies to each under its own copyright line):
@@ -14,6 +14,8 @@ MIT License (the permission notice in LICENSE applies to each under its own copy
     Copyright (c) 2026 DeepSeek
   dsh-claude, github.com/Norman-else/dsh-claude at e78e581
     Copyright (c) 2026 dsh-claude contributors
+  DSH-AGINT, github.com/Anmulzhao/DSH-AGINT at ed0add8: plugin conventions, concepts only, no code
+    Copyright (c) 2026 anmul
 
 Apache License 2.0 (text in licenses/Apache-2.0.txt):
 

@@ -2,7 +2,7 @@
 
 What `factory-floor.service` runs, the example host config, and the specs that boot the whole floor.
 
-- **The unit** is declared in dotfiles (`home/factory-floor.nix`, D13): a store launcher with node 24 and herdr-core on
+- **The unit** is declared outside this repository (`nix/module.nix` renders one): a launcher with node 24 and herdr-core on
   `PATH` execs `<checkout>/bin/agency-service` with no arguments. It exports `FACTORY_FLOOR_{CHECKOUT,ENTRY,STATE_DIR,
   WORK_DIR,CONFIG_DIR,HOST,PORT}` and `HC_BIN`, sets `RestartPreventExitStatus=78`, and is not autostarted.
 - **`bin/agency-service`** maps that environment onto the floor's names and execs `agency serve --profile floor`:

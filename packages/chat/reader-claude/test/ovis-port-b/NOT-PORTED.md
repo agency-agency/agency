@@ -5,10 +5,10 @@ Donor: devswha/ovis @741a7f1d, `server/`. Each line names the donor case, then t
 ## claude-command-history.test.ts
 
 Ovis's `commandHistory` / `waitCommandHistory` / `watchCommandHistory` is a shared, budgeted reader of the parent
-transcript that answers "which background commands ended" for its command tracker. factory-floor has no such reader:
+transcript that answers "which background commands ended" for its command tracker. agency has no such reader:
 the follower feeds the one decoder, and an end is a `notice` event of kind `task-notification` in the journal. The
 six cases about which rows count as an end are ported; the rest test the donor reader's own I/O and scheduling, which
-no factory-floor export expresses:
+no agency export expresses:
 
 - "reuses complete all-ID coverage for newly discovered IDs and scans only appends" : the reader's per-ID coverage cache.
 - "invalidates completion authority on replacement, truncation and same-size rewrites" : file identity checks of the donor reader (the follower's own rewrite handling is chat-model's, C1).
@@ -61,4 +61,4 @@ no factory-floor export expresses:
 
 - "keeps the first line's own indentation, a report that opens with code" : needs the hand-back reader that strips the frame and dedents the report, which C2 left out (GAPS.md item 4); with no reader there is no report text to compare.
 - Ovis's `parser.snapshot(nextLine)` preview: chat-model has no preview call. The port checks the nearest thing, that a record fed torn (its first half) changes no turn, after every record.
-- the `noticed` and `subagents` maps the caller owns: factory-floor's decoder holds its own dedup state and checkpoints it, so there is no caller-owned state to protect. The cases are ported without those assertions.
+- the `noticed` and `subagents` maps the caller owns: agency's decoder holds its own dedup state and checkpoints it, so there is no caller-owned state to protect. The cases are ported without those assertions.

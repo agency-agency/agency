@@ -86,7 +86,7 @@ export interface Config {
   socket?: string
   /** `spawn` only: the program that reaches a remote core's `herdr-core connect` (`ssh`); never this host's herdr-core. */
   bin?: string
-  /** `spawn` only: its arguments (`['-o', 'BatchMode=yes', 'strix', 'herdr-core', 'connect']`). */
+  /** `spawn` only: its arguments (`['-o', 'BatchMode=yes', 'builder', 'herdr-core', 'connect']`). */
   args: string[]
   /** hc's `caller` for `port` (plan §2.6: `floor:<master id>`); unset, hc's calls carry none. `portAs` gives another. */
   callerName?: string

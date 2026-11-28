@@ -8,13 +8,13 @@
 {
   // The person the floor works for: `agency say` and the intent directory speak as this sender, and their requests
   // are explicit (they need no settings rule to become candidates).
-  "owner": { "id": "tom", "name": "Tom" },
+  "owner": { "id": "me", "name": "Me" },
 
   // The recipe a Ticket runs under when neither its Trigger nor the accept names one.
   "defaultRecipe": "claude",
 
   // Where a worker runs when neither its recipe nor its Ticket names a directory. HOST.
-  "cwd": "/home/tom",
+  "cwd": "/path/to/workdir",
 
   // Added to every worker's environment. The floor drops PATH entries under /nix/store from what it passes on (a
   // garbage collection may delete them while a worker runs), so argv[0] of each recipe is an absolute path.
@@ -58,11 +58,11 @@
     "fake": {
       "harness": "fake",
       // HOST: an absolute node (the floor's own: `readlink -f "$(command -v node)"` where it runs) and this checkout.
-      "argv": ["/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node",
-               "/home/tom/mecattaf/factory-floor/packages/testkit/src/fake-worker.mjs", "{brief}"],
+      "argv": ["/path/to/node",
+               "/path/to/agency/packages/testkit/src/fake-worker.mjs", "{brief}"],
       "env": {
-        "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency",
-        "AGENCY_NODE": "/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node",
+        "AGENCY_BIN": "/path/to/agency/bin/agency",
+        "AGENCY_NODE": "/path/to/node",
         "FAKE_WORKER_STEP_MS": "200"
       },
       "reportsStatus": true,
@@ -75,7 +75,7 @@
       // person attaches (`agency attach <worker>`), does the work and ends it with `agency report ready "<summary>"`.
       "argv": ["/run/current-system/sw/bin/bash", "-c",
                "printf '%s\\n\\nEnd with: agency report ready \"<summary>\"\\n' \"$1\"; exec bash -i", "shell", "{brief}"],
-      "env": { "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency" },
+      "env": { "AGENCY_BIN": "/path/to/agency/bin/agency" },
       "reportsStatus": false,
       "keep": false,
       "use_when": "Work a person does by hand in a terminal the floor opened and tracks.",
@@ -90,7 +90,7 @@
       // report with them. The launch refuses a step that is missing or not executable and records its sha256 on the
       // worker's binding (`agency ticket show`), as a protocol receipt names it. HOST: the protocol's path.
       "step": true,
-      "argv": ["/home/tom/.agency/protocols/chats/steps/link", "--check"],
+      "argv": ["/path/to/agency-folder/.agency/protocols/chats/steps/link", "--check"],
       "tailLines": 20,
       "reportsStatus": false,
       "use_when": "A workflow node or Ticket that only checks the chats protocol's links (`steps/link --check` ends `unlinked: 0`).",
@@ -107,9 +107,9 @@
       // {brief} comes first: --mcp-config takes several values, so a brief after it is read as one more value and Claude
       // starts with no task (measured on 2.1.331, F21). CLAUDE_CONFIG_DIR picks the account and its credentials (never
       // copied by the floor). HOST: argv[0], an absolute path to claude.
-      "argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "{model}", "--dangerously-skip-permissions",
+      "argv": ["/usr/local/bin/claude", "{brief}", "--model", "{model}", "--dangerously-skip-permissions",
                "--mcp-config", "{mcpConfig}", "--strict-mcp-config"],
-      "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
+      "env": { "CLAUDE_CONFIG_DIR": "/path/to/claude-config" },
       "reportsStatus": true,
       "use_when": "Code and writing tasks in one folder that a person would hand to Claude Code: the default.",
       "caveat": "Interactive TUI with every permission open: it runs any command in its folder and beyond, so give it work you would hand to a person with your shell. It reports OSC 7501 under hc (app claude-code); the folder-trust dialog of a new cwd shows as blocked:permission (its cursor starts on No, exit); trusting the work root once spares every Ticket's folder below it (docs/recipes.md)."

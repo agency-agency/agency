@@ -30,7 +30,7 @@ export interface ReportedFacts { agent_kind?: string; agent_message?: string; ag
 /**
  * A terminal on another machine the core reaches (`hc machine add vps`): hc lists and reports it
  * under that machine's name (`vps/t14`), where this core's own are bare (`t7`). The floor is
- * NAS-local, so none of those is its worker.
+ * machine-local, so none of those is its worker.
  */
 export function onOtherMachine(address: string): boolean {
   return address.includes('/')

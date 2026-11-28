@@ -1,5 +1,5 @@
 <!-- Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/workflow/README.md -->
-<!-- Rewritten (factory-floor F2): provenance now names the fork delta and tonight's changes; the contract summary is kept. -->
+<!-- Rewritten (agency F2): provenance now names the fork delta and tonight's changes; the contract summary is kept. -->
 # `@factory-floor/workflow`: the vendored ultracode interpreter
 
 This package is Substrate's workflow interpreter, carried as a library. It runs a Claude Code workflow script
@@ -7,19 +7,19 @@ This package is Substrate's workflow interpreter, carried as a library. It runs 
 `agent()` call, and replays or resumes a run from that journal. The floor's workflow Source (`packages/floor`, F10)
 is its one caller: it gives the interpreter a Backend that turns each `agent()` call into a workflow node Trigger.
 
-The code is **not** a plain copy of Substrate. It carries the superagent's fork delta and the factory-floor delta
+The code is **not** a plain copy of Substrate. It carries the superagent's fork delta and the agency delta
 below, and each changed file says so in its second line.
 
 ## Provenance
 
 | | |
 | --- | --- |
-| Origin | Substrate, `packages/interpreter/src` (`agency-agency/substrate`, private, Tom's own) |
+| Origin | Substrate, `packages/interpreter/src` (`agency-agency/substrate`, private, the author's own) |
 | Origin commit | `6e6a72269ef7fa478f53c9b379bcff1c2561802a` (`6e6a722`) |
 | Vendored into | `mecattaf/dsh-superagent-prototype` as `src/workflow`, 12 Nov 2026 (`5a1b900`) |
 | Fork delta | `169ae87` (15 Nov 2026, "Route workflow nodes to exact configured cloud worker pairs") |
-| Copied from | `dsh-superagent-prototype` `27e244b` (tag `floor-v2.7`), 26 Nov 2026, factory-floor WP F2 |
-| Local patch | `interpreter.ts`: one agentId per call, not per attempt (difference 9; factory-floor WP N1, 26 Nov 2026). The same defect is in Substrate `6e6a722` and in the superagent copy; the upstream patch is `receipts/N1/upstream.patch` in the overnight journal, not yet sent |
+| Copied from | `dsh-superagent-prototype` `27e244b` (tag `floor-v2.7`), 26 Nov 2026, agency WP F2 |
+| Local patch | `interpreter.ts`: one agentId per call, not per attempt (difference 9; agency WP N1, 26 Nov 2026). The same defect is in Substrate `6e6a722` and in the superagent copy; the upstream patch is `receipts/N1/upstream.patch` in the overnight journal, not yet sent |
 | Source | `src/*.ts`, 10 files; Substrate has 2,376 lines, the superagent copy 2,378 |
 | Tests | the superagent's `tests/workflow/*` (Substrate's `test/helpers.ts` and 10 of its 11 test files), here in `test/` |
 
@@ -32,7 +32,7 @@ From the superagent copy (measured by `diff -r` against Substrate, spike `supera
 2. **The `pair` route (fork `169ae87`).** `AgentOpts.pair` (a configured provider-harness pair), and `"pair"` in
    `ROUTE_OPTS` (`key.ts`): it enters the call's content identity (`cid`), never its chained key.
 
-Added here (factory-floor F2, plan P2 §6 F2; Tom's fixes from 21 Nov, lineage L1 §6.3):
+Added here (agency F2, plan P2 §6 F2; the author's fixes from 21 Nov, lineage L1 §6.3):
 
 3. **`recipe` is the route's name; `pair` is its alias.** `AgentOpts.recipe` is canonical, `pair` stays accepted so
    existing protocol scripts run unedited. `ROUTE_OPTS = ["runtime", "seat", "runsOn", "session", "pair", "recipe"]`:
@@ -57,7 +57,7 @@ Added here (factory-floor F2, plan P2 §6 F2; Tom's fixes from 21 Nov, lineage L
 8. **Lineage headers.** Every file starts with a `Derived from ...` line (`LINEAGE.md`), and a changed file with a
    second line naming the change.
 
-A local patch (factory-floor N1), a fix to a defect Substrate `6e6a722` also has:
+A local patch (agency N1), a fix to a defect Substrate `6e6a722` also has:
 
 9. **One agentId per call.** The attempt loop minted a new agentId on every attempt but wrote the `started` line on
    attempt 1 only, so a call retried after a schema mismatch or an empty answer ended on a `result` or `failed` line
@@ -71,7 +71,7 @@ A local patch (factory-floor N1), a fix to a defect Substrate `6e6a722` also has
    concurrency slot and writes a `failed` line, as before the patch; `receipts/N1/upstream.patch` predates this and
    mints above the `try`.
 
-Changed here, without Effect (agency, 27 Nov 2026; Tom: "no more effects, prefer cordis itself"):
+Changed here, without Effect (agency, 27 Nov 2026; the owner: "no more effects, prefer cordis itself"):
 
 10. **No Effect library.** Substrate decodes the `meta` literal and each journal line with Effect `Schema`. Here
     `decodeMeta` (`meta.ts`) and `decodeEvent` (`journal.ts`) check the same shapes by hand. They accept and refuse
@@ -150,8 +150,7 @@ A summary of Substrate's README at `6e6a722`; the code comments are the full tex
 
 ## Checking it against the origin
 
-With a checkout of Substrate (`/tmp/ff-overnight/clones/substrate` tonight; the bundle
-`/mnt/nas/documents/code/bundles/substrate/nas-home__mecattaf__substrate.bundle` otherwise):
+With a checkout of Substrate (`agency-agency/substrate`, private):
 
 ```sh
 for f in backend cli index interpreter journal jsonschema key meta replay sandbox; do
@@ -168,5 +167,5 @@ differences, and change the commits above and in `LINEAGE.md`. Do not pull Subst
 - **Dependencies.** One: `ajv` `8.20.0`, an exact pin in the workspace catalog.
 - **Run mode.** The code keeps Substrate's constructor parameter properties, so it runs only under
   `--experimental-transform-types` (or after a build), never under Node's default type stripping.
-- **The Cordis-native workflow format** is later work (Tom, resolution 12). This package stays the ultracode dialect,
+- **The Cordis-native workflow format** is later work (the owner, resolution 12). This package stays the ultracode dialect,
   with its cid and resume identity as they are here.

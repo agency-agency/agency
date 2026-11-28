@@ -38,11 +38,11 @@ const ESTATE = {
     { recipe: 'fake', harness: 'fake', running: 3, use_when: 'tests' },
   ],
   intents: { source: 'on', worked: 1, skipped: 0,
-    agencies: [{ agency: 'master', directory: '/home/tom/.agency/intent', worked: 1, skipped: 0 }, { agency: 'design', directory: '/home/tom/design/.agency/intent', worked: 0, skipped: 0 }],
+    agencies: [{ agency: 'master', directory: '/home/me/.agency/intent', worked: 1, skipped: 0 }, { agency: 'design', directory: '/home/me/design/.agency/intent', worked: 0, skipped: 0 }],
     open: [
-    { agency: 'master', slug: 'tidy-docs', title: 'Tidy the docs', path: '/home/tom/.agency/intent/tidy-docs.md', modified: '2026-11-20T10:00:00.000Z',
+    { agency: 'master', slug: 'tidy-docs', title: 'Tidy the docs', path: '/home/me/.agency/intent/tidy-docs.md', modified: '2026-11-20T10:00:00.000Z',
       version: 'abcdef012345', thread: 'intent:master:tidy-docs', state: 'unread' },
-    { agency: 'design', slug: 'say-hello', path: '/home/tom/design/.agency/intent/say-hello.md', modified: '2026-11-21T10:00:00.000Z', version: '0123456789ab',
+    { agency: 'design', slug: 'say-hello', path: '/home/me/design/.agency/intent/say-hello.md', modified: '2026-11-21T10:00:00.000Z', version: '0123456789ab',
       thread: 'intent:design:say-hello', state: 'ended', decision: { kind: 'accept', at: '2026-11-21T11:00:00.000Z' },
       last: { ticket: 't9', title: 'Say hello', outcome: 'completed', at: '2026-11-21T12:00:00.000Z' } },
   ] },
@@ -84,7 +84,7 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   'recipe.ls': () => [{ name: 'fake', harness: 'fake', use_when: 'tests', caveat: 'none', default: true }],
   'recipe.show': () => ({ name: 'fake', harness: 'fake', argv: ['node', 'w.mjs'], default: true }),
   'recipe.check': () => [{ name: 'fake', ok: true, problems: [] }],
-  'recipe.reload': () => ({ path: '/home/tom/.config/agency/factory-floor/floor.jsonc', recipes: ['fake', 'fake-two'], defaultRecipe: 'fake',
+  'recipe.reload': () => ({ path: '/home/me/.config/agency/factory-floor/floor.jsonc', recipes: ['fake', 'fake-two'], defaultRecipe: 'fake',
     added: ['fake-two'], removed: [], changed: [], notReloaded: ['executor'], note: 'only recipes and defaultRecipe are reloaded',
     orphaned: [{ worker: 'fl-old-t0-a1', recipe: 'gone' }] }),
 }
@@ -233,7 +233,7 @@ describe('each verb', () => {
 describe('human output', () => {
   it('recipe reload prints what changed, what waits for a restart, and a worker of a removed recipe', async () => {
     const { out } = await agency(['recipe', 'reload'])
-    expect(out).toMatch(/^reloaded 2 recipes from \/home\/tom\/\.config\/agency\/factory-floor\/floor\.jsonc$/m)
+    expect(out).toMatch(/^reloaded 2 recipes from \/home\/me\/\.config\/agency\/factory-floor\/floor\.jsonc$/m)
     expect(out).toMatch(/^added +fake-two$/m)
     expect(out).toMatch(/^not reloaded +executor \(a restart applies them\)$/m)
     expect(out).toContain('worker fl-old-t0-a1 still runs under the removed recipe gone; a relaunch of it is refused')
@@ -281,8 +281,8 @@ describe('human output', () => {
     expect(code).toBe(0)
     expect(out).toMatch(/^floor +3 in process$/m)
     expect(out).toMatch(/^intents +source on: 2 with no live Ticket, 1 worked on$/m)
-    expect(out).toMatch(/^ +master +\/home\/tom\/\.agency\/intent$/m)
-    expect(out).toMatch(/^ +design +\/home\/tom\/design\/\.agency\/intent$/m)
+    expect(out).toMatch(/^ +master +\/home\/me\/\.agency\/intent$/m)
+    expect(out).toMatch(/^ +design +\/home\/me\/design\/\.agency\/intent$/m)
     expect(out).toMatch(/^RECIPE +HARNESS +RUNNING +USE WHEN$/m)
     expect(out).toMatch(/^claude +claude +0 +real work$/m)
     expect(out).toMatch(/^fake +fake +3 +tests$/m)
@@ -510,10 +510,13 @@ describe('the binaries and docs', () => {
     expect(readFileSync(join(REPO, 'docs/cli.md'), 'utf8')).toBe(cliDocs(VERBS))
   })
 
-  // The words after `agency` in a line of text name a verb of the table, or one main.ts runs itself.
+  // The words after `agency` in a line of text name a verb of the floor's table, one main.ts runs itself, or a command
+  // of the core, which main.ts hands to the generic client (@agency/cli) as a call on the socket.
   const PROCESS_WORDS = new Set(['serve', 'plugin', 'mcp', '--dump-config', '--version', '--help', 'help'])
+  const CORE_COMMANDS = new Set(['commands', 'tree', 'agencies'])
   const verbsNamed = (text: string) => [...text.matchAll(/(?:^|[\s(])agency((?: [a-z-]+)+)/gm)].map(match => match[1]!.trim().split(' '))
-  const unknown = (lines: string[][]) => lines.filter(words => !PROCESS_WORDS.has(words[0]!) && !findVerb(VERBS, words))
+  const unknown = (lines: string[][]) => lines.filter(words => !PROCESS_WORDS.has(words[0]!) && !CORE_COMMANDS.has(words[0]!) && !findVerb(VERBS, words))
+  const shBlocks = (page: string) => [...page.matchAll(/^```sh\n([\s\S]*?)^```/gm)].map(match => match[1]!).join('\n')
 
   it('bin/agency with no arguments prints the ten-line start here, naming docs/getting-started.md, and exits 0', () => {
     const ran = spawnSync(join(REPO, 'bin/agency'), [], { env: node, encoding: 'utf8' })
@@ -529,11 +532,15 @@ describe('the binaries and docs', () => {
   })
 
   it('every agency command in docs/getting-started.md names a verb (scripts/demo runs the page\'s steps)', () => {
-    const page = readFileSync(join(REPO, 'docs/getting-started.md'), 'utf8')
-    const blocks = [...page.matchAll(/^```sh\n([\s\S]*?)^```/gm)].map(match => match[1]!)
-    const named = verbsNamed(blocks.join('\n'))
+    const named = verbsNamed(shBlocks(readFileSync(join(REPO, 'docs/getting-started.md'), 'utf8')))
     expect(named.length).toBeGreaterThan(30)
     expect(unknown(named)).toEqual([])
     expect(existsSync(join(REPO, 'scripts/demo'))).toBe(true)
+  })
+
+  it('every agency command in the README\'s start block names a verb', () => {
+    const named = verbsNamed(shBlocks(readFileSync(join(REPO, 'README.md'), 'utf8')))
+    expect(named.map(words => words[0])).toEqual(expect.arrayContaining(['status', 'say', 'ps']))
+    expect(unknown(named)).toEqual([])
   })
 })

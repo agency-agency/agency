@@ -4,7 +4,7 @@ A worker on the floor runs an agent harness: Claude Code, Codex, dsh, pi, openco
 its own transcript in its own format. The chat page needs one shape for all of them. A **reader** is the piece that
 bridges the two. There is one reader per harness, each in its own package under `packages/chat/`.
 
-A reader does two jobs. It finds a worker's transcript. Then it decodes that transcript into Tom's agent journal
+A reader does two jobs. It finds a worker's transcript. Then it decodes that transcript into the author's agent journal
 contract (`JOURNAL_FORMAT`, defined in `journal-contract.ts`). The chat service never reads a harness format
 itself. It reads journals, and turns them into cards.
 

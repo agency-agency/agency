@@ -6,11 +6,11 @@ import { scripted } from '../scripted.ts'
 
 function machineView(overrides: Partial<MachineView> = {}): MachineView {
   return {
-    host: 'strix.local',
-    id: 'm-strix',
-    name: 'strix',
+    host: 'builder.local',
+    id: 'm-builder',
+    name: 'builder',
     state: 'connected',
-    target: 'strix.local',
+    target: 'builder.local',
     version: '0.1.22',
     ...overrides,
   }
@@ -42,14 +42,14 @@ describe('createHcMachines', () => {
 
   it('connects to a machine and maps the returned MachineView', async () => {
     const { connection, script } = scripted(() =>
-      machineView({ id: 'm-strix', name: 'strix', state: 'connected', why: null }),
+      machineView({ id: 'm-builder', name: 'builder', state: 'connected', why: null }),
     )
 
     const machines = createHcMachines(connection)
-    const result = await machines.connect('strix')
+    const result = await machines.connect('builder')
 
-    expect(script.calls).toEqual([{ method: 'machine.connect', params: { machine: 'strix' } }])
-    expect(result).toEqual({ id: 'm-strix', name: 'strix', connected: true, why: null })
+    expect(script.calls).toEqual([{ method: 'machine.connect', params: { machine: 'builder' } }])
+    expect(result).toEqual({ id: 'm-builder', name: 'builder', connected: true, why: null })
   })
 
   it('rejects machine_unknown from machine.connect as HcPortError', async () => {

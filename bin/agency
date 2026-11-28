@@ -1,5 +1,5 @@
 #!/bin/sh
-# agency: the factory-floor CLI. Runs packages/cli/src/main.ts straight from source (docs/conventions.md, "Run mode").
+# agency: the program's CLI. Runs packages/cli/src/main.ts straight from source (docs/conventions.md, "Run mode").
 # --expose-internals must stay a literal argv flag with this spelling: Node refuses it in NODE_OPTIONS, and the
 # Cordis Loader checks process.execArgv for exactly '--expose-internals' before it enables HMR (cordis-node24 G6).
 # AGENCY_NODE names the node binary (a unit's ExecStart passes an absolute store path); without it, node from PATH,

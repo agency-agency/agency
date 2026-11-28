@@ -11,14 +11,37 @@ nothing in the floor imports it.
 
 ## Run it
 
+These runs need a private herdr-core and two variables: `HC_SANDBOX_ROOT` (a scratch folder) and `HC_SOCKET` (the
+core's socket, `$XDG_RUNTIME_DIR/$HC_SESSION.sock`, inside the private runtime). Save this as `hc-private`, make it
+executable, and put `runtime-test --` in front of it (`runtime-test` is the wrapper the README describes; it gives the
+run a private `/run/user`). It starts a core, runs the command it is given, then stops the core and removes the folder:
+
 ```
-cd ~/mecattaf/factory-floor        # or a worktree
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(mktemp -d /var/tmp/hc-chat-XXXXXX)
+mkdir -p "$root"/{home,state,config/herdr-core,logs}
+export HC_SANDBOX_ROOT=$root HC_SESSION=hc-chat HOME=$root/home XDG_STATE_HOME=$root/state XDG_CONFIG_HOME=$root/config
+export HC_SOCKET=$XDG_RUNTIME_DIR/hc-chat.sock
+herdr-core server start >/dev/null
+trap 'herdr-core server stop >/dev/null 2>&1; rm -rf "$root"' EXIT
+"$@"
+```
+
+```
+cd /path/to/agency                 # the checkout root, or a worktree
 NODE=$(nix shell nixpkgs#nodejs_24 nixpkgs#pnpm -c which node)
-/home/tom/notes/journal/2026/11/25/factory-floor-overnight/tools/hc-sandbox.sh -- $NODE packages/chat/e2e/run-packages.mjs
+runtime-test -- ./hc-private $NODE packages/chat/e2e/run-packages.mjs
 #   optional: --report <path>   writes a copy of report.json outside the sandbox root (the root is removed unless --keep)
 ```
 
-The run lasts about 12 s and ends with `run-packages: all passed: 14/14 steps` and `hc-sandbox: exit=0 leaks=0`.
+The run lasts about 12 s. It prints `run-packages: all passed: 14/14 steps in … ms; report …`, then its timings.
+
+**Known state, 28 Nov 2026.** `run-packages.mjs` passes (14/14 steps). `page/run-page.mjs` and `real/run-real.mjs --fake`
+stop at their first send step (`say hello`, `pong`): the send is delivered, but the answer never reaches the page (the
+check `the reducer never saw a rev gap (not stale)` fails; with `--no-browser`, the step times out after 20 s waiting
+for the answer). The same runs fail the same way on the tree this repository started from, so it is not new. Its
+cause is not known.
 
 Exit codes:
 - 0: every step passed.
@@ -83,7 +106,7 @@ A status that leaves `blocked` calls `approvals.release`, as the C5 handoff says
 | sends | Exactly one `terminal.send` per prompt (4 in all), with no `force`, caller `floor:chat` and `wait: false`. `if: idle` is sent when the 7501 word was idle and left out when it was done (the queue's `wordOf`). All four prompts were delivered |
 | close | `terminal.kill` gives closed (`finished` killed, not exited) and no held card. The config dir then holds only the transcript (the session file went with the process) and no `settings.json`. HOME holds only the config and project dirs. The hook files are only in the hub folder. The subscription never dropped |
 
-Measured on the NAS (26 Nov 2026, hc 0.1.22, node 24.18.0), times from one run:
+Measured on a NixOS host (26 Nov 2026, hc 0.1.22, node 24.18.0), times from one run:
 
 | What | Time |
 |---|---|
@@ -96,7 +119,7 @@ Measured on the NAS (26 Nov 2026, hc 0.1.22, node 24.18.0), times from one run:
 
 ```
 NODE=$(nix shell nixpkgs#nodejs_24 nixpkgs#pnpm -c which node)
-/home/tom/notes/journal/2026/11/25/factory-floor-overnight/tools/hc-sandbox.sh -- $NODE packages/chat/e2e/page/run-page.mjs
+runtime-test -- ./hc-private $NODE packages/chat/e2e/page/run-page.mjs
 #   optional: --out <dir>      copies C11-report.json, C11-approval.png, C11-page.png and C11-page.dom.html there
 #             --no-browser     the HTTP steps only
 ```
@@ -183,19 +206,19 @@ fake-claude [--session-id <uuid>] [--settings <file|json>]... [--version]
 
 ```
 NODE=$(nix shell nixpkgs#nodejs_24 nixpkgs#pnpm -c which node)
-/home/tom/notes/journal/2026/11/25/factory-floor-overnight/tools/hc-sandbox.sh -- $NODE packages/chat/e2e/real/run-real.mjs
+E2E_CLAUDE_CONFIG_DIR=/path/to/claude-config runtime-test -- ./hc-private $NODE packages/chat/e2e/real/run-real.mjs
 #   optional: --out <dir>   copies C12-report.json and measured.md there
-#             --fake        the same steps against fake-claude: no model, no tokens, nothing under ~/.claude-work
+#             --fake        the same steps against fake-claude: no model, no tokens, nothing under the account's config directory
 ```
 
 **This spends subscription tokens.** It launches one real Claude Code (`claude --model haiku --permission-mode default
---strict-mcp-config`, decorated by `prepareLaunch`) with `CLAUDE_CONFIG_DIR=/home/tom/.claude-work`, given only in
-`terminal.run`'s env. A hard counter refuses a sixth prompt. Most steps get one attempt; the approval step gets two.
+--strict-mcp-config`, decorated by `prepareLaunch`) with `CLAUDE_CONFIG_DIR` set to the account that `E2E_CLAUDE_CONFIG_DIR` names (an absolute path; with none, the run
+refuses with exit 2), given only in `terminal.run`'s env. A hard counter refuses a sixth prompt. Most steps get one attempt; the approval step gets two.
 It lasts about 17 s. The sandbox gate is `sandboxRefusal` (exit 2, `test/real.spec.ts`).
 
 | Step | What it proves |
 |---|---|
-| preflight | hc 0.1.22; a new, empty cwd (`/tmp/ff-overnight/real-claude-cwd`, else `-2`, `-3`, ...); `claude` on the sandbox PATH; `settings.json` hashed; no `CLAUDE_CONFIG_DIR` in the core's env |
+| preflight | hc 0.1.22; a new, empty cwd (`/tmp/agency-real-claude-cwd`, else `-2`, `-3`, ...); `claude` on the sandbox PATH; `settings.json` hashed; no `CLAUDE_CONFIG_DIR` in the core's env |
 | serve, launch | as C11, with the real program: the version gate reads `claude --version` and adds `--settings`; `--session-id` comes first; `bind` writes the `floor.chat.*` labels |
 | ready | Claude's folder-trust dialog has its cursor on **"No, exit"** (2.1.331): the run moves it to "Yes, I trust this folder" (`down`), checks the screen, then presses `enter`. Ready when hc shows 7501 `idle` |
 | pong | `Reply with the single word PONG.`: the answer arrives over SSE; the send is reconciled to delivered |

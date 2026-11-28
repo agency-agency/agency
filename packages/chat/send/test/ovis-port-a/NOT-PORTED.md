@@ -14,15 +14,15 @@ Donor: devswha/ovis @741a7f1d, `server/core/`. Each line names the donor file an
 
 ## input-line-send.test.ts
 
-- (none beyond the ported ones; the three "types a long input line as before when herdr refuses its prompt" cases are ported with the opposite assertion, because factory-floor never falls back to typing a prompt)
+- (none beyond the ported ones; the three "types a long input line as before when herdr refuses its prompt" cases are ported with the opposite assertion, because agency never falls back to typing a prompt)
 
 ## input-receipt.test.ts
 
-- "Stop cancels the running ACP turn instead of typing into its terminal" : ACP keeper; factory-floor has no ACP child.
+- "Stop cancels the running ACP turn instead of typing into its terminal" : ACP keeper; agency has no ACP child.
 - "counts what a person types into a pane, by any way, and not the terminal's own answers or the mouse" : the pty input lane (typedInto); chat sends prompts only.
 - "types a lone cursor key queued behind a key into a herdr-core attach ..." : raw keys through an attach; chat never sends keys.
 - "sends a lone cursor key as hc's named key while the herdr-core attach is paused ..." : raw keys through an attach.
 
 ## chat-prompt-guard.test.ts
 
-- "still types a chat message into a pane herdr finds no agent in" : factory-floor never types a prompt as keys; an hc `not_found` is a definite refusal (ported in input-line-send.spec.ts).
+- "still types a chat message into a pane herdr finds no agent in" : agency never types a prompt as keys; an hc `not_found` is a definite refusal (ported in input-line-send.spec.ts).

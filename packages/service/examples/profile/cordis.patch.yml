@@ -6,7 +6,7 @@
 # state). To read another, give the row a config:
 #   - id: source-scheduled
 #     config:
-#       inbox: /home/me/.agency/state/master/inbox/scheduled
+#       inbox: /path/to/me/.agency/state/master/inbox/scheduled
 # The intent Source is on in the bundle and reads the agencies the core's agencies row finds: the scoped Intents (with a
 # "Done means" section) of each agency's .agency/intent are read, read-only; the floor never writes there. Narrow it to some
 # agencies by id (`master` is the home directory's):

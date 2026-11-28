@@ -37,7 +37,7 @@ scripts/with-node pnpm --filter @factory-floor/chat-reader-dsh run test
 
 ## Provenance
 
-The decoder's skeleton is Tom's M4b journal spike (`dsh-decoder.ts`, 20 Nov 2026), and `known.ts` is copied from it.
+The decoder's skeleton is the author's M4b journal spike (`dsh-decoder.ts`, 20 Nov 2026), and `known.ts` is copied from it.
 Ovis's fail-closed rules and its binding half come from `devswha/ovis@741a7f1d` (MIT): `server/dsh.ts` and
 `server/omp-process.ts`. The foreground-job walk is `@factory-floor/hc-client`'s, re-exported with its `sameGroup`
 option.

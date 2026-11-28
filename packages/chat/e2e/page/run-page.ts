@@ -1,6 +1,6 @@
 // The page-level end-to-end run (plan P3 C11): ChatService (C7) over hc-client (hcLikeOf, X1) on a private hc core,
 // behind chat-web's createChatHandler (C8) on node:http at 127.0.0.1 port 0, with fake-claude (C10) as the worker,
-// launched through prepareLaunch and bind. Run it only through page/run-page.mjs inside tools/hc-sandbox.sh.
+// launched through prepareLaunch and bind. Run it only through page/run-page.mjs, under runtime-test with a private core.
 //
 // After the launch everything goes over HTTP, as the page does it: the page and its CSP, the SSE stream (folded by the
 // page's own pure reducer), POST send, the approval card and POST allow, POST seen, and the guards. Then a headless

@@ -1,6 +1,6 @@
 # @factory-floor/chat-model
 
-The shapes every chat package shares (plan P3 C0 and C1). It holds the card model the page renders, Tom's agent
+The shapes every chat package shares (plan P3 C0 and C1). It holds the card model the page renders, the author's agent
 journal contract that every reader decodes into, the interfaces of a reader, of hc and of the chat API, and the pure
 projection from journal to cards. It has no Cordis import and does no I/O. Everything here is plain data or a pure
 function.
@@ -40,5 +40,5 @@ scripts/with-node pnpm --filter @factory-floor/chat-model run test
 
 - `protocol.ts`, `records.ts`, `tool-summary.ts` and `ask-questions.ts` derive from Ovis `devswha/ovis@741a7f1d`
   (MIT): `shared/protocol.ts`, `server/transcript-records.ts`, `server/tool-output.ts`, `shared/askQuestions.ts`.
-- `journal-contract.ts` and `decoder-base.ts` come from Tom's M4b journal spike (20 Nov 2026).
+- `journal-contract.ts` and `decoder-base.ts` come from the author's M4b journal spike (20 Nov 2026).
 - `test/ovis-port/` ports Ovis's cases. Each file's header and its `LINEAGE.md` row name the donor.

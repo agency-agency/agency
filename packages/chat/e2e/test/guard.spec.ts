@@ -1,4 +1,4 @@
-// The run's sandbox gate: run-packages refuses (exit 2, before any socket) unless it is inside tools/hc-sandbox.sh.
+// The run's sandbox gate: run-packages refuses (exit 2, before any socket) unless it runs with a private core under runtime-test.
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'

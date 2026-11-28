@@ -1,7 +1,8 @@
 # Recipes
 
-A **recipe** is one way to run a worker. It names the argv of an hc terminal, its environment and the harness it runs.
-No number limits how many workers of a recipe run. Every Assignment runs under exactly one recipe. The floor reads its recipes from the
+A **recipe** is one way to run a worker. It names the argv of an hc terminal, its environment, the harness it runs,
+and optionally the model it routes by. No number limits how many workers of a recipe run. Every Assignment runs under
+exactly one recipe. The floor reads its recipes from the
 `recipes` block of the host config, `~/.config/agency/factory-floor/floor.jsonc`.
 [`packages/service/examples/floor.jsonc`](../packages/service/examples/floor.jsonc) has every block, with the recipes
 `fake`, `shell`, `chats-link-check` (a step) and `claude`, the default. A spec checks that the example parses and
@@ -113,15 +114,15 @@ agency recipe check          # each recipe against hc (its template) and the hos
 agency recipe reload         # read the recipes from floor.jsonc again
 ```
 
-The floor reads `floor.jsonc` at start. A file that does not parse stops the start with exit 78, and
-`factory-floor.service` does not restart it.
+The floor reads `floor.jsonc` at start. A file that does not parse stops the start with exit 78, and a unit that
+sets `RestartPreventExitStatus=78` does not restart it.
 
 `agency recipe reload` reads the file again and swaps the recipes and `defaultRecipe` at once. It prints the
 recipes added, removed and changed. It also names the blocks the file changed that only a restart reads
 (`standing`, `executor`, …). A file that does not load exits 6 (invalid_params) with its problems, and the floor
 keeps the recipes it had. A running worker keeps the argv it was launched with. One whose recipe was removed keeps
 running, but a relaunch of it is refused, and the answer names it. A floor booted before this verb had
-a handler answers not_found (exit 3): restart it instead (`systemctl --user restart factory-floor`).
+a handler answers not_found (exit 3): restart the floor instead.
 
 ## Step recipes
 
@@ -139,7 +140,7 @@ a workflow node, or any Ticket, run a deterministic script with no model.
 ```jsonc
 "chats-link-check": {
   "harness": "shell", "step": true,
-  "argv": ["/home/tom/.agency/protocols/chats/steps/link", "--check"],
+  "argv": ["/path/to/agency-folder/.agency/protocols/chats/steps/link", "--check"],
   "tailLines": 20,
   "use_when": "A workflow node that only checks the chats protocol's links."
 }
@@ -155,7 +156,7 @@ the floor has no brain. A person or a worker types to a helper. Each entry has a
 ```jsonc
 "standing": [
   { "name": "helper", "recipe": "claude",
-    "resume": ["/etc/profiles/per-user/tom/bin/claude", "--resume", "{sessionId}", "--mcp-config", "{mcpConfig}", "--strict-mcp-config"] }
+    "resume": ["/usr/local/bin/claude", "--resume", "{sessionId}", "--mcp-config", "{mcpConfig}", "--strict-mcp-config"] }
 ]
 ```
 
@@ -169,7 +170,7 @@ token proves nothing there. The `standing` row of `bundle-base` answers `up`, `d
 
 - `--strict-mcp-config` does not stop Claude's built-in `claude-in-chrome` or plugin servers such as `easel`.
 - Claude writes under `$HOME`: MCP logs in `~/.cache/claude-cli-nodejs`, browser native-messaging manifests and a URL
-  handler. Under the live floor HOME is the person's own.
+  handler. Under a floor started from a shell, HOME is the person's own.
 - The account (`CLAUDE_CONFIG_DIR`) is used in place and shared with every session on the seat: each run adds a
   transcript, a line of `history.jsonl` and counters in `.claude.json`.
 
@@ -206,9 +207,9 @@ The default recipe: Claude Code started in the Ticket's folder with every permis
 
 ```jsonc
 "model": "opus",
-"argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "{model}", "--dangerously-skip-permissions",
+"argv": ["/usr/local/bin/claude", "{brief}", "--model", "{model}", "--dangerously-skip-permissions",
          "--mcp-config", "{mcpConfig}", "--strict-mcp-config"],
-"env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" }
+"env": { "CLAUDE_CONFIG_DIR": "/path/to/claude-config" }
 ```
 
 To change the model, edit `model` and run `agency recipe reload`; the next launch uses it. A running worker keeps its own.

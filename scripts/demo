@@ -11,7 +11,7 @@
 #       and step 10 prints SKIP: the demo never stops a floor it did not start.
 #   scripts/demo --private [--transcript FILE] [--keep] [--as-live]
 #       Runs itself inside ~/.local/bin/runtime-test (a private /run/user, PID and IPC namespaces), starts a private
-#       herdr-core and a private floor there (bin/agency-service, as factory-floor.service does; bundle-chat added with
+#       herdr-core and a private floor there (bin/agency-service, as the floor's unit does; bundle-chat added with
 #       `agency plugin add`), and runs the ten steps on it: step 9 adds a recipe to its floor.jsonc, step 10 stops it.
 #       --as-live runs the steps exactly as on a floor the demo did not start (the live run's path, steps 9 and 10
 #       included), then stops the private floor anyway. --keep leaves the test root (/var/tmp/ff-demo-*) in place.
@@ -32,7 +32,7 @@
 #    8 pause       agency pause --reason, agency status, agency resume
 #    9 recipes     agency recipe show fake; on its own floor: a new recipe in floor.jsonc, agency recipe reload (a restart
 #                  of the floor where no handler answers it), agency recipe ls, agency recipe check <new>
-#   10 stop        on its own floor: SIGTERM (what systemctl --user stop factory-floor sends), exit 0, socket gone, core empty
+#   10 stop        on its own floor: SIGTERM (what stopping the floor's unit sends), exit 0, socket gone, core empty
 # Exit codes: 0 every step passed or was skipped; 1 a step failed; 2 usage.
 set -euo pipefail
 
@@ -147,7 +147,7 @@ fail() {
 for tool in jq curl node; do command -v "$tool" >/dev/null || { echo "demo: $tool is not on PATH" >&2; exit 1; }; done
 
 # The person at the floor: a cleared environment (no HC_TERMINAL_ID, no launch token), so the floor takes the CLI as its
-# person, as on a NAS shell.
+# person, as in a shell of your own.
 person_env=(PATH="$PATH" HOME="$HOME" LANG=C.UTF-8)
 if [ -n "${XDG_RUNTIME_DIR:-}" ]; then person_env+=(XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"); fi
 sock=()
@@ -248,7 +248,7 @@ TOML
     cat >"$config" <<JSON
 // floor.jsonc of scripts/demo --private: the testkit fake worker as recipe fake.
 {
-  "owner": { "id": "tom", "name": "Tom" },
+  "owner": { "id": "me", "name": "Me" },
   "defaultRecipe": "fake",
   "cwd": "$floor/cwd",
   "passEnv": ["HOME", "PATH"],
@@ -305,7 +305,7 @@ tag="demo-$(date +%H%M%S)"
 
 # ---------------------------------------------------------------- 1. status
 step 1 status
-ag status >/dev/null || fail "agency status exited $? (is the floor up? systemctl --user status factory-floor)"
+ag status >/dev/null || fail "agency status exited $? (is the floor up?)"
 agq status --json >"$work/status.json" || fail "agency status --json failed"
 jq -e '.hc.connected == true' "$work/status.json" >/dev/null || fail "the floor is not connected to hc: $(jq -c .hc "$work/status.json")"
 jq -e '.paused != true' "$work/status.json" >/dev/null || fail "the floor is paused: agency resume first"

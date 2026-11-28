@@ -1,13 +1,13 @@
-// The real-Claude proof (plan P3 C12): ONE real Claude Code worker (haiku, CLAUDE_CONFIG_DIR = the cc2 seat's
-// ~/.claude-work) on a private hc core, launched through ChatService.prepareLaunch and bind, then read, followed,
+// The real-Claude proof (plan P3 C12): ONE real Claude Code worker (haiku, CLAUDE_CONFIG_DIR = the account named by
+// E2E_CLAUDE_CONFIG_DIR) on a private hc core, launched through ChatService.prepareLaunch and bind, then read, followed,
 // prompted, approved and denied over the page's HTTP API, exactly as C11 drives fake-claude. Run it only through
-// real/run-real.mjs inside tools/hc-sandbox.sh.
+// real/run-real.mjs under runtime-test with a private core (packages/chat/e2e/README.md).
 //
 // Limits (the plan's live gate): five short turns at most (a hard counter refuses a sixth send); a step that fails
 // twice ends the run, and most steps get one attempt only; the terminal is killed at the end (and dies with the
 // sandbox in any case). CLAUDE_CONFIG_DIR goes only into terminal.run's env, never to the core. Nothing reads or
 // prints credentials: the run hashes settings.json, stats .claude.json (mtime only) and reads only the one new
-// transcript this launch writes. --fake runs the same steps against fake-claude, with nothing under ~/.claude-work.
+// transcript this launch writes. --fake runs the same steps against fake-claude, with nothing under the account's config directory.
 //
 // What it measures (written to measured.md and report.json): whether --session-id is honoured, whether the private
 // --settings hooks fire, which OSC 7501 states hc reports for claude-code, the time from allow to the status leaving
@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { basename, delimiter, join, relative } from 'node:path'
+import { basename, delimiter, isAbsolute, join, relative } from 'node:path'
 
 import { CHAT_LABELS, ChatService, SEEN_LABEL } from '@factory-floor/chat'
 import { chatApprovals } from '@factory-floor/chat/approvals'
@@ -40,9 +40,15 @@ const RUN_LIMIT_MS = 600_000
 const RESERVED_PORT = 3082
 const MAX_TURNS = 5
 const WORKER = 'real-claude-1'
-/** The cc2 seat (plan P3 C12; CHECKIN-1). Only ever passed in terminal.run's env. */
-const REAL_CONFIG_DIR = '/home/tom/.claude-work'
-const REAL_CWD = '/tmp/ff-overnight/real-claude-cwd'
+/**
+ * The account the real run spends: E2E_CLAUDE_CONFIG_DIR, an absolute path, and nothing else. A run with no account named
+ * refuses, so it never picks one. It is only ever passed in terminal.run's env.
+ */
+export function realConfigDir(env: NodeJS.ProcessEnv = process.env): string | null {
+  const given = env['E2E_CLAUDE_CONFIG_DIR']
+  return given && isAbsolute(given) ? given : null
+}
+const REAL_CWD = '/tmp/agency-real-claude-cwd'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g
 
@@ -178,10 +184,15 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   const outAt = argv.indexOf('--out')
   const outCopy = outAt >= 0 ? argv[outAt + 1] : undefined
   const fake = argv.includes('--fake')
+  const realAccount = realConfigDir()
+  if (!fake && realAccount === null) {
+    console.error('run-real: refusing: set E2E_CLAUDE_CONFIG_DIR to the absolute path of the account this run may spend (or pass --fake)')
+    return 2
+  }
   const root = process.env['HC_SANDBOX_ROOT'] as string
   const socket = process.env['HC_SOCKET'] as string
   const home = join(root, 'home')
-  const configDir = fake ? join(home, 'claude-test') : REAL_CONFIG_DIR
+  const configDir = fake || realAccount === null ? join(home, 'claude-test') : realAccount
   const settingsPath = join(configDir, 'settings.json')
   const globalConfigPath = join(configDir, '.claude.json')
   const stateDir = join(root, 'state', 'chat')

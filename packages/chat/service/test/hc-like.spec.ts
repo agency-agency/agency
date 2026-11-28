@@ -1,6 +1,6 @@
 // hcLikeOf (orchestrator resolution 15): chat's HcLike over hc-client's HcConnection and followEvents. The connection
 // here is a stand-in with HcConnection's call, open and hello; the real one meets a private core in
-// packages/chat/e2e (run-packages.mjs inside tools/hc-sandbox.sh).
+// packages/chat/e2e (run-packages.mjs, under runtime-test with a private core).
 import { HcError, HcReplyError, type ChannelHandlers, type HcConnection } from '@factory-floor/hc-client'
 import type { HcEventLike, HcTerminalLike } from '@factory-floor/chat-model/hc-port'
 import { describe, expect, it } from 'vitest'
