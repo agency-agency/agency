@@ -462,7 +462,8 @@ describe('the binaries and docs', () => {
   })
 
   // The words after `agency` in a line of text name a verb of the table, or one main.ts runs itself.
-  const PROCESS_WORDS = new Set(['serve', 'plugin', 'mcp', '--dump-config', '--version', '--help', 'help'])
+  // `commands`, `tree` and `agencies` are the core's commands: main.ts sends them to the socket as a client call, with no verb of the floor's table.
+  const PROCESS_WORDS = new Set(['serve', 'plugin', 'mcp', '--dump-config', '--version', '--help', 'help', 'commands', 'tree', 'agencies'])
   const verbsNamed = (text: string) => [...text.matchAll(/(?:^|[\s(])agency((?: [a-z-]+)+)/gm)].map(match => match[1]!.trim().split(' '))
   const unknown = (lines: string[][]) => lines.filter(words => !PROCESS_WORDS.has(words[0]!) && !findVerb(VERBS, words))
 

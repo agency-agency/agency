@@ -38,6 +38,9 @@ invalid_params 6, blocked 9, conflict 10, forbidden 13.
 ```sh
 agency status
 agency whoami
+agency commands ls
+agency tree
+agency agencies ls
 ```
 
 `agency status` names the core, the web port, the Ticket counts, the workers running and one health row per part:
@@ -56,6 +59,23 @@ health   workflow ready: 0 runs under way, 0 nodes waiting for their tickets
 
 `agency whoami` says `role person` (use `--json` for the object). In a shell of your own the CLI is the floor's person.
 Inside a terminal the floor launched, it is that worker.
+
+`agency commands ls` prints the one command table, the core's commands (`commands.*`, `agencies.*`, `tree`) and the
+floor's (`status`, `say`, `ticket.*`, `workflow.*` …) together, and `agency tree` prints the plugin rows the program
+composed, each with its package and phase (`active`, or `disposed` for a row that is switched off):
+
+```text
+id                 name                                       enabled  phase     error
+include            cordis:include                             true     active    -
+logger             @deepseek-ai/cordis-plugin-logger-console  true     active    -
+timer              @deepseek-ai/cordis-plugin-timer           true     active    -
+commands           @agency/commands                           true     active    -
+commands-socket    @agency/commands-socket                    true     active    -
+…
+source-github      @factory-floor/floor/sources/github        false    disposed  -
+```
+
+`agency agencies ls` lists the agencies on the machine: folders that hold a `.agency/` folder, the home folder's first.
 
 No floor answers `agency: status: unavailable: no floor listens at …` (exit 5): start one.
 
@@ -125,6 +145,7 @@ agency attach $WORKER --read-only
 agency send $WORKER 'go' --if working
 agency ticket show $TICKET
 agency ticket ls --limit 5
+agency view needs-me
 agency view recent --limit 12
 agency ps --all
 ```
