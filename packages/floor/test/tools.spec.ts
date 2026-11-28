@@ -1,12 +1,9 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/tools.spec.ts and tests/kind-tools.spec.ts
 // Changed: the tool sets by caller identity over the F5 fixture's Store and Engine, as the MCP bridge reaches them; no DSH Sessions.
 import { afterEach, describe, expect, it } from 'vitest'
-import { z } from 'zod'
 import type { Ticket } from '@factory-floor/core'
-import { sourceTool } from '../src/sources/kind.ts'
-import type { SourceKind } from '../src/sources/kind.ts'
 import { ALICE, SOURCE, message, restartableHost } from './fixture.ts'
-import { BRAIN, BRAIN_TOOLS, PERSON, RUN_NODE, WORKER_TOOLS, toolsHost, workerOf, type ToolsFixture } from './tools-host.ts'
+import { PERSON, WORKER_TOOLS, toolsHost, workerOf, type ToolsFixture } from './tools-host.ts'
 
 const SETTINGS = { eval: { mode: 'auto' }, policy: { sources: { [SOURCE]: { allowed: [ALICE] } } } }
 const names = (listing: { tools: { name: string }[] }) => listing.tools.map(item => item.name)
@@ -35,21 +32,9 @@ describe('floor tools by caller', () => {
     const listing = t.tools.list(PERSON)
     expect(listing.tools).toEqual([])
     expect(listing.none).toMatch(/person has no orchestrator tools/)
-    const answer = await t.tools.call(PERSON, 'orchestrator_read', { resource: 'tickets' }, signal)
+    const answer = await t.tools.call(PERSON, 'orchestrator_read', { resource: 'ticket/x' }, signal)
     expect(answer.isError).toBe(true)
     expect(answer.content[0]!.text).toMatch(/person has no orchestrator tools/)
-  })
-
-  it('gives the brain its set and the tools of each registered Source kind while it is registered', () => {
-    const { t } = start()
-    expect(names(t.tools.list(BRAIN))).toEqual(BRAIN_TOOLS)
-    const probe: SourceKind = { kind: 'probe', title: { zh: 'probe', en: 'probe' }, description: { zh: '', en: '' }, schema: z.object({}),
-      fields: [], health: [], tools: [sourceTool({ name: 'orchestrator_probe_ping', description: 'Ping.', schema: z.object({}).strict(),
-        execute: async () => ({ pong: true }) })] }
-    const unregister = floor!.host.sources.register(probe)
-    expect(names(t.tools.list(BRAIN))).toEqual([...BRAIN_TOOLS, 'orchestrator_probe_ping'])
-    unregister()
-    expect(names(t.tools.list(BRAIN))).toEqual(BRAIN_TOOLS)
   })
 
   it('binds a worker\'s tools to its own Ticket: its report ends that Ticket only, and it reads no other', async () => {
@@ -103,37 +88,9 @@ describe('floor tools by caller', () => {
     expect(names(t.tools.list(workerOf(retried, 'fl-a-a2')))).toEqual(WORKER_TOOLS)
   })
 
-  it('refuses an assessment that names the reserved run-node rule before the assessor sees it', async () => {
-    const { t } = start()
-    const assessment = { trigger_id: `${SOURCE}:x`, decision: 'accept', title: 'Node', scope: 'Node', reason: 'A run node.',
-      worktree_name: 'run-node', intent_evidence: 'quoted', direction: { implementation_requested: true, target_basis: 'specified',
-        requires_design_decision: false, evidence: 'quoted' }, rule_assessments: [{ rule_id: RUN_NODE, matched: true, reason: 'node' }] }
-    const answer = await t.tools.call(BRAIN, 'orchestrator_eval_decide', assessment, signal)
-    expect(answer.isError).toBe(true)
-    expect(answer.content[0]!.text).toMatch(/run-node is the floor's own/)
-    expect(t.decided).toEqual([])
-
-    const ignored = await t.tools.call(BRAIN, 'orchestrator_eval_decide',
-      { ...assessment, decision: 'ignore', rule_assessments: [{ rule_id: 'copy', matched: false, reason: 'not a copy fix' }] }, signal)
-    expect(ignored.isError).toBeUndefined()
-    expect(t.decided.map(item => item.assessment.decision)).toEqual(['ignore'])
-  })
-
-  it('routes an explicit request to a new Ticket on the Engine through orchestrator_route', async () => {
-    const { t } = start()
-    const h = floor!.host
-    h.receive(message('r', '@floor please rename the button'))
-    const answer = await t.tools.call(BRAIN, 'orchestrator_route', { decisions: [{ kind: 'accept', trigger_id: `${SOURCE}:r`,
-      title: 'Rename the button', worktree_name: 'rename-button', acknowledgement: 'I will rename the button.' }] }, signal)
-    const [routed] = json(answer).results as { decision?: string; ticket?: { ticket_id: string } }[]
-    expect(routed).toMatchObject({ decision: 'accept' })
-    expect(h.store.tickets.open().map(item => item.title)).toContain('Rename the button')
-    expect(t.requestPass).toHaveBeenCalled()
-  })
-
   it('lists every input as a plain JSON object schema', () => {
     const { t, tickets: [mine] } = start('a')
-    for (const caller of [BRAIN, workerOf(mine!)]) {
+    for (const caller of [workerOf(mine!)]) {
       for (const item of t.tools.list(caller).tools) {
         expect(item.inputSchema.type, item.name).toBe('object')
         expect(item.inputSchema.$schema, item.name).toBeUndefined()

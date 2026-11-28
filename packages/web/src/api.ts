@@ -80,7 +80,7 @@ export function floorApi(deps: WebDeps, url: URL): ApiAnswer | Promise<ApiAnswer
     }
     case 'workers':
       return parts.length === 1 ? { status: 200, value: { workers: workerRows(deps, flag(query, 'all')) } } : notFound(url.pathname)
-    // `agency status --estate` and the brain's `orchestrator_estate` answer the same `floorEstate`.
+    // `agency status --estate` answers the same `floorEstate`.
     case 'estate':
       return parts.length === 1 ? floorEstate(deps.floor).then(value => ({ status: 200, value })) : notFound(url.pathname)
     case 'views': {

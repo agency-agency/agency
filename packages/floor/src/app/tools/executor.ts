@@ -1,20 +1,16 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/tools/executor.ts
-// Changed: no PR claim on a report (no code-host Source); a blocked report needs `human_action`; the brain is told through `BrainInbox`; imports re-pointed.
+// Changed: no PR claim on a report (no code-host Source); a blocked report needs `human_action`; a worker's report and followed threads queue nothing for a brain; imports re-pointed.
 /** Worker tools for reading ticket context, acknowledging requests, managing threads, handing back out-of-scope triggers, and reporting status. */
 import { z } from 'zod'
 import { liveTicket, type EngineForExecutor, type Ticket } from '@factory-floor/core'
 import { IM_WORDS } from '@factory-floor/store'
 import { readResource, type ResourceHost } from '../resources.ts'
 import type { Store } from '@factory-floor/store'
-import { reportRelay, threadFollowedNotice } from '../notices.ts'
-import type { BrainInbox } from '../brain-inbox.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 
 export interface ExecutorToolsHost {
   readonly engine: Pick<EngineForExecutor, 'report' | 'reply' | 'markUnrelated' | 'handback' | 'followForContext'>
   readonly store: Pick<Store, 'tickets' | 'replyStatus' | 'atomic'>
-  /** The brain's inbox, which hears of a worker's reports and followed threads. */
-  readonly brain: Pick<BrainInbox, 'relay' | 'notify'>
   readonly resources: ResourceHost
   sendReplies(): Promise<void>
 }
@@ -23,7 +19,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
   const ticketId = ticket.id
   return [
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',
-      true, (resource, offset, limit, signal) => readResource(host.resources, resource, offset, limit, ticketId, signal)),
+      (resource, offset, limit, signal) => readResource(host.resources, resource, offset, limit, ticketId, signal)),
     tool({
       name: 'orchestrator_ack',
       description: 'Acknowledge one original human request before substantial work, as the replies section says; it posts as a reply to that message.',
@@ -57,7 +53,6 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
         const at = args.thread.indexOf(':')
         if (at < 1 || at === args.thread.length - 1) throw new Error('A thread key is <source>:<id>')
         const followed = host.engine.followForContext(ticketId, { source: args.thread.slice(0, at), id: args.thread.slice(at + 1) })
-        if (followed) host.brain.notify(...threadFollowedNotice(ticketId, args.thread, args.reason))
         return { followed, thread: args.thread }
       }),
     }),
@@ -84,16 +79,13 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
       execute: async args => {
         const current = host.store.tickets.get(ticketId)
         if (!current || !liveTicket(current)) throw new Error('Ticket ended; do not resume it')
-        // Record the report and queue the relay atomically so an invalid report leaves no partial state, and a recorded report always reaches the brain.
+        // Record the report in one transaction so an invalid report leaves no partial state.
         return host.store.atomic(() => {
           const report = { state: args.state, summary: args.summary, ...(args.human_action !== undefined ? { question: args.human_action } : {}),
             ...(args.question_for_trigger_id ? { askedBy: args.question_for_trigger_id } : {}),
             ...(args.reply_to_trigger_id ? { answers: args.reply_to_trigger_id } : {}) }
           const updated = host.engine.report(ticketId, report)
-          const relay = reportRelay(updated, report)
-          if (relay) host.brain.relay(relay.id, relay.text)
-          const notification = relay ? 'orchestrator' : 'internal_only'
-          return { reported: true, notification, ...(updated.attention ? { attention: updated.attention } : {}) }
+          return { reported: true, ...(updated.attention ? { attention: updated.attention } : {}) }
         })
       },
     }),

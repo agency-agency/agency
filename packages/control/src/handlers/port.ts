@@ -1,20 +1,12 @@
-// What the control handlers read of the floor and of hc. The floor side is a Pick of `FloorRuntime` plus the person's
-// decision on a candidate (the `orchestrator` service's `assessor`); the hc side is what the `hc` service shows.
-import type { Decision } from '@factory-floor/core'
+// What the control handlers read of the floor and of hc. The floor side is a Pick of `FloorRuntime`; the hc side is what the
+// `hc` service shows.
 import type { HcPort, HcTerminal } from '@factory-floor/hc'
 import type { ExecutorPort } from '@factory-floor/floor/executor/port'
 import type { FloorRuntime, WorkerView } from '@factory-floor/floor/runtime-types'
 
-/** A person's decision on a candidate, validated by the floor's assessor (`QueueAssessor.decideFromPerson`). */
-export interface PersonDecisions {
-  /** @throws when the Eval is unknown or finished, or the outcome is malformed or names a reserved rule. */
-  decideFromPerson(evalId: string, outcome: unknown): Decision
-}
-
 /** The parts of the `orchestrator` service the handlers use. */
 export interface ControlFloor extends Pick<FloorRuntime, 'masterId' | 'machine' | 'store' | 'engine' | 'health'
-  | 'tools' | 'paused' | 'receive' | 'sources' | 'reloadRecipes'> {
-  readonly assessor: PersonDecisions
+  | 'tools' | 'paused' | 'receive' | 'sources' | 'reloadRecipes' | 'needsMe'> {
   /** Pause and resume. */
   readonly settings: Pick<FloorRuntime['settings'], 'pause'>
   /** The workers running, the launches held, and the recipe change of a retry or a handoff. */

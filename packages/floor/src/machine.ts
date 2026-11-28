@@ -42,9 +42,9 @@ export interface Recipe {
   step?: boolean
   /** Lines of a step's output its report carries (default 40). */
   tailLines?: number
-  /** One line for the brain: when this recipe fits. */
+  /** One line for a person reading the recipe list: when this recipe fits. */
   use_when: string
-  /** One line for the brain: what to watch out for. */
+  /** One line for a person reading the recipe list: what to watch out for. */
   caveat: string
 }
 
@@ -59,10 +59,6 @@ export interface Machine {
   lockWaitMs: number
   /** Largest saved prompt configuration, in characters. */
   promptMaxChars: number
-  /** Pages of thread context one assessment may read. */
-  admissionContextMaxPages: number
-  /** Time limit of one context read during an assessment, in milliseconds. */
-  admissionContextTimeoutMs: number
   owner: Owner
   recipes: Record<string, Recipe>
   /** The recipe a Ticket runs under when its Trigger names none. */
@@ -73,15 +69,15 @@ export interface Machine {
   env: Record<string, string>
   /** Names copied from the floor's environment into every worker. */
   passEnv: string[]
-  /** The standing workers `agency up` keeps (`standing` in floor.jsonc), the brain first; absent: none. */
+  /** The standing workers `agency up` keeps (`standing` in floor.jsonc); absent: none. */
   standing?: StandingWorker[]
 }
 
-/** A worker the floor keeps up with no Ticket: the brain, or a named helper (`standing` in floor.jsonc). */
+/** A worker the floor keeps up with no Ticket: a named helper (`standing` in floor.jsonc). */
 export interface StandingWorker {
   /** Its hc terminal name and `worker-binding:` key: 1–32 of `[a-z0-9-_.]`, never id-shaped. */
   name: string
-  role: 'brain' | 'worker'
+  role: 'worker'
   /** The recipe it launches under. */
   recipe: string
   /** Its directory; absent: the recipe's, else the floor's `cwd`. Absolute. */

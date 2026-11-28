@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-backend.ts
-// Changed: imports re-pointed (`isNoAnswer` from executor/summary.ts); node Tickets are admitted by the run, not the brain (doc lines); the waiter can drop one run's nodes; a settled node carries its workers' usage (N4).
+// Changed: imports re-pointed (`isNoAnswer` from executor/summary.ts); node Tickets are admitted by the run, not by an assessor (doc lines); the waiter can drop one run's nodes; a settled node carries its workers' usage (N4).
 /** The interpreter's Backend over the Engine: a call becomes a Trigger, and its answer is the result of the Ticket accepted from it. */
 import { latestAssignment, threadKey, type Decision, type Ticket } from '@factory-floor/core'
 import { KV } from '@factory-floor/store'
@@ -41,7 +41,7 @@ export function settle(ticket: Ticket | undefined, structured: boolean): AgentOu
 type Tickets = Pick<SourceContext, 'threads' | 'tickets' | 'state' | 'triggers'>
 /**
  * The Ticket accepted from `trigger`: the one it is pinned to, else the one among the Trigger's Thread subscriptions or, once
- * a person or the brain unsubscribed that Thread, among the open Tickets. The Ticket found is pinned, so it is still
+ * a person unsubscribed that Thread, among the open Tickets. The Ticket found is pinned, so it is still
  * found after an unsubscribe once it has ended.
  */
 export function ticketOf(source: Pick<Tickets, 'threads' | 'tickets' | 'state'>, trigger: string, thread: string): Ticket | undefined {

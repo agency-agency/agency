@@ -80,8 +80,7 @@ export async function testFloor(options: { settings?: unknown; slots?: number; c
     if (settings !== undefined) store.saveSettings(settings)
     const executor = standInExecutor(options.slots)
     const floor = new FloorComposition({ store, machine: testMachine(directory), executor: executor.factory, log, passMs: 3_600_000,
-      // The specs of this fixture are of the person's and the brain's queue; rule admission has its own (`rule-admission.spec.ts`).
-      admission: 'queue', ...options.clock ? { now: options.clock.now } : {}, ...options.extra })
+      ...options.clock ? { now: options.clock.now } : {}, ...options.extra })
     return { store, executor, floor }
   }
   let current = open(options.settings)

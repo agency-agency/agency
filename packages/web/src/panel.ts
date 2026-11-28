@@ -119,14 +119,11 @@ function statusChips(status: StatusLine) {
   const hcChip = !hc ? html`<span class="chip warn">no hc service</span>`
     : hc.connected ? html`<span class="chip ok">hc ${hc.version ?? ''} core ${short(hc.core ?? '')}</span>`
       : html`<span class="chip bad">hc not connected${hc.why ? html` (${hc.why})` : ''}</span>`
-  const brain = status.brain
-  const brainChip = brain ? html`<span class="chip ${brain.state === 'blocked' || brain.state === 'ended' || brain.status === 'blocked' ? 'warn' : 'ok'}">brain ${brain.worker} ${brain.status ?? brain.state}</span>`
-    : html`<span class="chip dim">no brain: a person decides</span>`
   const { workers } = status
   const wip = `${String(workers.running)} running`
   return html`<p class="status">
     <span class="chip ${status.stopping ? 'bad' : status.paused ? 'warn' : 'ok'}">${status.stopping ? 'stopping' : status.paused ? 'paused' : 'running'}</span>
-    ${hcChip} ${brainChip}
+    ${hcChip}
     <span class="chip ${workers.held.length ? 'warn' : 'ok'}">${wip}${workers.held.length ? ` · ${String(workers.held.length)} held` : ''}</span>
     <span class="chip ${status.needsMe ? 'bad' : 'ok'}">${status.needsMe ? `${String(status.needsMe)} need you` : 'nothing needs you'}</span>
   </p>`
@@ -155,7 +152,7 @@ function problemsSection(model: PanelModel) {
 
 function workersSection(model: PanelModel) {
   const rows = model.workers.map(row => html`<tr>
-    <td><code>${row.worker}</code>${row.role === 'brain' ? html` <span class="chip dim">brain</span>` : ''}</td>
+    <td><code>${row.worker}</code></td>
     <td class="state-${row.state}">${row.state}</td><td>${row.hc?.status ?? (row.hc ? row.hc.state : '—')}</td>
     <td>${row.recipe}</td><td>${row.title ?? (row.ticket ? short(row.ticket) : '—')}</td></tr>`)
   return html`<section id="workers"><h2>Workers <span class="count">${model.workers.length}</span></h2>
@@ -239,7 +236,7 @@ export function renderPanel(model: PanelModel, options: { nonce: string; refresh
 <style nonce="${options.nonce}">${new Html(STYLE)}</style></head><body>
 <header><h1>agency floor <code>${status.floor.id}</code></h1>${statusChips(status)}</header>
 <main>${needsMeSection(model)}${problemsSection(model)}${workersSection(model)}${heldSection(model)}${estateSection(model)}${eventsSection(model)}</main>
-<footer>Read-only. Act with <code>agency</code> (<code>agency status</code>, <code>agency eval ls</code>, <code>agency ticket ls</code>).
+<footer>Read-only. Act with <code>agency</code> (<code>agency status</code>, <code>agency ticket ls</code>).
 JSON: <code>/api/floor/overview</code>, <code>/api/floor/workers</code>, <code>/api/floor/estate</code>, <code>/api/floor/views/needs-me</code>; events: <code>/api/floor/events</code>.
 ${status.floor.version}</footer>
 </body></html>`.value}\n`

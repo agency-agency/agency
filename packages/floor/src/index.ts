@@ -59,15 +59,11 @@ export interface Config {
   engine: boolean
   /** How often the due-Eval pass runs, in seconds. */
   passSeconds: number
-  /** Who decides a candidate: `rules` (no agent, no person in front of a request) or the donor's `queue` (`FloorOptions.admission`). */
-  admission: 'rules' | 'queue'
 }
 export const Config: Schema<Config> = Schema.object({
   configPath: Schema.string().default(DEFAULT_CONFIG_PATH).description('The floor.jsonc host config (owner, recipes, worker defaults); never in dotfiles.'),
   engine: Schema.boolean().default(true).description('False keeps the floor inert in this process.'),
   passSeconds: Schema.natural().min(1).default(2).description('How often the due-Eval pass runs, in seconds.'),
-  admission: Schema.union([Schema.const('rules' as const), Schema.const('queue' as const)]).default('rules')
-    .description('rules: a typed request from the owner, an Intent and a scheduled occurrence are admitted by rule, the rest ignored with the reason. queue: every candidate waits for the brain or `agency eval decide`.'),
 })
 
 /** The profile this process serves (`agency serve --profile <name>`), else `floor`: it names the default control socket. */
@@ -82,7 +78,21 @@ export function profileName(ctx: Context): string {
  */
 export const EXIT_CONFIG = 78
 
+/**
+ * Configuration keys the orchestrator once took and now refuses, each with what replaced it. A profile that still names one
+ * fails the start (EX_CONFIG) instead of running on a default its author did not choose.
+ */
+export const RETIRED_KEYS: Readonly<Record<string, string>> = {
+  admission: 'no agent and no person gates admission any more: rules admit a typed request from the owner, an Intent and a scheduled occurrence, and ignore the rest with the reason; remove the key from the profile',
+}
+
 export async function apply(ctx: Context, config: Config): Promise<void> {
+  const retired = Object.keys(RETIRED_KEYS).filter(key => Object.hasOwn(config, key))
+  if (retired.length) {
+    ctx.logger.error('start_failed: the orchestrator row names %s, which it no longer takes: %s', retired.join(', '), retired.map(key => RETIRED_KEYS[key]).join('; '))
+    process.exit(EXIT_CONFIG)
+    return
+  }
   if (!config.engine) { ctx.logger.info('the floor engine is off in this process; it opens nothing'); return }
   try { await start(ctx, config) } catch (error) {
     ctx.logger.error('start_failed: %s', error instanceof Error ? error.message : String(error))
@@ -109,7 +119,7 @@ async function start(ctx: Context, config: Config): Promise<void> {
         writeMcpConfig(stateDir, assignment, { env: workerEnv({ socket: controlSocket, tokenFile, ticket, assignment, worker }) }),
       forgetMcpConfig: assignment => removeMcpConfig(stateDir, assignment),
     }),
-    interval: (callback, ms) => ctx.interval(callback, ms), passMs: config.passSeconds * 1000, admission: config.admission,
+    interval: (callback, ms) => ctx.interval(callback, ms), passMs: config.passSeconds * 1000,
     waterfall: (launch, next) => ctx.waterfall('floor/worker-launch', launch, next),
     events: { started: worker => { ctx.emit('floor/worker-started', worker) }, ended: worker => { ctx.emit('floor/worker-ended', worker) } },
     terminal: (address, core) => hc.state.core?.id === core ? hc.terminal(address) : undefined,
@@ -121,8 +131,6 @@ async function start(ctx: Context, config: Config): Promise<void> {
 }
 
 export { FloorComposition, FloorWorkers, EVENT_RETENTION, type ExecutorFactory, type ExecutorHost, type FloorLog, type FloorOptions } from './app/composition.ts'
-export { QueueAssessor, AssessmentRefused, PersonOutcomeSchema, personTicketName, type DeliverCandidate, type CandidateCard, type PersonOutcome } from './app/assessor.ts'
-export { AssessmentSchema, EvalReadSchema, type Assessment, type EvalRead } from './app/tools/main.ts'
 export { needsMe, ticketNeedsMe, decisionNeedsMe, latestBinding, IDLE_NUDGE_MAX, WOULD_ACCEPT_MS, type NeedsMeItem, type NeedsMeWhy } from './app/needs-me.ts'
 export { BootSummary, bootLine, NO_RESUME, type BootCounts, type ResumeCounts } from './app/boot-summary.ts'
 export { floorConfig, readFloorConfig, reloadRecipes, FloorConfigError, RecipeReloadRefused, FloorConfigSchema, RecipeSchema, DEFAULT_CONFIG_PATH,

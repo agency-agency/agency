@@ -1,25 +1,16 @@
 /**
- * The floor's tool sets by caller: the brain's set with the Source kinds' tools, the worker set bound to the caller's own
- * Ticket and Assignment, and none for anyone else. The control socket's `tools.list` and `tools.call` answer through it, so
- * one MCP bridge per terminal serves every worker without a worker ever naming its Ticket.
+ * The floor's tool sets by caller: the worker set bound to the caller's own Ticket and Assignment, and none for anyone else.
+ * The control socket's `tools.list` and `tools.call` answer through it, so one MCP bridge per terminal serves every worker
+ * without a worker ever naming its Ticket.
  */
 import { z } from 'zod'
 import { latestAssignment, runningAssignment, type Ticket } from '@factory-floor/core'
 import type { CallerIdentity, FloorTools } from '../../runtime-types.ts'
-import type { SourceRegistry } from '../../sources/registry.ts'
-import type { BrainInbox } from '../brain-inbox.ts'
 import { executorTools, type ExecutorToolsHost } from './executor.ts'
-import { brainTools, type BrainToolsHost } from './main.ts'
 import type { Tool } from './tool.ts'
 
-/** What both tool sets need, as the composition holds it. */
-export interface ToolsHost extends BrainToolsHost {
-  readonly engine: BrainToolsHost['engine'] & ExecutorToolsHost['engine']
-  readonly store: BrainToolsHost['store'] & ExecutorToolsHost['store']
-  readonly brain: Pick<BrainInbox, 'relay' | 'notify' | 'delivery'>
-  /** The registered Source kinds, whose tools join the brain's while each kind is registered. */
-  readonly sources: Pick<SourceRegistry, 'tools'>
-}
+/** What the worker tool set needs, as the composition holds it. */
+export type ToolsHost = ExecutorToolsHost
 
 /** One tool as MCP lists it: the JSON Schema of what a caller sends. */
 export interface ToolDescriptor { name: string; description: string; inputSchema: Record<string, unknown> }
@@ -48,7 +39,6 @@ function staleAssignment(ticket: Ticket, assignment: string): string | undefined
 function toolset(host: ToolsHost, caller: CallerIdentity): Toolset {
   switch (caller.role) {
     case 'person': return { tools: [], none: PERSON }
-    case 'brain': return { tools: [...brainTools(host), ...host.sources.tools()] }
     case 'worker': {
       const ticket = host.store.tickets.get(caller.ticket)
       if (!ticket) return { tools: [], none: `Ticket ${caller.ticket} is unknown to this floor; this worker has no tools.` }

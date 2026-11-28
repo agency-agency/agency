@@ -26,8 +26,6 @@ import { issueToken, revokeToken, workerEnv } from '@factory-floor/control'
 import { floorLabels, HcBlocked, HcFinished, HcNameTaken, HcNoCore, HcNotFound, HcPortError, HcStatusMismatch, HcUnavailable,
   LABEL, type HcFeedHandlers, type HcEvent, type HcPort, type HcRunRequest, type HcTerminal } from '@factory-floor/hc'
 import { KV, Later, type EffectPayloads, type Effects, type HcBinding, type HcVerdict, type HealthEntry, type StepRecord, type Store } from '@factory-floor/store'
-import type { BrainInbox } from '../app/brain-inbox.ts'
-import { reportRelay } from '../app/notices.ts'
 import { executionRoot } from '../app/execution-environment.ts'
 import type { Machine, Recipe } from '../machine.ts'
 import type { Settings } from '../policy.ts'
@@ -100,7 +98,6 @@ export interface HcExecutorHost {
   /** The `floor.id` label of every terminal this floor runs. */
   readonly masterId: string
   readonly lifetime: AbortSignal
-  readonly brain: Pick<BrainInbox, 'relay'>
   readonly boot?: { note(counts: Partial<ResumeCounts>): void }
   readonly log: { info(format: string, ...args: unknown[]): void; warn(format: string, ...args: unknown[]): void; error(format: string, ...args: unknown[]): void }
   settings(): Settings
@@ -309,7 +306,7 @@ export class HcExecutor implements ExecutorPort {
   }
   /**
    * The recipe a Ticket runs under: the one a person moved it to (`reroute`), else the one its accept named (`audit.recipe`,
-   * a person's or the brain's choice), else its origin Trigger's `meta.recipe` (or `pair`, `model`, `effort`), else the
+   * a person's choice), else its origin Trigger's `meta.recipe` (or `pair`, `model`, `effort`), else the
    * default; never a silent fallback.
    */
   private recipeOf(ticket: Ticket): { name: string; recipe: Recipe } {
@@ -578,7 +575,7 @@ export class HcExecutor implements ExecutorPort {
       })
     })
   }
-  /** Records a failed launch on its Ticket and relays it to the brain; the Ticket waits for a person's message or a retry. */
+  /** Records a failed launch on its Ticket; the Ticket waits for a person's message or a retry. */
   private launchFailed(ticketId: string, assignmentId: string, error: unknown): void {
     this.held.delete(assignmentId)
     const ticket = this.host.store.tickets.get(ticketId)
@@ -602,10 +599,9 @@ export class HcExecutor implements ExecutorPort {
       return true
     })
   }
-  /** Records a report from the executor and relays it to the brain. Call inside a transaction. */
-  private report(ticketId: string, report: Pick<WorkerReport, 'state' | 'summary'>, worker?: string): void {
-    const relay = reportRelay(this.host.engine.report(ticketId, report), report)
-    if (relay) this.host.brain.relay(relay.id, worker ? JSON.stringify({ ...JSON.parse(relay.text) as object, worker }) : relay.text)
+  /** Records a report from the executor. Call inside a transaction. */
+  private report(ticketId: string, report: Pick<WorkerReport, 'state' | 'summary'>): void {
+    this.host.engine.report(ticketId, report)
   }
 
   // ---- delivery --------------------------------------------------------------------------------------------------
@@ -814,7 +810,7 @@ export class HcExecutor implements ExecutorPort {
       const stepped = binding.step && output ? stepReport(verdict, binding.name, binding.step, end, output) : undefined
       if (stepped) {
         store.delete(INFRA(ticketId))
-        this.report(ticketId, stepped, binding.name)
+        this.report(ticketId, stepped)
         return
       }
       const settlement = settlementOf(verdict, binding.name, end)
@@ -824,7 +820,7 @@ export class HcExecutor implements ExecutorPort {
       }
       // A worker that ran to a verdict of its own resets the infrastructure budget.
       store.delete(INFRA(ticketId))
-      if (settlement.kind === 'report') this.report(ticketId, { state: 'failed', summary: settlement.summary }, binding.name)
+      if (settlement.kind === 'report') this.report(ticketId, { state: 'failed', summary: settlement.summary })
     })
     // The boot line counts a bound worker as adopted before anyone looked at it; this says when it turned out gone.
     if (interrupted) this.host.log.info('ticket %s: %s; its Assignment runs again on the infrastructure budget', ticketId, interrupted)
@@ -973,7 +969,7 @@ export class HcExecutor implements ExecutorPort {
   /**
    * At a start: stops the live workers of this floor that no running binding owns (an Assignment that ended while the floor
    * was down, a launch whose binding was replaced); a terminal a launch under way may still adopt is left to it, and a
-   * standing worker (the brain, `worker-binding:`) is never touched here.
+   * standing worker (`worker-binding:`) is never touched here.
    */
   private async strays(): Promise<void> {
     const core = (await this.hc.hello()).core.id

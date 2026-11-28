@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/settings.ts
-// Changed: no role-model check, setup restart, account guard or command shims; the brain is notified through `BrainInbox`; imports re-pointed.
+// Changed: no role-model check, setup restart, account guard or command shims; nobody is notified of a save (no brain); imports re-pointed.
 /** Block-scoped settings validation, optimistic concurrency saves, processing pause control, and source policy synchronization. */
 import { z } from 'zod'
 import { UserError, type EngineForSettings } from '@factory-floor/core'
@@ -8,8 +8,6 @@ import type { Settings as SettingsValue, SettingsBlock, SettingsOrigin, Settings
 import type { SourceHost } from '../sources/host.ts'
 import type { HealthBoard, HealthEntry } from '@factory-floor/store'
 import type { SourceRegistry } from '../sources/registry.ts'
-import { changedPaths, settingsNotice } from './notices.ts'
-import type { BrainInbox } from './brain-inbox.ts'
 import type { Store } from '@factory-floor/store'
 import { KV } from '@factory-floor/store'
 
@@ -58,8 +56,6 @@ export interface SettingsHost {
   /** Health board where each source's policy sync reports under `sync:<id>`. */
   readonly health: Pick<HealthBoard, 'claim'>
   readonly lifetime: AbortSignal
-  /** The brain's inbox, through which it is notified of saved settings. */
-  readonly brain: Pick<BrainInbox, 'notify' | 'delivery'>
   /** Source host passed to source kinds' policy syncs and label refreshes. */
   readonly sourceHost: SourceHost
   /** Triggers an immediate pass so work newly allowed by a settings save runs right away. */
@@ -68,8 +64,8 @@ export interface SettingsHost {
 
 /**
  * Validates and persists block-scoped settings in `Store`, enforces origin guards, and manages source policy synchronization and label refreshes.
- * The composition, management HTTP routes, and brain tools read and save settings through it.
- * Notifies `Engine` when the policy version changes, notifies the brain through its inbox, and triggers a `Passes` run when saved settings take effect.
+ * The composition and the management HTTP routes read and save settings through it.
+ * Notifies `Engine` when the policy version changes, and triggers a `Passes` run when saved settings take effect.
  * Tracks per-source synchronization status in `HealthBoard` and retries failed syncs with exponential backoff.
  */
 export class Settings {
@@ -133,12 +129,12 @@ export class Settings {
    * Validates and saves one settings block against its `revision`; a no-op save records no new revision, and a changed policy
    * version notifies affected open tickets.
    * @param origin - Caller origin; restricts execution-environment changes to `'panel'` (a guardrail against prompt-injected tool calls, not an OS security boundary, since agents run shell commands; `origin` has no default so no caller receives panel privileges implicitly).
-   * @returns Save outcome with the block's current `revision`, whether `policy_changed`, and `context_delivery` status (`'injected'` or `'pending'`).
+   * @returns Save outcome with the block's current `revision`, and whether `policy_changed`.
    * @throws SettingsConflict when `block`'s revision changed before or during validation.
    * @throws UserError | z.ZodError when `block` is unknown, the source is not installed, `value` is invalid (such as an `executor` block carrying `paused`, which only `pause` sets), or a non-panel `origin` changes panel-only fields.
    */
   async save(block: SettingsBlock, value: unknown, revision: number, origin: SettingsOrigin) {
-    const { store, sources, engine, brain } = this.host
+    const { store, sources, engine } = this.host
     const stale = () => revision !== store.blockRevision(block)
     if (stale()) throw new SettingsConflict('Settings changed. Reload before saving.')
     const id = block.startsWith('source:') ? block.slice(7) : block
@@ -153,8 +149,7 @@ export class Settings {
     const old = current
     const settings = rules.merge(old, parsed, id)
     if (JSON.stringify(SettingsSchema.parse(settings)) === JSON.stringify(old)) {
-      const delivery = await brain.delivery(`settings:${block}`)
-      return { saved: true, revision: store.blockRevision(block), policy_changed: false, context_delivery: delivery }
+      return { saved: true, revision: store.blockRevision(block), policy_changed: false }
     }
     const before = policyVersion(old), after = policyVersion(settings)
     const scope = (version: SettingsValue) => ({
@@ -163,12 +158,10 @@ export class Settings {
     const notified = [...effects.keys()]
     store.atomic(() => {
       store.saveSettings(SettingsSchema.parse(settings), { source: origin, block, policyVersion: after, policyChanged: before !== after, notified })
-      if (origin !== 'tool') brain.notify(...settingsNotice(block, changedPaths(old, settings)))
       if (before !== after) engine.policyChanged(before, after, effects)
     })
-    const delivery = await brain.delivery(`settings:${block}`)
     this.host.requestPass()
-    return { saved: true, revision: store.blockRevision(block), policy_changed: before !== after, context_delivery: delivery }
+    return { saved: true, revision: store.blockRevision(block), policy_changed: before !== after }
   }
   /**
    * Pauses or resumes processing (new evaluations, worker dispatch, and channel delivery, while Sources continue recording
@@ -176,15 +169,13 @@ export class Settings {
    * @returns Whether processing is now paused (`{ paused }`).
    */
   async pause(paused: boolean, origin: SettingsOrigin): Promise<{ paused: boolean }> {
-    const { store, brain } = this.host
+    const { store } = this.host
     const old = store.settings()
     if (old.paused === paused) return { paused }
     store.atomic(() => {
       const record = { source: origin, block: 'pause' as const, policyVersion: policyVersion(old), policyChanged: false, notified: [] }
       store.saveSettings({ ...old, paused }, record)
-      if (origin !== 'tool') brain.notify(...settingsNotice('pause', ['paused']))
     })
-    await brain.delivery('settings:pause')
     this.host.requestPass()
     return { paused }
   }

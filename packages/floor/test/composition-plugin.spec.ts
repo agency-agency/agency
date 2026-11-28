@@ -49,7 +49,7 @@ const configAt = (text: string) => { const path = join(directory, 'floor.jsonc')
 
 it('provides the floor as ctx.orchestrator with the Machine from floor.jsonc, and stops it with its fiber', async () => {
   const { ctx, close } = await base()
-  const fiber = ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine: true, passSeconds: 2, admission: 'rules' })
+  const fiber = ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine: true, passSeconds: 2 })
   await fiber
   const floor = ctx.get('orchestrator')
   expect(floor).toBeInstanceOf(FloorComposition)
@@ -67,18 +67,27 @@ it('provides the floor as ctx.orchestrator with the Machine from floor.jsonc, an
   await close()
 })
 
-it('admits by rule unless its row names the queue: by default no agent and no person stands in front of a request', () => {
-  // The row's config as a profile gives it: any keys, the rest from the defaults.
-  const parse = orchestrator.Config as (value: unknown) => orchestrator.Config
-  expect(parse({}).admission).toBe('rules')
-  expect(parse({ admission: 'queue' }).admission).toBe('queue')
-  expect(() => parse({ admission: 'brain' })).toThrow()
+it('refuses a profile whose orchestrator row still names the admission key, and says what to do', async () => {
+  const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+  for (const admission of ['queue', 'rules']) {
+    const { ctx, close } = await base()
+    const logged: unknown[][] = []
+    ctx.logger.exporter({ export: entry => { if (entry.type === 'error') logged.push(entry.args) } })
+    await ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine: true, passSeconds: 2, admission } as never)
+    expect(logged).toEqual([['start_failed: the orchestrator row names %s, which it no longer takes: %s', 'admission',
+      expect.stringContaining('no agent and no person gates admission any more')]])
+    // Nothing started: no composition, no service.
+    expect(ctx.get('orchestrator')).toBeUndefined()
+    await close()
+  }
+  // The refusal is a configuration error (EX_CONFIG, 78), which the unit does not restart.
+  expect(exit.mock.calls).toEqual([[78], [78]])
 })
 
 it('reloads the recipes and defaultRecipe from floor.jsonc into the Machine the executor reads; a broken file keeps them', async () => {
   const { ctx, close } = await base()
   const path = configAt(CONFIG)
-  const fiber = ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2, admission: 'rules' })
+  const fiber = ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2 })
   await fiber
   const floor = ctx.get('orchestrator')!
   writeFileSync(path, CONFIG.replace('"defaultRecipe": "fake"', `"defaultRecipe": "fake-two"`)
@@ -100,7 +109,7 @@ it('reloads the recipes and defaultRecipe from floor.jsonc into the Machine the 
 
 it('stays inert with engine false: no composition and no orchestrator service', async () => {
   const { ctx, close } = await base()
-  const fiber = ctx.plugin(orchestrator, { configPath: join(directory, 'missing.jsonc'), engine: false, passSeconds: 2, admission: 'rules' })
+  const fiber = ctx.plugin(orchestrator, { configPath: join(directory, 'missing.jsonc'), engine: false, passSeconds: 2 })
   await fiber
   expect(ctx.get('orchestrator')).toBeUndefined()
   await fiber.dispose()
@@ -116,7 +125,7 @@ it('logs start_failed and exits 78 on a broken or missing floor.jsonc', async ()
     const { ctx, close } = await base()
     const logged: unknown[][] = []
     ctx.logger.exporter({ export: entry => { if (entry.type === 'error') logged.push(entry.args) } })
-    await ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2, admission: 'rules' })
+    await ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2 })
     expect(logged).toEqual([['start_failed: %s', expect.stringContaining(message)]])
     expect(ctx.get('orchestrator')).toBeUndefined()
     await close()

@@ -1,5 +1,5 @@
 // The standing-worker methods of the control table (plan P2 §2.7, F18): `up`, `down` and `worker.adopt`. The floor's
-// standing workers (`@factory-floor/floor` `Standing`) answer them; the brain plugin registers them through
+// standing workers (`@factory-floor/floor` `Standing`) answer them; the `standing` plugin registers them through
 // `ctx.control.register`, so a floor without it answers `not_found`. `worker.discover` and `worker.handover` are in the
 // table and registered by nothing tonight: they answer `not_found` (cut from F18).
 import { z } from 'zod'
@@ -10,7 +10,7 @@ import { parse, type ControlHandler, type RegisterOptions } from './router.ts'
 export interface StandingPort {
   up(mode: 'plan' | 'existing' | 'fresh'): Promise<unknown>
   down(reason: string): Promise<unknown>
-  adopt(terminal: string, as: string, options: { force?: boolean; role?: 'brain' | 'worker'; recipe?: string }): Promise<unknown>
+  adopt(terminal: string, as: string, options: { force?: boolean; role?: 'worker'; recipe?: string }): Promise<unknown>
 }
 
 /** Where the methods go: `ctx.control`, or a router in a spec. */
@@ -23,7 +23,7 @@ export const DownSchema = z.object({ reason: z.string().trim().min(1).max(500) }
 export const AdoptSchema = z.object({
   terminal: z.string().trim().min(1).max(128),
   as: z.string().trim().min(1).max(32),
-  role: z.enum(['brain', 'worker']).optional(),
+  role: z.literal('worker').optional(),
   recipe: z.string().trim().min(1).max(64).optional(),
   force: z.boolean().optional(),
 }).strict()

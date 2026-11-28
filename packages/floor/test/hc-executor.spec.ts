@@ -190,7 +190,6 @@ describe('hc executor: verdicts on the running Assignment', () => {
     expect(f.binding(b.id)!.ended).toMatchObject({ verdict: 'task-failed', exitCode: 3 })
     expect(latestAssignment(f.get(b.id))!.report!.state).toBe('failed')
     expect(f.store.get(KV.hc.infra(a.id))).toBeUndefined()
-    expect(f.relays.some(text => text.includes('worker_report'))).toBe(true)
   })
 
   it('fails an Assignment whose worker someone else killed', async () => {

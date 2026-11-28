@@ -17,12 +17,12 @@ describe('floor.jsonc', () => {
       "owner": { "id": "tom" },
       "recipes": { "claude": { "harness": "claude", "argv": ["claude"], "passEnv": ["LANG"], }, },
       "defaultRecipe": "claude",
-      "brain": { "recipe": "claude" },
+      "executor": { "watchSeconds": 30 },
     }`, '/state')
-    expect(machine).toEqual({ stateDir: '/state', lockWaitMs: 0, promptMaxChars: 100_000, admissionContextMaxPages: 10, admissionContextTimeoutMs: 15_000,
+    expect(machine).toEqual({ stateDir: '/state', lockWaitMs: 0, promptMaxChars: 100_000,
       owner: { id: 'tom' }, recipes: { claude: { harness: 'claude', argv: ['claude'], env: {}, passEnv: ['LANG'], reportsStatus: false,
         use_when: '', caveat: '' } }, defaultRecipe: 'claude', cwd: expect.stringMatching(/^\//), env: {}, passEnv: [], standing: [] })
-    expect(raw.brain).toEqual({ recipe: 'claude' })
+    expect(raw.executor).toEqual({ watchSeconds: 30 })
   })
 
   it('refuses a credential-shaped passEnv name, a default naming no recipe, a recipe with no argv or template, and a relative cwd', () => {
@@ -32,6 +32,10 @@ describe('floor.jsonc', () => {
     expect(refusal({ recipes: { claude: { harness: 'claude' } } })).toContain('A recipe needs argv or a template')
     expect(refusal({ cwd: 'work' })).toContain('cwd: An absolute path')
     expect(refusal({ owner: {} })).toContain('owner.id')
+  })
+
+  it('refuses a standing worker with role brain: the floor has no brain', () => {
+    expect(refusal({ standing: [{ name: 'brain', role: 'brain', recipe: 'claude' }] })).toContain('the floor has no brain')
   })
 
   it('names a JSONC syntax error with its offset', () => {
@@ -44,21 +48,21 @@ describe('reloadRecipes', () => {
     const directory = mkdtempSync(join(tmpdir(), 'floor-reload-'))
     try {
       const path = join(directory, 'floor.jsonc')
-      const brain = { harness: 'claude', argv: ['claude'] }
-      writeFileSync(path, text({ recipes: { claude: recipe, brain }, standing: [{ name: 'brain', role: 'brain', recipe: 'brain' }] }))
+      const helper = { harness: 'claude', argv: ['claude'] }
+      writeFileSync(path, text({ recipes: { claude: recipe, helper }, standing: [{ name: 'helper', role: 'worker', recipe: 'helper' }] }))
       const { machine, raw } = readFloorConfig(path, '/state')
       const file = { path, raw }
       writeFileSync(path, text({ recipes: { claude: recipe } }))
       let refused: unknown
       try { reloadRecipes(machine, file) } catch (error) { refused = error }
       expect(refused).toBeInstanceOf(RecipeReloadRefused)
-      expect(refused).toMatchObject({ kind: 'invalid_params', data: { problems: ['the standing worker brain runs under recipe brain, which the file no longer has'] } })
-      expect(Object.keys(machine.recipes)).toEqual(['claude', 'brain'])
+      expect(refused).toMatchObject({ kind: 'invalid_params', data: { problems: ['the standing worker helper runs under recipe helper, which the file no longer has'] } })
+      expect(Object.keys(machine.recipes)).toEqual(['claude', 'helper'])
       // standing changes in the file are named, not applied.
-      writeFileSync(path, text({ recipes: { claude: recipe, brain: { ...brain, model: 'haiku' } }, standing: [] }))
-      expect(reloadRecipes(machine, file)).toMatchObject({ changed: ['brain'], notReloaded: ['standing'] })
-      expect(machine.standing).toEqual([{ name: 'brain', role: 'brain', recipe: 'brain' }])
-      expect(machine.recipes.brain!.model).toBe('haiku')
+      writeFileSync(path, text({ recipes: { claude: recipe, helper: { ...helper, model: 'haiku' } }, standing: [] }))
+      expect(reloadRecipes(machine, file)).toMatchObject({ changed: ['helper'], notReloaded: ['standing'] })
+      expect(machine.standing).toEqual([{ name: 'helper', role: 'worker', recipe: 'helper' }])
+      expect(machine.recipes.helper!.model).toBe('haiku')
     } finally { rmSync(directory, { recursive: true, force: true }) }
   })
 })

@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/registry.ts
-// Changed: channel links take no deployment input and thread context has no images; lists the kinds' brain tools (`tools()`); imports re-pointed.
+// Changed: channel links take no deployment input and thread context has no images; lists the kinds' tools (`tools()`); imports re-pointed.
 /** Registry of installed Source kinds, their configured instances, and the Engine's SourceScope implementation. */
 import type { ChannelRef, OutboundMessage, ScopeResult, SourceScope, Ticket, Trigger } from '@factory-floor/core'
 import type { Commands } from '../infra/commands.ts'
@@ -45,7 +45,7 @@ export class SourceRegistry implements SourceScope {
     return new Map(names.flatMap(name => { const entry = this.health.get(name); return entry ? [[name, entry] as const] : [] }))
   }
   kind(id: string): SourceKind | undefined { return this.kinds.get(id) }
-  /** The brain tools of every registered kind, which the brain holds while their kind is registered. */
+  /** The tools of every registered kind, which the control socket's methods of that kind call while the kind is registered. */
   tools(): SourceTool[] { return [...this.kinds.values()].flatMap(kind => kind.tools ?? []) }
   /** Every registered kind's instance ordered by ID, followed by stored instances whose kind is not installed (with their config kept as stored). */
   instances(settings = this.settings()): (SourceInstance & { installed: boolean })[] {

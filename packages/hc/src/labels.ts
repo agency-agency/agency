@@ -7,9 +7,9 @@ export const LABEL = {
   ticket: 'floor.ticket',
   assignment: 'floor.assignment',
   recipe: 'floor.recipe',
-  /** The worker's name on the floor (for standing workers and the brain, the `worker-binding:` key). */
+  /** The worker's name on the floor (for standing workers, the `worker-binding:` key). */
   worker: 'floor.worker',
-  /** `worker` or `brain`. */
+  /** `worker`. */
   role: 'floor.role',
   /** A workflow run id, for a node's Ticket. */
   run: 'floor.run',
@@ -20,7 +20,7 @@ export const LABEL = {
 export type LabelField = keyof typeof LABEL
 export type LabelKey = (typeof LABEL)[LabelField]
 
-export const FLOOR_ROLES = ['worker', 'brain'] as const
+export const FLOOR_ROLES = ['worker'] as const
 export type FloorRole = (typeof FLOOR_ROLES)[number]
 
 /** What the floor knows about one of its terminals, as labels carry it. */

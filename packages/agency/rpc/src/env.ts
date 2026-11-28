@@ -84,7 +84,7 @@ export function workerSocketPath(path: string): string {
 }
 
 export interface WorkerEnvValues {
-  /** The socket the worker reaches the floor on: the worker-only one for a Ticket's worker, the floor's own for the brain. */
+  /** The socket the worker reaches the floor on: the worker-only one for a Ticket's worker. */
   socket: string
   tokenFile: string
   ticket?: string

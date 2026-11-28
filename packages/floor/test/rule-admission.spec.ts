@@ -111,7 +111,6 @@ describe('the composition admits by rule', () => {
 
   it('turns the owner\'s typed request into a running Assignment with no decision call and no candidate waiting', async () => {
     const { floor, store, hc, settle, ticketOf } = await setup()
-    const person = vi.spyOn(floor.assessor, 'decideFromPerson')
     const trigger = sayTrigger(floor.machine.owner, { text: 'Rename the build job' })
     floor.receive(trigger)
     await settle()
@@ -119,8 +118,7 @@ describe('the composition admits by rule', () => {
     expect(decision).toMatchObject({ kind: 'accept', strength: 'explicit' })
     expect(reasonText(decision!.reason)).toMatch(/Typed by the owner/)
     expect(ticket).toMatchObject({ title: 'Rename the build job' })
-    expect(floor.assessor.pending()).toEqual([])
-    expect(person).not.toHaveBeenCalled()
+    expect(store.threads.get(`${trigger.threads[0]!.source}:${trigger.threads[0]!.id}`)).not.toHaveProperty('evaluating')
     const binding = store.get(KV.hc.binding(latestAssignment(ticket!)!.id))!
     expect(binding).toMatchObject({ state: 'running', recipe: 'agent', ticket: ticket!.id })
     expect(hc.peek(binding.address!).labels[LABEL.id]).toBe(floor.masterId)

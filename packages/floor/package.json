@@ -23,7 +23,7 @@
     "./views/overview": "./src/app/views/overview.ts",
     "./views/threads": "./src/app/views/threads.ts",
     "./views/tickets": "./src/app/views/tickets.ts",
-    "./brain": "./src/brain-plugin.ts"
+    "./standing": "./src/standing-plugin.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

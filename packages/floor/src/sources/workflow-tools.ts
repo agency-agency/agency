@@ -1,7 +1,7 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow-tools.ts
 // Changed: typed against `WorkflowToolRuns` (the runs implement it); `recipe` is the default worker route, `pair` its alias; adds `_abort` and `_trace`; `budget`, the run's token ceiling (L2).
 /**
- * The brain's workflow tools: `orchestrator_workflow_start` starts a run of a script, `orchestrator_workflow_status` reads
+ * The workflow Source's tools: `orchestrator_workflow_start` starts a run of a script, `orchestrator_workflow_status` reads
  * runs, `orchestrator_workflow_abort` ends one, `orchestrator_workflow_trace` reads its journal. The control socket's
  * `workflow.*` methods call the same tools.
  */

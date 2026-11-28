@@ -25,7 +25,7 @@ export const SAY_MAX_CHARS = 32_768
 export const SayRequestSchema = z.object({
   text: z.string().trim().min(1).max(SAY_MAX_CHARS),
   to: z.string().min(1).optional(),
-  /** Who typed it for the owner: `person` (the default) or the worker name of the brain. */
+  /** Who typed it for the owner: `person` (the default). */
   by: z.string().min(1).max(64).optional(),
   /** The recipe the work runs under, when it is not the floor's default: the Trigger's own, which the executor reads from `meta.recipe`. */
   recipe: z.string().regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/).optional(),

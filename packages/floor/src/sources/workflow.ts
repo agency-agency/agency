@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/sources/workflow.ts
-// Changed: `recipe` for `pair`; nodes are admitted by their run (`workflow-admission.ts`), not by an Eval; the failure relay goes to the brain; abort stops node Tickets; plugin name and imports re-pointed; the Source is the `workflowEngine`'s provider (WK); node usage asked of the `floor/worker-usage` listeners (N4); no `concurrency` key, so a run's calls in flight have no bound of the Source's.
+// Changed: `recipe` for `pair`; nodes are admitted by their run (`workflow-admission.ts`), not by an Eval; abort stops node Tickets; plugin name and imports re-pointed; the Source is the `workflowEngine`'s provider (WK); node usage asked of the `floor/worker-usage` listeners (N4); no `concurrency` key, so a run's calls in flight have no bound of the Source's.
 /**
  * Workflow Source kind and Cordis plugin entry: runs workflow scripts, each `agent()` call a node Trigger that becomes a Ticket
  * without an Eval of its own. The plugin also injects the floor's workflow contract, the `workflowEngine` service, and is its
@@ -54,7 +54,6 @@ export function apply(ctx: Context, config: WorkflowConfig): void {
   ctx.effect(() => {
     const floor = orchestratorOf(ctx)
     const runs = new WorkflowRuns(floor, config, ctx.logger(name), {
-      relayFailure: (requestId, text) => { floor.brain.relay(requestId, text) },
       stopTicket: (ticketId, reason) => { floor.engine.stopTicket(ticketId, reason) },
       workerUsage: worker => ctx.serial('floor/worker-usage', worker),
     }, ctx)

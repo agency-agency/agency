@@ -1,7 +1,7 @@
 /**
- * Admission of workflow nodes without an Eval per node. A run was accepted once, when a person (`agency workflow start`),
- * the brain (`orchestrator_workflow_start`) or a scheduled occurrence's Ticket started it; each node of a running run still
- * becomes a real Ticket with a Mandate, an Assignment, a report and an event trail, but no candidate reaches the brain.
+ * Admission of workflow nodes without an Eval per node. A run was accepted once, when a person (`agency workflow start`)
+ * or a scheduled occurrence's Ticket started it; each node of a running run still becomes a real Ticket with a Mandate, an
+ * Assignment, a report and an event trail, and no rule is asked about it.
  *
  * Two pieces, with core unchanged:
  * - `withRunNodes` wraps the Policy: the gate admits a node Trigger of a running run whatever `eval.mode` and the admission
@@ -24,8 +24,7 @@ declare module '@factory-floor/store' {
 }
 
 /**
- * The rule a node Ticket is accepted under. It is reserved: no person or brain may name it (the person's `eval.decide`
- * and the brain's `orchestrator_eval_decide` refuse it), and the Policy admits it only inside the `node-admit` effect.
+ * The rule a node Ticket is accepted under. It is reserved: the Policy admits it only inside the `node-admit` effect.
  */
 export const RUN_NODE_RULE = 'run-node'
 /** The receiving scope a node Mandate records as its admission row. */
@@ -38,7 +37,7 @@ export const storedRuns = (store: Pick<Store, 'get'>): RunLookup => runId => sto
 /** Whether a Trigger is a node of a workflow run, as `nodeTrigger` makes it. */
 export const isNodeTrigger = (trigger: Pick<Trigger, 'source' | 'meta'>): boolean =>
   trigger.source === SOURCE && trigger.meta.kind === 'workflow-node' && typeof trigger.meta.run === 'string'
-/** Whether `rules` are exactly the reserved node rule, which no person or brain may name. */
+/** Whether `rules` are exactly the reserved node rule, which nothing but the `node-admit` effect names. */
 export const namesRunNodeRule = (rules: readonly string[] | undefined): boolean => !!rules?.includes(RUN_NODE_RULE)
 
 /** Whether the `node-admit` effect is deciding a node right now; only then does the Policy admit `RUN_NODE_RULE`. */
@@ -87,7 +86,7 @@ export function nodeTicketName(label: string): string {
 }
 
 /**
- * The Assessor in front of the brain's: node candidates are accepted by the `node-admit` effect, every other candidate goes
+ * The Assessor in front of the rule assessor: node candidates are accepted by the `node-admit` effect, every other candidate goes
  * to `inner`. A node of a run that no longer runs is ignored instead, so an aborted or failed run starts no new Ticket.
  */
 export class RunNodeAssessor implements Assessor, NodeAdmissions {

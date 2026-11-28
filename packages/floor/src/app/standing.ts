@@ -1,5 +1,5 @@
 /**
- * Standing workers (plan P2 F18): the workers the floor keeps up with no Ticket, the brain first, as `floor.jsonc`'s
+ * Standing workers (plan P2 F18): the helpers the floor keeps up with no Ticket, as `floor.jsonc`'s
  * `standing` block names them, each bound by a `worker-binding:` row. `agency up` brings them back honestly (OpenRig's
  * honest restore, as a concept): a bound terminal that still runs the same program on the core hc follows is `resumed`; a
  * lost one whose harness thread was recorded and whose entry says how to resume it is `rebuilt` in a new terminal; any
@@ -8,8 +8,8 @@
  * unless forced. `agency down` stops what the floor started and releases what a person handed it.
  *
  * Every launch goes through the `floor/worker-launch` waterfall like an Assignment's, carries the floor's labels
- * (`floor.role` brain or worker, no Ticket), and gets a launch token and an MCP config under the state dir, so the brain's
- * `agency mcp` bridge proves itself as the brain on the control socket.
+ * (`floor.role` worker, no Ticket), and gets a launch token and an MCP config under the state dir. A standing helper has no
+ * control identity: it reaches nothing on the control socket, and a person or a worker types to it.
  */
 import { open, rm } from 'node:fs/promises'
 import { constants } from 'node:fs'
@@ -34,7 +34,7 @@ export const ADOPTED_RECIPE = 'adopted'
 /** One standing worker in `agency up`'s answer: how it comes back, and what `up` did about it. */
 export interface UpRow {
   worker: string
-  role: 'brain' | 'worker'
+  role: 'worker'
   recipe: string
   /** `resumed`: its terminal still runs. `rebuilt`: a new terminal resumes its recorded thread. `fresh`: a new thread. */
   restore: Restore
@@ -47,7 +47,7 @@ export interface UpRow {
 /** One standing worker in `agency down`'s answer. */
 export interface DownRow {
   worker: string
-  role: 'brain' | 'worker'
+  role: 'worker'
   /** `stopped`: the floor killed the terminal it started. `released`: an adopted terminal lost the floor's labels and runs on. `gone`: nothing ran. */
   action: 'stopped' | 'released' | 'gone'
   address: string
@@ -56,12 +56,12 @@ export interface DownRow {
 /** What `agency adopt` bound, and what the adopted program needs to reach the floor as that worker. */
 export interface Adopted {
   worker: string
-  role: 'brain' | 'worker'
+  role: 'worker'
   recipe: string
   address: string
   /** The launch token's file; the program presents the token in its control `hello` (`AGENCY_FLOOR_TOKEN_FILE`). */
   tokenFile: string
-  /** The MCP config for the brain's harness (`--mcp-config`), when the floor writes one. */
+  /** The MCP config for the helper's harness (`--mcp-config`), when the floor writes one. */
   mcpConfig?: string
   /** The `AGENCY_*` variables a launched worker would have had; an adopted program was started without them. */
   env: Record<string, string>
@@ -85,14 +85,14 @@ export interface StandingHost {
   readonly masterId: string
   /** hc as the floor's caller. */
   readonly hc: Pick<HcPort, 'hello' | 'get' | 'run' | 'kill' | 'rm' | 'label'>
-  /** The control socket the brain reaches the floor on (its `AGENCY_FLOOR_SOCKET`). */
+  /** The control socket of the floor (a helper's `AGENCY_FLOOR_SOCKET` when no worker-only socket is served). */
   readonly socket: string
   /**
-   * The worker-only socket a standing helper is handed instead (R22); default `socket`. A helper has no control identity
-   * on either, so a sandbox that binds the worker-only socket gives it nothing.
+   * The worker-only socket a standing helper is handed (R22); default `socket`. A helper has no control identity on either,
+   * so a sandbox that binds the worker-only socket gives it nothing.
    */
   readonly workerSocket?: string
-  /** The brief a fresh standing worker starts with: for the brain, its composed prompt. */
+  /** The brief a fresh standing worker starts with. */
   brief(worker: StandingWorker): string
   /** Runs the `floor/worker-launch` waterfall over `launch`, then `run` with it; a listener that does not go on vetoes it. */
   launch<T>(launch: WorkerLaunch, run: (launch: WorkerLaunch) => Promise<T>): Promise<T>
@@ -139,7 +139,7 @@ const viewOf = (binding: WorkerBinding, state: WorkerView['state']): WorkerView 
 export class Standing {
   constructor(private readonly host: StandingHost) {}
 
-  /** The standing workers floor.jsonc names, the brain first. */
+  /** The standing workers floor.jsonc names. */
   entries(): StandingWorker[] { return this.host.machine.standing ?? [] }
 
   /**
@@ -220,11 +220,11 @@ export class Standing {
   /**
    * Binds the live hc terminal `terminal` (an address or a name) as the standing worker `as`. Its role and recipe are the
    * floor.jsonc entry's of that name, else `role` (default `worker`) and `recipe`.
-   * @throws StandingRefused `not_found` (no such terminal), `conflict` (it ended, it is a Ticket's worker, or `as` or the
-   * brain is bound to another live terminal), `forbidden` (another floor's terminal, or a person's without `force`),
+   * @throws StandingRefused `not_found` (no such terminal), `conflict` (it ended, it is a Ticket's worker, or `as` is
+   * bound to another live terminal), `forbidden` (another floor's terminal, or a person's without `force`),
    * `invalid_params` (`as` is not an hc terminal name).
    */
-  async adopt(terminal: string, as: string, options: { force?: boolean; role?: 'brain' | 'worker'; recipe?: string } = {}): Promise<Adopted> {
+  async adopt(terminal: string, as: string, options: { force?: boolean; role?: 'worker'; recipe?: string } = {}): Promise<Adopted> {
     const { store, hc, masterId, machine } = this.host
     if (!isValidName(as)) throw new StandingRefused('invalid_params', `${as} is not an hc terminal name: 1-32 of [a-z0-9-_.], starting alphanumeric, not id-shaped`)
     const core = await this.coreId()
@@ -251,11 +251,10 @@ export class Standing {
       if (!live) continue
       if (other.worker === as) throw new StandingRefused('conflict', `${as} is bound to the live terminal ${other.address}: agency down first`)
       if (other.address === found.address && other.core === core) throw new StandingRefused('conflict', `terminal ${found.address} is bound as ${other.worker} already`)
-      if (role === 'brain' && other.role === 'brain') throw new StandingRefused('conflict', `the brain is ${other.worker} in the live terminal ${other.address}`)
     }
     const id = standingId(as)
     const token = await this.token(id)
-    const env = workerEnv({ socket: this.socketFor(role), tokenFile: token.file, worker: as, recipe })
+    const env = workerEnv({ socket: this.socket(), tokenFile: token.file, worker: as, recipe })
     const mcpConfig = this.host.mcpConfig ? await this.host.mcpConfig(id, env) : undefined
     await hc.label(found.address, floorLabels({ masterId, worker: as, role, recipe }))
     const harness = entry ? machine.recipes[entry.recipe]?.harness : undefined
@@ -277,7 +276,7 @@ export class Standing {
     const id = standingId(entry.name)
     const cwd = entry.cwd ?? recipe.cwd ?? machine.cwd
     const token = await this.token(id)
-    const agency = workerEnv({ socket: this.socketFor(entry.role), tokenFile: token.file, worker: entry.name, recipe: entry.recipe })
+    const agency = workerEnv({ socket: this.socket(), tokenFile: token.file, worker: entry.name, recipe: entry.recipe })
     const template = restore === 'rebuilt' ? entry.resume! : recipe.argv ?? []
     const wantsMcp = placeholdersOf(template).includes('mcpConfig')
     const mcpConfig = this.host.mcpConfig ? await this.host.mcpConfig(id, agency) : undefined
@@ -315,12 +314,10 @@ export class Standing {
     return binding
   }
 
-  /** A fresh launch token for `id`; the one before it stops working. */
-  /** The socket a standing worker of `role` is handed: the brain the floor's own, a helper the worker-only one. */
-  private socketFor(role: 'brain' | 'worker'): string {
-    return role === 'brain' ? this.host.socket : this.host.workerSocket ?? this.host.socket
-  }
+  /** The socket a standing helper is handed: the worker-only one. */
+  private socket(): string { return this.host.workerSocket ?? this.host.socket }
 
+  /** A fresh launch token for `id`; the one before it stops working. */
   private async token(id: string) {
     const dir = join(this.host.machine.stateDir, TOKEN_DIR)
     await revokeToken(dir, id)

@@ -1,13 +1,11 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/prompts.ts
-// Changed: no bundled Source skills or setup wait; the brain is notified through `BrainInbox`; imports re-pointed.
+// Changed: no bundled Source skills or setup wait; nobody is notified of a save (no brain); imports re-pointed.
 /** Manages versioned role prompts, behavioral policies, and operational skills independently of access settings. */
 import { z } from 'zod'
 import { UserError, key } from '@factory-floor/core'
 import { policyVersion, type Settings, type SettingsOrigin } from '../policy.ts'
 import { masterPrompt, workerPrompt, sharedPrompt, guides, mainAdmissionPolicy, handoffPolicy, teamDefaults } from './context.ts'
 import { environmentLines, type Variable } from './execution-environment.ts'
-import { promptsNotice } from './notices.ts'
-import type { BrainInbox } from './brain-inbox.ts'
 import type { Store } from '@factory-floor/store'
 import { Versions } from '@factory-floor/store'
 import { KV } from '@factory-floor/store'
@@ -231,14 +229,4 @@ export class Prompts {
     })
     return { revisions, next_offset: offset + revisions.length <= current.revision ? offset + revisions.length : null }
   }
-}
-/** Save a new prompt revision and notify the brain when the change originated outside its own tool call. */
-export async function savePrompts(host: { store: Pick<Store, 'atomic'>; prompts: Pick<Prompts, 'save'>; brain: Pick<BrainInbox, 'notify' | 'delivery'> },
-  config: unknown, baseRevision: number, origin: SettingsOrigin) {
-  const version = host.store.atomic(() => {
-    const saved = host.prompts.save(config, baseRevision, origin)
-    if (origin !== 'tool') host.brain.notify(...promptsNotice(saved.revision))
-    return saved
-  })
-  return { revision: version.revision, effect: 'next-request' as const, context_delivery: await host.brain.delivery('prompts') }
 }

@@ -24,8 +24,6 @@ export interface WorkflowRun {
   maxAgents?: number
   /** The run's token ceiling (the interpreter's `budgetTotal`), kept so a resumed run refuses what the first start refused. */
   budgetTotal?: number
-  /** A terminal failure and its actionable relay to the brain commit in one transaction. */
-  failureRelayQueued?: true
   requestedBy?: string
   state: 'running' | 'completed' | 'failed'
   startedAt: string

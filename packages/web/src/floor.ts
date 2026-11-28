@@ -41,7 +41,7 @@ export interface WebDeps {
 /** A worker as the panel and `/api/floor/workers` show it: its binding joined with what hc's stream says of its terminal now. */
 export interface WorkerRow {
   worker: string
-  role: 'worker' | 'brain'
+  role: 'worker'
   state: WorkerState
   recipe: string
   harness: string
@@ -55,7 +55,7 @@ export interface WorkerRow {
   hc: { state: 'live' | 'finished'; status: string | null } | null
 }
 
-/** The floor's workers joined with hc's view of their terminals, standing workers (the brain) first. */
+/** The floor's workers joined with hc's view of their terminals, standing workers first. */
 export function workerRows(deps: WebDeps, all = false): WorkerRow[] {
   const { floor } = deps
   const hc = deps.hc()

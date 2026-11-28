@@ -1,5 +1,5 @@
 // `estate`: the work in process per recipe beside the open Intents no live Ticket works on (`@factory-floor/floor/estate`). A read:
-// it writes nothing and opens the intent files read-only. The brain's `orchestrator_estate` answers the same `floorEstate`.
+// it writes nothing and opens the intent files read-only.
 import { z } from 'zod'
 import { floorEstate, type Estate } from '@factory-floor/floor/estate'
 import type { HandlerDeps } from './port.ts'

@@ -25,8 +25,6 @@ export const PARAMS: Readonly<Record<string, Record<string, ParamSpec>>> = {
   ps: { all: flag('Include the ended workers.') },
   say: { text: str('What to tell the floor.', { positional: true, many: false }), to: str('Tell this Ticket\'s worker instead of the floor.'), id: str('An id for the request.'),
     recipe: str('Run the request under this recipe instead of the floor\'s default.') },
-  'eval.read': { evalId: str('The Eval id.', { positional: true }) },
-  'eval.decide': { evalId: str('The Eval id.', { positional: true }), outcome: json('The decision: accept, ignore, unavailable or stop, with what each needs.') },
   'ticket.ls': { open: flag('Open Tickets only.'), limit: num('At most this many (default 100).') },
   'ticket.show': { id },
   'ticket.note': { id, text: str('The fact the worker is told.', { positional: true }) },
@@ -56,7 +54,7 @@ export const PARAMS: Readonly<Record<string, Record<string, ParamSpec>>> = {
     worker: str('The worker.', { positional: true }), text: str('What to type.', { positional: true }), wait: flag('Wait until the worker has taken the text.'),
     if: str('Send only if the worker is idle or working.'), force: flag('Send to a worker that is not idle.'), timeout: num('Seconds to wait.'),
   },
-  'worker.adopt': { terminal: str('The hc terminal.', { positional: true }), as: str('The standing worker it becomes (required).'), role: str('brain or worker.'),
+  'worker.adopt': { terminal: str('The hc terminal.', { positional: true }), as: str('The standing worker it becomes (required).'), role: str('worker.'),
     recipe: str('Its recipe.'), force: flag('Take a terminal another worker holds.') },
   up: { mode: str('plan, existing or fresh (default existing).') },
   down: { reason: str('Why (required).') },
@@ -71,7 +69,6 @@ const SOCKET_OWNED: ReadonlySet<string> = new Set(['hello'])
 function identityOf(caller: CommandCall['caller']): CallerIdentity {
   switch (caller.role) {
     case 'worker': return { role: 'worker', worker: String(caller.worker), ticket: String(caller.ticket), assignment: String(caller.assignment) }
-    case 'brain': return { role: 'brain', worker: String(caller.worker) }
     default: return { role: 'person' }
   }
 }
