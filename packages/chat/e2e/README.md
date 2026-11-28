@@ -105,7 +105,7 @@ A status that leaves `blocked` calls `approvals.release`, as the C5 handoff says
 | sends | Exactly one `terminal.send` per prompt (4 in all), with no `force`, caller `floor:chat` and `wait: false`. `if: idle` is sent when the 7501 word was idle and left out when it was done (the queue's `wordOf`). All four prompts were delivered |
 | close | `terminal.kill` gives closed (`finished` killed, not exited) and no held card. The config dir then holds only the transcript (the session file went with the process) and no `settings.json`. HOME holds only the config and project dirs. The hook files are only in the hub folder. The subscription never dropped |
 
-Measured on the NAS (26 Nov 2026, hc 0.1.22, node 24.18.0), times from one run:
+Measured on a NixOS host (26 Nov 2026, hc 0.1.22, node 24.18.0), times from one run:
 
 | What | Time |
 |---|---|

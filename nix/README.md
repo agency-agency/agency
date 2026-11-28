@@ -1,11 +1,11 @@
 # Nix
 
-`flake.nix` exports the floor as a package and a Home Manager module. Nothing here is wired into dotfiles yet.
+`flake.nix` exports the floor as a package and a Home Manager module. Nothing here is wired into a home configuration yet.
 
 | Output | What |
 |---|---|
 | `packages.<system>.default` | `nix/package.nix`: `bin/agency`, `bin/agency-service`, `bin/floor-say` |
-| `homeManagerModules.default` | `nix/module.nix`: `services.factory-floor`, the unit dotfiles declares |
+| `homeManagerModules.default` | `nix/module.nix`: `services.factory-floor`, the unit a home configuration declares |
 | `checks.<system>.{package,boot,module}` | `nix/checks.nix`: the package with its install check, a boot of the floor, the unit contract |
 
 ## The package
@@ -30,7 +30,7 @@
 
 ## The module
 
-**Checkout mode.** With `package = null` and the same `pkgs`, the module renders dotfiles' `factory-floor.service`:
+**Checkout mode.** With `package = null` and the same `pkgs`, the module renders the `factory-floor.service` unit of the author's own home configuration:
 - the same `FACTORY_FLOOR_*` and `HC_BIN` environment;
 - the same `UnsetEnvironment` list;
 - `RestartPreventExitStatus=78` and `X-SwitchMethod=keep-old`;

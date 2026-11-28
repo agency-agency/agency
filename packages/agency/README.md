@@ -5,8 +5,6 @@ kind: "package-reference"
 
 # The agency core (`packages/agency`)
 
-Built overnight on 26 to 27 November 2026, on branch `agency-core/overnight-1127`. Nothing is pushed.
-
 ## What it is
 
 The agency core is the smallest Cordis program that can grow into the agency. Plugins register commands in a single
@@ -15,9 +13,10 @@ socket. Around that sit: the list of agencies on this machine, storage, and a ge
 is lifted from DeepSeek Harness (DSH, `deepseek-ai/deepseek-harness@4b399c3`) or copied from this repository.
 `LINEAGE.md` has a row for every lifted file.
 
-The core sits beside the factory floor in this repository and changes none of it. `bin/agency` and the floor
-packages are untouched. The only floor package the core imports is `@factory-floor/boot`, which it uses to serve a
-profile.
+The core and the factory floor are one program with one binary, one socket and one profile. The core knows nothing of
+work: the floor registers its commands in the core's table and adds its own rows. [`docs/seam.md`](../../docs/seam.md)
+says where one ends and the other begins. The floor package the core imports is `@factory-floor/boot`, which it uses to
+serve a profile.
 
 ## Packages
 
@@ -26,7 +25,7 @@ profile.
 | `@agency/error` | `AgencyError`, the error with a `code` (DSH `HarnessError`). |
 | `@agency/atomic-write` | Replace a file atomically, and a file lock (DSH, near-verbatim). |
 | `@agency/paths` | `~` expansion and the machine-level folders under `agency` (XDG, `AGENCY_HOME` overrides). Never a path inside a `.agency`. |
-| `@agency/agencies` | `discoverAgencies`, the same walk the heartbeat does (from `dotfiles` `pkgs/scheduled`). The `agencies` service (`ctx.agencies`). The `agencies.ls` and `agencies.show` commands (subpath `@agency/agencies/commands`). |
+| `@agency/agencies` | `discoverAgencies`, the same walk the heartbeat does. The `agencies` service (`ctx.agencies`). The `agencies.ls` and `agencies.show` commands (subpath `@agency/agencies/commands`). |
 | `@agency/commands` | The command table (`ctx.commands`) and its own `commands.ls` and `commands.schema`. |
 | `@agency/rpc` | The socket protocol: newline-delimited JSON-RPC over a Unix socket, server and client, taken from this repository's `packages/control`, which now imports it. `controlSocketPath` names the one socket and `workerSocketPath` the workers' socket beside it; `ENV` names the environment the program and its workers share. |
 | `@agency/commands-socket` | Serves `ctx.commands` on the core socket (`ctx.commandsSocket`). |
@@ -80,8 +79,8 @@ profile, lists two agencies, sees nine active rows, then stops on SIGTERM and ch
 
 ## Where the factory floor plugs in
 
-The floor becomes one Cordis plugin, or a bundle of them, added as rows to a profile next to `@agency/bundle-core`.
-It meets the core at these points, and only these:
+The floor is a bundle of Cordis plugins (`@factory-floor/bundle-base`), added as rows to a profile next to
+`@agency/bundle-core`. It meets the core at these points, and only these:
 
 - **Command table.** Inject `commands`, then register each verb as an effect:
   `ctx.effect(() => ctx.commands.register({ name: 'floor.status', summary, params, roles, stream, handler }))`.
@@ -110,7 +109,8 @@ It meets the core at these points, and only these:
 
 - **No scheduler.** There is no cron, timer or loop that starts work, and nothing reads `.agency/scheduled`.
   Scheduled workflows stay per agency, and the heartbeat on the NixOS side picks them up.
-- **No factory floor.** There are no tickets, workers or brain here. The floor packages are untouched.
+- **No tickets or workers in the core.** The factory floor is the other half of the program: it adds them as rows next to
+  the core's ([`docs/seam.md`](../../docs/seam.md)).
 - **Nothing that starts an agent.** There is no ACP, node-pty or child_process. Terminals come only from herdr-core
   through `ctx.hc`.
 - **No number that limits how many things run at once:** none in source, config defaults or tests. One exception is

@@ -150,8 +150,7 @@ A summary of Substrate's README at `6e6a722`; the code comments are the full tex
 
 ## Checking it against the origin
 
-With a checkout of Substrate (`/tmp/ff-overnight/clones/substrate` tonight; the bundle
-`/mnt/nas/documents/code/bundles/substrate/nas-home__mecattaf__substrate.bundle` otherwise):
+With a checkout of Substrate (`agency-agency/substrate`, private):
 
 ```sh
 for f in backend cli index interpreter journal jsonschema key meta replay sandbox; do

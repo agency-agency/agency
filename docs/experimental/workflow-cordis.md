@@ -256,10 +256,8 @@ today.
    Each of these is cheap to add to `wfc-harness`.
 6. **V6.** It was never run. It needs an outside model's own design, and agy's quota resets in about 166 h. Is it
    still worth running then?
-7. **Leftovers to remove** (the repo is local only, so nothing is pushed):
-   - the branches `wp/WFA-V1`, `wp/WFA-V2` and `wp/WFA-V3`, copy B's work. Do not land them: they conflict add/add
-     with `main`.
-   - the worktrees `/tmp/ff-overnight/wt/WFA-V{1,2,3}`. `WFA-V2` is stuck mid-rebase.
+7. **Leftovers to remove:** the branches `wp/WFA-V1`, `wp/WFA-V2` and `wp/WFA-V3`, copy B's work, if they exist where you
+   read this. Do not land them: they conflict add/add with `main`.
 
 ## Not verified
 
