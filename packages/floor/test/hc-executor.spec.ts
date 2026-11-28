@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/dshd-executor.spec.ts
-// Changed: the spec pattern (a real Store and Engine, a fake worker runtime, the test as the brain) over FakeHc and the hc
+// Changed: the spec pattern (a real Store and Engine, a fake worker runtime, the test deciding each candidate) over FakeHc and the hc
 // executor: report-based ending, guarded delivery and its ownership check, no count of workers (rules R3 and R5),
 // name_taken adoption, a core id change and the boot sweep.
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -190,7 +190,6 @@ describe('hc executor: verdicts on the running Assignment', () => {
     expect(f.binding(b.id)!.ended).toMatchObject({ verdict: 'task-failed', exitCode: 3 })
     expect(latestAssignment(f.get(b.id))!.report!.state).toBe('failed')
     expect(f.store.get(KV.hc.infra(a.id))).toBeUndefined()
-    expect(f.relays.some(text => text.includes('worker_report'))).toBe(true)
   })
 
   it('fails an Assignment whose worker someone else killed', async () => {

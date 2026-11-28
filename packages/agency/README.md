@@ -110,7 +110,7 @@ It meets the core at these points, and only these:
 
 - **No scheduler.** There is no cron, timer or loop that starts work, and nothing reads `.agency/scheduled`.
   Scheduled workflows stay per agency, and the heartbeat on the NixOS side picks them up.
-- **No factory floor.** There are no tickets, workers or brain here. The floor packages are untouched.
+- **No factory floor.** There are no tickets or workers here. The floor packages are untouched.
 - **Nothing that starts an agent.** There is no ACP, node-pty or child_process. Terminals come only from herdr-core
   through `ctx.hc`.
 - **No number that limits how many things run at once:** none in source, config defaults or tests. One exception is

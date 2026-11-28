@@ -37,11 +37,10 @@ export interface RunsConfig { pollMs: Volatile<number>; offeredWarnSeconds: Vola
 export type StartRequest = WorkflowStart
 export interface StartResult { run_id: string; state: 'started' | 'already-started'; script_sha256: string; name: string; max_agents?: number; budget?: number }
 /**
- * What the runs do outside the Source: tell the brain of a run that failed, stop a node Ticket of an aborted run, and ask the
+ * What the runs do outside the Source: stop a node Ticket of an aborted run, and ask the
  * tokens a node's worker used (the `floor/worker-usage` listeners, N4; absent, nothing is charged to a run's budget).
  */
 export interface RunsHooks {
-  relayFailure(requestId: string, text: string): void
   stopTicket(ticketId: string, reason: string): void
   workerUsage?(worker: WorkerView): Promise<TokenUsage | undefined>
 }
@@ -414,29 +413,9 @@ export class WorkflowRuns implements WorkflowToolRuns {
       const run = source.state.get(KV.workflow.run(id))
       if (!run || run.state !== 'running') return
       const endedAt = new Date().toISOString()
-      const failed = result.status === 'failed'
-      const errorCode = /lifetime cap/i.test(result.error ?? '') ? 'agent-budget-exhausted'
-        : /schema/i.test(result.error ?? '') ? 'schema-failure' : 'workflow-failed'
       const updated: WorkflowRun = { ...run, state: result.status, result: result.result ?? null,
-        ...result.error !== undefined && { error: result.error }, endedAt,
-        ...failed && { failureRelayQueued: true } }
+        ...result.error !== undefined && { error: result.error }, endedAt }
       source.state.set(KV.workflow.run(id), updated)
-      if (failed) {
-        // The brain's relay is an effect queued in this transaction, so the failure and its relay commit together.
-        // A stable run key survives restart/delivery retry. Do not relay untrusted error text, prompts or raw paper data.
-        const started = KvJournal.load(source, id).startOrder.at(-1)
-        const match = started?.cid === undefined ? undefined : /^c1:([0-9a-f]{16})[0-9a-f]*#(\d+)$/.exec(started.cid)
-        const node = match ? `${match[1]!}-o${match[2]!}` : undefined
-        const latest = node ? latestAttempt(source, id, node) : undefined
-        const ticket = latest ? ticketOf(source, latest.trigger, latest.thread) : undefined
-        const evidence = node ? { node, ...latest && { trigger_id: latest.trigger },
-          ...ticket && { ticket_id: ticket.id } } : null
-        this.hooks.relayFailure(`workflow-terminal-failure:${id}`, JSON.stringify({
-          kind: 'workflow-terminal-failure', run_id: id, state: 'failed', ended_at: endedAt,
-          script_sha256: run.scriptSha256, error_code: errorCode, last_node: evidence,
-          instruction: 'Report this terminal failure and preserve its failed history and committed command reports. Do not restart, retry a command or start another workflow without explicit current authority. Read the local workflow status for the exact error; this notification contains no raw task content.',
-        }))
-      }
     })
   }
   /**

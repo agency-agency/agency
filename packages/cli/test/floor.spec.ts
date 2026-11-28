@@ -3,11 +3,10 @@
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runCli, type CliIo as GenericIo } from '@agency/cli'
-import { PersonOutcomeSchema } from '@factory-floor/floor'
 import { controlFloor, type ControlFixture } from '../../control/test/floor.ts'
 import { runVerbs, type CliIo, type Values } from '../src/cli.ts'
 import { usage } from '../src/help.ts'
-import { outcomeOf, VERBS } from '../src/verbs.ts'
+import { VERBS } from '../src/verbs.ts'
 
 let f: ControlFixture
 
@@ -79,7 +78,7 @@ describe('the CLI on the real control server', () => {
     expect(whoami.json()).toMatchObject({ role: 'worker', worker: worker.name, ticket: ticket.id, assignment: worker.assignment })
     const close = await agency(['ticket', 'close', ticket.id, '--reason', 'canceled'], env)
     expect(close.code).toBe(13)
-    expect(close.err).toContain('forbidden: command "ticket.close" requires role person or brain; caller is worker')
+    expect(close.err).toContain('forbidden: command "ticket.close" requires role person; caller is worker')
     const blocked = await agency(['report', 'blocked', 'need', 'keys'], env)
     expect(blocked.code).not.toBe(0)
     const reported = await agency(['report', 'ready', 'the', 'notes', 'are', 'written'], env)
@@ -131,7 +130,7 @@ describe('the CLI on the real control server', () => {
   })
 
   it('the methods no handler answers yet are not_found: exit 3', async () => {
-    for (const argv of [['discover'], ['handover', 'fl-brain', '--to', 'b2'], ['up', '--plan'], ['down', '--reason', 'x'], ['adopt', 't', '--as', 'h']]) {
+    for (const argv of [['discover'], ['handover', 'fl-helper', '--to', 'b2'], ['up', '--plan'], ['down', '--reason', 'x'], ['adopt', 't', '--as', 'h']]) {
       const ran = await agency(argv)
       expect(ran.code, argv.join(' ')).toBe(3)
       expect(ran.err).toContain('not_found: unknown command')
@@ -153,18 +152,5 @@ describe('the CLI on the real control server', () => {
     expect(rows.map(row => row.type)).toEqual(['floor.paused', 'floor.resumed'])
     leave!()
     expect(await running).toBe(0)
-  })
-})
-
-describe('eval decide', () => {
-  it.each<[Values, string | undefined]>([
-    [{ accept: true, title: 'hello', scope: 'say hi once', reason: 'Tom asked', recipe: 'fake', name: 'say-hello', note: 'be brief', rule: ['r1'] }, undefined],
-    [{ ignore: true, reason: 'noise' }, undefined],
-    [{ unavailable: true, reason: 'no worker can' }, undefined],
-    [{ stop: 't1', reason: 'done elsewhere' }, undefined],
-    // The testkit fake brain with F20's FAKE_BRAIN_OUTCOME merged in.
-    [{}, JSON.stringify({ title: 'hello', scope: 'say hi', reason: 'the brain accepts', recipe: 'fake', decision: 'accept' })],
-  ])('builds an outcome the floor\'s PersonOutcomeSchema takes: %j %s', (values, raw) => {
-    expect(PersonOutcomeSchema.safeParse(outcomeOf(values, raw)).success).toBe(true)
   })
 })

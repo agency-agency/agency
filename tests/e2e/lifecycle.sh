@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/e2e/lifecycle.sh: the Ticket verbs a person uses after the accept, and a workflow abort, end to end on a private hc
+# tests/e2e/lifecycle.sh: the Ticket verbs a person uses once a rule admitted a request, and a workflow abort, end to end on a private hc
 # core and floor, driven only through the `agency` CLI (CHECKIN-2 defect 14; modelled on tests/e2e/proof.sh, on the drills'
 # harness tests/e2e/drills/lib.sh, which it sources as a whole file).
 #
@@ -61,7 +61,7 @@ start_floor
 
 # ---------------------------------------------------------------- 2. retry
 step "ticket retry: a failed report waits for a person; retry, then retry under another recipe"
-accept 'FAKE:fail report failed, so a person retries this Ticket' fake 'lifecycle retry'
+request 'FAKE:fail report failed, so a person retries this Ticket' fake 'lifecycle retry'
 retry_ticket=$ticket
 assignment_runs 1
 first_worker=$worker
@@ -98,7 +98,7 @@ note "ok: ticket retry --recipe fake-held ran Assignment 3 under fake-held (labe
 
 # ---------------------------------------------------------------- 3. handoff
 step "ticket handoff: a running worker's Ticket goes to another recipe"
-accept 'FAKE:hold until the lifecycle proof hands this Ticket off' fake 'lifecycle handoff'
+request 'FAKE:hold until the lifecycle proof hands this Ticket off' fake 'lifecycle handoff'
 handoff_ticket=$ticket
 assignment_runs 1
 from_worker=$worker from_address=$address from_assignment=$assignment
@@ -141,7 +141,7 @@ note "ok: the Ticket completed under fake-alt on Assignment 2"
 
 # ---------------------------------------------------------------- 4. block and resolve
 step "ticket block and resolve: an open question for a person, told to the worker, then answered"
-accept 'FAKE:silent hold this terminal while the lifecycle proof blocks and resolves the Ticket' fake 'lifecycle block'
+request 'FAKE:silent hold this terminal while the lifecycle proof blocks and resolves the Ticket' fake 'lifecycle block'
 block_ticket=$ticket
 assignment_runs 1
 silent_idle() { agq ps --json >"$root/ps.json" && jq -e --arg w "$worker" 'any(.[]; .worker == $w and .hc.status == "idle")' "$root/ps.json" >/dev/null; }

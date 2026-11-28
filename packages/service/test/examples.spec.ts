@@ -10,13 +10,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { executorTunables, floorConfig, recipeProblems } from '@factory-floor/floor'
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
-/**
- * The brain's orchestrator tools: `brainTools` (packages/floor/src/app/tools/main.ts) and the workflow Source's tools. The
- * bridge offered exactly these 18 to the brain in tests/e2e/claude-brain.sh (`connected … as brain: 18 tools`).
- */
-const BRAIN_TOOLS = ['read', 'route', 'eval', 'eval_read', 'eval_decide', 'reply', 'ticket_retry', 'ticket_request_status', 'ticket_note',
-  'trigger_requeue', 'thread_unsubscribe', 'settings_save', 'policy_sync', 'prompts_save',
-  'workflow_start', 'workflow_status', 'workflow_abort', 'workflow_trace'].map(name => `orchestrator_${name}`)
 const example = (path: string) => join(repo, 'packages', 'service', 'examples', path)
 
 function exec(command: string, args: string[], env: Record<string, string>): Promise<{ code: number | null; out: string; err: string }> {
@@ -36,8 +29,8 @@ const temp = () => { const dir = mkdtempSync(join(tmpdir(), 'ff-service-')); scr
 describe('examples/floor.jsonc', () => {
   const { machine, raw } = floorConfig(readFileSync(example('floor.jsonc'), 'utf8'), '/tmp/ff-state', 'examples/floor.jsonc')
 
-  it('is a floor config with the eight recipes, each one launchable as written', () => {
-    expect(Object.keys(machine.recipes).sort()).toEqual(['chats-link-check', 'claude', 'claude-brain', 'codex', 'dsh', 'fake', 'opencode', 'shell'])
+  it('is a floor config with the seven recipes, each one launchable as written', () => {
+    expect(Object.keys(machine.recipes).sort()).toEqual(['chats-link-check', 'claude', 'codex', 'dsh', 'fake', 'opencode', 'shell'])
     expect(machine.recipes[machine.defaultRecipe]).toBeDefined()
     expect(executorTunables(raw)).toMatchObject({ resumeDelaySeconds: 300, idleNudgeMax: 2, infraAttempts: 5 })
     for (const [name, recipe] of Object.entries(machine.recipes)) {
@@ -56,15 +49,8 @@ describe('examples/floor.jsonc', () => {
     expect(claudeArgv.indexOf('{brief}')).toBeGreaterThan(0)
     expect(claudeArgv.indexOf('{brief}')).toBeLessThan(firstMany)
     expect(machine.recipes.fake!.env).toHaveProperty('AGENCY_NODE')
-    // The brain's recipe (F35): {brief} first too, the floor's MCP config, default permissions, and --allowedTools =
-    // Read for its brief plus exactly the brain's orchestrator tools; no standing block is on in the example.
-    const brain = machine.recipes['claude-brain']!.argv!
-    expect(brain.indexOf('{brief}')).toBe(1)
-    expect(brain).toContain('{mcpConfig}')
-    expect(brain.slice(brain.indexOf('--permission-mode'), brain.indexOf('--permission-mode') + 2)).toEqual(['--permission-mode', 'default'])
-    const allowed = brain[brain.indexOf('--allowedTools') + 1]!.split(',')
-    expect(allowed[0]).toBe('Read')
-    expect(allowed.slice(1).sort()).toEqual(BRAIN_TOOLS.map(name => `mcp__orchestrator__${name}`).sort())
+    // No recipe is a brain's: nothing in the floor reads one.
+    expect(Object.keys(machine.recipes).join(' ')).not.toMatch(/brain/)
     expect(machine.standing).toEqual([])
     // dsh on Gufo (H1): the fleet wrapper refuses `tui`; headless answers no approval prompt; the model row ships here.
     const dshArgv = machine.recipes.dsh!.argv!
@@ -101,7 +87,7 @@ describe('the example profile', () => {
     expect(code).toBe(0)
     const rows = JSON.parse(out) as { id: string; name: string; disabled?: boolean; config?: unknown }[]
     expect(rows.map(row => row.id)).toEqual(['logger', 'timer', 'commands', 'commands-socket', 'storage', 'storage-json', 'agencies', 'agencies-commands',
-      'inventory', 'store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct',
+      'inventory', 'store', 'hc', 'orchestrator', 'control', 'standing', 'source-direct',
       'workflow-engine', 'source-workflow', 'source-scheduled', 'source-intent', 'source-github', 'webserver', 'web'])
     expect(rows.find(row => row.id === 'source-scheduled')!.disabled).not.toBe(true)
     expect(rows.find(row => row.id === 'source-intent')!.disabled).not.toBe(true)

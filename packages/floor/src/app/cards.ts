@@ -1,8 +1,8 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/cards.ts
-// Changed: no PR number on a ticket card (no GitHub Source); helpers from `executor/brief.ts`; imports re-pointed.
-/** Compact, bounded model-facing projections of triggers, tickets, threads, and decisions; full texts stay behind readable resources. */
-import { latestReport, reasonText, threadKey, ticketStage, type Decision, type Mandate, type Thread, type Ticket, type TicketInput,
-  type Trigger, type TriggerDisposition } from '@factory-floor/core'
+// Changed: no PR number on a ticket card (no GitHub Source); only a worker's view of its own Ticket, so no Decision cards and no Decision ids (no brain); helpers from `executor/brief.ts`; imports re-pointed.
+/** Compact, bounded model-facing projections of triggers, tickets and threads for a ticket's worker; full texts stay behind readable resources. */
+import { latestReport, reasonText, threadKey, ticketStage, type Thread, type Ticket, type TicketInput, type Trigger,
+  type TriggerDisposition } from '@factory-floor/core'
 import { batchLine, inputResource } from '../executor/brief.ts'
 
 /** Collapses whitespace and truncates text for display previews while keeping code, angle brackets, and links intact for model readers. */
@@ -32,15 +32,12 @@ export function ticketCard(ticket: Ticket) {
     ...(attention ? { attention: { question: attention.question, ...attention.triggerId ? { trigger_id: attention.triggerId } : {} } } : {}),
     preview: preview(latestReport(ticket)?.summary ?? ''), read: `ticket/${ticket.id}` }
 }
-/** Strips `policyVersion`, an internal hash that callers never query by. */
-const mandateOf = ({ policyVersion: _version, ...mandate }: Mandate) => mandate
 export const INPUTS = 10, ASSIGNMENTS = 3
 const INPUT_TEXT = 80
-/** Summarizes a ticket input inline for short text or as a resource reference, omitting decision IDs for workers. */
-export function inputLine(ticket: Ticket, input: TicketInput, worker = false) {
+/** Summarizes a ticket input inline for short text or as a resource reference; a reopen names no Decision, which a worker cannot read. */
+export function inputLine(ticket: Ticket, input: TicketInput) {
   const read = { read: inputResource(ticket.id, input.id) }
   const names = input.kind === 'trigger' || input.kind === 'resumed' ? { trigger_id: input.triggerId }
-    : input.kind === 'reopen' && !worker ? { decision_id: input.decisionId }
     : input.kind !== 'text' ? read
     : input.text.length <= INPUT_TEXT ? { text: input.text }
     : { preview: preview(input.text).slice(0, INPUT_TEXT), chars: input.text.length, ...read }
@@ -57,15 +54,15 @@ export function newestPage<T, L>(items: readonly T[], offset: number, size: numb
   return { items: newest.slice(offset, offset + size).map(line), ...more ? { next_resource: next, next_offset: offset + size } : {} }
 }
 export interface TicketThread { thread: string; context?: true; bound?: true }
-/** Projects a ticket with its linked triggers, threads, and first pages of assignments and inputs, omitting decision IDs for workers. */
-export function ticketDetails(ticket: Ticket, threads: TicketThread[], batch: readonly Trigger[], worker = false) {
+/** Projects a ticket for its worker with its linked triggers, threads, and first pages of assignments and inputs; no Decision ids. */
+export function ticketDetails(ticket: Ticket, threads: TicketThread[], batch: readonly Trigger[]) {
   // Drop card preview because the latest report's preview is already shown on the first assignment entry.
   const { preview: _preview, ...card } = ticketCard(ticket)
   return { ...card, trigger_id: ticket.origin.triggerId, ...batch.length ? { batch: batch.map(batchLine) } : {},
-    ...worker ? {} : { decision_id: ticket.decisionId }, threads, directory: ticket.execution?.directory,
+    threads, directory: ticket.execution?.directory,
     scope: ticket.mandate.scope, requested_by: ticket.mandate.actor.id,
     assignments: newestPage(ticket.assignments, 0, ASSIGNMENTS, item => assignmentLine(ticket, item), `ticket/${ticket.id}/assignments`),
-    inputs: newestPage(ticket.inputs, 0, INPUTS, input => inputLine(ticket, input, worker), `ticket/${ticket.id}/inputs`),
+    inputs: newestPage(ticket.inputs, 0, INPUTS, input => inputLine(ticket, input), `ticket/${ticket.id}/inputs`),
     assignment: `ticket/${ticket.id}/assignment`, result: `ticket/${ticket.id}/result`, transcript: `ticket/${ticket.id}/transcript` }
 }
 
@@ -76,22 +73,8 @@ export function threadCard(thread: Thread, label: string) {
     ...(thread.meta.pollError ? { error: preview(String(thread.meta.pollError)) } : {}), ...(thread.meta.url ? { url: thread.meta.url } : {}),
     read: `thread/${thread.key}` }
 }
-export function decisionCard(decision: Decision) {
-  return { decision_id: decision.id, kind: decision.kind, reason: reasonText(decision.reason), strength: decision.strength,
-    thread: decision.threadKey,
-    trigger_ids: decision.triggerIds, ...(decision.ticketId ? { ticket_id: decision.ticketId } : {}), at: decision.at,
-    read: `decision/${decision.id}` }
-}
-export function decisionDetails(decision: Decision) {
-  return { ...decisionCard(decision), ...(decision.mandate ? { mandate: mandateOf(decision.mandate) } : {}),
-    ...(decision.audit ? { audit: decision.audit } : {}) }
-}
 /** Slices text by UTF-16 code units so concatenated pages reconstruct the exact string. */
 export function textPage(resource: string, text: string, offset: number, limit: number) {
   const end = Math.min(text.length, offset + limit)
   return { resource, offset, total_chars: text.length, next_offset: end < text.length ? end : null, text: text.slice(offset, end) }
-}
-export function relatedTickets(tickets: readonly Ticket[]) {
-  const order = [...tickets].sort((a, b) => Number(!a.ended) === Number(!b.ended) ? b.createdAt.localeCompare(a.createdAt) : a.ended ? 1 : -1)
-  return { related_tickets: order.slice(0, 8).map(ticketCard), tickets_total: tickets.length }
 }

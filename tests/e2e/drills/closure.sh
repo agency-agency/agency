@@ -22,7 +22,7 @@ start_floor
 
 # ---------------------------------------------------------------- 1. refusals before the floor is asked
 step "1. ticket close without a valid reason or target is refused (exit 6) and changes nothing"
-accept 'FAKE:silent hold this terminal until a person closes the Ticket' fake 'closure target'
+request 'FAKE:silent hold this terminal until a person closes the Ticket' fake 'closure target'
 assignment_runs 1
 first=$ticket first_address=$address first_worker=$worker
 long=$(printf 'x%.0s' $(seq 1 201))
@@ -43,7 +43,7 @@ note "ok: after ${#refusals[@]} refusals Ticket $first is open and $first_worker
 
 # ---------------------------------------------------------------- 2. superseded with a target
 step "2. superseded --target <successor> records superseded:<successor>"
-accept 'FAKE:summary=the successor did the work' fake 'closure successor'
+request 'FAKE:summary=the successor did the work' fake 'closure successor'
 successor=$ticket
 closed=$(ag ticket close "$first" --reason superseded --target "$successor" --json)
 jq -e --arg r "superseded:$successor" '.ended.reason == $r and .ended.by == "human" and .ended.outcome == "stopped"' <<<"$closed" >/dev/null \
@@ -63,7 +63,7 @@ note "ok: the successor $successor completed on its own"
 
 # ---------------------------------------------------------------- 3. escalation with a target
 step "3. escalation --target records escalation:<target>"
-accept 'FAKE:silent hold this terminal until a person escalates the Ticket' fake 'closure escalation'
+request 'FAKE:silent hold this terminal until a person escalates the Ticket' fake 'closure escalation'
 assignment_runs 1
 escalated=$ticket
 ag ticket close "$escalated" --reason escalation --target tom --json >/dev/null

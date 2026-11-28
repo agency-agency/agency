@@ -93,7 +93,7 @@ export interface HcBinding {
 export interface StepRecord { program: string; sha256: string }
 /** The infrastructure failures (spawn, lost, cut) of one Ticket's workers since its last worker that ran to a verdict of its own. */
 export interface HcInfra { count: number; last: string; at: string }
-/** A standing worker (the brain, a named helper) that `agency up` or `agency worker adopt` bound, by worker name. */
+/** A standing worker (a named helper) that `agency up` or `agency worker adopt` bound, by worker name. */
 export interface WorkerBinding {
   worker: string
   core: string
@@ -101,7 +101,7 @@ export interface WorkerBinding {
   recipe: string
   harness?: string
   cwd?: string
-  role: 'brain' | 'worker'
+  role: 'worker'
   /** The sha256 of the token its control `hello` presents (`issueToken`); never the token itself. */
   tokenSha256?: string
   /** How its harness thread came back the last time the floor bound it. */

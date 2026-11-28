@@ -237,14 +237,6 @@ write_host() {
         use_when: "a drill that decides when its worker reports", caveat: "its report waits for the drill to open the Ticket gate"}
     }}')
   jq -n --argjson base "$base" --argjson extra "$drill_floor_json" '$base * $extra' >"$floor/config/floor.jsonc"
-  # The orchestrator's queue admission, so that `accept` has a candidate to decide (the default admits by rule).
-  mkdir -p "$floor/work/profiles/floor"
-  cat >"$floor/work/profiles/floor/cordis.patch.yml" <<YAML
-- id: orchestrator
-  config:
-    configPath: $floor/config/floor.jsonc
-    admission: queue
-YAML
   note "host: $floor/config/floor.jsonc: recipes $(jq -c '.recipes | keys' "$floor/config/floor.jsonc"), executor $(jq -c .executor "$floor/config/floor.jsonc")"
 }
 
@@ -299,18 +291,22 @@ drill_done() {
 }
 
 # ---------------------------------------------------------------- one Ticket's life
-# accept TEXT RECIPE TITLE: a person says TEXT and accepts its candidate as a Ticket under RECIPE. Sets ticket.
-accept() {
-  local text=$1 recipe=$2 title=$3 said trigger eval_id decided
-  said=$(ag say "$text" --json)
+# ticket_on THREAD: the Ticket a rule opened on THREAD, as the event log records it (the accept's thread.subscribed row): one
+# call, however many Tickets the floor holds. Sets ticket; false while there is none yet.
+ticket_on() {
+  ticket=$(agq view recent --limit 500 --json | jq -r --arg thread "$1" 'first(.rows[]
+    | if type == "array" then {type: .[2], ticket: .[3], thread: .[4]} else . end
+    | select(.type == "thread.subscribed" and .thread == $thread) | .ticket) // empty') && [ -n "$ticket" ]
+}
+# request TEXT RECIPE LABEL: a person says TEXT under RECIPE; a rule admits it, and the Ticket appears with no decision. LABEL
+# only names the step in the transcript. Sets ticket.
+request() {
+  local text=$1 recipe=$2 label=$3 said trigger
+  said=$(ag say "$text" --recipe "$recipe" --json)
   trigger=$(jq -r .trigger <<<"$said")
-  candidate_for() { agq eval ls --json >"$root/evals.json" && jq -e --arg want "$1" '[.[] | select(any(.triggers[]; .id == $want))] | length == 1' "$root/evals.json" >/dev/null; }
-  until_true "the candidate of $trigger" 30 candidate_for "$trigger"
-  eval_id=$(jq -r --arg want "$trigger" '.[] | select(any(.triggers[]; .id == $want)) | .evalId' "$root/evals.json")
-  decided=$(ag eval decide "$eval_id" --accept --title "$title" --scope "$text" --reason "the $drill drill" --recipe "$recipe" --json)
-  ticket=$(jq -r .ticketId <<<"$decided")
-  [ -n "$ticket" ] && [ "$ticket" != null ] || fail "the accept of $eval_id made no Ticket"
-  note "ok: '$title' accepted as Ticket $ticket under recipe $recipe"
+  until_true "the Ticket of $trigger" 40 ticket_on "$(jq -r .thread <<<"$said")"
+  show && [ "$(jq -r '.ticket.origin.triggerIds[0]' "$root/show.json")" = "$trigger" ] || fail "Ticket $ticket is not the one $trigger asked for"
+  note "ok: '$label' admitted by rule as Ticket $ticket under recipe $recipe (Trigger $trigger)"
 }
 # show [TICKET]: `agency ticket show --json` into $root/show.json.
 show() { agq ticket show "${1:-$ticket}" --json >"$root/show.json"; }

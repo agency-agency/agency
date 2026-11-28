@@ -19,7 +19,7 @@ write_host
 start_floor
 
 step "a silent worker gets idleNudgeMax reminders, then waits in needs-me"
-accept 'FAKE:silent rest without a report' fake 'silence'
+request 'FAKE:silent rest without a report' fake 'silence'
 assignment_runs 1
 nudged() { show && jq -e '(.binding.nudges // 0) >= 2' "$root/show.json" >/dev/null; }
 until_true "two reminders to $worker" 60 nudged

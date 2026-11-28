@@ -11,7 +11,7 @@
 #   require   more row ids the boot audit requires (`--require <id>`);
 #   bundles   the profile's package.json (agency.profile.bundles), written by the launcher before every start.
 # Every path is an option, and no default names a host: they sit under the user's home and XDG directories. The
-# host's own floor.jsonc (recipes, caps, the brain) lives in configDir, outside any repository.
+# host's own floor.jsonc (recipes, paths) lives in configDir, outside any repository.
 #
 # STORE AND CHECKOUT MODES. By default `package` is this flake's package and the unit runs its
 # bin/agency-service from the store. `package = null` is local-checkout mode: the unit runs `entry` from

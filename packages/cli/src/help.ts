@@ -59,11 +59,11 @@ export function usage(verbs: readonly Verb[]): Usage {
 export function startHere(guide: string): string {
   return [
     'agency: the factory floor on herdr-core. Start here:',
-    '  agency status                  is the floor up: hc, the brain, the web port, workers, health',
+    '  agency status                  is the floor up: hc, the Sources, workers, what needs you',
     '  agency say "<what you want>"   ask for work; a typed request is admitted by rule',
-    '  agency eval decide <eval> --accept --recipe <r> --title <t> --scope <s> --reason <why>',
+    '  agency view needs-me           what waits on you; agency view held is what the rules turned away, and why',
     '  agency ps                      the workers; agency attach <worker> --read-only watches one',
-    '  agency ticket ls               the Tickets; agency view recent is the event log',
+    '  agency ticket ls               the Tickets; agency ticket close <id> --reason <why> ends one',
     '  http://127.0.0.1:<port>/       the panel (port from agency status); /chat/ follows each Claude worker',
     `  ${guide}`,
     '                                 ten steps, each with what it prints; scripts/demo runs them',
@@ -87,7 +87,7 @@ export function cliDocs(verbs: readonly Verb[]): string {
     '  (a JSON object with `--json`).',
     '- **Identity.** Inside a terminal the floor launched (`$AGENCY_FLOOR_TOKEN_FILE` set, with `$HC_TERMINAL_ID` or',
     '  `$AGENCY_WORKER`), every verb first says `hello` with that terminal and its launch token, and the floor decides the',
-    '  role: a worker on its Ticket, or the brain. Anywhere else the CLI is the floor\'s person (the socket is 0600 in a',
+    '  role: a worker on its Ticket. Anywhere else the CLI is the floor\'s person (the socket is 0600 in a',
     '  0700 directory, the same trust as hc\'s own socket).',
     `- **Exit codes** (as hc): ${Object.entries(EXIT_CODES).map(([kind, code]) => `${kind} ${code}`).join(', ')}, anything else 1.`,
     '  A call that got no answer may have been carried out; the CLI says so and never repeats it.',

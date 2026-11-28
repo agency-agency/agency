@@ -31,7 +31,7 @@ boots() { grep -c 'orchestrator boot adopted=' "$floor_log" || true; }
 
 # ---------------------------------------------------------------- A. adopt
 step "A. SIGKILL the floor while a worker runs; the next boot adopts the worker"
-accept 'FAKE:summary=reported to the restarted floor' gated 'restart adopt'
+request 'FAKE:summary=reported to the restarted floor' gated 'restart adopt'
 assignment_runs 1
 until_true "agency ps showing $worker working" 20 working
 before=$(hc get "$address" | jq -c '{address, state, pid}')
@@ -64,7 +64,7 @@ adopt_ticket=$ticket
 
 # ---------------------------------------------------------------- B. lost while the floor was down
 step "B. SIGKILL the floor, then the worker's holder; the next boot cuts and relaunches it"
-accept 'FAKE:summary=relaunched by the restarted floor' gated 'restart lost'
+request 'FAKE:summary=relaunched by the restarted floor' gated 'restart lost'
 assignment_runs 1
 until_true "agency ps showing $worker working" 20 working
 a1_address=$address

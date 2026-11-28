@@ -4,7 +4,7 @@
  * The `orchestrator` Cordis service: the floor itself. It reads the host config (`floor.jsonc`), builds the composition
  * over the `store` service's Store with the hc executor on the `hc` service, provides it as `ctx.orchestrator` for the
  * Sources, the control server, the tools and the web API, and stops it with the plugin. A start that fails logs
- * `start_failed` and exits (78 for the host config, else 1), since Cordis would only log it. A row names it
+ * `start_failed` and exits (78 for its configuration, else 1), since Cordis would only log it. A row names it
  * `@factory-floor/floor`; with `engine: false` the row stays inert.
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -59,15 +59,11 @@ export interface Config {
   engine: boolean
   /** How often the due-Eval pass runs, in seconds. */
   passSeconds: number
-  /** Who decides a candidate: `rules` (no agent, no person in front of a request) or the donor's `queue` (`FloorOptions.admission`). */
-  admission: 'rules' | 'queue'
 }
 export const Config: Schema<Config> = Schema.object({
   configPath: Schema.string().default(DEFAULT_CONFIG_PATH).description('The floor.jsonc host config (owner, recipes, worker defaults); never in dotfiles.'),
   engine: Schema.boolean().default(true).description('False keeps the floor inert in this process.'),
   passSeconds: Schema.natural().min(1).default(2).description('How often the due-Eval pass runs, in seconds.'),
-  admission: Schema.union([Schema.const('rules' as const), Schema.const('queue' as const)]).default('rules')
-    .description('rules: a typed request from the owner, an Intent and a scheduled occurrence are admitted by rule, the rest ignored with the reason. queue: every candidate waits for the brain or `agency eval decide`.'),
 })
 
 /** The profile this process serves (`agency serve --profile <name>`), else `floor`: it names the default control socket. */
@@ -76,15 +72,33 @@ export function profileName(ctx: Context): string {
 }
 
 /**
- * The exit code of a start that failed on the host config (sysexits EX_CONFIG): `factory-floor.service` sets
- * `RestartPreventExitStatus=78`, so a floor.jsonc that cannot be read is not restarted in a loop. Any other start failure
- * exits 1, and the unit restarts it.
+ * The exit code of a start that failed on its configuration (sysexits EX_CONFIG): `factory-floor.service` sets
+ * `RestartPreventExitStatus=78`, so a floor.jsonc that cannot be read, or a row naming a retired key, is not restarted in a
+ * loop. Any other start failure exits 1, and the unit restarts it.
  */
 export const EXIT_CONFIG = 78
 
+/**
+ * The keys this row once took and now refuses, each with what replaced it: a profile that still names one fails the start
+ * instead of running on a default its author did not choose.
+ */
+const RETIRED_KEYS: Readonly<Record<string, string>> = {
+  admission: 'no agent and no person gates admission: rules admit a typed request from the owner, a scoped Intent and a scheduled occurrence, and ignore the rest with the reason; remove the key from the profile',
+}
+
+/** @throws FloorConfigError when the row names a key in `RETIRED_KEYS`. */
+function refuseRetiredKeys(config: Config): void {
+  const named = Object.keys(RETIRED_KEYS).filter(key => Object.hasOwn(config, key))
+  if (!named.length) return
+  throw new FloorConfigError(`the orchestrator row names ${named.join(', ')}, which it no longer takes: ${named.map(key => RETIRED_KEYS[key]).join('; ')}`)
+}
+
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  if (!config.engine) { ctx.logger.info('the floor engine is off in this process; it opens nothing'); return }
-  try { await start(ctx, config) } catch (error) {
+  try {
+    refuseRetiredKeys(config)
+    if (!config.engine) { ctx.logger.info('the floor engine is off in this process; it opens nothing'); return }
+    await start(ctx, config)
+  } catch (error) {
     ctx.logger.error('start_failed: %s', error instanceof Error ? error.message : String(error))
     process.exit(error instanceof FloorConfigError ? EXIT_CONFIG : 1)
   }
@@ -109,7 +123,7 @@ async function start(ctx: Context, config: Config): Promise<void> {
         writeMcpConfig(stateDir, assignment, { env: workerEnv({ socket: controlSocket, tokenFile, ticket, assignment, worker }) }),
       forgetMcpConfig: assignment => removeMcpConfig(stateDir, assignment),
     }),
-    interval: (callback, ms) => ctx.interval(callback, ms), passMs: config.passSeconds * 1000, admission: config.admission,
+    interval: (callback, ms) => ctx.interval(callback, ms), passMs: config.passSeconds * 1000,
     waterfall: (launch, next) => ctx.waterfall('floor/worker-launch', launch, next),
     events: { started: worker => { ctx.emit('floor/worker-started', worker) }, ended: worker => { ctx.emit('floor/worker-ended', worker) } },
     terminal: (address, core) => hc.state.core?.id === core ? hc.terminal(address) : undefined,
@@ -121,8 +135,6 @@ async function start(ctx: Context, config: Config): Promise<void> {
 }
 
 export { FloorComposition, FloorWorkers, EVENT_RETENTION, type ExecutorFactory, type ExecutorHost, type FloorLog, type FloorOptions } from './app/composition.ts'
-export { QueueAssessor, AssessmentRefused, PersonOutcomeSchema, personTicketName, type DeliverCandidate, type CandidateCard, type PersonOutcome } from './app/assessor.ts'
-export { AssessmentSchema, EvalReadSchema, type Assessment, type EvalRead } from './app/tools/main.ts'
 export { needsMe, ticketNeedsMe, decisionNeedsMe, latestBinding, IDLE_NUDGE_MAX, WOULD_ACCEPT_MS, type NeedsMeItem, type NeedsMeWhy } from './app/needs-me.ts'
 export { BootSummary, bootLine, NO_RESUME, type BootCounts, type ResumeCounts } from './app/boot-summary.ts'
 export { floorConfig, readFloorConfig, reloadRecipes, FloorConfigError, RecipeReloadRefused, FloorConfigSchema, RecipeSchema, DEFAULT_CONFIG_PATH,

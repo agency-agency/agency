@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/e2e/live-smoke.sh: one fake worker through a running floor and its hc core, seen on the core itself:
-# say -> candidate -> accept (recipe fake) -> Ticket -> the worker's terminal, found by its floor.ticket label -> the
+# say --recipe fake -> admitted by rule -> Ticket -> the worker's terminal, found by its floor.ticket label -> the
 # worker reports -> Ticket completed -> its terminal goes. It replaces tools/floor-live-smoke.sh (D22), whose watcher
 # filtered `herdr-core ls --json` by label: hc's ls rows carry no labels (cli/output.rs `short()`), so it never saw the
 # terminal. This one asks the core with `ls --label floor.ticket=<id>` and reads each terminal with `get`.
@@ -8,8 +8,8 @@
 #   tests/e2e/live-smoke.sh --socket PATH [--hc-socket PATH] [--recipe NAME] [--transcript FILE]
 #       Drives the floor at PATH as its person (the live floor: /run/user/<uid>/agency-floor/floor.sock). herdr-core
 #       reads the core the floor follows: HC_SOCKET from --hc-socket, else the caller's HC_SOCKET, else hc's default
-#       ($XDG_RUNTIME_DIR/herdr-core). The floor needs the recipe (default `fake`, the testkit fake worker), must not be
-#       paused and must have no live brain (the smoke decides its own candidate). It leaves one completed Ticket and no
+#       ($XDG_RUNTIME_DIR/herdr-core). The floor needs the recipe (default `fake`, the testkit fake worker) and must not be
+#       paused: a rule admits the smoke's request, and nobody decides it. It leaves one completed Ticket and no
 #       terminal of its own; it never edits a config, pauses, restarts or stops the floor.
 #   tests/e2e/live-smoke.sh --private [--transcript FILE] [--keep]
 #       The same steps on a private core and floor of its own, inside ~/.local/bin/runtime-test, on the drills' harness
@@ -76,7 +76,7 @@ else
   root=$(mktemp -d "${TMPDIR:-/tmp}/ff-live-smoke-XXXXXX")
   trap 'rm -rf -- "$root"' EXIT
   floor_pid=''
-  # Copied from tests/e2e/drills/lib.sh (never sourced in this mode): the log, the person, the poll.
+  # Copied from tests/e2e/drills/lib.sh (never sourced in this mode): the log, the person, the poll, the Ticket of a Thread.
   note() {
     printf '%s\n' "$*" >&2
     if [ -n "$transcript" ]; then printf '%s\n' "$*" >>"$transcript"; fi
@@ -111,6 +111,12 @@ else
       sleep 0.2
     done
   }
+  # The Ticket a rule opened on a Thread, from the event log in one call (a live floor holds many Tickets). Sets ticket.
+  ticket_on() {
+    ticket=$(agq view recent --limit 500 --json | jq -r --arg thread "$1" 'first(.rows[]
+      | if type == "array" then {type: .[2], ticket: .[3], thread: .[4]} else . end
+      | select(.type == "thread.subscribed" and .thread == $thread) | .ticket) // empty') && [ -n "$ticket" ]
+  }
   hc_line="the core at ${hc_socket:-the hc default under XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}}"
   note "live-smoke: $(date -Is) on $(hostname), checkout $repo at $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo '?'), floor at $socket"
 fi
@@ -120,7 +126,6 @@ step "1. the floor answers, follows its core and serves its panel"
 status=$(ag status --json) || fail "agency status failed"
 [ "$(jq -r .hc.connected <<<"$status")" = true ] || fail "the floor is not connected to hc"
 [ "$(jq -r .paused <<<"$status")" = false ] || fail "the floor is paused; the smoke does not resume a floor it did not pause"
-[ "$(jq -r '.brain // empty | tostring' <<<"$status")" = '' ] || fail "the floor has a brain; the smoke decides its own candidate only on a floor without one"
 core=$(jq -r .hc.core <<<"$status")
 port=$(jq -r .web.port <<<"$status")
 hc_core=$(hc ls | jq -r '.core.id // .core // empty' 2>/dev/null || true)
@@ -130,29 +135,25 @@ note "\$ curl http://127.0.0.1:$port/healthz"
 note "  $(jq -c . <<<"$health" 2>/dev/null || printf '%s' "$health")"
 agq recipe ls --json >"$root/recipes.json" || fail "agency recipe ls failed"
 jq -e --arg r "$recipe" 'any(.[]; .name == $r)' "$root/recipes.json" >/dev/null || fail "the floor has no recipe $recipe"
-note "ok: hc connected, not paused, no brain; panel up on port $port; recipe $recipe present"
+note "ok: hc connected, not paused; panel up on port $port; recipe $recipe present"
 
-# ---------------------------------------------------------------- 2. say -> candidate -> accept
-step "2. a person's say becomes a candidate, accepted as a Ticket under $recipe"
+# ---------------------------------------------------------------- 2. say -> admitted by rule
+step "2. a person's say is admitted by rule as a Ticket under $recipe"
 tag="live-smoke-$(date +%H%M%S)"
-said=$(ag say "$tag: one fake worker writes one line and reports" --json) || fail "agency say failed"
+said=$(ag say "$tag: one fake worker writes one line and reports. FAKE:hold until the smoke has seen this worker on the core" --recipe "$recipe" --json) || fail "agency say failed"
 trigger=$(jq -r .trigger <<<"$said")
-candidate() { agq eval ls --json >"$root/evals.json" && jq -e --arg t "$trigger" 'any(.[]; any(.triggers[]; .id == $t))' "$root/evals.json" >/dev/null; }
-until_true "candidate for $trigger" 30 candidate
-eval_id=$(jq -r --arg t "$trigger" 'first(.[] | select(any(.triggers[]; .id == $t))) | .evalId' "$root/evals.json")
-decided=$(ag eval decide "$eval_id" --accept --recipe "$recipe" --title "$tag" --scope 'one fake worker, one line' \
-  --reason 'tests/e2e/live-smoke.sh' --json) || fail "agency eval decide $eval_id failed"
-ticket=$(jq -r .ticketId <<<"$decided")
-[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the decision made no Ticket"
-note "ok: Trigger $trigger -> candidate $eval_id -> Ticket $ticket"
+until_true "the Ticket of $trigger" 40 ticket_on "$(jq -r .thread <<<"$said")"
+[ "$(agq ticket show "$ticket" --json | jq -r '.ticket.origin.triggerIds[0]')" = "$trigger" ] || fail "Ticket $ticket is not the one $trigger asked for"
+note "ok: Trigger $trigger -> Ticket $ticket (admitted by rule; no person and no agent decided it)"
 
 # ---------------------------------------------------------------- 3. the worker on the core, by its labels
 step "3. the worker's terminal on the core: ls --label floor.ticket=$ticket, then get"
 seen=''
 words=''
 last_word=''
+released=0
 watch() {
-  local found address got word
+  local found address got word name
   found=$(hc ls --all --label "floor.ticket=$ticket" 2>/dev/null) || found='{"terminals":[]}'
   address=$(jq -r 'first(.terminals[] | .address // .id // .name) // empty' <<<"$found")
   if [ -n "$address" ] && got=$(hc get "$address" 2>/dev/null); then
@@ -163,6 +164,15 @@ watch() {
     fi
     word=$(jq -r '(.terminal // .) | .status // .agent_status // empty | if type == "object" then (.word // .state // tostring) else tostring end' <<<"$got")
     if [ -n "$word" ] && [ "$word" != "$last_word" ]; then words="$words${words:+ -> }$word"; last_word=$word; fi
+    # The worker holds (FAKE:hold) until it is typed one line, so the core showed it while it ran; the floor types the release
+    # only while hc shows it working. From here the worker reports on its own.
+    if [ "$released" = 0 ]; then
+      name=$(jq -r '(.terminal // .) | .name // empty' <<<"$got")
+      if [ -n "$name" ] && agq send "$name" 'the smoke has seen you on the core: report' --if working --json >/dev/null 2>&1; then
+        released=1
+        note "\$ agency send $name 'the smoke has seen you on the core: report' --if working   -> typed while hc showed it working"
+      fi
+    fi
   fi
   agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.ticket.ended != null' "$root/show.json" >/dev/null
 }

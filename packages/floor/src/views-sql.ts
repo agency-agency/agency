@@ -85,8 +85,8 @@ WHERE t.open = 1 AND t.value ->> '$.assignments[#-1].state' <> 'pending'
 ORDER BY at DESC LIMIT :limit`,
   },
   held: {
-    description: 'Evals that ended without a Ticket in the last day (ignored or unavailable, not dismissed); a requeue gives them another Eval.',
-    sql: `SELECT d.id AS decision, d.thread AS thread, d.value ->> '$.kind' AS kind, d.value ->> '$.reason[0].code' AS reason,
+    description: 'Requests that ended without a Ticket in the last day (ignored or unavailable, not dismissed), with the reason the rule recorded: why nothing was admitted.',
+    sql: `SELECT d.id AS decision, d.thread AS thread, d.value ->> '$.kind' AS kind, COALESCE(d.value ->> '$.reason[0].values.text', d.value ->> '$.reason[0].code') AS reason,
   d.value ->> '$.triggerIds[0]' AS trigger, d.value ->> '$.at' AS at
 FROM decision d
 WHERE d.value ->> '$.kind' IN ('ignore', 'unavailable') AND d.value -> '$.dismissed' IS NULL AND d.value ->> '$.at' > :since

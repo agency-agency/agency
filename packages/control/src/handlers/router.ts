@@ -89,7 +89,6 @@ export function parse<S extends z.ZodType>(schema: S, params: unknown): z.infer<
 export function describe(identity: CallerIdentity): string {
   switch (identity.role) {
     case 'person': return 'the person'
-    case 'brain': return `the brain (${identity.worker})`
     case 'worker': return `worker ${identity.worker} of ticket ${identity.ticket}`
   }
 }

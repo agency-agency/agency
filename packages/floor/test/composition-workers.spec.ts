@@ -11,23 +11,21 @@ import { floorLabels } from '@factory-floor/hc'
 import { FakeHc } from '@factory-floor/hc/fake'
 import { KV, type HcBinding, type Store } from '@factory-floor/store'
 import { decisionNeedsMe, needsMe, ticketNeedsMe, WOULD_ACCEPT_MS } from '../src/app/needs-me.ts'
-import { floorEstate, type Estate } from '../src/estate.ts'
+import { floorEstate } from '../src/estate.ts'
 import { intentDir, intentKind } from '../src/sources/intent.ts'
 import { runView } from '../src/views-sql.ts'
 import { DIRECT_SETTINGS, said, testClock, testFloor } from './composition-fixture.ts'
-import { BRAIN_TOOLS, WORKER_TOOLS } from './tools-host.ts'
+import { WORKER_TOOLS } from './tools-host.ts'
 
 type Floor = Awaited<ReturnType<typeof testFloor>>
 
-/** Accepts a person's request on `floor` and returns its Ticket id and running Assignment id. */
+/** A person's request on `floor`, admitted by rule: its Ticket id and running Assignment id. */
 async function running(floor: Floor, id: string): Promise<{ ticketId: string; assignmentId: string }> {
   const f = floor.floor
-  f.receive(said(id, `request ${id}`))
+  f.receive(said(id, `Request ${id}`))
   await f.idle()
-  const evalId = f.assessor.pending().find(candidate => candidate.triggers[0]!.id === `direct:${id}`)!.evalId
-  const ticketId = f.assessor.decideFromPerson(evalId, { kind: 'accept', title: `Request ${id}`, scope: 'a test', reason: 'asked' }).ticketId!
-  await f.idle()
-  return { ticketId, assignmentId: latestAssignment(floor.store.tickets.get(ticketId)!)!.id }
+  const ticket = floor.store.tickets.list().find(item => item.origin.triggerIds[0] === `direct:${id}`)!
+  return { ticketId: ticket.id, assignmentId: latestAssignment(ticket)!.id }
 }
 function bind(store: Store, assignmentId: string, binding: Partial<HcBinding> = {}): HcBinding {
   const value: HcBinding = { executor: 'hc', core: 'fake-core-1', address: 't1', name: 'fl-request-a1', recipe: 'stand-in', harness: 'claude',
@@ -75,12 +73,12 @@ describe('workers and needs-me', () => {
 
   it('lists standing workers first, with their role, by name and by address', async () => {
     floor = await testFloor({ settings: DIRECT_SETTINGS })
-    floor.store.set(KV.workers.binding('brain'), { worker: 'brain', core: 'fake-core-1', address: 't9', recipe: 'claude', harness: 'claude',
-      cwd: '/home', role: 'brain', restore: 'fresh', sessionId: 's-1', boundAt: new Date().toISOString() })
+    floor.store.set(KV.workers.binding('helper'), { worker: 'helper', core: 'fake-core-1', address: 't9', recipe: 'claude', harness: 'claude',
+      cwd: '/home', role: 'worker', restore: 'fresh', sessionId: 's-1', boundAt: new Date().toISOString() })
     const { assignmentId } = await running(floor, '3')
     bind(floor.store, assignmentId, { address: 't2' })
-    expect(floor.floor.workers.list().map(view => [view.worker, view.role])).toEqual([['brain', 'brain'], ['fl-request-a1', 'worker']])
-    expect(floor.floor.workers.get('t9')).toEqual({ worker: 'brain', role: 'brain', address: 't9', core: 'fake-core-1', recipe: 'claude',
+    expect(floor.floor.workers.list().map(view => [view.worker, view.role])).toEqual([['helper', 'worker'], ['fl-request-a1', 'worker']])
+    expect(floor.floor.workers.get('t9')).toEqual({ worker: 'helper', role: 'worker', address: 't9', core: 'fake-core-1', recipe: 'claude',
       harness: 'claude', cwd: '/home', sessionId: 's-1', state: 'running' })
     expect(floor.floor.workers.get('nobody')).toBeUndefined()
   })
@@ -176,47 +174,33 @@ describe('workers and needs-me', () => {
       `${asked.ticketId} attention`, `${many.ticketId} waitsForPerson,attention,blocked,nudgesExhausted`, 'fresh wouldAccept'].sort())
   })
 
-  it('offers the brain set to the brain, the worker set to the current Assignment\'s worker, and none to a person', async () => {
+  it('offers the worker set to the current Assignment\'s worker, and none to a person', async () => {
     floor = await testFloor({ settings: DIRECT_SETTINGS })
     const { ticketId, assignmentId } = await running(floor, '7')
     const tools = floor.floor.tools
-    expect(tools.list({ role: 'brain', worker: 'brain' }).tools.map(tool => tool.name)).toEqual(BRAIN_TOOLS)
     expect(tools.list({ role: 'worker', worker: 'fl-request-a1', ticket: ticketId, assignment: assignmentId }).tools.map(tool => tool.name))
       .toEqual(WORKER_TOOLS)
     expect(tools.list({ role: 'person' })).toMatchObject({ tools: [], none: expect.stringContaining('A person has no orchestrator tools') })
-    // The brain's eval tools reach the composition's QueueAssessor: a person's explicit request is routed, not assessed.
-    floor.floor.receive(said('8', 'please fix the typo'))
-    await floor.floor.idle()
-    const result = await tools.call({ role: 'brain', worker: 'brain' }, 'orchestrator_eval', { trigger_id: 'direct:8' }, new AbortController().signal)
-    expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('orchestrator_route') }] })
+    // No caller holds the brain's old tools, whatever it asks for.
+    expect(await tools.call({ role: 'person' }, 'orchestrator_estate', {}, new AbortController().signal)).toMatchObject({ isError: true })
+    expect(await tools.call({ role: 'worker', worker: 'fl-request-a1', ticket: ticketId, assignment: assignmentId }, 'orchestrator_estate', {},
+      new AbortController().signal)).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('no tool orchestrator_estate') }] })
   })
 
-  it('answers the brain\'s orchestrator_estate with the floor\'s estate (what agency status --estate reads), and gives it no one else', async () => {
+  it('reads the floor\'s estate (what agency status --estate shows): its work in process per recipe beside the open Intents', async () => {
     floor = await testFloor({ settings: DIRECT_SETTINGS })
     const f = floor.floor
     const root = join(floor.directory, 'agency')
     mkdirSync(intentDir({ agencyRoot: root }), { recursive: true })
     writeFileSync(join(intentDir({ agencyRoot: root }), 'tidy-docs.md'), '# Tidy the docs\n\n## Done means\n\nThe docs are tidy.\n')
     f.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
-    const { ticketId, assignmentId } = await running(floor, '9')
+    const { assignmentId } = await running(floor, '9')
     bind(floor.store, assignmentId)
-    const signal = new AbortController().signal
-    const answer = await f.tools.call({ role: 'brain', worker: 'brain' }, 'orchestrator_estate', {}, signal)
-    expect(answer.isError).toBeUndefined()
-    const estate = JSON.parse(answer.content[0]!.text) as Estate
-    const { at: _at, ...same } = await floorEstate(f)
-    expect({ ...estate, at: undefined }).toEqual({ ...same, at: undefined })
+    const estate = await floorEstate(f)
     // The stand-in executor reports no workers, so the work in process is the floor's running worker, and no number caps it.
     expect(estate.floor).toEqual({ running: 1 })
     expect(estate.recipes).toEqual([{ recipe: 'stand-in', harness: 'stand-in', running: 1, use_when: 'tests' }])
     expect(estate.intents).toMatchObject({ source: 'on', directory: intentDir({ agencyRoot: root }), worked: 0, skipped: 0 })
     expect(estate.intents.open.map(row => [row.slug, row.state, row.title])).toEqual([['tidy-docs', 'unread', 'Tidy the docs']])
-    // It takes no arguments, and it is the brain's only: a worker and a person are refused.
-    expect(await f.tools.call({ role: 'brain', worker: 'brain' }, 'orchestrator_estate', { all: true }, signal)).toMatchObject({ isError: true })
-    const worker = { role: 'worker' as const, worker: 'fl-request-a1', ticket: ticketId, assignment: assignmentId }
-    expect(f.tools.list(worker).tools.map(tool => tool.name)).not.toContain('orchestrator_estate')
-    expect(await f.tools.call(worker, 'orchestrator_estate', {}, signal)).toMatchObject({ isError: true,
-      content: [{ text: expect.stringContaining('no tool orchestrator_estate') }] })
-    expect(await f.tools.call({ role: 'person' }, 'orchestrator_estate', {}, signal)).toMatchObject({ isError: true })
   })
 })

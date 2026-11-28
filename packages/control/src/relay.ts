@@ -38,7 +38,7 @@ export interface RelayFacts {
   // The floor's own facts; the reader ignores them.
   /** The hc terminal name, which `agency ps`, `agency attach` and `/chat/<worker>` take. */
   worker: string
-  role: 'worker' | 'brain'
+  role: 'worker'
   /** The worker's state as `agency ps` shows it. */
   state: 'launching' | 'running' | 'idle' | 'blocked' | 'ended'
   recipe: string

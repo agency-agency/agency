@@ -1,6 +1,6 @@
 // The `control` Cordis plugin: the floor's methods as rows of the core's command table (plan P2 F12). It adds each method
 // of `protocol.ts` to `ctx.commands` with its roles and parameters, resolves the floor's identities (the person, a Ticket's
-// worker, the brain) for the `hello` of the one socket the `commands-socket` row serves, and opens the worker-only socket
+// worker) for the `hello` of the one socket the `commands-socket` row serves, and opens the worker-only socket
 // beside it (`<profile>.worker.sock`, R22) on the same server code: there a `hello` must prove a Ticket's worker with its
 // launch token, and only the worker methods answer. It provides `ctx.control`, through which other plugins add methods
 // (`register(method, handler, {roles})` returns a disposer; wrap it in the plugin's own `ctx.effect`). A row names it

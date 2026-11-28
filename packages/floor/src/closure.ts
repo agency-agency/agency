@@ -1,4 +1,4 @@
-// Closure reasons: any end of a Ticket made by a person or the brain names why it ended. The reason and an
+// Closure reasons: any end of a Ticket made by a person names why it ended. The reason and an
 // optional target are stored as `<reason>[:<target>]` in the Ticket's end reason and validated before the
 // floor stops the Ticket. Three reasons require a target: superseded, escalation and handed_off_to.
 

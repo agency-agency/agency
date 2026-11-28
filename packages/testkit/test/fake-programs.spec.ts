@@ -1,11 +1,11 @@
-// The fake worker and fake brain run as plain child processes here, never inside a terminal host. A stub `agency`
+// The fake worker runs as plain child processes here, never inside a terminal host. A stub `agency`
 // records each argv it is given, so a case can see which report or decision the program made.
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { fakeBrainPath, fakeWorkerPath, parseSequences, validateBody } from '../src/index.ts'
+import { fakeWorkerPath, parseSequences, validateBody } from '../src/index.ts'
 
 interface Run { code: number | null; stdout: string; stderr: string; log: string[] }
 
@@ -132,31 +132,5 @@ describe('fake worker', () => {
   it('types the report argv from FAKE_WORKER_REPORT', async () => {
     const out = await worker('x', '', { FAKE_WORKER_REPORT: '["report","--state","{state}","--","{summary}"]' })
     expect(out.log).toEqual(['report --state ready -- fake worker finished'])
-  }, 10_000)
-})
-
-describe('fake brain', () => {
-  it('decides each eval id once, ignoring on FAKE:ignore', async () => {
-    const out = await run(fakeBrainPath, [], '{"eval_id":"e1","text":"x"}\n{"eval_id":"e1"}\neval_id=e2 FAKE:ignore\n')
-    expect(out.log).toEqual(['eval decide e1 {"decision":"accept"}', 'eval decide e2 {"decision":"ignore"}'])
-    expect(bodies(out)[0]).toBe('state=idle:app=fake-brain')
-    expect(out.code).toBe(0)
-  }, 10_000)
-
-  it('decides only the eval_id of a floor\'s card, which also names its trigger_id', async () => {
-    const card = '{"kind":"candidate","eval_id":"e9","trigger_id":"direct:abc","text":"x"}\n'
-    const out = await run(fakeBrainPath, [], card)
-    expect(out.log).toEqual(['eval decide e9 {"decision":"accept"}'])
-  }, 10_000)
-
-  it('decides nothing for the floor\'s notices, which name their Ticket\'s trigger_id', async () => {
-    const notice = '{"kind":"worker_report","ticket":{"ticket_id":"t1","state":"completed"},"trigger_id":"intent:hello","state":"ready"}\n'
-    const out = await run(fakeBrainPath, [], `${notice}{"kind":"candidate","eval_id":"e8","trigger_id":"direct:x"}\n`)
-    expect(out.log).toEqual(['eval decide e8 {"decision":"accept"}'])
-  }, 10_000)
-
-  it('merges FAKE_BRAIN_OUTCOME into the outcome', async () => {
-    const out = await run(fakeBrainPath, [], 'trigger_id: e3\n', { FAKE_BRAIN_OUTCOME: '{"title":"t"}' })
-    expect(out.log).toEqual(['eval decide e3 {"title":"t","decision":"accept"}'])
   }, 10_000)
 })

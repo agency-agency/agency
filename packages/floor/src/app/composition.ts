@@ -1,15 +1,15 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/runtime.ts
-// Changed: the wiring order only, as plain code over an opened Store: no Cordis Service, setup, Sessions, DSH executor or HTTP routes; every DomainEvent is an `event` row; candidates wait for the brain; workers are hc terminals the injected executor runs.
+// Changed: the wiring order only, as plain code over an opened Store: no Cordis Service, setup, Sessions, DSH executor or HTTP routes; every DomainEvent is an `event` row; rules admit every candidate (no brain, no queue); workers are hc terminals the injected executor runs.
 /**
  * The floor's composition root: the domain parts the `orchestrator` service wires, in the donor's order (Store, master id,
- * health, Effects, Sources, Prompts, Settings, Outbox, Assessor, Policy, Executor, Engine, Passes), and the start and stop
+ * health, Effects, Sources, Prompts, Settings, Outbox, rule Assessor, Policy, Executor, Engine, Passes), and the start and stop
  * of the loops that drive them. It holds no Cordis context, so specs build it over a temp Store with a stand-in executor,
  * and the service builds it over the `store` service with the hc executor.
  */
 import { randomBytes } from 'node:crypto'
 import { Engine, type DomainEvent, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '@factory-floor/core'
 import type { HcTerminal } from '@factory-floor/hc'
-import { domainEventRow, Effects, HealthBoard, KV, TextCache, type HcBinding, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
+import { domainEventRow, Effects, HealthBoard, KV, type HcBinding, type HealthEntry, type Store, type WorkerBinding } from '@factory-floor/store'
 import { floorEstate } from '../estate.ts'
 import { sourceTrigger } from '../executor/brief.ts'
 import type { ExecutorPort } from '../executor/port.ts'
@@ -23,16 +23,13 @@ import { withOwner } from '../sources/direct.ts'
 import { SourceRegistry } from '../sources/registry.ts'
 import { RuleAssessor, withScheduled } from '../sources/rule-admission.ts'
 import { RUN_NODE_RULE, RunNodeAssessor, storedRuns, withRunNodes } from '../sources/workflow-admission.ts'
-import { QueueAssessor } from './assessor.ts'
 import { BootSummary } from './boot-summary.ts'
-import { effectsInbox, type BrainInbox } from './brain-inbox.ts'
 import { environmentOf, ticketEnvironment, type Variable } from './execution-environment.ts'
 import { needsMe, type NeedsMeItem } from './needs-me.ts'
-import { eventNotice, followupNotice } from './notices.ts'
 import { Outbox } from './outbox.ts'
 import { Passes } from './passes.ts'
 import { Prompts, type PromptVersion } from './prompts.ts'
-import type { MainResourceHost, PromptStatus } from './resources.ts'
+import type { ResourceHost } from './resources.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import { floorTools } from './tools/host.ts'
@@ -69,7 +66,6 @@ export interface ExecutorHost {
   /** The `floor.id` label of every terminal this floor runs. */
   readonly masterId: string
   readonly lifetime: AbortSignal
-  readonly brain: BrainInbox
   /** Where `resume` notes what it did with the workers it found, for the boot line. */
   readonly boot: Pick<BootSummary, 'note'>
   readonly log: FloorLog
@@ -115,13 +111,6 @@ export interface FloorOptions {
   /** The executor's `idleNudgeMax`, which `needsMe` reads. */
   idleNudgeMax?: number
   eventRetention?: EventRetention
-  /**
-   * Who decides a candidate: `rules` (the default) admits a typed request from the owner, an Intent and a scheduled
-   * occurrence and ignores the rest, with no agent and no person in front of it (`sources/rule-admission.ts`); `queue`
-   * is the donor's queue, where every candidate waits for the brain or for `agency eval decide`, the path the eval
-   * commands, the brain and the shell proofs that drive them still exercise.
-   */
-  admission?: 'rules' | 'queue'
   /** The `floor.jsonc` the machine came from, which `reloadRecipes` reads again; absent: there is nothing to reload. */
   config?: LoadedConfig
 }
@@ -152,9 +141,7 @@ export class FloorComposition implements FloorRuntime {
   readonly outbox: Outbox
   readonly engine: Engine
   readonly executor: ExecutorPort
-  readonly assessor: QueueAssessor
   readonly passes: Passes
-  readonly brain: BrainInbox
   readonly workers: FloorWorkers
   readonly tools: FloorTools
   readonly boot = new BootSummary()
@@ -167,8 +154,6 @@ export class FloorComposition implements FloorRuntime {
   private readonly disposers: (() => void)[] = []
   private closingFlag = false
   private stopping?: Promise<void>
-  /** Non-zero while a brain tool runs an Engine command, which then tells the brain nothing of what it did itself. */
-  private quiet = 0
 
   constructor(private readonly options: FloorOptions) {
     const runtime = this
@@ -181,7 +166,6 @@ export class FloorComposition implements FloorRuntime {
     store.set(KV.runtime.masterId, masterId)
     const board = this.board
     const effects = this.effects = new Effects(store, board)
-    const brain = this.brain = effectsInbox(effects)
     const commands = this.commands = new Commands(options.environment ?? process.env, this.lifetime)
     const sources = this.sources = new SourceRegistry(() => store.settings(), board, kind => {
       // A Source kind that loads after the start syncs its Policy part once the floor is ready.
@@ -191,22 +175,19 @@ export class FloorComposition implements FloorRuntime {
     })
     this.prompts = new Prompts(store, () => machine.promptMaxChars, () => environmentOf({ machine, sources, settings: store.settings() }))
     const policyChanged: EngineForSettings['policyChanged'] = (from, to, changes) => { this.engine.policyChanged(from, to, changes) }
-    this.settings = new Settings({ store, sources, engine: { policyChanged }, health: board, lifetime: this.lifetime, brain,
+    this.settings = new Settings({ store, sources, engine: { policyChanged }, health: board, lifetime: this.lifetime,
       sourceHost: this, requestPass: () => { this.passes.request() } })
     const outbox = this.outbox = new Outbox({ store, effects, sources, commands, paused: () => this.paused() })
-    const assessor = this.assessor = new QueueAssessor({ get engine() { return runtime.engine }, store, sources, effects, commands, machine,
-      paused: () => this.paused() })
     const runs = storedRuns(store)
-    // Rules decide every candidate, with no agent and no person in front of it; `admission: 'queue'` hands them to the
-    // QueueAssessor above instead, where they wait for the brain or `agency eval decide`.
-    const decides = options.admission === 'queue' ? assessor : new RuleAssessor(effects, () => this.engine, machine.owner)
+    // Rules decide every candidate, with no agent and no person in front of it.
+    const decides = new RuleAssessor(effects, () => this.engine, machine.owner)
     const nodes = new RunNodeAssessor(decides, effects, () => this.engine, runs)
     // The owner's own words (agency say, the intent directory) and due scheduled occurrences are explicit requests whatever the settings list.
     const policy = () => withRunNodes(withScheduled(withOwner(settingsPolicy(store.settings(), sources), machine.owner, sources), sources), runs, nodes)
     this.policy = policy
     const waterfall = options.waterfall ?? ((_launch, next) => next())
     const executor = this.executor = options.executor({
-      get engine() { return runtime.engine }, store, effects, health: board.claim('worker'), machine, masterId, lifetime: this.lifetime, brain,
+      get engine() { return runtime.engine }, store, effects, health: board.claim('worker'), machine, masterId, lifetime: this.lifetime,
       boot: this.boot, log, settings: () => store.settings(), closing: () => this.closing(), paused: () => this.paused(),
       ticketEnvironment: ticket => this.ticketEnvironment(ticket),
       async launch<T>(launch: WorkerLaunch, run: (launch: WorkerLaunch) => Promise<T>): Promise<T> {
@@ -235,19 +216,16 @@ export class FloorComposition implements FloorRuntime {
     }, { retry: [60_000, 3_600_000] })
     this.workers = new FloorWorkers(store, options.terminal)
     const prompts = this.prompts
-    const resources: MainResourceHost = { store, pages: new TextCache(4_000_000), sources, prompts, masterId, settings: this.settings,
-      promptVersion: reader => this.promptVersion(reader), mayRead: (reader, revision) => this.mayRead(reader, revision),
-      promptStatus: () => this.promptStatus() }
-    this.tools = floorTools({ engine, store, prompts, brain, settings: this.settings, assessor, resources, sources, reservedRules: [RUN_NODE_RULE],
-      requestPass: () => { passes.request() }, sendReplies: () => this.sendReplies(), quietly: work => this.quietly(work),
-      takesInput: () => executor.takesInput, warn: message => { log.warn('%s', message) }, estate: () => floorEstate(runtime) })
+    const resources: ResourceHost = { store, sources, prompts,
+      promptVersion: reader => this.promptVersion(reader), mayRead: (reader, revision) => this.mayRead(reader, revision) }
+    this.tools = floorTools({ engine, store, resources, sendReplies: () => this.sendReplies() })
     this.ready = this.initialize()
   }
 
   /** The Policy the Engine gates by: the settings' Policy, with the nodes of running workflow runs admitted without an Eval. */
   readonly policy: () => ReturnType<typeof settingsPolicy>
   /**
-   * The prompt revision `reader` (the brain's master id, or a worker's Session id) works under: the last one its launch
+   * The prompt revision `reader` (a worker's Session id) works under: the last one its launch
    * recorded (`session-prompts:`), else the current one.
    */
   promptVersion(reader: string): PromptVersion {
@@ -257,15 +235,6 @@ export class FloorComposition implements FloorRuntime {
   /** Whether `reader` may read `revision`: the one it works under, or one it worked under before. */
   mayRead(reader: string, revision: number): boolean {
     return revision === this.promptVersion(reader).revision || (this.store.get(KV.sessions.prompts(reader)) ?? []).includes(revision)
-  }
-  /** The current prompt revision, the one each recorded reader works under, and whether the brain's `prompts` notice still waits. */
-  promptStatus(): PromptStatus {
-    const prefix = KV.sessions.prompts.prefix
-    const sessions = this.store.keys(KV.sessions.prompts).flatMap(name => {
-      const revision = this.store.get(name)?.at(-1)
-      return revision === undefined ? [] : [{ sessionId: name.slice(prefix.length), revision }]
-    })
-    return { revision: this.prompts.current().revision, sessions, notificationPending: this.effects.pending('notice', 'prompts') }
   }
   /** Every health entry by name; the floor's parts report only the codes `sources/host.ts` names. */
   get health(): Readonly<Record<string, Health>> { return this.board.all as Readonly<Record<string, Health>> }
@@ -297,27 +266,14 @@ export class FloorComposition implements FloorRuntime {
   needsMe(): NeedsMeItem[] {
     return needsMe(this.store, this.options.idleNudgeMax === undefined ? {} : { idleNudgeMax: this.options.idleNudgeMax })
   }
-  /** Runs `work` (a brain tool's Engine command) without telling the brain of the events it causes. */
-  quietly<T>(work: () => T): T {
-    this.quiet++
-    try { return work() } finally { this.quiet-- }
-  }
   /** Idempotent stop; concurrent or repeated calls share one shutdown. */
   stop(): Promise<void> { return this.stopping ??= this.shutdown() }
 
-  /** Records `event` in the transaction that caused it, and tells the brain and the Source kinds what they should hear of it. */
+  /** Records `event` in the transaction that caused it, and tells the Source kinds what they should hear of it. */
   private emitted(event: DomainEvent): void {
-    const { store, sources, brain } = this
+    const { store, sources } = this
     const run = this.runOf(event)
     store.appendEvent(run ? { ...domainEventRow(event), run } : domainEventRow(event))
-    // Tell the brain only of events it did not cause itself.
-    const notice = this.quiet ? undefined : eventNotice(event, id => store.tickets.get(id))
-    if (notice) brain.notify(...notice)
-    // A person's message that reached an open ticket is the ticket's; the brain hears of it in the same transaction, and of one
-    // for an ended ticket once it resumes, unless it routed the message there itself.
-    const followed = !this.quiet && (event.type === 'trigger.received' || event.type === 'ticket.resumed' || event.type === 'trigger.followup')
-    const followup = followed ? followupNotice(store, sources, event.data.triggerId) : undefined
-    if (followup) brain.relay(followup.id, followup.text)
     // Tell the Source kinds that a ticket ended once the transaction that ended it commits: an end a rollback undoes reaches
     // no kind, and a kind that throws fails no end.
     if (event.type === 'ticket.ended') {
@@ -356,7 +312,6 @@ export class FloorComposition implements FloorRuntime {
     for (const dispose of this.disposers.splice(0).reverse()) dispose()
     const passes = this.passes.stop()
     this.stopped.abort()
-    this.assessor.stop()
     await Promise.allSettled([this.ready, passes, this.effects.drain()])
     // The executor stops what this process runs for its workers; the workers themselves outlive the floor.
     await this.executor.shutdown()

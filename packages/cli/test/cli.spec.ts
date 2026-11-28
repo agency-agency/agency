@@ -23,11 +23,12 @@ const WORKER: HelloResult = { role: 'worker', worker: 'fl-hello-t1-a1', ticket: 
 
 const STATUS: StatusResult = {
   paused: false,
-  health: [{ name: 'hc', state: 'ok', detail: 'following core-1' }],
-  counts: { open: 2, running: 1, evaluating: 0, needsMe: 1 },
+  health: [{ name: 'hc', state: 'ready', detail: 'following core-1' }, { name: 'github', state: 'error', detail: '3 consecutive failed polls' }],
+  sources: [{ id: 'intent', state: 'ready', detail: '2 Intents read' }, { id: 'github', state: 'error', detail: '3 consecutive failed polls' }, { id: 'direct', state: 'unreported', detail: '' }],
+  counts: { open: 2, running: 1, needsMe: 1 },
   workers: { running: 3, held: [{ assignment: 'a-held', ticket: 't3', reason: 'hc is not reachable: the core is down' }] },
   hc: { connected: true, core: 'core-1', version: '0.1.22', why: null },
-  brain: null,
+  needsMe: [{ kind: 'ticket', id: 't2', title: 'Rename the build job', why: ['attention'], question: 'Which branch?' }],
   web: { port: 3182 },
 }
 const ESTATE = {
@@ -47,9 +48,6 @@ const ESTATE = {
 const LIVE = { worker: 'fl-hello-t1-a1', role: 'worker', address: 'term-1', core: 'core-1', recipe: 'fake', harness: 'fake', cwd: '/w',
   ticket: 't1', assignment: 'a1', state: 'running', hc: { state: 'live', status: 'working', turn: 2 } }
 const GONE = { ...LIVE, worker: 'fl-old-t0-a1', address: 'term-0', ticket: 't0', assignment: 'a0', hc: null }
-const CANDIDATE = { evalId: 'e1', thread: 'direct:x', strength: 'explicit', policyVersion: 'p1', startedAt: '2026-11-26T01:00:00Z',
-  triggers: [{ id: 'direct:x', source: 'direct', actor: { source: 'direct', id: 'tom' }, human: true, at: '2026-11-26T01:00:00Z', text: 'say hello\nto the floor' }],
-  tickets: [] }
 
 /** The stand-in floor's answers, by method; a spec may replace one for its own run. */
 const ANSWERS: Record<string, (params: unknown) => unknown> = {
@@ -57,8 +55,8 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   estate: () => ESTATE,
   pause: () => ({ paused: true }),
   resume: () => ({ paused: false }),
-  up: () => ({ mode: 'plan', workers: [{ worker: 'fl-brain', outcome: 'resumed' }] }),
-  down: () => ({ down: ['fl-brain'] }),
+  up: () => ({ mode: 'plan', workers: [{ worker: 'fl-helper', outcome: 'resumed' }] }),
+  down: () => ({ down: ['fl-helper'] }),
   whoami: () => PERSON,
   say: () => ({ trigger: 'direct:abc', thread: 'direct:abc', received: 'new' }),
   view: params => ({ name: (params as { name: string }).name, columns: ['ticket', 'title'], rows: [['t1', 'hello']], sql: 'SELECT id, title FROM ticket', description: 'd' }),
@@ -66,9 +64,6 @@ const ANSWERS: Record<string, (params: unknown) => unknown> = {
   'worker.read': () => ({ worker: LIVE.worker, address: LIVE.address, text: 'line one\nline two' }),
   'worker.send': () => ({ worker: LIVE.worker, address: LIVE.address, sent: true }),
   'worker.adopt': () => ({ worker: 'helper', address: 'abc' }),
-  'eval.ls': () => [CANDIDATE],
-  'eval.read': () => CANDIDATE,
-  'eval.decide': () => ({ id: 'd1', evalId: 'e1', kind: 'accept', ticketId: 't1', reason: [] }),
   'ticket.ls': () => [{ id: 't1', title: 'hello', stage: 'working', assignment: { id: 'a1', state: 'running' }, updatedAt: '2026-11-26T01:01:00Z' }],
   'ticket.show': () => ({ ticket: { id: 't1', title: 'hello', assignments: [{ id: 'a1', state: 'running', report: { state: 'progress', summary: 'half' } }] },
     binding: { name: LIVE.worker, address: 'term-1', state: 'running', recipe: 'fake' }, events: [{ seq: 1, at: '2026-11-26T01:00:00Z', type: 'ticket.opened', data: {} }] }),
@@ -161,25 +156,15 @@ const REQUESTS: [string[], string, unknown][] = [
   [['down', '--reason', 'night'], 'down', { reason: 'night' }],
   [['whoami'], 'whoami', undefined],
   [['say', 'hello', 'floor', '--to', 't1'], 'say', { text: 'hello floor', to: 't1' }],
+  [['say', 'hello', 'floor', '--recipe', 'fake'], 'say', { text: 'hello floor', recipe: 'fake' }],
   [['view', 'needs-me', '--limit', '5'], 'view', { name: 'needs-me', limit: 5 }],
   [['view', 'recent', '--sql'], 'view', { name: 'recent', sql: true }],
   [['ps', '--all'], 'ps', { all: true }],
   [['read', 'fl-w', '--lines', '20'], 'worker.read', { worker: 'fl-w', lines: 20 }],
   [['send', 'fl-w', 'go', 'on', '--if', 'idle', '--wait', '--timeout', '30'], 'worker.send', { worker: 'fl-w', text: 'go on', wait: true, if: 'idle', timeout: 30 }],
   [['adopt', 'abc', '--as', 'helper'], 'worker.adopt', { terminal: 'abc', as: 'helper' }],
-  [['adopt', 'abc', '--as', 'brain', '--role', 'brain', '--recipe', 'claude', '--force'], 'worker.adopt',
-    { terminal: 'abc', as: 'brain', role: 'brain', recipe: 'claude', force: true }],
-  [['eval', 'ls'], 'eval.ls', undefined],
-  [['eval', 'read', 'e1'], 'eval.read', { evalId: 'e1' }],
-  [['eval', 'decide', 'e1', '--accept', '--title', 'hello', '--scope', 'say hi', '--reason', 'asked', '--recipe', 'fake', '--rule', 'r1', '--rule', 'r2'],
-    'eval.decide', { evalId: 'e1', outcome: { kind: 'accept', title: 'hello', scope: 'say hi', reason: 'asked', recipe: 'fake', rules: ['r1', 'r2'] } }],
-  [['eval', 'decide', 'e1', '--ignore', '--reason', 'noise'], 'eval.decide', { evalId: 'e1', outcome: { kind: 'ignore', reason: 'noise' } }],
-  [['eval', 'decide', 'e1', '--unavailable', '--reason', 'later'], 'eval.decide', { evalId: 'e1', outcome: { kind: 'unavailable', reason: 'later' } }],
-  [['eval', 'decide', 'e1', '--stop', 't9', '--reason', 'done'], 'eval.decide', { evalId: 'e1', outcome: { kind: 'stop', ticketId: 't9', reason: 'done' } }],
-  // The testkit fake brain's form: `eval decide <evalId> <outcome-json>`, spelling the kind `decision`.
-  [['eval', 'decide', 'e1', '{"decision":"accept","title":"x","scope":"y","reason":"z"}'], 'eval.decide',
-    { evalId: 'e1', outcome: { kind: 'accept', title: 'x', scope: 'y', reason: 'z' } }],
-  [['eval', 'decide', 'e1', '{"kind":"ignore","reason":"n"}'], 'eval.decide', { evalId: 'e1', outcome: { kind: 'ignore', reason: 'n' } }],
+  [['adopt', 'abc', '--as', 'helper', '--role', 'worker', '--recipe', 'claude', '--force'], 'worker.adopt',
+    { terminal: 'abc', as: 'helper', role: 'worker', recipe: 'claude', force: true }],
   [['ticket', 'ls', '--open', '--limit', '7'], 'ticket.ls', { open: true, limit: 7 }],
   [['ticket', 'show', 't1'], 'ticket.show', { id: 't1' }],
   [['ticket', 'note', 't1', 'the', 'key', 'is', 'blue'], 'ticket.note', { id: 't1', text: 'the key is blue' }],
@@ -250,6 +235,36 @@ describe('human output', () => {
     expect(out).toMatch(/^hc +connected, core core-1 \(hc 0\.1\.22\)$/m)
   })
 
+  it('status prints one honest screen: state, hc, the Sources that are on with their health, Tickets, workers, what needs a person, problems', async () => {
+    const { out } = await agency(['status'])
+    expect(out).toBe([
+      'state      running',
+      'hc         connected, core core-1 (hc 0.1.22)',
+      'web        port 3182',
+      'sources',
+      '           intent ready: 2 Intents read',
+      '           github error: 3 consecutive failed polls',
+      '           direct unreported',
+      'tickets    2 open',
+      'workers    3 running',
+      'held       a-held (ticket t3) held: hc is not reachable: the core is down',
+      'needs you',
+      '           ticket t2 Rename the build job: attention (Which branch?)',
+      'problem    github error: 3 consecutive failed polls',
+      ''].join('\n'))
+    expect(out).not.toMatch(/brain/i)
+  })
+
+  it('status says what is quiet: paused, no Source on, nothing needs a person', async () => {
+    override.status = () => ({ ...STATUS, paused: true, sources: [], needsMe: [], counts: { open: 0, running: 0, needsMe: 0 }, workers: { running: 0, held: [] },
+      health: [], hc: { connected: false, core: null, version: null, why: 'no socket' } })
+    const { out } = await agency(['status'])
+    expect(out).toMatch(/^state +paused: Sources record, nothing is admitted or launched until agency resume$/m)
+    expect(out).toMatch(/^hc +not connected: no socket$/m)
+    expect(out).toMatch(/^sources +none on$/m)
+    expect(out).toMatch(/^needs you +nothing$/m)
+  })
+
   it('status --estate prints the work in process of each recipe and the open Intents with where they stand', async () => {
     const { out, code } = await agency(['status', '--estate'])
     expect(code).toBe(0)
@@ -272,9 +287,13 @@ describe('human output', () => {
     expect(lines.every(line => line === line.trimEnd())).toBe(true)
   })
 
-  it('view --sql prints the query; eval decide names the Ticket', async () => {
+  it('view --sql prints the query; there is no eval verb: a request is admitted by rule', async () => {
     expect((await agency(['view', 'recent', '--sql'])).out).toBe('SELECT id, title FROM ticket\n')
-    expect((await agency(['eval', 'decide', 'e1', '--ignore', '--reason', 'x'])).out).toBe('decided e1: accept, ticket t1\n')
+    for (const argv of [['eval', 'ls'], ['eval', 'decide', 'e1', '--ignore', '--reason', 'x']]) {
+      const ran = await agency(argv)
+      expect(ran.code, argv.join(' ')).not.toBe(0)
+    }
+    expect(seen.map(item => item.method)).toEqual(['view'])
   })
 })
 
@@ -306,18 +325,15 @@ describe('exit codes', () => {
 
   it('discover and handover reach methods no handler answers yet: not_found, exit 3', async () => {
     expect((await agency(['discover'])).code).toBe(3)
-    expect((await agency(['handover', 'fl-brain', '--to', 'brain-2'])).code).toBe(3)
-    expect(seen.map(item => [item.method, item.params])).toEqual([['worker.discover', undefined], ['worker.handover', { worker: 'fl-brain', to: 'brain-2' }]])
+    expect((await agency(['handover', 'fl-helper', '--to', 'helper-2'])).code).toBe(3)
+    expect(seen.map(item => [item.method, item.params])).toEqual([['worker.discover', undefined], ['worker.handover', { worker: 'fl-helper', to: 'helper-2' }]])
   })
 
   it.each([
     [['frobnicate']], [[]], [['ticket', 'ls', '--bogus']], [['ticket', 'show']], [['status', 'extra']], [['pause']],
-    [['eval', 'decide', 'e1']], [['eval', 'decide', 'e1', '--ignore']], [['eval', 'decide', 'e1', '--ignore', '--accept', '--reason', 'x']],
-    [['eval', 'decide', 'e1', '{bad']], [['eval', 'decide', 'e1', '[1]']], [['eval', 'decide', 'e1', '{"kind":"ignore"}', '--reason', 'x']],
-    [['eval', 'decide', 'e1', '--ignore', '--title', 't', '--reason', 'x']], [['eval', 'decide', 'e1', '--accept', '--title', 't', '--reason', 'x']],
     [['ticket', 'ls', '--limit', '0']], [['read', 'w', '--lines', 'many']], [['send', 'w', 'x', '--if', 'sometimes']], [['up', '--plan', '--fresh']],
     [['workflow', 'start', 'f.js', '--args', '{nope']], [['workflow', 'start', 'f.js', '--budget', '0']], [['workflow', 'start', 'f.js', '--budget', '1e4']],
-    [['adopt', 'abc']], [['adopt', 'abc', '--as', 'x', '--role', 'boss']],
+    [['adopt', 'abc']], [['adopt', 'abc', '--as', 'x', '--role', 'boss']], [['adopt', 'abc', '--as', 'x', '--role', 'brain']],
   ])('%j is a usage error: exit 2, nothing sent', async argv => {
     const ran = await agency(argv)
     expect(ran.code).toBe(2)

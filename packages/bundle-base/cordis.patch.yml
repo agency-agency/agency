@@ -27,10 +27,10 @@
         configPath: !!js "process.env.AGENCY_FLOOR_CONFIG || undefined"
     - id: control
       name: '@factory-floor/control/plugin'
-    # The brain and the standing workers of floor.jsonc `standing`: brain delivery and `agency up|down|adopt`. Without
-    # this row a person decides every candidate (`agency eval decide`).
-    - id: brain
-      name: '@factory-floor/floor/brain'
+    # The standing workers of floor.jsonc `standing`: `agency up|down|adopt`. Without this row those three answer
+    # not_found. Nothing here decides anything: rules admit every request.
+    - id: standing
+      name: '@factory-floor/floor/standing'
     - id: source-direct
       name: '@factory-floor/floor/sources/direct'
     # The floor's workflow contract, workflowEngine (docs/conventions.md); source-workflow is its provider.

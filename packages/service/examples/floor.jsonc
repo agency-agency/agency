@@ -38,16 +38,14 @@
     "stopGraceSeconds": 5
   },
 
-  // The standing workers `agency up` keeps with no Ticket, the brain first (bundle-base's `brain` row). `up --plan` says
-  // what each would be; `up` (`--existing`) keeps a live one (resumed) and rebuilds a lost one from `resume` with its
-  // recorded harness thread (rebuilt); only `up --fresh` starts the rest fresh. `agency adopt <terminal> --as brain`
-  // binds a terminal a person started instead. With no brain a person decides each candidate (`agency eval decide`).
-  // To give the floor a real brain, uncomment this block (its recipe, `claude-brain`, is below) and run
-  // `agency up --fresh`; `agency status` then shows the brain live, and `agency down` stops it. Proven on a private core
-  // by tests/e2e/claude-brain.sh. Without bundle-chat no launch listener records the brain's Claude session, so `up`
-  // after a lost brain starts it fresh: a `resume` argv (with {sessionId}) only takes effect once one does.
+  // The standing workers `agency up` keeps with no Ticket (the `standing` row of bundle-base): helpers a person or a
+  // worker types to, never a part of any decision. `up --plan` says what each would be; `up` (`--existing`) keeps a live
+  // one (resumed) and rebuilds a lost one from `resume` with its recorded harness thread (rebuilt); only `up --fresh`
+  // starts the rest fresh. `agency adopt <terminal> --as <name>` binds a terminal a person started instead. Without
+  // bundle-chat no launch listener records a helper's Claude session, so `up` after a lost helper starts it fresh: a
+  // `resume` argv (with {sessionId}) only takes effect once one does.
   // "standing": [
-  //   { "name": "brain", "role": "brain", "recipe": "claude-brain" }
+  //   { "name": "helper", "recipe": "claude" }
   // ],
 
   // One recipe per way of running a worker. argv placeholders: {brief} (the brief text, or "Read your brief at
@@ -113,28 +111,6 @@
       "reportsStatus": true,
       "use_when": "Code and writing tasks in one repository that a person would hand to Claude Code.",
       "caveat": "Interactive TUI. It reports OSC 7501 under hc (app claude-code): a dialog shows as blocked:permission, as the folder-trust dialog of a new cwd does (its cursor starts on No, exit). --allowedTools pre-approves, it does not restrict: the account's permission mode decides the rest."
-    },
-    "claude-brain": {
-      "harness": "claude",
-      "model": "haiku",
-      // The standing brain (the `standing` block above), never a Ticket's worker. Its first prompt is "Read your brief at
-      // <stateDir>/briefs/standing-brain.md" (the floor's note to its brain and the composed brain prompt), then the
-      // floor types each candidate card, worker report and notice into it as one line of JSON; it decides with its
-      // orchestrator_* tools (an explicit request through orchestrator_route) and ends its turn. Measured on 2.1.331
-      // with haiku (tests/e2e/claude-brain.sh): every turn ends on OSC 7501 `done`, and a 433-character card arrives as
-      // one message. --permission-mode default: the account's own mode would let the brain run any tool; with default,
-      // anything outside --allowedTools stops on a dialog (blocked:permission in `agency status`). --allowedTools is Read
-      // (for the brief) and the brain's tools as the bridge offers them (18 today).
-      "argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "haiku", "--permission-mode", "default",
-               "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
-               "--allowedTools", "Read,mcp__orchestrator__orchestrator_read,mcp__orchestrator__orchestrator_route,mcp__orchestrator__orchestrator_eval,mcp__orchestrator__orchestrator_eval_read,mcp__orchestrator__orchestrator_eval_decide,mcp__orchestrator__orchestrator_reply,mcp__orchestrator__orchestrator_ticket_retry,mcp__orchestrator__orchestrator_ticket_request_status,mcp__orchestrator__orchestrator_ticket_note,mcp__orchestrator__orchestrator_trigger_requeue,mcp__orchestrator__orchestrator_thread_unsubscribe,mcp__orchestrator__orchestrator_settings_save,mcp__orchestrator__orchestrator_policy_sync,mcp__orchestrator__orchestrator_prompts_save,mcp__orchestrator__orchestrator_workflow_start,mcp__orchestrator__orchestrator_workflow_status,mcp__orchestrator__orchestrator_workflow_abort,mcp__orchestrator__orchestrator_workflow_trace"],
-      "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
-      // HOST: a directory the account already trusts (run `claude` there once and answer its folder-trust dialog);
-      // in an untrusted one the brain stops on that dialog and decides nothing.
-      "cwd": "/home/tom/.local/state/agency-floor/brain",
-      "reportsStatus": true,
-      "use_when": "Only as the floor's standing brain (standing above); never route a Ticket to it.",
-      "caveat": "Each card, report and notice costs the brain a turn of the account CLAUDE_CONFIG_DIR names; it sends a ready result to a person only with a link to the deliverable."
     },
     "codex": {
       "harness": "codex",

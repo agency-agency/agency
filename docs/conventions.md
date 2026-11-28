@@ -118,10 +118,10 @@ How the F0 pins were reconciled (plan P2 F0 against the cordis-node24 spike, che
 
 ## Vocabulary
 
-- The domain terms are Source, Trigger, Thread, Eval, Policy, Ticket, Assignment, and the `orchestrator_*` tools.
+- The domain terms are Source, Trigger, Thread, Eval, Policy, Ticket, Assignment, and the worker's `orchestrator_*` tools.
 - An agent terminal is a worker.
 - A station is a fleet device only; never use it for a terminal.
-- The brain is a worker with role `brain`.
+- There is no brain: no agent gates admission, rules do. A standing worker is a helper and decides nothing.
 
 ## Plugin conventions (from DeepSeek Harness)
 
@@ -181,20 +181,20 @@ Their names are taken: a floor plugin injects them and does not provide its own 
 | Binary, manifest key | `agency`; `package.json` key `agency` (`MANIFEST_KEY` constant in `@factory-floor/boot`) |
 | Profile home | `$AGENCY_FLOOR_HOME`, default `~/.local/state/agency-floor`; `profiles/<name>/{package.json,cordis.yml,cordis.patch.yml}` |
 | State dir | config `stateDir`, default `~/.agency/state/master/factory-floor`; db `orchestrator.sqlite`; `briefs/`, `tokens/`, `mcp/`, `inbox/scheduled/` |
-| Host config | `~/.config/agency/factory-floor/floor.jsonc` (recipes, caps, brain, paths); never in dotfiles |
+| Host config | `~/.config/agency/factory-floor/floor.jsonc` (recipes, standing helpers, paths); never in dotfiles |
 | Schema marker | `kv['schema'] = 'floor-1'` |
-| Control socket | `$AGENCY_FLOOR_SOCKET`, default `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock` (dir 0700, ≤ 107 bytes); beside it the worker-only `<name>.worker.sock` (`workerSocketPath`, R22): a `hello` there must name a terminal and its launch token and prove a Ticket's worker (no person, no brain), and only the methods whose roles name `worker` answer; a profile name may not end in `.worker` |
+| Control socket | `$AGENCY_FLOOR_SOCKET`, default `$XDG_RUNTIME_DIR/agency-floor/<profile>.sock` (dir 0700, ≤ 107 bytes); beside it the worker-only `<name>.worker.sock` (`workerSocketPath`, R22): a `hello` there must name a terminal and its launch token and prove a Ticket's worker (no person, no helper), and only the methods whose roles name `worker` answer; a profile name may not end in `.worker` |
 | Web | `127.0.0.1:<webserver.port>`, default 3082, `defaultAuth` `anonymous` (loopback only); tests use port 0; the first live run uses 3082 if free, else 3182 |
-| hc labels | `floor.id` (the store's master id), `floor.ticket`, `floor.assignment`, `floor.recipe`, `floor.worker`, `floor.role` (`worker`\|`brain`), `floor.run`, `floor.node` |
+| hc labels | `floor.id` (the store's master id), `floor.ticket`, `floor.assignment`, `floor.recipe`, `floor.worker`, `floor.role` (`worker`), `floor.run`, `floor.node` |
 | hc terminal name | `fl-<execution name>-a<k>` when it fits 32; longer, `fl-<head>-<ticket id 8>-a<k>`; no usable execution name, `fl-<ticket id 12>-a<k>`; `[a-z0-9-_.]`, never id-shaped (`workerName`, `packages/floor/src/executor/names.ts`) |
 | hc `caller` | `floor:<master id>` |
-| Worker env | `AGENCY_FLOOR_SOCKET` (a Ticket's worker and a standing helper: the worker-only socket; the brain: the floor's own), `AGENCY_FLOOR_TOKEN_FILE` (and its twin `AGENCY_FLOOR_LAUNCH_FILE`, the same path under a name harness credential scrubs keep: dsh drops `/KEY\|TOKEN/i` names from its tools, H1), `AGENCY_TICKET`, `AGENCY_ASSIGNMENT`, `AGENCY_WORKER`, `AGENCY_RECIPE` |
-| kv families | `hc-binding:<assignment>`, `worker-binding:<name>` (standing workers, the brain) |
+| Worker env | `AGENCY_FLOOR_SOCKET` (a Ticket's worker and a standing helper: the worker-only socket), `AGENCY_FLOOR_TOKEN_FILE` (and its twin `AGENCY_FLOOR_LAUNCH_FILE`, the same path under a name harness credential scrubs keep: dsh drops `/KEY\|TOKEN/i` names from its tools, H1), `AGENCY_TICKET`, `AGENCY_ASSIGNMENT`, `AGENCY_WORKER`, `AGENCY_RECIPE` |
+| kv families | `hc-binding:<assignment>`, `worker-binding:<name>` (standing workers) |
 | Unit | `factory-floor.service` (dotfiles `home/factory-floor.nix`, `After=`/`Wants=hc-core.service`): runs `bin/agency-service`, which maps `FACTORY_FLOOR_{STATE_DIR,CONFIG_DIR,HOST,PORT,WORK_DIR}` onto the names below and execs `agency serve --profile floor`; exit 78 is a host config error, not restarted |
 | Nix | `flake.nix`: `packages.default` (`agency`, `agency-service`, run from a workspace tree in the store with the run-mode flags) and `homeManagerModules.default` (`services.factory-floor`, the unit above); `nix/README.md`. Builds go to strix only |
 | Service env | `AGENCY_FLOOR_STATE_DIR` (store `stateDir`), `AGENCY_FLOOR_CONFIG` (orchestrator `configPath`), `AGENCY_FLOOR_WEB_HOST`, `AGENCY_FLOOR_WEB_PORT` (webserver), `AGENCY_NODE`, `AGENCY_BIN`; read by the bundle rows (`!!js`), each falling back to the plugin's default |
 | Chat exports | `AGENCY_CHAT_EXPORT_DIR`, default `<tmpdir>/agency-chat-<uid>`: reader-opencode keeps there (`opencode/<store hash>-<session>.ndjson`, 0600) the row export the chat follower tails; never inside a harness store (I3) |
-| Default profile | `@agency/bundle-core` (`logger timer commands commands-socket storage storage-json agencies agencies-commands inventory`; required `commands commands-socket`), then `@factory-floor/bundle-base` (`store hc orchestrator control brain source-direct workflow-engine source-workflow`, `source-scheduled` and `source-intent` on, the intent one reading no agency until a profile names them, `source-github` disabled; required `commands commands-socket store hc orchestrator control`). `@factory-floor/bundle-web` (`webserver web`; required `webserver`) is listed by a profile that serves the panel |
+| Default profile | `@agency/bundle-core` (`logger timer commands commands-socket storage storage-json agencies agencies-commands inventory`; required `commands commands-socket`), then `@factory-floor/bundle-base` (`store hc orchestrator control standing source-direct workflow-engine source-workflow`, `source-scheduled` and `source-intent` on, the intent one reading no agency until a profile names them, `source-github` disabled; required `commands commands-socket store hc orchestrator control`). `@factory-floor/bundle-web` (`webserver web`; required `webserver`) is listed by a profile that serves the panel |
 
 ## Safety in tests
 

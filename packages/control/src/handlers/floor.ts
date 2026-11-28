@@ -1,38 +1,48 @@
-// The floor's own methods: `whoami`, `status`, `pause`/`resume`, `ps`, `say`, and the candidates (`eval.*`).
+// The floor's own methods: `whoami`, `status`, `pause`/`resume`, `ps` and `say`. Nothing here decides a request: rules admit
+// them, and what a rule decided is in the estate and the event log.
 import { z } from 'zod'
-import { type Candidate, type Trigger } from '@factory-floor/core'
-import { KV } from '@factory-floor/store'
 import { say } from '@factory-floor/floor/sources/direct'
-import { isNodeTrigger } from '@factory-floor/floor/sources/workflow-admission'
-import { runView } from '@factory-floor/floor/views-sql'
 import type { WorkerView } from '@factory-floor/floor/runtime-types'
-import { ControlError } from '@agency/rpc'
-import type { StatusResult } from '../protocol.ts'
+import type { NeedsPerson, SourceStatus, StatusResult } from '../protocol.ts'
 import type { HandlerDeps } from './port.ts'
 import { parse, type ControlHandler } from './router.ts'
 
-/** The longest trigger text `eval.ls` shows; `eval.read` shows each in full. */
-const PREVIEW_CHARS = 500
-
 const count = (deps: HandlerDeps, sql: string): number => Number((deps.floor.store.db.prepare(sql).get() as { n: number }).n)
+
+/** The Sources that are on, each with the health its kind reports (the worst of its entries; none reported is `unreported`). */
+function sourcesOf(deps: HandlerDeps): SourceStatus[] {
+  const { sources, health } = deps.floor
+  const rank = { error: 3, paused: 2, starting: 1, ready: 0 } as const
+  return sources.instances().filter(instance => instance.installed && instance.enabled).map((instance): SourceStatus => {
+    const reported = (sources.kind(instance.id)?.health ?? []).flatMap(name => health[name] ? [{ name, ...health[name]! }] : [])
+    const worst = reported.reduce<(typeof reported)[number] | undefined>((acc, item) => !acc || rank[item.state] > rank[acc.state] ? item : acc, undefined)
+    return worst ? { id: instance.id, state: worst.state, detail: worst.detail } : { id: instance.id, state: 'unreported', detail: '' }
+  })
+}
+
+/** What needs the person now, one line each: the Ticket or Decision, why, and the open question when there is one. */
+function needsPerson(deps: HandlerDeps): NeedsPerson[] {
+  return deps.floor.needsMe().map(item => item.kind === 'ticket'
+    ? { kind: 'ticket', id: item.id, title: item.title, why: item.why, ...item.question !== undefined ? { question: item.question } : {} }
+    : { kind: 'decision', id: item.id, ...item.title !== undefined ? { title: item.title } : {}, why: item.why })
+}
 
 export function status(deps: HandlerDeps): StatusResult {
   const { floor, hc } = deps
   const workers = floor.executor.workers?.()
-  const brain = floor.store.keys(KV.workers.binding).map(key => floor.store.get(key)).find(binding => binding?.role === 'brain')
-  const terminal = brain && hc.state.core?.id === brain.core ? hc.terminal(brain.address) : undefined
+  const needs = needsPerson(deps)
   return {
     paused: floor.paused(),
     health: Object.entries(floor.health).map(([name, health]) => ({ name, state: health.state, detail: health.detail, ...health.at ? { at: health.at } : {} })),
+    sources: sourcesOf(deps),
     counts: {
       open: count(deps, 'SELECT COUNT(*) AS n FROM ticket WHERE open = 1'),
       running: count(deps, `SELECT COUNT(*) AS n FROM ticket WHERE open = 1 AND value ->> '$.assignments[#-1].state' = 'running'`),
-      evaluating: count(deps, `SELECT COUNT(*) AS n FROM thread WHERE value -> '$.evaluating' IS NOT NULL`),
-      needsMe: runView(floor.store.db, 'needs-me', { nudgeMax: deps.idleNudgeMax, limit: 1000 }, id => floor.store.tickets.get(id)).rows.length,
+      needsMe: needs.length,
     },
     workers: { running: workers?.running ?? floor.executor.activeCount(), held: workers?.held.map(hold => ({ ...hold })) ?? [] },
     hc: { connected: hc.state.connected, core: hc.state.core?.id ?? null, version: hc.state.core?.version ?? null, why: hc.state.why },
-    brain: brain ? { worker: brain.worker, address: brain.address, status: terminal?.status?.state ?? null, live: terminal?.state === 'live' } : null,
+    needsMe: needs,
     web: { port: deps.webPort() },
   }
 }
@@ -46,45 +56,14 @@ function psRow(deps: HandlerDeps, view: WorkerView) {
 const PauseSchema = z.object({ reason: z.string().trim().min(1).max(500) }).strict()
 const PsSchema = z.object({ all: z.boolean().optional() }).strict()
 const SaySchema = z.object({ text: z.string(), to: z.string().min(1).optional(), id: z.string().optional(), recipe: z.string().optional() }).strict()
-const EvalSchema = z.object({ evalId: z.string().min(1) }).strict()
-const DecideSchema = z.object({ evalId: z.string().min(1), outcome: z.unknown() }).strict()
-
-/**
- * Whether a person or the brain decides `candidate`. One made only of workflow node Triggers is the run's to admit (its
- * `node-admit` effect accepts it a few milliseconds after its Eval opens), so it is never listed as waiting.
- */
-export const decidedByPeople = (candidate: { triggers: readonly Pick<Trigger, 'source' | 'meta'>[] }): boolean => !candidate.triggers.every(isNodeTrigger)
-
-/** The candidates whose Eval waits for a person's or the brain's decision now, oldest first. */
-function candidates(deps: HandlerDeps): Candidate[] {
-  const { store, engine } = deps.floor
-  return store.threads.active().flatMap(thread => {
-    const evaluating = thread.evaluating
-    const candidate = evaluating && engine.candidate(evaluating.primary ?? evaluating.triggerIds[0]!)
-    return candidate && candidate.evalId === evaluating.id && decidedByPeople(candidate) ? [candidate] : []
-  }).sort((a, b) => (a.thread.evaluating?.startedAt ?? '').localeCompare(b.thread.evaluating?.startedAt ?? ''))
-}
-
-function candidateView(candidate: Candidate, full: boolean) {
-  const evaluating = candidate.thread.evaluating
-  return {
-    evalId: candidate.evalId, thread: candidate.thread.key, strength: candidate.strength, policyVersion: candidate.policyVersion,
-    ...evaluating ? { startedAt: evaluating.startedAt, deadline: evaluating.deadline, ...evaluating.delivered ? { delivered: evaluating.delivered } : {} } : {},
-    triggers: candidate.triggers.map(trigger => ({ id: trigger.id, source: trigger.source, actor: trigger.actor, human: trigger.human, at: trigger.at,
-      ...trigger.addressed ? { addressed: trigger.addressed } : {},
-      text: full || trigger.text.length <= PREVIEW_CHARS ? trigger.text : `${trigger.text.slice(0, PREVIEW_CHARS)}…` })),
-    tickets: candidate.tickets.map(ticket => ({ id: ticket.id, title: ticket.title, ...ticket.ended ? { ended: ticket.ended } : {} })),
-  }
-}
 
 export function floorHandlers(deps: HandlerDeps): Record<string, ControlHandler> {
   const { floor } = deps
-  const origin = (role: string) => role === 'brain' ? 'tool' as const : 'panel' as const
-  const pause = (paused: boolean): ControlHandler => async (params, call) => {
+  const pause = (paused: boolean): ControlHandler => async params => {
     const reason = paused ? parse(PauseSchema, params).reason : parse(z.object({ reason: z.string().max(500).optional() }).strict(), params).reason
-    const result = await floor.settings.pause(paused, origin(call.identity.role))
+    const result = await floor.settings.pause(paused, 'panel')
     floor.store.appendEvent({ type: paused ? 'floor.paused' : 'floor.resumed', at: new Date().toISOString(),
-      data: { by: call.identity.role === 'brain' ? call.identity.worker : 'person', ...reason ? { reason } : {} } })
+      data: { by: 'person', ...reason ? { reason } : {} } })
     return result
   }
   return {
@@ -96,20 +75,6 @@ export function floorHandlers(deps: HandlerDeps): Record<string, ControlHandler>
       const { all } = parse(PsSchema, params)
       return floor.workers.list(all ? { all } : {}).map(view => psRow(deps, view))
     },
-    say: (params, call) => {
-      const request = parse(SaySchema, params)
-      return say(floor, { ...request, by: call.identity.role === 'brain' ? call.identity.worker : 'person' })
-    },
-    'eval.ls': () => candidates(deps).map(candidate => candidateView(candidate, false)),
-    'eval.read': params => {
-      const { evalId } = parse(EvalSchema, params)
-      const candidate = candidates(deps).find(item => item.evalId === evalId)
-      if (!candidate) throw new ControlError('not_found', `no candidate waits under Eval ${evalId}`, { hint: 'eval.ls lists the waiting ones' })
-      return candidateView(candidate, true)
-    },
-    'eval.decide': params => {
-      const { evalId, outcome } = parse(DecideSchema, params)
-      return floor.assessor.decideFromPerson(evalId, outcome)
-    },
+    say: params => say(floor, { ...parse(SaySchema, params), by: 'person' }),
   }
 }

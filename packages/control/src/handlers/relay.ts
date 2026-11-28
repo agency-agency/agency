@@ -14,7 +14,7 @@
 // - hc's word: `working`; `error` is failed; `idle` and `done` are idle, as is a `waiting` report.
 // - `working` while it launches, or while its terminal runs without a word (a program that never reports); else `idle`.
 // The rows are the workers `agency ps --all` lists, less the ended Assignment workers older than `relayKeepEndedMs`:
-// standing workers (the brain) and live workers first, in `ps` order, then the ended ones, newest end first.
+// standing workers and live workers first, in `ps` order, then the ended ones, newest end first.
 import { waitsForPerson, type Ticket } from '@factory-floor/core'
 import type { HcTerminal } from '@factory-floor/hc'
 import { KV, type HcBinding, type HcVerdict } from '@factory-floor/store'

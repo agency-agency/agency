@@ -1,5 +1,5 @@
-// The hc executor inside F8's composition, as the service wires it (`executor: host => new HcExecutor(host, …)`): a person's
-// accept that names a recipe runs as an hc terminal on FakeHc, the worker's report ends the Ticket, and its terminal goes.
+// The hc executor inside F8's composition, as the service wires it (`executor: host => new HcExecutor(host, …)`): a request
+// admitted by rule that names a recipe runs as an hc terminal on FakeHc, the worker's report ends the Ticket, and its terminal goes.
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -19,7 +19,7 @@ describe('hc executor in the composition', () => {
   const cleanup: (() => Promise<void>)[] = []
   afterEach(async () => { for (const step of cleanup.splice(0)) await step() })
 
-  it('runs a person-accepted Ticket under the recipe the accept named, to completed, and removes its terminal', async () => {
+  it('runs a rule-admitted Ticket under the recipe its request named, to completed, and removes its terminal', async () => {
     const directory = newDirectory()
     const store = new Store(join(directory, 'orchestrator.sqlite')).useSettings(SettingsSchema)
     store.saveSettings(DIRECT_SETTINGS)
@@ -29,16 +29,13 @@ describe('hc executor in the composition', () => {
     // No stop grace: the report's stop runs at once, so the spec needs no clock.
     const factory: ExecutorFactory = host => new HcExecutor(host, { hc, controlSocket: join(directory, 'control.sock'), tunables: { ...DEFAULT_TUNABLES, stopGraceSeconds: 0 },
       follow: handlers => followFake(hc, handlers, host.masterId), environment: () => ({ PATH: '/usr/bin' }) })
-    const floor = new FloorComposition({ store, machine, executor: factory, passMs: 3_600_000, admission: 'queue' })
+    const floor = new FloorComposition({ store, machine, executor: factory, passMs: 3_600_000 })
     cleanup.push(async () => { await floor.stop(); store.close(); rmSync(directory, { recursive: true, force: true }) })
     await floor.ready
 
-    floor.receive(said('1', 'rename the build job'))
+    floor.receive({ ...said('1', 'Rename the build job'), meta: { recipe: 'agent' } })
     await floor.idle()
-    const [candidate] = floor.assessor.pending()
-    const decision = floor.assessor.decideFromPerson(candidate!.evalId, { kind: 'accept', title: 'Rename the build job', scope: 'the CI job',
-      reason: 'I asked for it', name: 'rename-build-job', recipe: 'agent' })
-    const ticketId = decision.ticketId!
+    const ticketId = store.tickets.list()[0]!.id
     for (let i = 0; i < 5; i++) { await hc.flush(); await floor.idle() }
     const assignment = latestAssignment(store.tickets.get(ticketId)!)!
     const binding = store.get(KV.hc.binding(assignment.id))!

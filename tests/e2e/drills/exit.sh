@@ -22,7 +22,7 @@ in_needs_me() { agq view needs-me --json | jq -e --arg t "$1" '.columns as $c | 
 
 # ---------------------------------------------------------------- 1. exit 0
 step "1. FAKE:exit0 ends with a failed report: exited without a report"
-accept 'FAKE:exit0 leave without a word' fake 'exit zero'
+request 'FAKE:exit0 leave without a word' fake 'exit zero'
 zero=$ticket
 until_true "the failed report of $zero" 30 failed_k 1
 name=$(jq -r '.bindings[0].name' "$root/show.json")
@@ -40,7 +40,7 @@ note "ok: $name exited 0 without a report: a failed report, no relaunch, the Tic
 
 # ---------------------------------------------------------------- 2. exit 1
 step "2. FAKE:crash ends with a failed report: exited 1 without a report"
-accept 'FAKE:crash fall over' fake 'exit crash'
+request 'FAKE:crash fall over' fake 'exit crash'
 crash=$ticket
 until_true "the failed report of $crash" 30 failed_k 1
 name=$(jq -r '.bindings[0].name' "$root/show.json")

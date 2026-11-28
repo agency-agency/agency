@@ -126,7 +126,6 @@ return (await parallel(Array.from({ length: 20 }, (_, i) => () => agent('node ' 
     await h.settle()
     expect(h.store.tickets.list()).toHaveLength(2)
     expect(h.journal(run)).toBe(journal)
-    expect(h.relayFailure).not.toHaveBeenCalled()
     expect(() => h.runs.abort('wf-none')).toThrow(/Unknown workflow run/)
   })
 

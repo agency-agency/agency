@@ -3,7 +3,7 @@
 //
 // Identity. Inside a terminal the floor launched (`AGENCY_FLOOR_TOKEN_FILE` or its scrub-proof twin
 // `AGENCY_FLOOR_LAUNCH_FILE` set, with `HC_TERMINAL_ID` or `AGENCY_WORKER`), every verb first says `hello` with that
-// terminal and its launch token, so the floor, not the CLI, decides the role (a worker, or the brain). Anywhere else the
+// terminal and its launch token, so the floor, not the CLI, decides the role (a worker). Anywhere else the
 // CLI is the floor's person. `report` always says who it is, and outside a worker's terminal it refuses before it connects
 // (exit 13).
 //
@@ -124,7 +124,7 @@ async function helloOf(io: CliIo, verb: Verb): Promise<{ terminal: string; token
   const tokenFile = tokenFileOf(io.env)
   if (verb.identity === 'worker' && terminal === undefined) {
     throw new ControlError('forbidden', `agency ${verb.name} runs inside a worker's terminal: ${ENV.terminal} is not set`,
-      { hint: 'a worker reports on the Ticket the floor launched it for; a person decides with agency eval and agency ticket' })
+      { hint: 'a worker reports on the Ticket the floor launched it for; a person acts with agency ticket and agency say' })
   }
   if (terminal === undefined || (tokenFile === undefined && verb.identity !== 'worker')) return undefined
   if (tokenFile === undefined) return { terminal }

@@ -20,7 +20,7 @@ write_host
 start_floor
 
 step "1. FAKE:blocked shows in ps and needs-me"
-accept 'FAKE:blocked ask a person before going on' fake 'blocked ask'
+request 'FAKE:blocked ask a person before going on' fake 'blocked ask'
 assignment_runs 1
 blocked_ps() { agq ps --json >"$root/ps.json" && jq -e --arg w "$worker" 'any(.[]; .worker == $w and .hc.status == "blocked")' "$root/ps.json" >/dev/null; }
 until_true "agency ps showing $worker blocked" 30 blocked_ps

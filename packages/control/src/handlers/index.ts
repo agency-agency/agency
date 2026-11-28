@@ -19,4 +19,4 @@ export { controlErrorOf, describe, type ControlCaller, type ControlHandler, type
 export { resolveHello, resolveWorkerHello, HelloSchema, type IdentityHost } from './identity.ts'
 export { status } from './floor.ts'
 export { estateOf } from './estate.ts'
-export type { ControlFloor, ControlHc, HandlerDeps, PersonDecisions } from './port.ts'
+export type { ControlFloor, ControlHc, HandlerDeps } from './port.ts'

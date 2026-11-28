@@ -147,7 +147,7 @@ describe('the floor composed by its bundles on a private core', () => {
     it('activates every required row of both bundles, creates the named profile and follows the private core', async () => {
       const err = floor.stderr()
       expect(err).not.toMatch(/start_failed/)
-      for (const id of ['commands', 'commands-socket', 'store', 'hc', 'orchestrator', 'control', 'brain', 'source-direct', 'workflow-engine', 'source-workflow']) {
+      for (const id of ['commands', 'commands-socket', 'store', 'hc', 'orchestrator', 'control', 'standing', 'source-direct', 'workflow-engine', 'source-workflow']) {
         expect(err, id).not.toMatch(new RegExp(`warning: row ${id} `))
       }
       const manifest = join(dir, 'work', 'profiles', 'floor', 'package.json')
@@ -163,12 +163,13 @@ describe('the floor composed by its bundles on a private core', () => {
       expect(status.web.port).toBeNull()
     })
 
-    it('admits `say hi` by rule on a fresh state dir with no settings seeded: no candidate waits, and a Ticket exists', async () => {
+    it('admits `say hi` by rule on a fresh state dir with no settings seeded: a Ticket exists, and no eval command does', async () => {
       const said = await control.call<{ trigger: string; thread: string }>('say', { text: 'hi', recipe: 'fake' })
       expect(said.trigger).toBeTruthy()
       const ticket = await until('the Ticket of hi', async () => (await control.call<{ id: string; title: string }[]>('ticket.ls')).find(item => item.title === 'hi'))
       expect(ticket.id).toBeTruthy()
-      expect(await control.call<unknown[]>('eval.ls')).toEqual([])
+      // There is nothing to decide, so the table has no command for it.
+      await expect(control.call('eval.ls')).rejects.toMatchObject({ kind: 'not_found' })
     })
 
     it('runs an admitted Ticket as an hc terminal on the private core until its worker reports, then removes it', async () => {

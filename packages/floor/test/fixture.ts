@@ -1,8 +1,9 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/fixtures/workflow.ts
-// Changed: any Source, not the workflow one; no seeded settings; the brain is the test; the in-process Runtime fixture (`host.ts`) contributes only `restart`; the composition's run-node and owner admission (F10).
+// Changed: any Source, not the workflow one; no seeded settings; the test decides each candidate; the in-process Runtime fixture (`host.ts`) contributes only `restart`; the composition's run-node and owner admission (F10).
 /**
  * The floor's domain on a real Store and Engine in a directory that outlives one host, so a test can stop a host and start
- * another on the same Store as a restart does. The brain is the test, which decides each candidate; the Executor is a
+ * another on the same Store as a restart does. The test decides each candidate through an Assessor double (the product has no
+ * queue: rules admit); the Executor is a
  * stand-in that launches Assignments oldest first on a number of slots, and that the test ends by reporting. The Policy and
  * the Assessor are wrapped as the composition wraps them: the owner's own Sources are explicit (`withOwner`), and the nodes of
  * a running workflow run are admitted by the `node-admit` effect (`withRunNodes`, `RunNodeAssessor`), never by the test.
@@ -13,7 +14,6 @@ import { join } from 'node:path'
 import { vi } from 'vitest'
 import { Engine, type Assignment, type Candidate, type DomainEvent, type ReceiveResult, type Ticket, type Trigger, type WorkerReport } from '@factory-floor/core'
 import { Effects, HealthBoard, Store } from '@factory-floor/store'
-import { effectsInbox } from '../src/app/brain-inbox.ts'
 import { sourceContextOf, type SourceContextDeps } from '../src/app/source-context.ts'
 import { Commands } from '../src/infra/commands.ts'
 import type { Machine } from '../src/machine.ts'
@@ -32,7 +32,7 @@ export const newDirectory = (): string => mkdtempSync(join(tmpdir(), 'floor-'))
 /** The machine settings of a test floor in `stateDir`: one `stand-in` recipe and no environment. */
 export function testMachine(stateDir: string, overrides: Partial<Machine> = {}): Machine {
   return {
-    stateDir, lockWaitMs: 0, promptMaxChars: 200_000, admissionContextMaxPages: 3, admissionContextTimeoutMs: 1000,
+    stateDir, lockWaitMs: 0, promptMaxChars: 200_000,
     owner: { id: 'test-owner' },
     recipes: { 'stand-in': { harness: 'stand-in', env: {}, passEnv: [], reportsStatus: true, use_when: 'tests', caveat: '' } },
     defaultRecipe: 'stand-in', cwd: stateDir, env: {}, passEnv: [],
@@ -55,7 +55,6 @@ export function floorHost(directory: string, options: { slots?: number; settings
   if (options.settings !== undefined) store.saveSettings(options.settings)
   const board = new HealthBoard()
   const effects = new Effects(store, board)
-  const brain = effectsInbox(effects)
   const sources = new SourceRegistry(() => store.settings(), board)
   const candidates: Candidate[] = []
   const launches: string[] = [], pending: { ticket: string; assignment: string }[] = [], running = new Set<string>()
@@ -75,8 +74,7 @@ export function floorHost(directory: string, options: { slots?: number; settings
     policy: () => withRunNodes(withOwner(settingsPolicy(store.settings(), sources), machine.owner, sources), runs, assessor),
     outbox: { send: () => {}, status: () => undefined, withdraw: () => {} }, ...options.now && { now: options.now } })
   effects.start()
-  // The assessment of an Eval an earlier host started reaches this brain again, as the durable assessment effect does; a node's
-  // admission is a durable effect of its own, which the Store kept.
+  // The candidate of an Eval an earlier host started is offered to the test again; a node's admission is a durable effect of its own, which the Store kept.
   for (const thread of store.threads.active()) {
     const candidate = thread.evaluating && engine.candidate(thread.evaluating.primary ?? thread.evaluating.triggerIds[0]!)
     if (candidate && !candidate.triggers.every(isNodeTrigger)) candidates.push(candidate)
@@ -105,7 +103,7 @@ export function floorHost(directory: string, options: { slots?: number; settings
     if (!candidate) throw new Error(`No candidate for ${trigger}`)
     return candidate
   }
-  /** Accepts the candidate of `trigger`, as the brain would, and launches what a slot allows. */
+  /** Accepts the candidate of `trigger`, as a rule would, and launches what a slot allows. */
   function accept(trigger: string, outcome: { title?: string; rules?: string[]; name?: string } = {}): Ticket {
     const candidate = offer(trigger)
     const decision = engine.decide(candidate.triggers[0]!.id, { kind: 'accept', title: outcome.title ?? `Work ${trigger}`, scope: `Work ${trigger}`,
@@ -127,7 +125,7 @@ export function floorHost(directory: string, options: { slots?: number; settings
   async function stop() {
     lifetime.abort(); await effects.drain(); store.close()
   }
-  return { store, engine, sources, board, effects, brain, executor, receive, candidates, offered, accept, ignore, report, launch, launches,
+  return { store, engine, sources, board, effects, executor, receive, candidates, offered, accept, ignore, report, launch, launches,
     running: () => [...running], stop, context, machine, directory }
 }
 export type FloorHost = ReturnType<typeof floorHost>

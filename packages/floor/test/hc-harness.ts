@@ -1,6 +1,6 @@
 /**
  * The hc executor on a real Store and Engine over `FakeHc`, with one clock for the Engine, the effect queue and the
- * executor, so a spec can let hours pass. The test is the brain (it accepts candidates) and the worker's control client (it
+ * executor, so a spec can let hours pass. The test decides each candidate (it accepts them) and the worker's control client (it
  * reports through the Engine, as `agency report` does over the control socket).
  */
 import { rmSync } from 'node:fs'
@@ -63,7 +63,7 @@ export function hcFloor(options: HcFloorOptions = {}) {
   const machine = testMachine(directory, { recipes, defaultRecipe: options.defaultRecipe ?? Object.keys(recipes)[0]! })
   const hc = options.hc ?? new FakeHc({ now })
   const candidates: Candidate[] = []
-  const relays: string[] = [], warnings: string[] = [], infos: string[] = [], launches: WorkerLaunch[] = []
+  const warnings: string[] = [], infos: string[] = [], launches: WorkerLaunch[] = []
   const started: WorkerView[] = [], ended: WorkerView[] = []
   const boot: Partial<ResumeCounts>[] = []
   const lifetime = new AbortController()
@@ -72,7 +72,7 @@ export function hcFloor(options: HcFloorOptions = {}) {
   const late: { engine?: Engine } = {}
   const executor = new HcExecutor({
     get engine() { return late.engine! }, store, effects, health: board.claim('worker'), machine, masterId: MASTER, lifetime: lifetime.signal,
-    brain: { relay: (_id, text) => { relays.push(text) } }, boot: { note: counts => { boot.push(counts) } },
+    boot: { note: counts => { boot.push(counts) } },
     log: { info: (format, ...args) => { infos.push([format, ...args].join(' ')) }, warn: (format, ...args) => { warnings.push([format, ...args].join(' ')) }, error: (format, ...args) => { warnings.push([format, ...args].join(' ')) } },
     settings: () => store.settings(), closing: () => false, paused: () => store.settings().paused,
     ticketEnvironment: ticket => [{ key: 'AGENCY_TICKET_DIR', value: ticket.execution?.directory ?? '' }],
@@ -106,7 +106,7 @@ export function hcFloor(options: HcFloorOptions = {}) {
       await settle()
     }
   }
-  /** A person's request on its own Thread, accepted at once as the brain would; returns its Ticket. */
+  /** A person's request on its own Thread, accepted at once, as a rule would; returns its Ticket. */
   async function ticket(id: string, options: { name?: string; meta?: Trigger['meta'] } = {}): Promise<Ticket> {
     const trigger = message(id, `@floor please do ${id}`, { at: new Date(clock.now).toISOString(), ...options.meta ? { meta: options.meta } : {} })
     engine.receive(trigger)
@@ -134,7 +134,7 @@ export function hcFloor(options: HcFloorOptions = {}) {
     lifetime.abort(); executor.dispose(); await effects.drain(); store.close()
   }
   function remove(): void { rmSync(directory, { recursive: true, force: true }) }
-  return { store, engine, effects, executor, hc, board, machine, directory, clock, candidates, relays, warnings, infos, launches, started, ended, boot,
+  return { store, engine, effects, executor, hc, board, machine, directory, clock, candidates, warnings, infos, launches, started, ended, boot,
     tunables, settle, advance, ticket, get, binding, report, stop, remove }
 }
 export type HcFloor = ReturnType<typeof hcFloor>

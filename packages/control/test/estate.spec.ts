@@ -1,4 +1,4 @@
-// `estate` on a real socket: the person and the brain read the work in process per recipe beside the open Intents; a worker may
+// `estate` on a real socket: the person reads the work in process per recipe beside the open Intents; a worker may
 // not. With the intent Source installed it reads that Source's directory; with it off, the Source's default directory.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -46,7 +46,7 @@ describe('estate', () => {
     expect(answer.intents.open.map(row => [row.slug, row.state])).toEqual([['tidy-docs', 'unread']])
   })
 
-  it('reads the installed intent Source\'s directory, takes no params, and is the person\'s and the brain\'s only', async () => {
+  it('reads the installed intent Source\'s directory, takes no params, and is the person\'s only', async () => {
     const f = (fx = await controlFloor())
     const root = agency('say-hello')
     f.h.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
@@ -58,38 +58,10 @@ describe('estate', () => {
     expect(bogus).toBeInstanceOf(ControlError)
     expect((bogus as ControlError).kind).toBe('invalid_params')
 
-    const b = await f.brain()
-    const brain = await f.connect({ terminal: b.address, token: b.token })
-    expect((await brain.call<Estate>('estate')).intents.source).toBe('on')
-
     const ticket = await f.ticket()
     const w = await f.worker(ticket)
     const worker = await f.connect({ terminal: w.address, token: w.token })
     const refused = await worker.call('estate').then(() => undefined, (error: unknown) => error)
     expect((refused as ControlError).kind).toBe('forbidden')
-  })
-
-  it('gives the brain the same answer as orchestrator_estate over tools.call; a worker has no such tool', async () => {
-    const f = (fx = await controlFloor())
-    const root = agency('ship-notes')
-    f.h.sources.register(intentKind({ agencies: [root], pollSeconds: 30 }))
-    const ticket = await f.ticket()
-    const w = await f.worker(ticket)
-    const b = await f.brain()
-    const brain = await f.connect({ terminal: b.address, token: b.token })
-    type Called = { content: { text: string }[]; isError?: boolean }
-    const listed = await brain.call<{ tools: { name: string }[] }>('tools.list')
-    expect(listed.tools.map(tool => tool.name)).toContain('orchestrator_estate')
-    const called = await brain.call<Called>('tools.call', { name: 'orchestrator_estate', arguments: {} })
-    expect(called.isError).toBeUndefined()
-    const { at: _tool, ...fromTool } = JSON.parse(called.content[0]!.text) as Estate
-    const { at: _method, ...fromMethod } = await brain.call<Estate>('estate')
-    expect(fromTool).toEqual(fromMethod)
-    expect(fromTool.floor).toEqual({ running: 1 })
-    expect(fromTool.intents.open.map(row => [row.slug, row.state])).toEqual([['ship-notes', 'unread']])
-
-    const worker = await f.connect({ terminal: w.address, token: w.token })
-    expect((await worker.call<{ tools: { name: string }[] }>('tools.list')).tools.map(tool => tool.name)).not.toContain('orchestrator_estate')
-    expect((await worker.call<Called>('tools.call', { name: 'orchestrator_estate', arguments: {} })).isError).toBe(true)
   })
 })

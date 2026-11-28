@@ -12,7 +12,7 @@ import { HealthBoard, LOCK_STALE_MS, Store } from '@factory-floor/store'
 import { sourceContextOf, type SourceContextDeps } from '../../src/app/source-context.ts'
 import { ticketEnvironment } from '../../src/app/execution-environment.ts'
 import { Commands } from '../../src/infra/commands.ts'
-import { SettingsSchema, assessmentOutcome, settingsPolicy, type Assessment } from '../../src/policy.ts'
+import { SettingsSchema, settingsPolicy } from '../../src/policy.ts'
 import { SourceRegistry } from '../../src/sources/registry.ts'
 import * as scheduled from '../../src/sources/scheduled.ts'
 import { Config, OccurrenceRecordSchema, inboxOf, occurrenceThread, pruneDone, readInbox, scheduledKind, scheduledTrigger, type OccurrenceRecord, type ScheduledConfig }
@@ -518,7 +518,7 @@ describe('scheduled Source', () => {
     expect(readdirSync(join(h.inbox, '.bad')).sort()).toEqual(['x-bad.json', 'x-bad.json.error'])
   })
 
-  it('admits an occurrence as an inferred candidate only with the occurrence cell set to inferred, and accepts it only in auto mode with an enabled matched rule', async () => {
+  it('admits an occurrence as an inferred candidate only with the occurrence cell set to inferred, on its one admission row', async () => {
     // The default admission table ignores a sender off the list who does not address the agent.
     const ignored = host({ settings: { policy: {} } })
     drop(ignored.inbox, 'a.json', record(ignored.work))
@@ -538,16 +538,6 @@ describe('scheduled Source', () => {
     // The kind shows the one admission row the cell belongs to.
     expect(admitted.kind.policy!.rows!({})).toEqual([expect.objectContaining({ id: 'occurrence',
       cells: { listedUnaddressed: false, unlistedAddressed: false, unlistedUnaddressed: true } })])
-    const rule = { id: 'scheduled', name: 'Scheduled items', instruction: 'A Trigger of the scheduled Source is an implementation request.' }
-    const settings = (mode: string, enabled = true) => SettingsSchema.parse({ eval: { mode }, policy: { rules: [{ ...rule, enabled }] } })
-    const assessment = (matched: boolean, rules = [{ rule_id: 'scheduled', matched, reason: 'Names the working directory.' }]): Assessment => ({
-      decision: 'accept', rule_assessments: rules, title: 'team/widgets:nightly-digest', scope: 'Summarize the pull requests merged yesterday.',
-      reason: 'A scheduled occurrence.', intent_evidence: '[Scheduled occurrence] team/widgets:nightly-digest',
-      direction: { implementation_requested: true, target_basis: 'specified', requires_design_decision: false, evidence: 'The task names its file.' } })
-    expect(assessmentOutcome(assessment(true), settings('auto'), 'inferred')).toMatchObject({ kind: 'accept', rules: ['scheduled'] })
-    expect(assessmentOutcome(assessment(true), settings('observe'), 'inferred')).toMatchObject({ kind: 'ignore', audit: { would_accept: true } })
-    expect(assessmentOutcome(assessment(false), settings('auto'), 'inferred')).toMatchObject({ kind: 'ignore', reason: { code: 'noRuleMatched' } })
-    expect(assessmentOutcome(assessment(true, []), settings('auto', false), 'inferred')).toMatchObject({ kind: 'ignore', reason: { code: 'noRuleMatched' } })
   })
 
   it('fills the four AGENCY_SCHEDULED variables from the origin Trigger, and empty values for a ticket from another Source', async () => {

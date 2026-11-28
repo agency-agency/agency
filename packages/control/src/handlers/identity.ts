@@ -1,11 +1,11 @@
 // Who a control connection is (plan P2 §2.7, S4 §7.4). A `hello` with no terminal is the floor's person: the socket is
 // 0600 in a 0700 directory, the same trust as hc's own socket. A `hello` with a terminal (the `HC_TERMINAL_ID` hc sets in
 // every terminal, or the worker name) is one of the floor's workers: its hc binding (an Assignment's worker) or its
-// standing binding (the brain), found by address or name on the core hc follows, and proved by the launch token whose
-// sha256 the binding holds. A worker's identity carries its own Ticket and Assignment, so nothing it sends can name another.
+// standing binding (which is refused: a standing helper has no Ticket), found by address or name on the core hc follows, and
+// proved by the launch token whose sha256 the binding holds. A worker's identity carries its own Ticket and Assignment, so nothing it sends can name another.
 // The worker-only socket (`<profile>.worker.sock`, R22) resolves with `resolveWorkerHello`: there a `hello` must name a
 // terminal and prove it with the token, and only a Ticket's worker gets an identity, so a sandbox that lets a worker reach
-// that socket does not hand it the person's authority, nor the brain's for a brain token it read.
+// that socket does not hand it the person's authority.
 import { z } from 'zod'
 import { KV, type HcBinding, type Store, type WorkerBinding } from '@factory-floor/store'
 import type { CallerIdentity } from '@factory-floor/floor/runtime-types'
@@ -58,10 +58,10 @@ function ticketOf(store: IdentityHost['store'], assignment: string): string | un
 const refused = (message: string, hint?: string) => new ControlError('forbidden', message, hint === undefined ? {} : { hint })
 
 /**
- * Resolves a `hello`: no terminal is the person; a terminal is the worker or the brain its binding names, once its token
+ * Resolves a `hello`: no terminal is the person; a terminal is the worker its binding names, once its token
  * matches the binding's.
  * @throws ControlError `invalid_params` for malformed params; `forbidden` for an unknown terminal, a missing or wrong token,
- * or a standing helper (which has no Ticket and is not the brain); `conflict` when the token matches two bindings.
+ * or a standing helper (which has no Ticket); `conflict` when the token matches two bindings.
  */
 export function resolveHello(host: IdentityHost, params: unknown): { identity: ControlCaller; result: HelloResult } {
   const parsed = HelloSchema.safeParse(params ?? {})
@@ -82,27 +82,20 @@ export function resolveHello(host: IdentityHost, params: unknown): { identity: C
   if (!proved.length) throw refused(`the launch token does not match worker ${terminal}`)
   if (proved.length > 1) throw new ControlError('conflict', `the launch token matches ${proved.length} bindings of ${terminal}`)
   const match = proved[0]!
-  let identity: CallerIdentity
-  let result: HelloResult
   if (match.kind === 'hc') {
     const ticket = match.binding.ticket ?? ticketOf(host.store, match.assignment)
     if (ticket === undefined) throw refused(`worker ${match.binding.name} has no Ticket on this floor`)
-    identity = { role: 'worker', worker: match.binding.name, ticket, assignment: match.assignment }
-    result = { role: 'worker', worker: match.binding.name, ticket, assignment: match.assignment, recipe: match.binding.recipe, floor }
-  } else {
-    if (match.binding.role !== 'brain') {
-      throw refused(`${match.binding.worker} is a standing helper: it has no Ticket and is not the brain, so it has no control identity`)
-    }
-    identity = { role: 'brain', worker: match.binding.worker }
-    result = { role: 'brain', worker: match.binding.worker, recipe: match.binding.recipe, floor }
+    const identity: CallerIdentity = { role: 'worker', worker: match.binding.name, ticket, assignment: match.assignment }
+    const result: HelloResult = { role: 'worker', worker: match.binding.name, ticket, assignment: match.assignment, recipe: match.binding.recipe, floor }
+    return { identity: { identity, hello: result }, result }
   }
-  return { identity: { identity, hello: result }, result }
+  throw refused(`${match.binding.worker} is a standing helper: it has no Ticket, so it has no control identity`)
 }
 
 /**
  * Resolves a `hello` on the worker-only socket: a terminal and its launch token, proving a worker of a Ticket. No terminal
- * (the person's hello, and the implicit one before a first call that is not `hello`), no token, a wrong token and the brain
- * are refused, so nothing on that socket acts as the person or the brain.
+ * (the person's hello, and the implicit one before a first call that is not `hello`), no token and a wrong token
+ * are refused, so nothing on that socket acts as the person.
  * @throws ControlError `forbidden` for each refusal, and what `resolveHello` throws.
  */
 export function resolveWorkerHello(host: IdentityHost, params: unknown): { identity: ControlCaller; result: HelloResult } {
@@ -112,9 +105,5 @@ export function resolveWorkerHello(host: IdentityHost, params: unknown): { ident
   if (parsed.data.terminal === undefined) throw refused('the worker socket takes no hello without a terminal and its launch token', person)
   if (parsed.data.token === undefined) throw refused(`worker ${parsed.data.terminal} must present its launch token on the worker socket`, person)
   const outcome = resolveHello(host, parsed.data)
-  if (outcome.identity.identity.role !== 'worker') {
-    throw refused(`${outcome.result.worker ?? parsed.data.terminal} is the brain: the worker socket serves the workers of Tickets only`,
-      'the brain reaches the floor on the floor\'s own socket')
-  }
   return outcome
 }

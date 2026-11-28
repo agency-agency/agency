@@ -41,17 +41,28 @@ export function heldLine(hold: HeldLaunch): string {
   return `${hold.assignment} (ticket ${hold.ticket}) held: ${hold.reason}`
 }
 
+/** Whether a health entry is worth a line on the status screen: anything but ready. */
+const problem = (item: StatusResult['health'][number]): boolean => item.state !== 'ready'
+
+/**
+ * `agency status`: one honest screen. Running or paused, herdr-core connected or not, the Sources that are on with their
+ * health, the counts of open Tickets and running workers, each held launch with why, and each Ticket that needs a person with
+ * why. Health entries that are not ready follow; a ready one is not repeated.
+ */
 export function statusText(status: StatusResult): string {
-  const { counts, workers, hc, brain } = status
+  const { counts, workers, hc } = status
   return fields([
-    ['paused', status.paused ? 'yes' : 'no'],
+    ['state', status.paused ? 'paused: Sources record, nothing is admitted or launched until agency resume' : 'running'],
     ['hc', hc.connected ? `connected, core ${hc.core ?? '?'}${hc.version ? ` (hc ${hc.version})` : ''}` : `not connected${hc.why ? `: ${hc.why}` : ''}`],
-    ['brain', brain ? `${brain.worker} ${brain.status ?? 'no status'}, ${brain.live ? 'live' : 'not live'}` : 'none'],
     ['web', status.web.port === null ? 'off' : `port ${status.web.port}`],
-    ['tickets', `${counts.open} open, ${counts.running} running, ${counts.evaluating} evaluating, ${counts.needsMe} need me`],
+    ['sources', status.sources.length ? '' : 'none on'],
+    ...status.sources.map(source => [' ', `${source.id} ${source.state}${source.detail ? `: ${oneLine(source.detail, 100)}` : ''}`] as const),
+    ['tickets', `${counts.open} open`],
     ['workers', `${workers.running} running`],
     ...workers.held.map(hold => ['held', heldLine(hold)] as const),
-    ...status.health.map(item => ['health', `${item.name} ${item.state}${item.detail ? `: ${oneLine(item.detail, 100)}` : ''}`] as const),
+    ['needs you', status.needsMe.length ? '' : 'nothing'],
+    ...status.needsMe.map(item => [' ', `${item.kind} ${item.id}${item.title ? ` ${oneLine(item.title, 60)}` : ''}: ${item.why.join(', ')}${item.question ? ` (${oneLine(item.question, 80)})` : ''}`] as const),
+    ...status.health.filter(problem).map(item => ['problem', `${item.name} ${item.state}${item.detail ? `: ${oneLine(item.detail, 100)}` : ''}`] as const),
   ])
 }
 
@@ -87,24 +98,6 @@ function psText(rows: WorkerRow[]): string {
 function whoamiText(hello: HelloResult): string {
   return fields([['role', hello.role], ['worker', hello.worker], ['ticket', hello.ticket], ['assignment', hello.assignment],
     ['recipe', hello.recipe], ['floor', `${hello.floor.id} (agency ${hello.floor.version})`]])
-}
-
-interface CandidateTrigger { id: string; source: string; at: string; text: string }
-interface CandidateRow { evalId: string; thread: string; strength: string; startedAt?: string; deadline?: string; delivered?: string
-  policyVersion?: string; triggers: CandidateTrigger[]; tickets: { id: string; title: string }[] }
-
-function evalLsText(rows: CandidateRow[]): string {
-  if (!rows.length) return 'no candidates wait'
-  return table(['EVAL', 'STRENGTH', 'STARTED', 'TRIGGERS', 'TEXT'], rows.map(row => [row.evalId, row.strength, cell(row.startedAt),
-    String(row.triggers.length), oneLine(row.triggers[0]?.text ?? '', 60)]))
-}
-
-function evalReadText(row: CandidateRow): string {
-  const head = fields([['eval', row.evalId], ['thread', row.thread], ['strength', row.strength], ['policy', row.policyVersion],
-    ['started', row.startedAt], ['deadline', row.deadline], ['delivered', row.delivered],
-    ...row.tickets.map(ticket => ['ticket', `${ticket.id} ${ticket.title}`] as const)])
-  const triggers = row.triggers.map(trigger => `trigger ${trigger.id} (${trigger.source}, ${trigger.at})\n${trigger.text.replace(/^/gm, '  ')}`)
-  return [head, ...triggers].join('\n\n')
 }
 
 interface TicketRow { id: string; title: string; stage: string; action?: string; assignment?: { id: string; state: string }
@@ -166,52 +159,6 @@ function recipeReloadText(answer: RecipeReloadAnswer): string {
   return lines.join('\n')
 }
 
-// --- the outcome of `eval decide` --------------------------------------------------------------------------------
-
-const KIND_FLAGS = ['accept', 'ignore', 'unavailable', 'stop'] as const
-const ACCEPT_FLAGS = ['title', 'scope', 'recipe', 'name', 'note', 'rule'] as const
-
-/**
- * The outcome `eval decide` sends: the JSON positional as given, or one built from the flags. In the JSON form
- * `decision` is read as `kind` (the testkit fake brain's spelling). The floor validates either.
- */
-export function outcomeOf(values: Values, raw: string | undefined): Record<string, unknown> {
-  const kinds = KIND_FLAGS.filter(name => values[name] !== undefined && values[name] !== false)
-  if (raw !== undefined) {
-    if (kinds.length || ACCEPT_FLAGS.some(name => values[name] !== undefined) || values.reason !== undefined) {
-      throw new UsageError('give the outcome as JSON or as flags, not both')
-    }
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw)
-    } catch {
-      throw new UsageError(`the outcome is not JSON: ${raw}`)
-    }
-    if (!isRecord(parsed)) throw new UsageError('the outcome JSON must be an object, such as {"kind":"ignore","reason":"…"}')
-    if (parsed.kind === undefined && typeof parsed.decision === 'string') {
-      const { decision, ...rest } = parsed
-      return { kind: decision, ...rest }
-    }
-    return parsed
-  }
-  if (kinds.length !== 1) throw new UsageError('give one of --accept, --ignore, --unavailable or --stop <ticket>, or the outcome as JSON')
-  const kind = kinds[0]!
-  if (kind !== 'accept') {
-    const stray = ACCEPT_FLAGS.filter(name => values[name] !== undefined)
-    if (stray.length) throw new UsageError(`${stray.map(name => `--${name}`).join(', ')} only go with --accept`)
-  }
-  const reason = required(values, 'reason')
-  switch (kind) {
-    case 'accept': {
-      const rules = Array.isArray(values.rule) ? values.rule.filter(rule => typeof rule === 'string') : []
-      return { kind, title: required(values, 'title'), scope: required(values, 'scope'), reason,
-        ...optional(values, 'recipe'), ...optional(values, 'name'), ...optional(values, 'note'), ...rules.length ? { rules } : {} }
-    }
-    case 'stop': return { kind, ticketId: required(values, 'stop'), reason }
-    default: return { kind, reason }
-  }
-}
-
 function optional(values: Values, name: string): Record<string, string> {
   const value = text(values, name)
   return value === undefined ? {} : { [name]: value }
@@ -261,7 +208,6 @@ async function relay(call: VerbCall): Promise<number> {
 
 const FLOOR = 'floor'
 const WORKERS = 'workers'
-const CANDIDATES = 'candidates'
 const TICKETS = 'tickets'
 const WORKFLOWS = 'workflow runs'
 const RECIPES = 'recipes'
@@ -272,8 +218,8 @@ export const VERBS: readonly Verb[] = [
   {
     name: 'status', group: FLOOR, synopsis: '[--estate]', args: [0, 0], method: 'status',
     options: { estate: { type: 'boolean', help: 'Show the estate instead: the work in process of each recipe beside the open Intents no live Ticket works on.' } },
-    summary: 'Pause state, hc, the brain, the web port, Ticket counts, workers running and launches held, health.',
-    notes: ['`--estate` calls the method `estate` (person and brain). Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file in the intent Source\'s directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.'],
+    summary: 'One screen: running or paused, hc, the Sources that are on with their health, Tickets and workers, launches held with why, what needs a person.',
+    notes: ['`--estate` calls the method `estate`. Per recipe: its work in process; no number limits how many workers run. Beside it: each Intent file in the intent Source\'s directory (its default `~/.agency/intent` while the Source is off) that no live Ticket works on, with where it stands. It writes nothing.'],
     run: async call => {
       const estate = flag(call.values, 'estate')
       const result = await call.call(estate ? 'estate' : 'status')
@@ -297,14 +243,15 @@ export const VERBS: readonly Verb[] = [
       if (modes.length > 1) throw new UsageError('give one of --existing, --plan, --fresh')
       return { mode: modes[0] ?? 'existing' }
     },
-    summary: 'Bring the standing workers (the brain first) up.' }),
+    summary: 'Bring the standing workers up.' }),
   rpc({ name: 'down', group: FLOOR, synopsis: '--reason <text>', args: [0, 0], method: 'down', options: { reason: reasonOpt('Why (required).') },
     params: call => ({ reason: required(call.values, 'reason') }), summary: 'Take the standing workers down.' }),
   rpc<HelloResult>({ name: 'whoami', group: FLOOR, synopsis: '', args: [0, 0], method: 'whoami', human: whoamiText,
-    summary: 'Who the floor takes this connection to be: the person, a worker on its Ticket, or the brain.' }),
-  rpc({ name: 'say', group: FLOOR, synopsis: '<text>... [--to <ticket>]', args: [1, Infinity], method: 'say',
-    options: { to: { type: 'string', value: '<ticket>', help: 'Tell this Ticket\'s worker instead of the floor.' } },
-    params: call => ({ text: words(call.positionals, 0), ...optional(call.values, 'to') }),
+    summary: 'Who the floor takes this connection to be: the person, or a worker on its Ticket.' }),
+  rpc({ name: 'say', group: FLOOR, synopsis: '<text>... [--to <ticket>] [--recipe <name>]', args: [1, Infinity], method: 'say',
+    options: { to: { type: 'string', value: '<ticket>', help: 'Tell this Ticket\'s worker instead of the floor.' },
+      recipe: { type: 'string', value: '<name>', help: 'Run the request under this recipe instead of the floor\'s default.' } },
+    params: call => ({ text: words(call.positionals, 0), ...optional(call.values, 'to'), ...optional(call.values, 'recipe') }),
     summary: 'Tell the floor something as its owner (a direct Trigger), or a Ticket with --to.',
     notes: ['`bin/floor-say` is the same verb: `floor-say <text>...`.'] }),
   rpc<ViewAnswer>({ name: 'view', group: FLOOR, synopsis: '<name> [--sql] [--limit <n>]', args: [1, 1], method: 'view',
@@ -361,15 +308,15 @@ export const VERBS: readonly Verb[] = [
     },
     timeoutMs: call => flag(call.values, 'wait') ? Math.max(CALL_TIMEOUT_MS, ((count(call.values, 'timeout') ?? 600) + 15) * 1000) : CALL_TIMEOUT_MS,
     summary: 'A guarded send to one of the floor\'s workers: a program blocked on a question refuses it (exit 9).' }),
-  rpc({ name: 'adopt', group: WORKERS, synopsis: '<terminal> --as <name> [--role brain|worker] [--recipe <name>] [--force]', args: [1, 1],
+  rpc({ name: 'adopt', group: WORKERS, synopsis: '<terminal> --as <name> [--role worker] [--recipe <name>] [--force]', args: [1, 1],
     method: 'worker.adopt',
     options: { as: { type: 'string', value: '<name>', help: 'The standing worker it becomes (required).' },
-      role: { type: 'string', value: 'brain|worker', help: 'Its role when no standing entry of that name sets one (default worker).' },
+      role: { type: 'string', value: 'worker', help: 'Its role when no standing entry of that name sets one (only worker).' },
       recipe: { type: 'string', value: '<name>', help: 'The recipe it is recorded under when no standing entry of that name sets one.' },
       force: { type: 'boolean', help: 'Adopt a terminal labelled owner=… (a person\'s own terminal) anyway.' } },
     params: call => {
       const role = text(call.values, 'role')
-      if (role !== undefined && role !== 'brain' && role !== 'worker') throw new UsageError('--role takes brain or worker')
+      if (role !== undefined && role !== 'worker') throw new UsageError('--role takes worker: the floor has no brain')
       return { terminal: call.positionals[0], as: required(call.values, 'as'), ...role ? { role } : {}, ...optional(call.values, 'recipe'),
         ...flag(call.values, 'force') ? { force: true } : {} }
     },
@@ -380,29 +327,6 @@ export const VERBS: readonly Verb[] = [
     options: { to: { type: 'string', value: '<name>', help: 'The successor (required).' } },
     params: call => ({ worker: call.positionals[0], to: required(call.values, 'to') }),
     summary: 'Hand a standing worker over to a successor.', notes: [NOT_BUILT] }),
-
-  rpc<CandidateRow[]>({ name: 'eval ls', group: CANDIDATES, synopsis: '', args: [0, 0], method: 'eval.ls', human: evalLsText,
-    summary: 'The candidates waiting for a decision, oldest first.' }),
-  rpc<CandidateRow>({ name: 'eval read', group: CANDIDATES, synopsis: '<eval>', args: [1, 1], method: 'eval.read',
-    params: call => ({ evalId: call.positionals[0] }), human: evalReadText, summary: 'One candidate in full, by its Eval id.' }),
-  rpc<{ kind: string; ticketId?: string; evalId: string }>({ name: 'eval decide', group: CANDIDATES,
-    synopsis: '<eval> (--accept --title <t> --scope <s> [--recipe <r>] | --ignore | --unavailable | --stop <ticket>) --reason <text> | <eval> <outcome-json>',
-    args: [1, 2], method: 'eval.decide',
-    options: { accept: { type: 'boolean', help: 'Accept the candidate as a Ticket.' },
-      ignore: { type: 'boolean', help: 'Ignore it.' },
-      unavailable: { type: 'boolean', help: 'Record that it cannot be done now.' },
-      stop: { type: 'string', value: '<ticket>', help: 'Stop the Ticket it names.' },
-      reason: reasonOpt('Why (required).'),
-      title: { type: 'string', value: '<text>', help: 'The Ticket\'s title (with --accept).' },
-      scope: { type: 'string', value: '<text>', help: 'What the work is and is not (with --accept).' },
-      recipe: { type: 'string', value: '<name>', help: 'The recipe its worker runs under (with --accept).' },
-      name: { type: 'string', value: '<name>', help: 'The worktree name (with --accept; default from the title).' },
-      note: { type: 'string', value: '<text>', help: 'A note for the worker (with --accept).' },
-      rule: { type: 'string', value: '<rule>', multiple: true, help: 'A Policy rule the accept rests on (with --accept; repeatable).' } },
-    params: call => ({ evalId: call.positionals[0], outcome: outcomeOf(call.values, call.positionals[1]) }),
-    human: r => `decided ${r.evalId}: ${r.kind}${r.ticketId ? `, ticket ${r.ticketId}` : ''}`,
-    summary: 'Decide a candidate: accept it as a Ticket, ignore it, record it unavailable, or stop a Ticket.',
-    notes: ['The JSON form passes the outcome as it is (`{"kind":"accept","title":…,"scope":…,"reason":…}`); `decision` is read as `kind`, the testkit fake brain\'s spelling.'] }),
 
   rpc<TicketRow[]>({ name: 'ticket ls', group: TICKETS, synopsis: '[--open] [--limit <n>]', args: [0, 0], method: 'ticket.ls',
     options: { open: { type: 'boolean', help: 'Open Tickets only.' }, limit: { type: 'string', value: '<n>', help: 'At most this many (default 100).' } },

@@ -33,7 +33,6 @@ export function workflowHost(directory: string, options: { slots?: number; confi
   ready?: Promise<void>; workerUsage?: RunsHooks['workerUsage'] } = {}) {
   const { config, workerUsage, ...floor } = options
   const h = floorHost(directory, floor)
-  const relayFailure = vi.fn((requestId: string, text: string) => { h.brain.relay(requestId, text) })
   const stopTicket = vi.fn((ticketId: string, reason: string) => { h.engine.stopTicket(ticketId, reason) })
   const logger = { info: vi.fn<(format: string, ...args: unknown[]) => void>(), warn: vi.fn<(format: string, ...args: unknown[]) => void>() }
   // The engine is constructed on the host's context at once, as the Loader's `workflow-engine` row provides it before the
@@ -42,7 +41,7 @@ export function workflowHost(directory: string, options: { slots?: number; confi
   const workflowEngine = new WorkflowEngine(cordis)
   const runs = new WorkflowRuns({ sources: h.sources, context: h.context },
     { pollMs: { get: () => 5 }, offeredWarnSeconds: { get: () => Infinity }, usageWaitSeconds: { get: () => 0 }, maxAttempts: 1, recipe: '', ...config },
-    logger, { relayFailure, stopTicket, ...workerUsage && { workerUsage } }, cordis)
+    logger, { stopTicket, ...workerUsage && { workerUsage } }, cordis)
   const unprovide = workflowEngine.registerProvider(runs.provider)
   const unregister = h.sources.register(workflowKind(runs))
   const started = runs.start()
@@ -97,7 +96,7 @@ export function workflowHost(directory: string, options: { slots?: number; confi
   async function stop() { unregister(); runs.stop(); await started; unprovide(); await h.stop() }
   const run = (id: string) => h.store.get(KV.workflow.run(id))
   const journal = (id: string) => KvJournal.text(context, id)
-  return { ...h, runs, cordis, workflowEngine, logger, relayFailure, stopTicket, started, context, label, settle, ticketOf, report, received,
+  return { ...h, runs, cordis, workflowEngine, logger, stopTicket, started, context, label, settle, ticketOf, report, received,
     holdOn, requeue, blockAdmission, stop, run, journal }
 }
 export type WorkflowHost = ReturnType<typeof workflowHost>

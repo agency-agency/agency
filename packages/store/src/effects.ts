@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/effects.ts
-// Changed: imports re-pointed to this package's files.
+// Changed: imports re-pointed to this package's files; no `assessment`, `relay` or `notice` kinds (no brain).
 /**
  * Signals that an effect cannot run right now, such as when processing is paused or hc is unreachable.
  * Effects reschedules the row after the initial retry delay without incrementing its failure count, and DshExecutor throws it from launch and delivery handlers.
@@ -11,16 +11,10 @@ import type { HealthBoard, HealthEntry } from './health.ts'
 import type { Store } from './store.ts'
 
 export interface EffectPayloads {
-  /** Build an Eval's candidate card and relay it to the main Session; the key is the Eval ID. */
-  assessment: { triggerId: string }
   /** Launch a pending Assignment; the key is the Assignment ID. */
   launch: { ticketId: string; assignmentId: string }
   /** Hand a ticket's waiting Inputs to its running Assignment; the key is the Ticket ID. */
   delivery: { ticketId: string }
-  /** Steer a report or a candidate into the main Session; the key is the request ID. */
-  relay: { text: string }
-  /** Inject a notice into the main Session without waking it; the key names what it reports, such as `prompts`. */
-  notice: { value: Record<string, unknown>; summary: string }
   /** Send a message for a Channel through its Source; the key is the message ID, whose receipt the Outbox keeps. */
   reply: Record<string, never>
 }

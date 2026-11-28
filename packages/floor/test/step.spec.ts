@@ -105,7 +105,6 @@ describe('hc executor: a step recipe ends on its exit', () => {
     await f.advance(f.tunables.stopGraceSeconds * 1000 + 1000, 1000)
     expect(f.binding(ticket.id)!.removedAt).toBeDefined()
     expect(() => f.hc.peek(binding.address!)).toThrow()
-    expect(f.relays.some(text => text.includes('unlinked: 0'))).toBe(true)
   })
 
   it('reports a nonzero exit as failed with the tail, and the Ticket waits for a person', async () => {

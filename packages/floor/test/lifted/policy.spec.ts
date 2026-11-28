@@ -1,7 +1,7 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), tests/policy.spec.ts
-// Changed: the Policy's generic cases over two network-free test kinds (chat, tracker) shaped as the donor's two Sources; the settings migration and kind-specific cases dropped (listed at the end); the executor block's retired worker cap.
+// Changed: the Policy's generic cases over two network-free test kinds (chat, tracker) shaped as the donor's two Sources; the settings migration and kind-specific cases dropped (listed at the end); the executor block's retired worker cap; no assessment-outcome cases (no agent judges a candidate).
 import { describe, expect, it } from 'vitest'
-import { ExecutorConfigSchema, SettingsSchema, assessmentOutcome, policyEffects, settingsPolicy, policyVersion, allowedSender, anyoneAllowed, type Settings } from '../../src/policy.ts'
+import { ExecutorConfigSchema, SettingsSchema, policyEffects, settingsPolicy, policyVersion, allowedSender, anyoneAllowed, type Settings } from '../../src/policy.ts'
 import { SourceRegistry } from '../../src/sources/registry.ts'
 import type { MandateBasis, Thread, Ticket, Trigger } from '@factory-floor/core'
 import { CHAT_SOURCE, chatKind } from './chat-kind.ts'
@@ -230,25 +230,13 @@ describe('revalidate and version', () => {
   })
 })
 
-describe('assessment outcomes', () => {
-  const settings = (mode: 'auto' | 'observe') => {
-    const parsed = SettingsSchema.parse({})
-    return { ...parsed, eval: { ...parsed.eval, mode } }
-  }
-  const direction = { implementation_requested: true, target_basis: 'specified', requires_design_decision: false, evidence: 'asked' }
-  const judged = (current: ReturnType<typeof settings>, matched: boolean) =>
-    current.policy.rules.filter(rule => rule.enabled).map(rule => ({ rule_id: rule.id, matched, reason: 'judged' }))
-  const accept = (current: ReturnType<typeof settings>, matched = true) => ({ decision: 'accept' as const, rule_assessments: judged(current, matched),
-    direction, title: 'Fix', scope: 'small', reason: 'asked', intent_evidence: 'quote', worktree_name: 'fix-copy' })
-  it('accepts an inferred candidate on its matched rules in auto mode only, and the Policy admits only enabled matched rules', () => {
+describe('inferred admission', () => {
+  it('admits an inferred candidate only on enabled rules and only in auto mode', () => {
+    const settings = (mode: 'auto' | 'observe') => {
+      const parsed = SettingsSchema.parse({})
+      return { ...parsed, eval: { ...parsed.eval, mode } }
+    }
     const auto = settings('auto')
-    const outcome = assessmentOutcome(accept(auto), auto, 'inferred')
-    expect(outcome).toMatchObject({ kind: 'accept', rules: auto.policy.rules.filter(rule => rule.enabled).map(rule => rule.id), name: 'fix-copy' })
-    expect(assessmentOutcome(accept(settings('observe')), settings('observe'), 'inferred'))
-      .toMatchObject({ kind: 'ignore', reason: { code: 'observed', values: { text: 'asked' } }, audit: { would_accept: true } })
-    expect(assessmentOutcome(accept(auto, false), auto, 'inferred')).toMatchObject({ kind: 'ignore', reason: { code: 'noRuleMatched' } })
-    expect(() => assessmentOutcome({ ...accept(auto), rule_assessments: [] }, auto, 'inferred')).toThrow('Exactly one assessment for every enabled rule')
-    expect(() => assessmentOutcome({ ...accept(auto), intent_evidence: null }, auto, 'inferred')).toThrow('Acceptance requires intent_evidence')
     const scope = { scope: () => ({ listened: true as const, observed: true }) }
     const enabled = auto.policy.rules.find(rule => rule.enabled)!.id
     expect(settingsPolicy(auto, scope).admitsInferred([enabled])).toBe(true)
@@ -268,35 +256,12 @@ describe('admission table settings', () => {
     expect(sources.validatePolicy({ chat: { allowed: [], admission: { [CHAT]: { unlistedAddressed: 'explicit' } } } }).chat)
       .toMatchObject({ admission: { [CHAT]: { unlistedAddressed: 'explicit' } } })
   })
-  it('accepts an explicit candidate whatever the accept mode, which bears only on inferred ones', () => {
-    const rules = SettingsSchema.parse({}).policy.rules.filter(rule => rule.enabled)
-    const direction = { implementation_requested: true, target_basis: 'specified', requires_design_decision: false, evidence: 'asked' }
-    const assessment = { decision: 'accept' as const, direction, title: 'Fix', scope: 'small', reason: 'asked', intent_evidence: 'quote',
-      rule_assessments: rules.map((rule, index) => ({ rule_id: rule.id, matched: index === 0, reason: 'judged' })) }
-    for (const mode of ['observe', 'off'] as const) {
-      const settings = SettingsSchema.parse({ eval: { mode } })
-      expect(assessmentOutcome(assessment, settings, 'explicit')).toMatchObject({ kind: 'accept', title: 'Fix' })
-      expect(assessmentOutcome(assessment, settings, 'inferred')).toMatchObject({ kind: 'ignore', reason: { code: 'observed' } })
-    }
-  })
   it('admits a listed bot that mentions the agent where the Source does not observe its messages, as a listed person\'s mention needs none', () => {
     const settings = SettingsSchema.parse({ ...base, policy: { ...base.policy, sources: { ...base.policy.sources,
       chat: { ...base.policy.sources.chat, bots: [{ id: 'b_alerts' }] } } } })
     const mention = chat({ actor: { source: 'chat', id: 'b_alerts' }, human: false, meta: { chatId: CHAT, direct: false, mentioned: true } })
     expect(setup(settings).policy.gate(mention, thread(), [])).toMatchObject({ admissible: true, strength: 'inferred',
       basis: { via: 'bot', addressed: 'mention', row: CHAT } })
-  })
-})
-describe('rule judgements', () => {
-  it('refuses an assessment that judges one enabled rule twice and leaves another unjudged', () => {
-    const parsed = SettingsSchema.parse({ eval: { mode: 'auto' }, policy: { rules: [{ id: 'copy', name: 'Copy', enabled: true, instruction: 'Fix typos.' },
-      { id: 'visual', name: 'Visual', enabled: true, instruction: 'Fix colors.' }] } })
-    const direction = { implementation_requested: true, target_basis: 'specified', requires_design_decision: false, evidence: 'asked' }
-    const assessment = { decision: 'accept' as const, direction, title: 'Fix', scope: 'small', reason: 'asked', intent_evidence: 'quote',
-      rule_assessments: [{ rule_id: 'copy', matched: true, reason: 'typo' }, { rule_id: 'copy', matched: false, reason: 'again' }] }
-    expect(() => assessmentOutcome(assessment, parsed, 'inferred')).toThrow('Exactly one assessment for every enabled rule')
-    const once = { ...assessment, rule_assessments: [assessment.rule_assessments[0]!, { rule_id: 'visual', matched: false, reason: 'no colors' }] }
-    expect(assessmentOutcome(once, parsed, 'inferred')).toMatchObject({ kind: 'accept', rules: ['copy'] })
   })
 })
 describe('policy effects', () => {
@@ -433,3 +398,6 @@ describe('executor settings', () => {
 // Dropped: 'reads a stored GitHub Source configuration that names a merge account without it': no settings migration and no such Source.
 // Dropped: 'says on the GitHub bot list when a listed bot\'s comment is received: when it mentions the agent, or comments are observed': its subject is that kind's form text; no such Source.
 // Dropped: 'names a GitHub Trigger\'s receiving scope, which the Source observes where its switch is on': its subject is that kind's own scope and rows, which the tracker test kind copies.
+// Dropped: 'accepts an inferred candidate on its matched rules in auto mode only, and the Policy admits only enabled matched rules': its assessment half judged an agent's rule assessments, and no agent judges a candidate; the Policy half is 'admits an inferred candidate only on enabled rules and only in auto mode'.
+// Dropped: 'accepts an explicit candidate whatever the accept mode, which bears only on inferred ones': no agent's assessment to convert into an outcome.
+// Dropped: 'refuses an assessment that judges one enabled rule twice and leaves another unjudged': no agent's assessment to check.

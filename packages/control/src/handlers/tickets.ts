@@ -1,4 +1,4 @@
-// The Ticket methods. A person or the brain ends a Ticket only with a closure reason (`closure.ts`, `<reason>[:<target>]`
+// The Ticket methods. A person ends a Ticket only with a closure reason (`closure.ts`, `<reason>[:<target>]`
 // in the Ticket's end reason); a handoff ends the current Assignment and runs the Ticket under another recipe; a block and
 // its resolution set and clear the Ticket's open question, and tell its worker through a person's message.
 import { z } from 'zod'
@@ -6,7 +6,6 @@ import { canRetry, key, latestAssignment, liveTicket, latestReport, ticketStage,
 import { KV } from '@factory-floor/store'
 import { encodeClosure, validateClosure } from '@factory-floor/floor/closure'
 import { say } from '@factory-floor/floor/sources/direct'
-import type { CallerIdentity } from '@factory-floor/floor/runtime-types'
 import { ControlError } from '@agency/rpc'
 import type { HandlerDeps } from './port.ts'
 import { parse, type ControlHandler } from './router.ts'
@@ -37,8 +36,6 @@ function row(ticket: Ticket) {
     ...report ? { report: { state: report.state, summary: report.summary, at: report.at } } : {},
     ...ticket.attention ? { attention: ticket.attention.question } : {}, updatedAt: ticket.updatedAt }
 }
-
-const by = (identity: CallerIdentity) => identity.role === 'brain' ? identity.worker : 'person'
 
 export function ticketHandlers(deps: HandlerDeps): Record<string, ControlHandler> {
   const { floor } = deps
@@ -124,7 +121,7 @@ export function ticketHandlers(deps: HandlerDeps): Record<string, ControlHandler
         if (!canRetry(current)) engine.report(id, { state: 'failed', summary: `A person handed this Ticket off to the recipe ${to}.` })
         change(id, to)
         const retried = engine.retryTicket(id)
-        event('ticket.handoff', id, { to, closure, by: by(call.identity), ...from ? { from: from.id } : {}, assignment: latestAssignment(retried)!.id })
+        event('ticket.handoff', id, { to, closure, by: 'person', ...from ? { from: from.id } : {}, assignment: latestAssignment(retried)!.id })
         return retried
       })
       return { ticket: ticket.id, assignment: latestAssignment(ticket)!.id, recipe: to, closure }
@@ -138,10 +135,10 @@ export function ticketHandlers(deps: HandlerDeps): Record<string, ControlHandler
         current.attention = { id: key('attention', id, question, at), question }
         current.updatedAt = at
         store.tickets.save(current)
-        event('ticket.blocked', id, { on, why, by: by(call.identity) })
+        event('ticket.blocked', id, { on, why, by: 'person' })
         return current
       })
-      const told = say(floor, { text: `${question}\nHold this work until a person resolves it.`, to: id, by: by(call.identity) })
+      const told = say(floor, { text: `${question}\nHold this work until a person resolves it.`, to: id, by: 'person' })
       return { ticket: ticket.id, attention: ticket.attention, trigger: told.trigger }
     },
     'ticket.resolve': (params, call) => {
@@ -153,10 +150,10 @@ export function ticketHandlers(deps: HandlerDeps): Record<string, ControlHandler
         delete current.attention
         current.updatedAt = new Date().toISOString()
         store.tickets.save(current)
-        event('ticket.resolved', id, { question: asked, by: by(call.identity), ...text ? { text } : {} })
+        event('ticket.resolved', id, { question: asked, by: 'person', ...text ? { text } : {} })
         return asked
       })
-      const told = text === undefined ? undefined : say(floor, { text, to: id, by: by(call.identity) })
+      const told = text === undefined ? undefined : say(floor, { text, to: id, by: 'person' })
       return { ticket: id, resolved: question, ...told ? { trigger: told.trigger } : {} }
     },
   }

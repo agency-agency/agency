@@ -19,7 +19,6 @@
 import { said, threadKey, type Assessor, type AssessmentOutcome, type Candidate, type Engine, type GateResult, type Mandate,
   type Policy, type SourceScope, type Trigger } from '@factory-floor/core'
 import type { Effects } from '@factory-floor/store'
-import { personTicketName } from '../app/assessor.ts'
 import type { Owner } from '../machine.ts'
 import { ownedBy } from './direct.ts'
 import { intentTitle, SOURCE as INTENT } from './intent.ts'
@@ -30,6 +29,21 @@ declare module '@factory-floor/store' {
     /** Decide a candidate by rule: accept it as a Ticket, or ignore it with the reason; the key is the Eval ID. */
     'rule-admit': { triggerId: string; evalId: string }
   }
+}
+
+/**
+ * The worktree name of a Ticket a rule admitted: up to four words of its title, the first all letters, within 32 characters
+ * (`WorktreeNameSchema`); `work` when the title has no such word.
+ */
+export function requestTicketName(title: string): string {
+  const words = title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  const first = words.findIndex(word => /^[a-z]+$/.test(word))
+  let name = first < 0 ? 'work' : words[first]!.slice(0, 32)
+  for (const word of first < 0 ? [] : words.slice(first + 1, first + 4)) {
+    if (name.length + 1 + word.length > 32) break
+    name = `${name}-${word}`
+  }
+  return name
 }
 
 /** The receiving row a scheduled occurrence's Mandate records. */
@@ -84,7 +98,7 @@ export function admitByRule(candidate: Pick<Candidate, 'triggers' | 'strength'>,
   const why = isOccurrence(trigger)
     ? `A scheduled occurrence is due (${threadKey(trigger.threads[0]!)}); the owner's schedule admits it.`
     : `Typed by the owner ${trigger.actor.id} on ${trigger.source}; the owner's own requests are admitted.`
-  return { kind: 'accept', title, scope: clip(trigger.text.trim() || title, SCOPE_CHARS), name: personTicketName(title), reason: said(why) }
+  return { kind: 'accept', title, scope: clip(trigger.text.trim() || title, SCOPE_CHARS), name: requestTicketName(title), reason: said(why) }
 }
 
 /**

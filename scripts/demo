@@ -5,8 +5,8 @@
 #   scripts/demo --socket PATH [--transcript FILE]
 #       Drives the floor that listens at PATH as its person (the live floor: /run/user/<uid>/agency-floor/floor.sock).
 #       There is no default: a run on a real floor names its socket. That floor needs the recipe `fake` (the testkit
-#       fake worker, as packages/service/examples/floor.jsonc has it), must not be paused, and must have no live brain (the
-#       demo decides its own candidate as the person). The demo leaves that floor as it found it: resumed, its config
+#       fake worker, as packages/service/examples/floor.jsonc has it), and must not be paused (a rule admits the demo's
+#       request; nobody decides it). The demo leaves that floor as it found it: resumed, its config
 #       untouched, no worker of its own. Step 9 only reads recipes there (adding one edits floor.jsonc: a person's act),
 #       and step 10 prints SKIP: the demo never stops a floor it did not start.
 #   scripts/demo --private [--transcript FILE] [--keep] [--as-live]
@@ -23,7 +23,7 @@
 # The steps (each one a section of docs/getting-started.md):
 #    1 status      agency status, agency whoami
 #    2 estate      agency status --estate, agency recipe ls, agency recipe check fake
-#    3 ask         agency say → agency eval ls → agency eval read → agency eval decide --accept --recipe fake → ticket show
+#    3 ask         agency say --recipe fake → the Ticket a rule admitted, with no decision → ticket show
 #    4 workers     agency ps, agency read, agency send --if working (the fake worker holds until then), ticket ls, view recent
 #    5 panel       GET /healthz, /api/floor/overview, / on the port agency status reports
 #    6 chat        GET /chat/ and /chat/api/workers
@@ -309,7 +309,6 @@ ag status >/dev/null || fail "agency status exited $? (is the floor up? systemct
 agq status --json >"$work/status.json" || fail "agency status --json failed"
 jq -e '.hc.connected == true' "$work/status.json" >/dev/null || fail "the floor is not connected to hc: $(jq -c .hc "$work/status.json")"
 jq -e '.paused != true' "$work/status.json" >/dev/null || fail "the floor is paused: agency resume first"
-jq -e '(.brain.live // false) != true' "$work/status.json" >/dev/null || fail "a brain is live: the demo decides as the person; agency down --reason … first"
 web_port=$(jq -r .web.port "$work/status.json")
 [[ "$web_port" =~ ^[0-9]+$ ]] || fail "agency status reports no web port ($web_port)"
 role=$(ag whoami --json | jq -r .role) || fail "agency whoami failed"
@@ -325,25 +324,26 @@ agq recipe ls --json | jq -e 'any(.[]; .name == "fake")' >/dev/null || fail "thi
 ag recipe check fake >/dev/null || fail "agency recipe check fake: the recipe has a problem"
 pass "recipes $(agq recipe ls --json | jq -r '[.[].name] | join(", ")'); fake checks"
 
-# ---------------------------------------------------------------- 3. say -> eval -> decide
-step 3 'say, eval, decide'
-said=$(ag say "$tag: change nothing. FAKE:hold until scripts/demo has seen this worker working" --json) || fail "agency say failed"
+# ---------------------------------------------------------------- 3. say -> admitted by rule
+step 3 'say, admitted by rule'
+said=$(ag say "$tag: change nothing. FAKE:hold until scripts/demo has seen this worker working" --recipe fake --json) || fail "agency say failed"
 trigger=$(jq -r .trigger <<<"$said")
-candidate() { agq eval ls --json >"$work/evals.json" && jq -e --arg t "$trigger" 'any(.[]; any(.triggers[]; .id == $t))' "$work/evals.json" >/dev/null; }
-until_true "candidate for Trigger $trigger" 60 candidate
-ag eval ls >/dev/null
-eval_id=$(jq -r --arg t "$trigger" '[.[] | select(any(.triggers[]; .id == $t))][0].evalId' "$work/evals.json")
-ag eval read "$eval_id" >/dev/null || fail "agency eval read $eval_id failed"
-decided=$(ag eval decide "$eval_id" --accept --recipe fake --title "$tag" --scope 'the fake worker changes nothing' \
-  --reason 'scripts/demo step 3' --json) || fail "agency eval decide $eval_id failed"
-ticket=$(jq -r .ticketId <<<"$decided")
-[ -n "$ticket" ] && [ "$ticket" != null ] || fail "the accept made no Ticket: $decided"
+thread=$(jq -r .thread <<<"$said")
+ticket=''
+# The Ticket a rule opened on the say's Thread, from the event log in one call (a live floor holds many Tickets).
+admitted() {
+  ticket=$(agq view recent --limit 500 --json | jq -r --arg thread "$thread" 'first(.rows[]
+    | if type == "array" then {type: .[2], ticket: .[3], thread: .[4]} else . end
+    | select(.type == "thread.subscribed" and .thread == $thread) | .ticket) // empty') && [ -n "$ticket" ]
+}
+until_true "the Ticket of Trigger $trigger" 60 admitted
 running() { agq ticket show "$ticket" --json >"$work/show.json" && jq -e '.binding.state == "running" or .ticket.ended != null' "$work/show.json" >/dev/null; }
 until_true "a running Assignment of Ticket $ticket" 30 running
 ag ticket show "$ticket" >/dev/null
+jq -e --arg t "$trigger" '.ticket.origin.triggerIds[0] == $t' "$work/show.json" >/dev/null || fail "Ticket $ticket is not the one $trigger asked for"
 jq -e '.ticket.ended == null' "$work/show.json" >/dev/null || fail "Ticket $ticket ended before its worker ran: $(jq -c .ticket.ended "$work/show.json")"
 worker=$(jq -r .binding.name "$work/show.json")
-pass "Trigger $trigger -> candidate $eval_id -> Ticket $ticket, worker $worker"
+pass "Trigger $trigger -> Ticket $ticket (admitted by rule), worker $worker"
 
 # ---------------------------------------------------------------- 4. ps, read, send
 step 4 'ps, read, send'

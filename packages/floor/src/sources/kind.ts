@@ -102,12 +102,12 @@ export interface SourceKind<C extends Record<string, unknown> = Record<string, u
   refreshLabels?(host: SourceHost, signal?: AbortSignal): Promise<Record<string, string>>
   /** Variables the kind registers with the execution environment and how their values are computed. */
   environment?: { variables: readonly VariableSpec[]; values(input: EnvironmentInput<C>): Record<string, string> }
-  /** Brain tools the kind adds while it is registered; each name starts with `orchestrator_<kind>_`. */
+  /** Tools the kind adds while it is registered, which the control socket's methods of that kind call; each name starts with `orchestrator_<kind>_`. */
   tools?: readonly SourceTool[]
   /** Hears that a Ticket ended, once the transaction that ended it commits; an end that a rollback undid is never heard. */
   ticketEnded?(ticket: Ticket): void
 }
-/** A brain tool of a Source kind: its arguments are parsed with `schema` before `execute` runs. */
+/** A tool of a Source kind: its arguments are parsed with `schema` before `execute` runs. */
 export interface SourceTool { name: string; description: string; schema: z.ZodType; execute(args: unknown, signal: AbortSignal): Promise<unknown> }
 /** Types a kind's tool by its schema, as the host's own tools are typed. */
 export const sourceTool = <S extends z.ZodType>(tool: { name: string; description: string; schema: S; execute(args: z.infer<S>, signal: AbortSignal): Promise<unknown> }):
