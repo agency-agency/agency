@@ -396,6 +396,20 @@ describe("a plugin's commands", () => {
   })
 })
 
+describe('a nullable parameter', () => {
+  it('takes null where it says so, still refuses null elsewhere, and still type-checks a value', async () => {
+    const commands = new Commands(new Context())
+    commands.register(makeSpec({
+      name: 'maybe',
+      params: { count: { type: 'number', description: 'A count.', nullable: true }, other: { type: 'number', description: 'Not nullable.' } },
+      handler: (params) => params,
+    }))
+    expect(await commands.dispatch('maybe', { count: null }, makeCall())).toEqual({ count: null })
+    await expect(commands.dispatch('maybe', { other: null }, makeCall())).rejects.toThrow(/parameter "other" must be of type number/)
+    await expect(commands.dispatch('maybe', { count: 'x' }, makeCall())).rejects.toThrow(/parameter "count" must be of type number/)
+  })
+})
+
 describe('CommandError', () => {
   it('carries its data and the uncertain flag, which default to none and false', () => {
     const plain = new CommandError('conflict', 'taken')

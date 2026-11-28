@@ -13,7 +13,7 @@ import { METHODS, type ControlRole, type HelloResult } from './protocol.ts'
 import type { CallerIdentity } from '@factory-floor/floor/runtime-types'
 
 const str = (description: string, extra: Partial<ParamSpec> = {}): ParamSpec => ({ type: 'string', description, ...extra })
-const num = (description: string): ParamSpec => ({ type: 'number', description })
+const num = (description: string, extra: Partial<ParamSpec> = {}): ParamSpec => ({ type: 'number', description, ...extra })
 const flag = (description: string): ParamSpec => ({ type: 'boolean', description })
 const json = (description: string): ParamSpec => ({ type: 'json', description })
 const id = str('The Ticket id.', { positional: true })
@@ -36,7 +36,7 @@ export const PARAMS: Readonly<Record<string, Record<string, ParamSpec>>> = {
   report: {
     state: str('progress, ready, blocked, failed or dropped.', { positional: true }), summary: str('What happened.', { positional: true }),
     human_action: json('What a person must do, as a string (required with blocked); null clears the pending one.'), question_for_trigger_id: str('The Trigger whose asker the question is for.'),
-    reply_to_trigger_id: str('The Trigger this report answers.'), pr_number: num('The pull request of this Ticket\'s work, which the Ticket then follows.'), ticket: str('Ignored: a worker reports on its own Ticket only.'),
+    reply_to_trigger_id: str('The Trigger this report answers.'), pr_number: num('The pull request of this Ticket\'s work, which the Ticket then follows; null for none.', { nullable: true }), ticket: str('Ignored: a worker reports on its own Ticket only.'),
   },
   'workflow.start': {
     script: str('The script path.', { positional: true }), cwd: str('The absolute directory every node works in.'), args: json('The value the script reads as args.'),

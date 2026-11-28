@@ -56,6 +56,9 @@ function normalizeSpec(spec: CommandSpec): { descriptor: CommandDescriptor; hand
         throw new CommandError('invalid_params', `command "${spec.name}" param "${key}" short must be a single letter`)
       }
     }
+    if (param.nullable !== undefined && typeof param.nullable !== 'boolean') {
+      throw new CommandError('invalid_params', `command "${spec.name}" param "${key}" nullable must be a boolean`)
+    }
     frozenParams[key] = Object.freeze({ ...param })
   }
 
@@ -129,8 +132,8 @@ function validateParams(name: string, params: Record<string, unknown>, paramSpec
       throw new CommandError('invalid_params', `command "${name}": missing required parameter "${key}"`)
     }
 
-    // Skip type check if value is undefined (optional and absent)
-    if (value === undefined) continue
+    // Skip type check if value is undefined (optional and absent), or null where the parameter allows it
+    if (value === undefined || (value === null && spec.nullable)) continue
 
     if (spec.many) {
       if (!Array.isArray(value)) {

@@ -9,6 +9,8 @@ export interface ParamSpec {
   required?: boolean
   positional?: boolean
   many?: boolean
+  /** A client may send `null` for "none"; the handler reads it as absent. */
+  nullable?: boolean
   short?: string
 }
 
