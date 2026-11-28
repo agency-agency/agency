@@ -15,7 +15,7 @@ import { open, rm } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { join } from 'node:path'
 import { issueToken, privateDir, revokeToken, workerEnv } from '@agency/rpc'
-import { floorLabels, HcPortError, LABEL, type HcPort, type HcTerminal } from '@factory-floor/hc'
+import { floorLabels, HcNotFound, HcPortError, LABEL, type HcPort, type HcTerminal } from '@factory-floor/hc'
 import { KV, type Store, type WorkerBinding } from '@factory-floor/store'
 import { inherited } from '../executor/brief.ts'
 import { isValidName } from '../executor/names.ts'
@@ -205,7 +205,14 @@ export class Standing {
       } else {
         if (ours) {
           const killed = await hc.kill(binding.address)
-          if (killed.state === 'finished') await hc.rm(binding.address).catch(() => {})
+          // A terminal that is gone already is what a removal wants; any other failure leaves it in hc, so it is said.
+          if (killed.state === 'finished') {
+            await hc.rm(binding.address).catch((error: unknown) => {
+              if (error instanceof HcNotFound) return
+              this.host.log.warn('the floor could not remove the stopped standing worker %s (%s), which stays in hc: %s', binding.worker, binding.address,
+                error instanceof Error ? error.message : String(error))
+            })
+          }
           action = 'stopped'
         }
         store.set(KV.workers.binding(binding.worker), kept)
