@@ -1,5 +1,5 @@
 // Derived from devswha/ovis@741a7f1d (MIT), server/herdr-core/attach-session.ts
-// Changed: typed attach wrapper returning HcAttachment over Channel without xterm, focus-report, or cursor-mode parsing.
+// Changed: typed attach wrapper returning HcAttachment over Channel without xterm, focus-report, or cursor-mode parsing, and without resize notifications.
 
 import type { Display, HcMethods } from '@factory-floor/hc-client'
 import { type HcCaller, portError } from '../adapter.ts'
