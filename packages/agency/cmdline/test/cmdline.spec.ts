@@ -200,11 +200,18 @@ describe('parseCmdline', () => {
     expect(result?.positionals).toEqual(['file.txt'])
   })
 
-  it('treats a missing cmdlineArgs service as empty arguments', () => {
+  it('throws when no launcher provided the command line, rather than parsing nothing', () => {
     const ctx = new Context()
-    const result = parseCmdline(ctx, { options: { port: { type: 'string', default: '9' } } })
-    expect(result?.values).toEqual({ port: '9' })
-    expect(result?.positionals).toEqual([])
+    expect(() => parseCmdline(ctx, { options: { port: { type: 'string', default: '9' } } })).toThrow('cmdlineArgs')
+  })
+
+  it('throws when no launcher provided the exit request, so a rejected invocation cannot leave the process running', () => {
+    const ctx = new Context()
+    ctx.provide('cmdlineArgs', { get: () => ['--bogus'] })
+    let stderr = ''
+    internals.stderr = { write: (chunk: string) => { stderr += chunk; return true } }
+    expect(() => parseCmdline(ctx, { options: {} })).toThrow('appExit')
+    expect(stderr).toBe('')
   })
 
   it('writes one stderr line, calls appExit(2), and returns undefined on a parse error', () => {
