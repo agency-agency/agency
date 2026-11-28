@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { Ticket, Trigger } from '@factory-floor/core'
 import { composeBrief, DEFAULT_DONE, doneMeans } from '../src/executor/brief.ts'
 
-const trigger = (text: string, overrides: Partial<Trigger> = {}): Trigger => ({ id: 't1', source: 'direct', threads: [], actor: { id: 'tom' }, human: true,
+const trigger = (text: string, overrides: Partial<Trigger> = {}): Trigger => ({ id: 't1', source: 'direct', threads: [], actor: { id: 'tom', source: 'direct' }, human: true,
   at: '2026-11-28T00:00:00.000Z', text, meta: {}, ...overrides })
 const ticket = (overrides: Partial<Ticket> = {}): Ticket => ({ id: 'tk-1', title: 'Tidy the changelog', assignments: [], inputs: [], undelivered: [],
   execution: { name: 'tidy-changelog', directory: '/work/tidy-changelog', assignment: '' }, ...overrides } as unknown as Ticket)
@@ -45,7 +45,7 @@ describe('composeBrief', () => {
   it('carries the assignment note, the batch, waiting and earlier Inputs, and a retry after the goal', () => {
     const t = ticket({ assignments: [{ id: 'a1', endedReason: 'retried' }, { id: 'a2' }] as unknown as Ticket['assignments'],
       execution: { name: 'n', directory: '/work/n', assignment: 'Routing note: small' } })
-    const brief = composeBrief(t, 2, trigger('do it'), [trigger('and this', { id: 't2', actor: { id: 'ann' } })], ['{"waiting":1}'], ['{"earlier":1}'])
+    const brief = composeBrief(t, 2, trigger('do it'), [trigger('and this', { id: 't2', actor: { id: 'ann', source: 'direct' } })], ['{"waiting":1}'], ['{"earlier":1}'])
     expect(brief).toContain('(attempt 2)')
     const goal = brief.indexOf('## Goal'), more = brief.indexOf('### Assignment'), boundaries = brief.indexOf('## Boundaries')
     expect(goal).toBeLessThan(more)
