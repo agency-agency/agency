@@ -454,7 +454,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/agency/error/src/index.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/util/error/src/index.ts` | near-verbatim | K0: HarnessError renamed to AgencyError and module JSDoc updated to `@agency/error` |
 | `packages/agency/atomic-write/src/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/util/atomic-write/src/` | near-verbatim | KA1: HarnessError to `@agency/error` AgencyError, module tag |
 | `packages/agency/atomic-write/test/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/util/atomic-write/tests/` | near-verbatim | KA1: `tests/` to `test/`, imports |
-| `packages/agency/storage/src/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage/src/` | near-verbatim | KA4: `dsh-storage` to `@agency/storage` |
+| `packages/agency/storage/src/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage/src/` | near-verbatim | KA4: `dsh-storage` to `@agency/storage`; `index.ts` cites `docs/conventions.md` for the plugin-export rule (Q1) |
 | `packages/agency/storage/test/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage/tests/` | near-verbatim | KA4: the shared backend suite (`contract.ts`) and the registry spec; `tests/` to `test/` |
 | `packages/agency/storage-sqlite/src/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage-sqlite/src/` | near-verbatim | KB1: package names |
 | `packages/agency/storage-sqlite/test/**` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/storage/storage-sqlite/tests/` | near-verbatim | KB1: package names, `tests/` to `test/`; the mode case asserts nothing, as in the donor |
@@ -467,7 +467,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/agency/agencies/src/discover.ts` | `mecattaf/dotfiles` | `15b1b4d6` | `pkgs/scheduled/src/lib/discover.mjs` | port | KA3: the heartbeat's walk, agencies only; never reads inside a `.agency` |
 | `packages/agency/agencies/src/ids.ts` | `mecattaf/dotfiles` | `15b1b4d6` | `pkgs/scheduled/src/lib/ids.mjs` | port | KA3: `agencyId` only, scheduled-item helpers dropped |
 | `packages/agency/agencies/test/discover.spec.ts` | `mecattaf/dotfiles` | `15b1b4d6` | `pkgs/scheduled/test/discover.test.mjs` | port | KA3: scheduled-item cases dropped |
-| `packages/agency/cmdline/src/index.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/boot/cmdline/src/index.ts` | port | KA6: CmdlineArgs, AppExit, AppReady, provideCmdline, AppStdin; no commander |
+| `packages/agency/cmdline/src/index.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/boot/cmdline/src/index.ts` | port | KA6: CmdlineArgs, AppExit, AppReady, provideCmdline, AppStdin; no commander; `parseCmdline` keeps the donor's launcher precondition (Q1) |
 | `packages/agency/cmdline/test/cmdline.spec.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/boot/cmdline/tests/cmdline.spec.ts` | port | KA6: commander and loader cases replaced |
 | `packages/agency/inventory/src/read.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/host/plugin-inventory/src/index.ts` | port | KB5: the state words and `readPluginInventory`, over Cordis 4.1.0 entries |
 | `packages/agency/inventory/src/index.ts` | `deepseek-ai/deepseek-harness` | `4b399c3` | `packages/host/plugin-inventory/src/index.ts` | concept | KB5: the plugin around the reader, as a function plugin with the `tree` command; no code taken |
