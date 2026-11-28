@@ -134,7 +134,7 @@ note "ok: hc connected, not paused; panel up on port $port; recipe $recipe prese
 # ---------------------------------------------------------------- 2. say -> admitted by rule
 step "2. a person's say is admitted by rule as a Ticket under $recipe"
 tag="live-smoke-$(date +%H%M%S)"
-said=$(ag say "$tag: one fake worker writes one line and reports" --recipe "$recipe" --json) || fail "agency say failed"
+said=$(ag say "$tag: one fake worker writes one line and reports. FAKE:hold until the smoke has seen this worker on the core" --recipe "$recipe" --json) || fail "agency say failed"
 trigger=$(jq -r .trigger <<<"$said")
 ticket=''
 admitted() {
@@ -153,8 +153,9 @@ step "3. the worker's terminal on the core: ls --label floor.ticket=$ticket, the
 seen=''
 words=''
 last_word=''
+released=0
 watch() {
-  local found address got word
+  local found address got word name
   found=$(hc ls --all --label "floor.ticket=$ticket" 2>/dev/null) || found='{"terminals":[]}'
   address=$(jq -r 'first(.terminals[] | .address // .id // .name) // empty' <<<"$found")
   if [ -n "$address" ] && got=$(hc get "$address" 2>/dev/null); then
@@ -165,6 +166,15 @@ watch() {
     fi
     word=$(jq -r '(.terminal // .) | .status // .agent_status // empty | if type == "object" then (.word // .state // tostring) else tostring end' <<<"$got")
     if [ -n "$word" ] && [ "$word" != "$last_word" ]; then words="$words${words:+ -> }$word"; last_word=$word; fi
+    # The worker holds (FAKE:hold) until it is typed one line, so the core showed it while it ran; the floor types the release
+    # only while hc shows it working. From here the worker reports on its own.
+    if [ "$released" = 0 ]; then
+      name=$(jq -r '(.terminal // .) | .name // empty' <<<"$got")
+      if [ -n "$name" ] && agq send "$name" 'the smoke has seen you on the core: report' --if working --json >/dev/null 2>&1; then
+        released=1
+        note "\$ agency send $name 'the smoke has seen you on the core: report' --if working   -> typed while hc showed it working"
+      fi
+    fi
   fi
   agq ticket show "$ticket" --json >"$root/show.json" && jq -e '.ticket.ended != null' "$root/show.json" >/dev/null
 }
