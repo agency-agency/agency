@@ -6,7 +6,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type ChannelHandlers, type Terminal } from '@factory-floor/hc-client'
+import { type ChannelHandlers, HcError, type Terminal } from '@factory-floor/hc-client'
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import HcService from '../src/service.ts'
@@ -133,6 +133,17 @@ describe('wiring', () => {
     expect(open).not.toHaveBeenCalled()
     feedOf(hc).refused = null
   })
+
+  it('an incompatible core refuses a raw call too, as an hc-client HcError, before anything is written', async () => {
+    const { hc } = await service()
+    const call = vi.spyOn(hc.connection, 'call')
+    feedOf(hc).refused = 'hc 0.1.0 lacks terminal.keys'
+    const refused = await hc.call('terminal.list', {}).then(() => undefined, (error: unknown) => error)
+    expect(refused).toBeInstanceOf(HcError)
+    expect(refused).toMatchObject({ kind: 'incompatible', uncertain: false, message: 'hc 0.1.0 lacks terminal.keys' })
+    expect(call).not.toHaveBeenCalled()
+    feedOf(hc).refused = null
+  })
 })
 
 describe('channels end with the plugin that opened them', () => {
@@ -166,6 +177,21 @@ describe('channels end with the plugin that opened them', () => {
     expect(opened.map((o) => [o.method, o.params])).toEqual([['events.subscribe', { docs: ['plan'] }]])
     await consumer.dispose()
     expect(opened[0]!.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('a doc watch or an attachment whose handler throws: logged, and the throw never reaches the shared line', async () => {
+    const { ctx, hc } = await service()
+    const opened = fakeOpen(hc)
+    const errors: string[] = []
+    ctx.logger.exporter({ export: (message) => { if (message.type === 'error') errors.push(String(message.args[0])) } })
+    const bug = () => { throw new Error('consumer bug') }
+    await hc.docs.watch(['plan'], bug)
+    await hc.attach('t1', { cols: 80, rows: 24 }, { onData: bug, onClose: bug })
+    const doc = new TextEncoder().encode(`${JSON.stringify({ jsonrpc: '2.0', method: 'event', params: { seq: 8, type: 'doc', data: { name: 'plan', version: 2 } } })}\n`)
+    expect(() => opened[0]!.handlers.onData(doc)).not.toThrow()
+    expect(() => opened[1]!.handlers.onData(new Uint8Array([104, 105]))).not.toThrow()
+    expect(() => opened[1]!.handlers.onClose({ exit_code: 0 })).not.toThrow()
+    expect(errors.filter((format) => format === 'an hc listener failed: %s')).toHaveLength(3)
   })
 
   it('an attachment: its own members pass through, and it closes once, by hand or when its plugin unloads', async () => {

@@ -22,6 +22,7 @@ import {
   type CallOptions,
   coreSocket,
   HcConnection,
+  HcError,
   type HcMethod,
   type HcMethods,
   socketPathProblem,
@@ -159,6 +160,21 @@ function namedEvent(event: HcEvent, terminal: HcTerminal | undefined): [name: st
 }
 
 /**
+ * A consumer's handler that cannot throw into the shared connection: the connection calls channel handlers from its
+ * frame reader, where a throw would end the line, and with it every call and channel of every other consumer. The
+ * error goes to `failed` (the service's log) instead.
+ */
+function guarded<A extends unknown[]>(handler: (...args: A) => void, failed: (error: unknown) => void): (...args: A) => void {
+  return (...args) => {
+    try {
+      handler(...args)
+    } catch (error) {
+      failed(error)
+    }
+  }
+}
+
+/**
  * Ties a channel the caller opened to the caller's fiber: `close` runs once, when the returned disposer is called or
  * when that plugin unloads, whichever comes first. A fiber already gone closes it at once and throws (Cordis
  * INACTIVE_EFFECT).
@@ -291,8 +307,13 @@ class HcService extends Service {
     return port
   }
 
-  /** Any hc method, as hc-client's HcConnection.call: errors are HcError {kind, uncertain, hint}. */
+  /**
+   * Any hc method, as hc-client's HcConnection.call: errors are HcError {kind, uncertain, hint}. A core the floor
+   * refused (an incompatible one) is refused here too, unsent, as HcError `incompatible`.
+   */
   call<M extends HcMethod>(method: M, params?: HcMethods[M]['params'], options?: number | CallOptions): Promise<HcMethods[M]['result']> {
+    const refused = this.feed.gate()
+    if (refused) return Promise.reject(new HcError('incompatible', refused.message, refused.hint !== undefined ? { hint: refused.hint } : {}))
     return this.connection.call(method, params, options)
   }
 
@@ -334,20 +355,27 @@ class HcService extends Service {
   get docs(): HcDocs {
     const ctx = this.ctx
     const docs = this.facets.docs
+    const listenerError = this.listenerError
     return {
       ...docs,
       watch: async (names, on) => {
-        const watch = await docs.watch(names, on)
+        const watch = await docs.watch(names, guarded(on, listenerError))
         const dispose = tie(ctx, () => watch.close(), 'hc.docs.watch()')
         return { close: () => dispose() }
       },
     }
   }
 
-  /** `terminal.attach` as a typed channel (facets/attach.ts); it detaches when the plugin that opened it unloads. */
+  /**
+   * `terminal.attach` as a typed channel (facets/attach.ts); it detaches when the plugin that opened it unloads. A
+   * handler that throws is logged.
+   */
   async attach(terminal: string, options: HcAttachOptions, handlers: HcAttachHandlers): Promise<HcAttachment> {
     const ctx = this.ctx
-    const attachment = await this.facets.attach(terminal, options, handlers)
+    const attachment = await this.facets.attach(terminal, options, {
+      onData: guarded((bytes) => handlers.onData(bytes), this.listenerError),
+      onClose: guarded((exitCode) => handlers.onClose(exitCode), this.listenerError),
+    })
     const dispose = tie(ctx, () => attachment.close(), 'hc.attach()')
     // the attachment's own members (its `automaticInput` getter among them) through the prototype; `close` releases the tie
     return Object.create(attachment, { close: { value: () => dispose(), enumerable: true } }) as HcAttachment
@@ -360,14 +388,7 @@ class HcService extends Service {
    */
   async stream(filter: HcFullSubscribeFilter, on: (item: HcStreamItem) => void): Promise<HcSubscription> {
     const ctx = this.ctx
-    const listenerError = this.listenerError
-    const subscription = await this.facets.stream(filter, (item) => {
-      try {
-        on(item)
-      } catch (error) {
-        listenerError(error)
-      }
-    })
+    const subscription = await this.facets.stream(filter, guarded(on, this.listenerError))
     const dispose = tie(ctx, () => subscription.close(), 'hc.stream()')
     return { seq: subscription.seq, terminals: subscription.terminals, close: () => void dispose() }
   }
