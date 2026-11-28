@@ -16,7 +16,7 @@ import type { GithubComment, PullRef } from './github-trigger.ts'
 import { claimPull, observePull, pullsOf, readPull, type Pull } from './github-pull.ts'
 import { health, sourceContext, type Health, type SourceContext } from './host.ts'
 import { ClaimRefused, INSTANCE_NAME, instanceId, type SourceKind } from './kind.ts'
-import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
+import { knownKeys, SOURCE_INJECT } from './plugin.ts'
 import { cursorAt, pause, POLL_HORIZON_MS, pollThreads as pollEach } from './poll.ts'
 
 /** A notification of the gh account; `subject.url` is the API address of its Issue or PR. */
@@ -156,10 +156,10 @@ export const inject = SOURCE_INJECT
  * @throws through `knownKeys` (the row fails) when the row names a key this plugin does not use.
  */
 export function apply(ctx: Context, config: GithubConfig): void {
-  const kind: SourceKind<Record<string, never>> = githubKind(knownKeys(ctx, name, config, Config.dict), () => sourceContext(orchestratorOf(ctx), kind))
-  ctx.effect(() => orchestratorOf(ctx).sources.register(kind), 'github: source kind')
+  const kind: SourceKind<Record<string, never>> = githubKind(knownKeys(ctx, name, config, Config.dict), () => sourceContext(ctx.orchestrator, kind))
+  ctx.effect(() => ctx.orchestrator.sources.register(kind), 'github: source kind')
   ctx.effect(() => {
-    const source = sourceContext(orchestratorOf(ctx), kind)
+    const source = sourceContext(ctx.orchestrator, kind)
     const controller = new AbortController()
     // Unhandled rejections terminate the process, so a failure escaping the polling loop is reported as source health instead.
     const running = watch(source, config, controller.signal)

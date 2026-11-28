@@ -5,12 +5,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 // The `orchestrator` service's declaration on `Context`.
 import type {} from '../index.ts'
-import type { FloorRuntime } from '../runtime-types.ts'
 
 /** The services a Source plugin waits for. */
 export const SOURCE_INJECT = ['orchestrator']
-/** The `orchestrator` service a Source plugin injected (`SOURCE_INJECT`). */
-export const orchestratorOf = (ctx: Context): FloorRuntime => ctx.orchestrator
 /**
  * Refuses configuration keys a plugin does not use, so a misspelt key fails the start instead of running on the default: as
  * `control` and the store do, it logs one `start_failed` line and rejects, so the row fails and the launcher's audit

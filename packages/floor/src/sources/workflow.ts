@@ -9,7 +9,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import type { SourceKind } from './kind.ts'
-import { knownKeys, orchestratorOf, SOURCE_INJECT } from './plugin.ts'
+import { knownKeys, SOURCE_INJECT } from './plugin.ts'
 import { WorkflowRuns } from './workflow-runs.ts'
 import { workflowTools } from './workflow-tools.ts'
 import { MAX_ATTEMPTS, SOURCE } from './workflow-trigger.ts'
@@ -52,7 +52,7 @@ export const inject = [...SOURCE_INJECT, 'workflowEngine']
 export function apply(ctx: Context, config: WorkflowConfig): void {
   knownKeys(ctx, name, config, Config.dict)
   ctx.effect(() => {
-    const floor = orchestratorOf(ctx)
+    const floor = ctx.orchestrator
     const runs = new WorkflowRuns(floor, config, ctx.logger(name), {
       stopTicket: (ticketId, reason) => { floor.engine.stopTicket(ticketId, reason) },
       workerUsage: worker => ctx.serial('floor/worker-usage', worker),
