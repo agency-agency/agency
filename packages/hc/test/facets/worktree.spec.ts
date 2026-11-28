@@ -134,6 +134,21 @@ describe('createHcWorktrees', () => {
     expect(seen.at(-1)).toMatchObject({ argv: ['git', 'worktree', 'add', '-b', 'agency/argv', '--', join(root, 'wt', 'argv')], cwd: repo })
   })
 
+  it('lists by line where git knows no -z (before 2.36), and refuses a git that knows no --path-format (before 2.31)', async () => {
+    const answers = (rev: string, z: { code: number; stderr: string; stdout?: string }): HcExec => async req => {
+      const args = req.argv!.slice(1)
+      const out = args[0] === 'rev-parse' ? { code: 0, stdout: rev, stderr: '' }
+        : args.includes('-z') ? { stdout: '', ...z } : { code: 0, stdout: 'worktree /srv/lab\nbranch refs/heads/main\n\nworktree /srv/lab wt\ndetached\n', stderr: '' }
+      return { code: out.code, signal: null, stdout: bytes(out.stdout), stderr: bytes(out.stderr), ms: 1, timedOut: false, truncated: false }
+    }
+    const old = createHcWorktrees(answers('/srv/lab\n/srv/lab/.git\n', { code: 129, stderr: 'error: unknown switch `z\'' }))
+    expect((await old.repository('/srv/lab')).checkouts).toEqual([
+      { path: '/srv/lab', branch: 'main', bare: false, detached: false, prunable: false },
+      { path: '/srv/lab wt', branch: null, bare: false, detached: true, prunable: false }])
+    const older = createHcWorktrees(answers('--path-format=absolute\n/srv/lab\n', { code: 0, stderr: '' }))
+    await expect(older.repository('/srv/lab')).rejects.toMatchObject({ kind: 'invalid_params', message: expect.stringContaining('older than 2.31') })
+  })
+
   it('names an exec that timed out as git not answering, which is no refusal of the request', async () => {
     const exec: HcExec = async () => ({ code: null, signal: 9, stdout: bytes(''), stderr: bytes(''), ms: 1, timedOut: true, truncated: false })
     await expect(createHcWorktrees(exec).repository(repo)).rejects.toMatchObject({ kind: 'io', message: 'git rev-parse did not answer in 55 s' })
