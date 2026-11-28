@@ -18,13 +18,21 @@ const state = vi.hoisted(() => ({
   releaseLockBeforeProbe: false,
   renameAttempts: 0,
   renameFailures: [] as string[],
+  events: [] as string[],
 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...actual,
+    open: (async (...args: Parameters<typeof actual.open>) => {
+      const handle = await actual.open(...args)
+      const sync = handle.sync.bind(handle)
+      handle.sync = async () => { state.events.push(`sync ${String(args[0])}`); await sync() }
+      return handle
+    }) as typeof actual.open,
     rename: (async (...args: Parameters<typeof actual.rename>) => {
+      state.events.push(`rename ${String(args[1])}`)
       state.renameAttempts += 1
       const code = state.renameFailures.shift()
       if (code !== undefined) {
@@ -74,6 +82,7 @@ afterEach(async () => {
   state.releaseLockBeforeProbe = false
   state.renameAttempts = 0
   state.renameFailures.length = 0
+  state.events.length = 0
   await Promise.all(scratchDirs.splice(0).map(dir => rm(dir, {
     force: true,
     maxRetries: 10,
@@ -218,6 +227,36 @@ describe('writeFileAtomic', () => {
 
     await expect(writeFileAtomic(target, 'new', { mode: 0o600 })).rejects.toMatchObject({ code: 'EPERM' })
     expect(state.renameAttempts).toBe(1)
+  })
+})
+
+describe('writeFileAtomic durable', () => {
+  it('syncs the temp file before the rename and the directory after it', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    await writeFileAtomic(target, 'content', { mode: 0o600, durable: true })
+    expect(await readFile(target, 'utf8')).toBe('content')
+    expect(state.events).toHaveLength(3)
+    expect(state.events[0]).toMatch(new RegExp(`^sync ${target}\\.[0-9a-f]+\\.tmp$`))
+    expect(state.events[1]).toBe(`rename ${target}`)
+    expect(state.events[2]).toBe(`sync ${dir}`)
+    expect((await stat(target)).mode & 0o777).toBe(0o600)
+  })
+
+  it('syncs nothing unless asked', async () => {
+    const dir = await scratch()
+    await writeFileAtomic(join(dir, 'document'), 'content', { mode: 0o600 })
+    expect(state.events.filter(event => event.startsWith('sync'))).toEqual([])
+  })
+
+  it('leaves the old content and no temp sibling when the rename fails', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    await writeFileAtomic(target, 'old', { mode: 0o600, durable: true })
+    state.renameFailures.push('EIO')
+    await expect(writeFileAtomic(target, 'new', { mode: 0o600, durable: true })).rejects.toMatchObject({ code: 'EIO' })
+    expect(await readFile(target, 'utf8')).toBe('old')
+    expect(await readdir(dir)).toEqual(['document'])
   })
 })
 
