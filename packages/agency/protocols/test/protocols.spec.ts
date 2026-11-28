@@ -54,7 +54,7 @@ function fixture(): string {
       '',
       '## P1. Promote steps/sweep',
       '- Date, run: 2026-01-02; 2026-01-02.md',
-      '- Status: accepted 2026-01-04 by Tom; applied 2026-01-05',
+      '- Status: accepted 2026-01-04 by the owner; applied 2026-01-05',
       '',
       '## P2. Polish after sweep',
       '- Date, run: 2026-01-03; 2026-01-03.md',
@@ -62,7 +62,7 @@ function fixture(): string {
       '',
       '## P3. Drop the drawer',
       '- Date, run: 2026-01-03; 2026-01-03.md',
-      '- Status: accepted 2026-01-04 by Tom',
+      '- Status: accepted 2026-01-04 by the owner',
       '',
       '## P4. Shelve it',
       '- Status: rejected 2026-01-04 (no)',
@@ -126,6 +126,17 @@ describe('protocol.ls and protocol.show', () => {
     expect(d.versions).toEqual(['v1-2026-01-01'])
     expect(d.receipts).toEqual(['2026-01-02', '2026-01-03'])
     expect(d.latest).toEqual({ key: '2026-01-03', outcome: 'partial' })
+  })
+
+  it('hashes a file larger than one read whole, in show and in a check', async () => {
+    const dir = fixture()
+    const big = 'swept again\n'.repeat(20_000) + 'end'
+    write(join(dir, 'steps', 'big'), big)
+    write(join(dir, 'receipts', 'big.md'), `done\n${sha256(PLAYBOOK)}  PLAYBOOK.md\n${sha256(big)}  steps/big\n`)
+    const { ctx } = await boot()
+    const d = (await run(ctx, 'protocol.show', { agency: 'master', protocol: 'tidy' })) as protocols.ProtocolDetail
+    expect(d.hashes.find((h) => h.path === 'steps/big')).toEqual({ path: 'steps/big', sha256: sha256(big) })
+    expect(await checked('big')).toEqual(['tidy', 'big', 'done', 'ok', ''])
   })
 
   it('refuses an unknown agency, an unknown protocol and a name that is a path', async () => {

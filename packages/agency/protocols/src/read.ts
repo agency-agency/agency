@@ -3,7 +3,7 @@
 // or follows a symbolic link. There is no donor code: the shapes come from that README and from the owner's own folders.
 import { createHash } from 'node:crypto'
 import { constants, type Stats } from 'node:fs'
-import { lstat, open, readdir } from 'node:fs/promises'
+import { type FileHandle, lstat, open, readdir } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 
 // --- files ------------------------------------------------------------------------------------------------------------
@@ -11,7 +11,7 @@ import { join, relative, resolve, sep } from 'node:path'
 /** A name inside a protocol that a receipt may use: one path segment, no `..`, no leading dot. */
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
-export function isSegment(value: string): boolean {
+function isSegment(value: string): boolean {
   return SEGMENT.test(value) && !value.includes('..')
 }
 
@@ -37,26 +37,41 @@ async function isDirectory(path: string): Promise<boolean> {
 }
 
 /**
- * The bytes of the regular file at `parts` below `dir`, a directory already found; undefined when it is absent, is not a
- * regular file or is reached through a symbolic link. Each directory on the way is checked with lstat and the file is
- * opened O_NOFOLLOW, so no link is followed at any level; O_NONBLOCK keeps a FIFO from holding the open.
+ * Uses the regular file at `parts` below `dir`, a directory already found; undefined when it is absent, is not a regular
+ * file or is reached through a symbolic link. Each directory on the way is checked with lstat and the file is opened
+ * O_NOFOLLOW, so no link is followed at any level; O_NONBLOCK keeps a FIFO from holding the open.
  */
-async function readFileIn(dir: string, ...parts: string[]): Promise<Buffer | undefined> {
+async function withFileIn<T>(dir: string, parts: readonly string[], use: (file: FileHandle) => Promise<T>): Promise<T | undefined> {
   for (let depth = 1; depth < parts.length; depth++) {
     if (!(await isDirectory(join(dir, ...parts.slice(0, depth))))) return undefined
   }
-  let handle
+  let file: FileHandle
   try {
-    handle = await open(join(dir, ...parts), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    file = await open(join(dir, ...parts), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   } catch (error) {
     if (absent(error) || (error as NodeJS.ErrnoException).code === 'ELOOP') return undefined
     throw error
   }
   try {
-    return (await handle.stat()).isFile() ? await handle.readFile() : undefined
+    return (await file.stat()).isFile() ? await use(file) : undefined
   } finally {
-    await handle.close()
+    await file.close()
   }
+}
+
+const readFileIn = (dir: string, ...parts: string[]): Promise<Buffer | undefined> => withFileIn(dir, parts, (file) => file.readFile())
+
+/** The sha256 of a file as `withFileIn` finds it, read in chunks: a protocol folder may hold files of a gigabyte. */
+function hashFileIn(dir: string, ...parts: string[]): Promise<string | undefined> {
+  return withFileIn(dir, parts, async (file) => {
+    const hash = createHash('sha256')
+    const chunk = Buffer.allocUnsafe(1 << 16)
+    for (let read = 1; read > 0; ) {
+      read = (await file.read(chunk, 0, chunk.length, null)).bytesRead
+      hash.update(chunk.subarray(0, read))
+    }
+    return hash.digest('hex')
+  })
 }
 
 /**
@@ -134,6 +149,7 @@ export async function describeProtocol(protocol: ProtocolDir): Promise<Protocol>
     readProposals(protocol),
   ])
   const newest = await newestReceipt(protocol, receipts)
+  const latest = newest === undefined ? undefined : await readFileIn(protocol.dir, 'receipts', `${newest}.md`)
   return {
     name: protocol.name,
     playbook: files.includes('PLAYBOOK.md'),
@@ -141,7 +157,7 @@ export async function describeProtocol(protocol: ProtocolDir): Promise<Protocol>
     workflows: files.filter((f) => f.endsWith('.workflow.js')),
     versions,
     receipts,
-    latest: newest === undefined ? undefined : { key: newest, outcome: outcomeOf(firstLineOf(await readFileIn(protocol.dir, 'receipts', `${newest}.md`))) },
+    latest: newest === undefined ? undefined : { key: newest, outcome: outcomeOf(firstLineOf(latest)) },
     proposals: proposals.length,
     openProposals: proposals.filter((p) => p.state === 'open').length,
   }
@@ -167,14 +183,13 @@ export interface ProtocolDetail extends Protocol {
 
 export async function showProtocol(protocol: ProtocolDir): Promise<ProtocolDetail> {
   const base = await describeProtocol(protocol)
-  const hashes: Hashed[] = []
-  let title: string | undefined
-  for (const path of [...(base.playbook ? ['PLAYBOOK.md'] : []), ...base.workflows, ...base.steps.map((s) => `steps/${s}`)]) {
-    const bytes = await readFileIn(protocol.dir, ...path.split('/'))
-    if (!bytes) continue
-    hashes.push({ path, sha256: sha256(bytes) })
-    if (path === 'PLAYBOOK.md') title = bytes.toString('utf8').split('\n').find((l) => /^#\s/.test(l))?.replace(/^#\s+/, '').trim()
+  const playbook = base.playbook ? await readFileIn(protocol.dir, 'PLAYBOOK.md') : undefined
+  const hashes: Hashed[] = playbook ? [{ path: 'PLAYBOOK.md', sha256: sha256(playbook) }] : []
+  for (const path of [...base.workflows, ...base.steps.map((s) => `steps/${s}`)]) {
+    const hash = await hashFileIn(protocol.dir, ...path.split('/'))
+    if (hash) hashes.push({ path, sha256: hash })
   }
+  const title = playbook?.toString('utf8').split('\n').find((l) => /^#\s/.test(l))?.replace(/^#\s+/, '').trim()
   return { ...base, title, hashes }
 }
 
@@ -231,7 +246,7 @@ export function parseProposals(text: string): Proposal[] {
   return proposals
 }
 
-/** The README's rule 4: `open`, `accepted <date> by Tom`, then `; applied <date>`, or `rejected <date>`. */
+/** The README's rule 4: `open`, `accepted <date> by <owner>`, then `; applied <date>`, or `rejected <date>`. */
 function stateOf(status: string): ProposalState {
   const lower = status.toLowerCase()
   if (lower.startsWith('open')) return 'open'
@@ -305,15 +320,21 @@ function namesStep(text: string, step: string): boolean {
   return new RegExp(`\\bsteps/${escapeRegExp(step)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9_-])`).test(text)
 }
 
-/** What a receipt is checked against: whether the protocol has a PLAYBOOK.md, and its steps. */
+/** What a receipt is checked against: whether the protocol has a PLAYBOOK.md, its steps, and a file's hash now, read once. */
 interface Procedure {
   playbook: boolean
   steps: string[]
+  hashNow(path: string): Promise<string | undefined>
 }
 
 async function procedureOf(protocol: ProtocolDir): Promise<Procedure> {
   const [files, steps] = await Promise.all([names(protocol.dir, 'file'), names(join(protocol.dir, 'steps'), 'file')])
-  return { playbook: files.includes('PLAYBOOK.md'), steps }
+  const hashes = new Map<string, Promise<string | undefined>>()
+  const hashNow = (path: string): Promise<string | undefined> => {
+    if (!hashes.has(path)) hashes.set(path, hashFileIn(protocol.dir, ...path.split('/')))
+    return hashes.get(path)!
+  }
+  return { playbook: files.includes('PLAYBOOK.md'), steps, hashNow }
 }
 
 const noReceipt = (key: string, message: string): ReceiptCheck => ({ key, findings: [{ code: 'no_receipt', message }], unchecked: [], ok: false })
@@ -346,9 +367,9 @@ async function check(protocol: ProtocolDir, procedure: Procedure, key: string): 
   }
   for (const [path, hashes] of recorded) {
     if (hashes.size > 1) findings.push({ code: 'hash_repeated', path, message: `${path}: hashed ${hashes.size} times in the receipt, with different values` })
-    const now = await readFileIn(protocol.dir, ...path.split('/'))
-    if (!now) findings.push({ code: 'hash_target_missing', path, message: `${path}: hashed in the receipt, no such file now` })
-    else if (!hashes.has(sha256(now))) findings.push({ code: 'hash_changed', path, message: `${path}: differs from the hash in the receipt` })
+    const now = await procedure.hashNow(path)
+    if (now === undefined) findings.push({ code: 'hash_target_missing', path, message: `${path}: hashed in the receipt, no such file now` })
+    else if (!hashes.has(now)) findings.push({ code: 'hash_changed', path, message: `${path}: differs from the hash in the receipt` })
   }
 
   if (procedure.playbook && !recorded.has('PLAYBOOK.md')) {
@@ -367,9 +388,14 @@ export async function checkReceipt(protocol: ProtocolDir, key: string): Promise<
   return keys.includes(key) ? check(protocol, procedure, key) : noReceipt(key, `no receipt "${key}" for protocol "${protocol.name}"`)
 }
 
-/** Check every receipt of the protocol, by key; a protocol with none answers one `no_receipt` finding. */
+/**
+ * Check every receipt of the protocol, by key, one after another: each file is hashed once for all of them. A protocol with
+ * none answers one `no_receipt` finding.
+ */
 export async function checkReceipts(protocol: ProtocolDir): Promise<ReceiptCheck[]> {
   const [keys, procedure] = await Promise.all([receiptKeys(protocol), procedureOf(protocol)])
   if (keys.length === 0) return [noReceipt('', `protocol "${protocol.name}" has no receipt`)]
-  return Promise.all(keys.map((key) => check(protocol, procedure, key)))
+  const checks: ReceiptCheck[] = []
+  for (const key of keys) checks.push(await check(protocol, procedure, key))
+  return checks
 }
