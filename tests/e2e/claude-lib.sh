@@ -1,11 +1,13 @@
-# tests/e2e/claude-lib.sh: what claude-approval.sh, claude-doorbell.sh and claude-standing.sh share. They are run by hand and by
-# the integrator, never by ./check or ./check-runtime (they spend a real Claude session of the account E2E_CLAUDE_CONFIG_DIR names).
-# It is sourced, not run. The caller sets E2E_NAME (its file name), E2E_OK (its closing line), E2E_RECIPE_JQ (a jq filter over the
-# shipped `claude` recipe, after this lib set argv[0], model, cwd, CLAUDE_CONFIG_DIR and the session id) and E2E_HOST_JQ (a filter
-# over the host config), then sources this file with the caller's own arguments still in place: from here on it has parsed them,
-# run the outer host checks (tests/e2e/outer-check.sh) and exited or, inside runtime-test, started a private herdr-core, checked the gates and started
-# bin/agency-service with the host config. Like claude-worker.sh, from which it is lifted, it exits 0 only when every step held.
-# The caller then runs its own steps and ends with `e2e_stop`, which is step 7 of claude-worker.sh.
+# tests/e2e/claude-lib.sh: what claude-worker.sh, claude-approval.sh, claude-doorbell.sh and claude-standing.sh share. They are run
+# by hand and by the integrator, never by ./check or ./check-runtime (they spend a real Claude session of the account
+# E2E_CLAUDE_CONFIG_DIR names). It is sourced, not run. The caller sets E2E_NAME (its file name), E2E_OK (its closing line) and,
+# when it needs them, E2E_RECIPE_JQ (a jq filter over the shipped `claude` recipe, after this lib set argv[0], model, cwd,
+# CLAUDE_CONFIG_DIR and the session id), E2E_HOST_JQ (a filter over the host config), E2E_DEFAULT_MODEL (the model when
+# E2E_CLAUDE_MODEL is unset; else the shipped recipe's) and E2E_TAKES_CWD=1 (it takes --cwd DIR and E2E_CLAUDE_CWD, a folder the
+# account trusts, as claude-worker.sh describes). It then sources this file with its own arguments still in place: from here on
+# it has parsed them, run the outer host checks (tests/e2e/outer-check.sh) and exited, or, inside runtime-test, started a private
+# herdr-core, checked the gates and started bin/agency-service with the host config: steps 1 to 3 of claude-worker.sh.
+# The caller then runs its own steps and ends with `e2e_stop`, step 7, which exits 0 only when every step held.
 : "${E2E_NAME:?}" "${E2E_OK:?}" "${self:?}" "${repo:?}"
 uid=$(id -u)
 MARK=FF_E2E_ROOT
@@ -15,11 +17,14 @@ keep=0
 inner=0
 root=''
 attempt_seconds=600
+given_cwd=''
+if [ "${E2E_TAKES_CWD:-0}" = 1 ]; then given_cwd=${E2E_CLAUDE_CWD:-}; fi
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --transcript) transcript="$2"; shift 2 ;;
     --keep) keep=1; shift ;;
     --seconds) attempt_seconds="$2"; shift 2 ;;
+    --cwd) [ "${E2E_TAKES_CWD:-0}" = 1 ] || { echo "$E2E_NAME: unknown argument $1 (try --help)" >&2; exit 2; }; given_cwd="$2"; shift 2 ;;
     --inner) inner=1; root="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^set -euo/p' "$self" | sed '$d'; exit 0 ;;
     *) echo "$E2E_NAME: unknown argument $1 (try --help)" >&2; exit 2 ;;
@@ -53,6 +58,7 @@ if [ "$inner" = 0 ] && ! inside; then
   note "$E2E_NAME: root $root; the steps run inside $wrapper"
   outer_before "$E2E_NAME"
   args=(--inner "$root" --seconds "$attempt_seconds")
+  if [ -n "$given_cwd" ]; then args+=(--cwd "$given_cwd"); fi
   if [ -n "$transcript" ]; then args+=(--transcript "$transcript"); fi
   if [ "$keep" = 1 ]; then args+=(--keep); fi
   set +e
@@ -204,21 +210,42 @@ note "ok: $claude is $claude_version (at least 2.1.286); the model is $model"
 [ -d "$account" ] || fail "the account dir $account does not exist"
 [ -f "$account/.credentials.json" ] || fail "the account dir $account holds no .credentials.json (checked by name only)"
 note "ok: CLAUDE_CONFIG_DIR=$account holds .credentials.json (not read, not copied)"
-mkdir -p /tmp/ff-overnight/e2e
-cwd=/tmp/ff-overnight/e2e/claude-$(date +%Y%m%d-%H%M%S)-$RANDOM
-[ ! -e "$cwd" ] || fail "$cwd exists already"
-mkdir "$cwd"
-hello=hello.txt
-project=$(sed 's/[^A-Za-z0-9]/-/g' <<<"$cwd")
-[ ! -e "$account/projects/$project" ] || fail "the account already has a project dir for $cwd"
-note "ok: the worker's directory is the fresh $cwd (its Claude project dir will be projects/$project)"
+if [ -n "$given_cwd" ]; then
+  # A directory the account already trusts (C12, C16), itself or through a folder above it: outside a git repository Claude
+  # (2.1.331, read in its own code) walks up from its cwd to the first trusted folder; inside one it stops at the
+  # repository's root. The trust entries are read by key, never printed.
+  cwd=$(readlink -f "$given_cwd")
+  [ -d "$cwd" ] || fail "--cwd $given_cwd is not a directory"
+  hello=hello-$(date +%Y%m%d-%H%M%S).txt
+  [ ! -e "$cwd/$hello" ] || fail "$cwd/$hello exists already"
+  project=$(sed 's/[^A-Za-z0-9]/-/g' <<<"$cwd")
+  top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || echo /)
+  trusted_at='' dir=$cwd
+  while :; do
+    if [ "$(jq -r --arg c "$dir" '.projects[$c].hasTrustDialogAccepted // false' "$account/.claude.json" 2>/dev/null)" = true ]; then trusted_at=$dir; break; fi
+    if [ "$dir" = "$top" ] || [ "$dir" = / ]; then break; fi
+    dir=$(dirname "$dir")
+  done
+  [ -n "$trusted_at" ] || fail "--cwd $cwd is not trusted in $account/.claude.json, itself or through a folder above it up to $top"
+  note "ok: the worker's directory is $cwd, given and trusted in the account $([ "$trusted_at" = "$cwd" ] && echo itself || echo "through $trusted_at"); it writes $hello; its Claude project dir is projects/$project"
+else
+  mkdir -p /tmp/ff-overnight/e2e
+  cwd=/tmp/ff-overnight/e2e/claude-$(date +%Y%m%d-%H%M%S)-$RANDOM
+  [ ! -e "$cwd" ] || fail "$cwd exists already"
+  mkdir "$cwd"
+  hello=hello.txt
+  project=$(sed 's/[^A-Za-z0-9]/-/g' <<<"$cwd")
+  [ ! -e "$account/projects/$project" ] || fail "the account already has a project dir for $cwd"
+  note "ok: the worker's directory is the fresh $cwd (its Claude project dir will be projects/$project)"
+fi
 [ ! -e "$account/projects/$project/$session_id.jsonl" ] || fail "the account already has a session $session_id"
 
 # ---------------------------------------------------------------- 3. host and floor
 note ""
 note "== step 3: a host whose default recipe is the shipped claude recipe (changed as this script says), and bin/agency-service"
 # The recipe is the shipped one, as read above, with these changes, each needed for the record:
-# - argv[0] is this run's claude, CLAUDE_CONFIG_DIR this run's account, model E2E_CLAUDE_MODEL (default: the shipped one),
+# - argv[0] is this run's claude, CLAUDE_CONFIG_DIR this run's account, model E2E_CLAUDE_MODEL (default: the caller's
+#   E2E_DEFAULT_MODEL, else the shipped one),
 #   and cwd this run's directory;
 # - AGENCY_MCP_LOG: Claude keeps the bridge's stderr to itself, so the bridge also writes its link lines to this file
 #   (Claude passes its own environment, the recipe's env included, to the stdio server);
@@ -274,7 +301,7 @@ say_task() {
   address=$(jq -r .binding.address "$root/show.json")
   note "\$ agency ticket show $ticket --json   -> binding $(jq -c '.binding | {state, name, address, recipe}' "$root/show.json")"
 }
-# trust_if_shown SCREEN: the person's answer to Claude's folder-trust dialog, once (as claude-worker.sh does: its cursor starts on
+# trust_if_shown SCREEN: the person's answer to Claude's folder-trust dialog, once (as claude-worker.sh's step 5 does: its cursor starts on
 # "No, exit", so move to Yes, and press Enter only when the screen shows the cursor there).
 trust_pressed=0
 trust_if_shown() {
@@ -299,7 +326,7 @@ trust_if_shown() {
 # transcript_of SESSION: the path of the account's transcript of this run's session.
 transcript_of() { printf '%s/projects/%s/%s.jsonl' "$account" "$project" "$1"; }
 
-# e2e_stop: step 7, the end of every claude-*.sh run (the same as claude-worker.sh): SIGTERM ends the floor, the core stops, nothing is left.
+# e2e_stop: step 7, the end of every claude-*.sh run: SIGTERM ends the floor, the core stops, nothing is left.
 e2e_stop() {
   # ---------------------------------------------------------------- 7. stop
   note ""
