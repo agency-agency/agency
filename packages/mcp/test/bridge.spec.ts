@@ -81,7 +81,7 @@ describe('agency mcp bridge', () => {
     const up = async () => { server = await floorSocket(path, t.tools, callers) }
     const down = async () => { await server?.close(); server = undefined }
     cleanup.push(down)
-    return { host, t, tickets: made, tokenFile, path, up, down }
+    return { host, t, tickets: made, tokenFile, callers, path, up, down }
   }
 
   /** An MCP client on a bridge with `options`. */
@@ -137,6 +137,35 @@ describe('agency mcp bridge', () => {
     const report = await client.callTool({ name: 'orchestrator_report', arguments: { state: 'ready', summary: 'x' } })
     expect(report.isError).toBe(true)
     expect(f.host.host.store.tickets.get(f.tickets[0]!.id)!.ended).toBeUndefined()
+  })
+
+  it('says hello again while the floor does not know the terminal yet, and lists its tools once it does', async () => {
+    const f = await floor('a')
+    await f.up()
+    // The floor writes a launch's binding around the moment the harness starts its MCP servers: the first hello is early.
+    const tokenFile = await f.tokenFile('t1', workerOf(f.tickets[0]!))
+    const known = f.callers.get('t1')!
+    f.callers.delete('t1')
+    const { client, changed } = await connect({ socket: f.path, terminal: 't1', tokenFile, helloRetries: 50 })
+    expect(names(await client.listTools())).toEqual([WHOAMI])
+    f.callers.set('t1', known)
+    await vi.waitFor(() => { expect(changed).toHaveBeenCalled() }, { timeout: 5000 })
+    expect(names(await client.listTools())).toEqual(WORKER_TOOLS)
+  })
+
+  it('stops saying hello once its retries are spent, and is refused from then on', async () => {
+    const f = await floor('a')
+    await f.up()
+    const { client, bridge } = await connect({ socket: f.path, terminal: 't9', helloRetries: 1 })
+    const hellos = vi.spyOn(bridge as unknown as { connect(): Promise<unknown> }, 'connect')
+    expect(names(await client.listTools())).toEqual([WHOAMI])
+    // Its one retry spent, the bridge says hello only when the harness asks again: with retries every 20 to 50 ms, none follows.
+    await new Promise(resolve => { setTimeout(resolve, 200) })
+    const spent = hellos.mock.calls.length
+    await new Promise(resolve => { setTimeout(resolve, 300) })
+    expect(hellos).toHaveBeenCalledTimes(spent)
+    const who = await client.callTool({ name: WHOAMI, arguments: {} })
+    expect(textOf(who)).toMatch(/forbidden: terminal t9 is no worker of this floor/)
   })
 
   it('gives a terminal with a wrong token only whoami', async () => {
