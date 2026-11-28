@@ -6,12 +6,12 @@
 # state). To read another, give the row a config:
 #   - id: source-scheduled
 #     config:
-#       inbox: /home/me/.agency/state/master/inbox/scheduled
+#       inbox: /path/to/home/.agency/state/master/inbox/scheduled
 # The intent Source is on in the bundle and reads no Intent folder until it names agencies: the scoped Intents (with a
 # "Done means" section) of each agency's .agency/intent are read, read-only; the floor never writes there. Name them:
 #   - id: source-intent
 #     config:
-#       agencies: [/home/me, /home/me/agency/communications]
+#       agencies: [/path/to/home, /path/to/home/agency/communications]
 #       pollSeconds: 30
 # Serve the panel on another loopback port than the live floor's 3082.
 - id: webserver

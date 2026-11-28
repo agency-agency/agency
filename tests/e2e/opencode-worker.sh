@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/e2e/opencode-worker.sh: one real opencode worker through the floor and the chat page, on a private hc core, its
-# model served by Gufo (the local inference API, qwen3.8-flash-next on strix-coordinator: no subscription is spent).
+# model served by Gufo (the local inference API, qwen3.8-flash-next on the compute host: no subscription is spent).
 #
 #   tests/e2e/opencode-worker.sh [--transcript FILE] [--keep] [--seconds N]
 #
@@ -9,7 +9,7 @@
 #   --keep             leave the test root (/var/tmp/ff-e2e-opencode-*: the private opencode dirs and its store) in place.
 #   --seconds N        how long the worker may take, from its accept to its Ticket's end (default 600).
 #
-# E2E_OPENCODE_BIN (default: opencode on PATH, the profile link) and E2E_GUFO_URL (default http://strix-coordinator:8731)
+# E2E_OPENCODE_BIN (default: opencode on PATH, the profile link) and E2E_GUFO_URL (default http://inference.example:8731)
 # pick the program and the endpoint the gate checks. The worker runs with the shipped
 # packages/service/examples/opencode-gufo.json (OPENCODE_CONFIG), as the example recipe does: an OpenAI-compatible
 # provider `gufo` at <Gufo>/v1 and its model. Gufo needs no credential: the config names no key at all.
@@ -50,7 +50,7 @@
 #      process carried no provider key name; then the kept terminal is removed;
 #   7. SIGTERM ends the floor with 0; the core stops; no process of the test tree is left.
 # It exits 0 only when every step held. Each run is one opencode session on Gufo; no spec runs it (./check-runtime never
-# needs strix-coordinator).
+# needs the compute host).
 set -euo pipefail
 
 self=$(readlink -f "$0")
@@ -168,7 +168,7 @@ case "$hcbin" in "$HOME"/bin/*|"$HOME"/.local/share/herdr-core/*) fail "refusing
 opencode=${E2E_OPENCODE_BIN:-$(command -v opencode || true)}
 oc_config="$repo/packages/service/examples/opencode-gufo.json"
 model=$(jq -r '.model // empty | sub("^gufo/"; "")' "$oc_config" 2>/dev/null || true)
-gufo=${E2E_GUFO_URL:-http://strix-coordinator:8731}
+gufo=${E2E_GUFO_URL:-http://inference.example:8731}
 
 hcdir="$root/hc"
 floor="$root/floor"

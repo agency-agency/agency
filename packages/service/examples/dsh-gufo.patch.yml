@@ -1,6 +1,6 @@
 # dsh-gufo.patch.yml: the model row for the floor's `dsh` recipe (examples/floor.jsonc), passed to the fleet's dsh
 # wrapper with --patch after its own policy layers. It points dsh's default model at Gufo, the local inference API the
-# fleet policy declares as provider `gufo` (http://strix-coordinator:8731/v1; keyless, the wrapper exports its public
+# fleet policy declares as provider `gufo` (http://inference.example:8731/v1; keyless, the wrapper exports its public
 # dummy bearer). The fleet route DSH_ROUTE=gufo would do the same but sets reasoningEffort high, which the policy's gufo
 # model does not offer (dsh 0.2.2-rc.5: UNSUPPORTED_REASONING_EFFORT), so this row clears the effort instead. Measured in
 # tests/e2e/dsh-worker.sh (H1, 26 Nov 2026).

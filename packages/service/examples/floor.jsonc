@@ -8,13 +8,13 @@
 {
   // The person the floor works for: `agency say` and the intent directory speak as this sender, and their requests
   // are explicit (they need no settings rule to become candidates).
-  "owner": { "id": "tom", "name": "Tom" },
+  "owner": { "id": "me", "name": "Me" },
 
   // The recipe a Ticket runs under when neither its Trigger nor the accept names one.
   "defaultRecipe": "shell",
 
   // Where a worker runs when neither its recipe nor its Ticket names a directory. HOST.
-  "cwd": "/home/tom",
+  "cwd": "/path/to/workdir",
 
   // Added to every worker's environment. The floor drops PATH entries under /nix/store from what it passes on (a
   // garbage collection may delete them while a worker runs), so argv[0] of each recipe is an absolute path.
@@ -60,11 +60,11 @@
     "fake": {
       "harness": "fake",
       // HOST: an absolute node (the floor's own: `readlink -f "$(command -v node)"` where it runs) and this checkout.
-      "argv": ["/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node",
-               "/home/tom/mecattaf/factory-floor/packages/testkit/src/fake-worker.mjs", "{brief}"],
+      "argv": ["/path/to/node",
+               "/path/to/agency/packages/testkit/src/fake-worker.mjs", "{brief}"],
       "env": {
-        "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency",
-        "AGENCY_NODE": "/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node",
+        "AGENCY_BIN": "/path/to/agency/bin/agency",
+        "AGENCY_NODE": "/path/to/node",
         "FAKE_WORKER_STEP_MS": "200"
       },
       "reportsStatus": true,
@@ -77,7 +77,7 @@
       // person attaches (`agency attach <worker>`), does the work and ends it with `agency report ready "<summary>"`.
       "argv": ["/run/current-system/sw/bin/bash", "-c",
                "printf '%s\\n\\nEnd with: agency report ready \"<summary>\"\\n' \"$1\"; exec bash -i", "shell", "{brief}"],
-      "env": { "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency" },
+      "env": { "AGENCY_BIN": "/path/to/agency/bin/agency" },
       "reportsStatus": false,
       "keep": false,
       "use_when": "Work a person does by hand in a terminal the floor opened and tracks.",
@@ -92,7 +92,7 @@
       // report with them. The launch refuses a step that is missing or not executable and records its sha256 on the
       // worker's binding (`agency ticket show`), as a protocol receipt names it. HOST: the protocol's path.
       "step": true,
-      "argv": ["/home/tom/.agency/protocols/chats/steps/link", "--check"],
+      "argv": ["/path/to/agency-folder/.agency/protocols/chats/steps/link", "--check"],
       "tailLines": 20,
       "reportsStatus": false,
       "use_when": "A workflow node or Ticket that only checks the chats protocol's links (`steps/link --check` ends `unlinked: 0`).",
@@ -106,10 +106,10 @@
       // report tool is mcp__orchestrator__orchestrator_report, which Claude loads through ToolSearch.
       // {brief} comes first: --allowedTools and --mcp-config take several values, so a brief after them is read as one
       // more value and Claude starts with no task (measured on 2.1.331, F21).
-      "argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "sonnet",
+      "argv": ["/usr/local/bin/claude", "{brief}", "--model", "sonnet",
                "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
                "--allowedTools", "mcp__orchestrator__orchestrator_report"],
-      "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
+      "env": { "CLAUDE_CONFIG_DIR": "/path/to/claude-config" },
       "reportsStatus": true,
       "use_when": "Code and writing tasks in one repository that a person would hand to Claude Code.",
       "caveat": "Interactive TUI. It reports OSC 7501 under hc (app claude-code): a dialog shows as blocked:permission, as the folder-trust dialog of a new cwd does (its cursor starts on No, exit). --allowedTools pre-approves, it does not restrict: the account's permission mode decides the rest."
@@ -125,13 +125,13 @@
       // one message. --permission-mode default: the account's own mode would let the brain run any tool; with default,
       // anything outside --allowedTools stops on a dialog (blocked:permission in `agency status`). --allowedTools is Read
       // (for the brief) and the brain's tools as the bridge offers them (18 today).
-      "argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "haiku", "--permission-mode", "default",
+      "argv": ["/usr/local/bin/claude", "{brief}", "--model", "haiku", "--permission-mode", "default",
                "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
                "--allowedTools", "Read,mcp__orchestrator__orchestrator_read,mcp__orchestrator__orchestrator_route,mcp__orchestrator__orchestrator_eval,mcp__orchestrator__orchestrator_eval_read,mcp__orchestrator__orchestrator_eval_decide,mcp__orchestrator__orchestrator_reply,mcp__orchestrator__orchestrator_ticket_retry,mcp__orchestrator__orchestrator_ticket_request_status,mcp__orchestrator__orchestrator_ticket_note,mcp__orchestrator__orchestrator_trigger_requeue,mcp__orchestrator__orchestrator_thread_unsubscribe,mcp__orchestrator__orchestrator_settings_save,mcp__orchestrator__orchestrator_policy_sync,mcp__orchestrator__orchestrator_prompts_save,mcp__orchestrator__orchestrator_workflow_start,mcp__orchestrator__orchestrator_workflow_status,mcp__orchestrator__orchestrator_workflow_abort,mcp__orchestrator__orchestrator_workflow_trace"],
-      "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
+      "env": { "CLAUDE_CONFIG_DIR": "/path/to/claude-config" },
       // HOST: a directory the account already trusts (run `claude` there once and answer its folder-trust dialog);
       // in an untrusted one the brain stops on that dialog and decides nothing.
-      "cwd": "/home/tom/.local/state/agency-floor/brain",
+      "cwd": "/path/to/state/agency-floor/brain",
       "reportsStatus": true,
       "use_when": "Only as the floor's standing brain (standing above); never route a Ticket to it.",
       "caveat": "Each card, report and notice costs the brain a turn of the account CLAUDE_CONFIG_DIR names; it sends a ready result to a person only with a link to the deliverable."
@@ -139,10 +139,10 @@
     "codex": {
       "harness": "codex",
       // HOST: CODEX_HOME picks the account. Codex runs without its daemon under hc.
-      "argv": ["/etc/profiles/per-user/tom/bin/codex", "--no-daemon", "{brief}"],
-      "env": { "CODEX_HOME": "/home/tom/.codex" },
+      "argv": ["/usr/local/bin/codex", "--no-daemon", "{brief}"],
+      "env": { "CODEX_HOME": "/path/to/codex-home" },
       "reportsStatus": false,
-      "use_when": "A second opinion or a task Tom routes to Codex by name.",
+      "use_when": "A second opinion or a task a person routes to Codex by name.",
       "caveat": "Reports through the floor only if its brief tells it to run `agency report`; it has no MCP config here."
     },
     "dsh": {
@@ -160,13 +160,13 @@
       //   credential-shaped name in `env`, so it goes in argv through env(1);
       // - the worker reports with its bash tool, `"$AGENCY_BIN" report ready …`, which reads its token from
       //   AGENCY_FLOOR_LAUNCH_FILE (dsh drops AGENCY_FLOOR_TOKEN_FILE, like every name matching /KEY|TOKEN/i).
-      "argv": ["/run/current-system/sw/bin/env", "DSH_KEY_SLOT=99", "/etc/profiles/per-user/tom/bin/dsh", "headless",
-               "--patch", "/home/tom/mecattaf/factory-floor/packages/service/examples/dsh-gufo.patch.yml",
+      "argv": ["/run/current-system/sw/bin/env", "DSH_KEY_SLOT=99", "/usr/local/bin/dsh", "headless",
+               "--patch", "/path/to/agency/packages/service/examples/dsh-gufo.patch.yml",
                "--approval-policy", "never", "{brief}"],
       // HOST: an absolute node, as for `fake` (the floor passes no /nix/store PATH entry on).
       "env": {
-        "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency",
-        "AGENCY_NODE": "/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node"
+        "AGENCY_BIN": "/path/to/agency/bin/agency",
+        "AGENCY_NODE": "/path/to/node"
       },
       "reportsStatus": false,
       "use_when": "Small, free tasks for the DeepSeek harness on Gufo's qwen3.8-flash-next, when a Trigger or a person names it.",
@@ -189,20 +189,20 @@
       //   OPENCODE_DISABLE_MODELS_FETCH keeps models.dev out (the provider is declared);
       // - the worker reports with its bash tool, `"$AGENCY_BIN" report ready …` (opencode has no sandbox: the default
       //   control socket under /run/user is reachable).
-      "argv": ["/etc/profiles/per-user/tom/bin/opencode", "run", "{brief}"],
+      "argv": ["/usr/local/bin/opencode", "run", "{brief}"],
       "env": {
-        "OPENCODE_CONFIG": "/home/tom/mecattaf/factory-floor/packages/service/examples/opencode-gufo.json",
+        "OPENCODE_CONFIG": "/path/to/agency/packages/service/examples/opencode-gufo.json",
         "OPENCODE_DISABLE_AUTOUPDATE": "true",
         "OPENCODE_DISABLE_MODELS_FETCH": "true",
         "OPENCODE_DISABLE_LSP_DOWNLOAD": "true",
         "OPENCODE_DISABLE_CLAUDE_CODE": "true",
         "OPENCODE_DISABLE_EXTERNAL_SKILLS": "true",
-        "XDG_DATA_HOME": "/home/tom/.local/state/agency-floor/opencode/data",
-        "XDG_CONFIG_HOME": "/home/tom/.local/state/agency-floor/opencode/config",
-        "XDG_STATE_HOME": "/home/tom/.local/state/agency-floor/opencode/state",
-        "XDG_CACHE_HOME": "/home/tom/.local/state/agency-floor/opencode/cache",
-        "AGENCY_BIN": "/home/tom/mecattaf/factory-floor/bin/agency",
-        "AGENCY_NODE": "/nix/store/h4lnfv1zvjxlcad82xkgjshxxd18g56k-nodejs-24.18.0/bin/node"
+        "XDG_DATA_HOME": "/path/to/state/agency-floor/opencode/data",
+        "XDG_CONFIG_HOME": "/path/to/state/agency-floor/opencode/config",
+        "XDG_STATE_HOME": "/path/to/state/agency-floor/opencode/state",
+        "XDG_CACHE_HOME": "/path/to/state/agency-floor/opencode/cache",
+        "AGENCY_BIN": "/path/to/agency/bin/agency",
+        "AGENCY_NODE": "/path/to/node"
       },
       "reportsStatus": false,
       // One at a time: reader-opencode binds a worker to the first session its process opened in its folder, and two

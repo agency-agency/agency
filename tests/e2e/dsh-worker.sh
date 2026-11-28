@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/e2e/dsh-worker.sh: one real dsh worker through the floor and the chat page, on a private hc core, its model served
-# by Gufo (the local inference API, qwen3.8-flash-next on strix-coordinator: no subscription is spent).
+# by Gufo (the local inference API, qwen3.8-flash-next on the compute host: no subscription is spent).
 #
 #   tests/e2e/dsh-worker.sh [--transcript FILE] [--keep] [--seconds N]
 #
@@ -9,7 +9,7 @@
 #   --keep             leave the test root (/var/tmp/ff-e2e-dsh-*: the private DSH_HOME and its session log) in place.
 #   --seconds N        how long the worker may take, from its accept to its Ticket's end (default 600).
 #
-# E2E_DSH_BIN (default: dsh on PATH, the fleet wrapper) and E2E_GUFO_URL (default http://strix-coordinator:8731, where
+# E2E_DSH_BIN (default: dsh on PATH, the fleet wrapper) and E2E_GUFO_URL (default http://inference.example:8731, where
 # the fleet's dsh policy points its `gufo` provider) pick the program and the endpoint the gate checks. The model is the one
 # packages/service/examples/dsh-gufo.patch.yml names: the worker runs with that shipped patch, as the example recipe does. Gufo needs no credential: the fleet wrapper exports its public dummy bearer.
 #
@@ -60,7 +60,7 @@
 #      key name but the public GUFO_API_KEY; hc's finished event is dsh's own exit, not a kill; the kept terminal is removed;
 #   7. SIGTERM ends the floor with 0; the core stops; no process of the test tree is left.
 # It exits 0 only when every step held. Each run is one dsh session on Gufo; no spec runs it (./check-runtime never needs
-# strix-coordinator).
+# the compute host).
 set -euo pipefail
 
 self=$(readlink -f "$0")
@@ -178,7 +178,7 @@ case "$hcbin" in "$HOME"/bin/*|"$HOME"/.local/share/herdr-core/*) fail "refusing
 dsh=${E2E_DSH_BIN:-$(command -v dsh || true)}
 model_patch="$repo/packages/service/examples/dsh-gufo.patch.yml"
 model=$(sed -n 's/^ *model: *//p' "$model_patch" 2>/dev/null | head -1)
-gufo=${E2E_GUFO_URL:-http://strix-coordinator:8731}
+gufo=${E2E_GUFO_URL:-http://inference.example:8731}
 
 hcdir="$root/hc"
 floor="$root/floor"

@@ -82,7 +82,7 @@ describe('examples/floor.jsonc', () => {
     expect(ocConfig).toMatch(/\/packages\/service\/examples\/opencode-gufo\.json$/)
     const shipped = JSON.parse(readFileSync(example('opencode-gufo.json'), 'utf8')) as Record<string, any>
     expect(shipped['model']).toBe(`gufo/${opencode.model}`)
-    expect(shipped['provider']['gufo']['options']).toEqual({ baseURL: 'http://strix-coordinator:8731/v1' })
+    expect(shipped['provider']['gufo']['options']).toEqual({ baseURL: 'http://inference.example:8731/v1' })
     expect(JSON.stringify(shipped)).not.toMatch(/apiKey|token|secret|password/i)
     for (const kind of ['DATA', 'CONFIG', 'STATE', 'CACHE']) expect(opencode.env![`XDG_${kind}_HOME`]).toMatch(/\/agency-floor\/opencode\//)
     expect(JSON.stringify(opencode.env)).not.toMatch(/seats|\.local\/share\/opencode/)
