@@ -232,6 +232,10 @@ Measured on Claude Code 2.1.331 under hc 0.1.22 (`tests/e2e/claude-worker.sh`):
 - **Every permission is open.** With `--dangerously-skip-permissions` the transcript records permission mode
   `bypassPermissions`, and the worker ran Bash without a prompt. Give it only work you would hand a person with your
   shell. The account's `skipDangerousModePermissionPrompt` setting spares the one-time bypass dialog.
+- **A recipe without `--dangerously-skip-permissions` needs two flags** for its prompts to reach a person:
+  `--permission-mode default`, since an account whose own default mode is `auto` lets Claude decide without asking, and
+  `--allowedTools mcp__orchestrator__orchestrator_report`, or the worker's closing report waits at a prompt too. A prompt
+  shows as `blocked:permission` in needs-me (`tests/e2e/claude-approval.sh` runs such a recipe).
 - **Set `CLAUDE_CONFIG_DIR`.** It picks the account, and the floor never copies its credentials. The chat plugin also
   reads it to find the transcript.
 - **A new cwd stops on the folder-trust dialog.** It shows as `blocked:permission` and lands in needs-me. Its cursor
