@@ -13,11 +13,14 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/schemastery": "catalog:",
     "@agency/storage": "workspace:*"
   },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  },
   "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
