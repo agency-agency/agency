@@ -122,7 +122,8 @@ assert
   inherit package;
 
   # The whole floor boots from the package as the unit runs it (FACTORY_FLOOR_* only), with no hc core: every row
-  # imports, the required rows activate, `agency status` answers with hc not connected, and SIGTERM exits 0.
+  # imports, the required rows activate, `agency status` answers with hc not connected and no panel (the default
+  # profile is bundle-core and bundle-base, with no web bundle), and SIGTERM exits 0.
   boot =
     pkgs.runCommand "factory-floor-boot-check"
       {
@@ -158,7 +159,8 @@ assert
         grep -q 'serving profile floor' $t/floor.log
         if grep -q 'failed to import' $t/floor.log; then echo 'a row failed to import' >&2; exit 1; fi
         ${package}/bin/agency status --json > $t/status.json
-        jq -e '.hc.connected == false and (.web.port | type) == "number" and .web.port != 3082' $t/status.json
+        jq -e '.hc.connected == false and .web.port == null' $t/status.json
+        jq -e '.agency.profile.bundles == ["@agency/bundle-core","@factory-floor/bundle-base"]' $t/work/profiles/floor/package.json
         kill -TERM $floor
         rc=0
         wait $floor || rc=$?
