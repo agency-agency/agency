@@ -332,6 +332,29 @@ describe('agency serve (spawned)', () => {
     expect(err).not.toMatch(READY)
   }, 30_000)
 
+  it('exits with the exitCode the failed required row\'s error names (78 for a bad config), and 1 when that row is not required', async () => {
+    const bundle = (required: string[]) => ({
+      name: 'a',
+      required,
+      patch: `- insert:
+    - id: probe
+      name: ${plugin('probe-service.ts')}
+    - id: configured
+      name: ${plugin('config-error.ts')}
+`,
+    })
+    const fx = fixture({ bundles: [bundle(['probe', 'configured'])] })
+    const required = run(['serve', '--profile', fx.profile], fx)
+    expect((await required.exit).code).toBe(78)
+    expect(required.stderr()).toContain('agency: start_failed: 1 required row did not activate')
+    expect(required.stderr()).toContain('fixture config refused on purpose')
+    const optional = fixture({ bundles: [bundle(['probe'])] })
+    const kept = run(['serve', '--profile', optional.profile], optional)
+    await kept.waitFor(READY)
+    kept.child.kill('SIGINT')
+    expect((await kept.exit).code).toBe(130)
+  }, 30_000)
+
   it('warns about every inactive optional row (failed import, failed apply, pending service) and keeps serving; SIGINT exits 130', async () => {
     const fx = fixture({
       bundles: [{

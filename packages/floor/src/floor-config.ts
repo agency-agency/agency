@@ -96,8 +96,18 @@ export const FloorConfigSchema = z.object({
   }
 })
 
+/**
+ * The exit code of a start that failed on its configuration (sysexits EX_CONFIG): `factory-floor.service` sets
+ * `RestartPreventExitStatus=78`, so a floor.jsonc that cannot be read, or a row naming a retired key, is not restarted in a
+ * loop. The launcher reads it from the error's `exitCode` (`startExitCode` in `@factory-floor/boot`); any other start
+ * failure exits 1, and the unit restarts it.
+ */
+export const EXIT_CONFIG = 78
+
 /** A configuration the floor cannot start on: a `floor.jsonc` that cannot be read or holds no floor, or a row naming a retired key. */
-export class FloorConfigError extends Error {}
+export class FloorConfigError extends Error {
+  readonly exitCode = EXIT_CONFIG
+}
 
 /**
  * How long the scheduled Source waits for the inbox lock a killed floor left to go stale: past `LOCK_STALE_MS`, as DSH's

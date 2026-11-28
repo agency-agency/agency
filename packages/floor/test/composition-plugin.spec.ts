@@ -13,6 +13,7 @@ import { FakeHc } from '@factory-floor/hc/fake'
 import * as store from '@factory-floor/store/plugin'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as orchestrator from '../src/index.ts'
+import { FloorConfigError } from '../src/floor-config.ts'
 import { FloorComposition } from '../src/app/composition.ts'
 import { HcExecutor } from '../src/executor/hc-executor.ts'
 
@@ -84,20 +85,26 @@ it('hands its workers the worker-only socket beside the one the commands-socket 
 
 it('refuses a profile whose orchestrator row still names the admission key, and says what to do', async () => {
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
-  // Either value it once took, and a row kept inert with engine false: each names a gate the floor no longer has.
-  for (const [admission, engine] of [['queue', true], ['rules', true], ['queue', false]] as const) {
-    const { ctx, close } = await base()
-    const logged: unknown[][] = []
-    ctx.logger.exporter({ export: entry => { if (entry.type === 'error') logged.push(entry.args) } })
-    await ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine, passSeconds: 2, admission } as never)
-    expect(logged).toEqual([['start_failed: %s',
-      expect.stringMatching(/^the orchestrator row names admission, which it no longer takes: no agent and no person gates admission: .*remove the key from the profile$/)]])
-    // Nothing started: no composition, no service.
-    expect(ctx.get('orchestrator')).toBeUndefined()
-    await close()
+  try {
+    // Either value it once took, and a row kept inert with engine false: each names a gate the floor no longer has.
+    for (const [admission, engine] of [['queue', true], ['rules', true], ['queue', false]] as const) {
+      const { ctx, close } = await base()
+      const logged: unknown[][] = []
+      ctx.logger.exporter({ export: entry => { if (entry.type === 'error' && entry.args[0] === 'start_failed: %s') logged.push(entry.args) } })
+      const error = await Promise.resolve(ctx.plugin(orchestrator, { configPath: configAt(CONFIG), engine, passSeconds: 2, admission } as never)).catch((rejected: unknown) => rejected)
+      expect(logged).toEqual([['start_failed: %s',
+        expect.stringMatching(/^the orchestrator row names admission, which it no longer takes: no agent and no person gates admission: .*remove the key from the profile$/)]])
+      // The refusal is a configuration error (EX_CONFIG, 78): the launcher maps it, the unit does not restart.
+      expect(error).toBeInstanceOf(FloorConfigError)
+      expect(error).toMatchObject({ exitCode: 78 })
+      // Nothing started: no composition, no service.
+      expect(ctx.get('orchestrator')).toBeUndefined()
+      await close()
+    }
+    expect(exit).not.toHaveBeenCalled()
+  } finally {
+    exit.mockRestore()
   }
-  // The refusal is a configuration error (EX_CONFIG, 78), which the unit does not restart.
-  expect(exit.mock.calls).toEqual([[78], [78], [78]])
 })
 
 it('reloads the recipes and defaultRecipe from floor.jsonc into the Machine the executor reads; a broken file keeps them', async () => {
@@ -132,20 +139,26 @@ it('stays inert with engine false: no composition and no orchestrator service', 
   await close()
 })
 
-it('logs start_failed and exits 78 on a broken or missing floor.jsonc', async () => {
+it('logs start_failed and rejects with a config error that names exit code 78, on a broken or missing floor.jsonc, and never exits itself', async () => {
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
-  for (const [path, message] of [
-    [configAt('{ "owner": { "id": "tom" }, "recipes": {}, "defaultRecipe": "fake" }'), 'recipes: At least one recipe'],
-    [join(directory, 'missing.jsonc'), 'No floor config at'],
-  ] as const) {
-    const { ctx, close } = await base()
-    const logged: unknown[][] = []
-    ctx.logger.exporter({ export: entry => { if (entry.type === 'error') logged.push(entry.args) } })
-    await ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2 })
-    expect(logged).toEqual([['start_failed: %s', expect.stringContaining(message)]])
-    expect(ctx.get('orchestrator')).toBeUndefined()
-    await close()
+  try {
+    for (const [path, message] of [
+      [configAt('{ "owner": { "id": "tom" }, "recipes": {}, "defaultRecipe": "fake" }'), 'recipes: At least one recipe'],
+      [join(directory, 'missing.jsonc'), 'No floor config at'],
+    ] as const) {
+      const { ctx, close } = await base()
+      const logged: unknown[][] = []
+      ctx.logger.exporter({ export: entry => { if (entry.type === 'error' && entry.args[0] === 'start_failed: %s') logged.push(entry.args) } })
+      const error = await Promise.resolve(ctx.plugin(orchestrator, { configPath: path, engine: true, passSeconds: 2 })).catch((rejected: unknown) => rejected)
+      // The launcher's audit maps `exitCode` to the process exit: 78 is EX_CONFIG, which the unit does not restart.
+      expect(error).toBeInstanceOf(FloorConfigError)
+      expect(error).toMatchObject({ exitCode: 78, message: expect.stringContaining(message) })
+      expect(logged).toEqual([['start_failed: %s', expect.stringContaining(message)]])
+      expect(ctx.get('orchestrator')).toBeUndefined()
+      await close()
+    }
+    expect(exit).not.toHaveBeenCalled()
+  } finally {
+    exit.mockRestore()
   }
-  // A host config error is EX_CONFIG (78), which the unit does not restart.
-  expect(exit.mock.calls).toEqual([[78], [78]])
 })

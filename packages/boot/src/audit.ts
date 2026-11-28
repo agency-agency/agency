@@ -146,6 +146,29 @@ export async function auditEntries(ctx: Context, options: AuditOptions): Promise
   return { inactive, fatal, disabledRequired }
 }
 
+/**
+ * The exit code `agency serve` ends a failed startup with. A required row that rejects with an error carrying a numeric
+ * `exitCode` (itself, in its `cause` chain or in an `AggregateError`) asks for that code: the orchestrator row's
+ * `FloorConfigError` is 78, which the unit does not restart. Any other failure exits 1.
+ */
+export function startExitCode(result: AuditResult): number {
+  const seen = new Set<unknown>()
+  const find = (value: unknown): number | undefined => {
+    if (!(value instanceof Error) || seen.has(value)) return undefined
+    seen.add(value)
+    const code = (value as { exitCode?: unknown }).exitCode
+    if (typeof code === 'number' && Number.isInteger(code) && code > 1 && code < 256) return code
+    for (const inner of value instanceof AggregateError ? value.errors : []) { const found = find(inner); if (found !== undefined) return found }
+    return find(value.cause)
+  }
+  for (const failure of result.fatal) {
+    if (failure.outcome.kind !== 'failed') continue
+    const code = find(failure.outcome.error)
+    if (code !== undefined) return code
+  }
+  return 1
+}
+
 /** Render plugin stacks, nested causes and aggregate members once per error. */
 export function formatActivationError(error: unknown, stacks = true): string {
   const details: string[] = []

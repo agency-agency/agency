@@ -4,7 +4,8 @@
  * The `orchestrator` Cordis service: the floor itself. It reads the host config (`floor.jsonc`), builds the composition
  * over the `store` service's Store with the hc executor on the `hc` service, provides it as `ctx.orchestrator` for the
  * Sources, the control server, the tools and the web API, and stops it with the plugin. A start that fails logs
- * `start_failed` and exits (78 for its configuration, else 1), since Cordis would only log it. A row names it
+ * `start_failed` and rejects, so the launcher's audit ends the process: with 78 when the error is a `FloorConfigError`
+ * (its `exitCode`), else 1. A row names it
  * `@factory-floor/floor`; with `engine: false` the row stays inert.
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -68,13 +69,6 @@ export const Config: Schema<Config> = Schema.object({
 })
 
 /**
- * The exit code of a start that failed on its configuration (sysexits EX_CONFIG): `factory-floor.service` sets
- * `RestartPreventExitStatus=78`, so a floor.jsonc that cannot be read, or a row naming a retired key, is not restarted in a
- * loop. Any other start failure exits 1, and the unit restarts it.
- */
-export const EXIT_CONFIG = 78
-
-/**
  * The keys this row once took and now refuses, each with what replaced it: a profile that still names one fails the start
  * instead of running on a default its author did not choose.
  */
@@ -96,7 +90,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     await start(ctx, config)
   } catch (error) {
     ctx.logger.error('start_failed: %s', error instanceof Error ? error.message : String(error))
-    process.exit(error instanceof FloorConfigError ? EXIT_CONFIG : 1)
+    throw error
   }
 }
 
@@ -133,7 +127,7 @@ async function start(ctx: Context, config: Config): Promise<void> {
 export { FloorComposition, FloorWorkers, EVENT_RETENTION, type ExecutorFactory, type ExecutorHost, type FloorLog, type FloorOptions } from './app/composition.ts'
 export { needsMe, ticketNeedsMe, latestBinding, type NeedsMeItem, type NeedsMeWhy } from './app/needs-me.ts'
 export { BootSummary, bootLine, NO_RESUME, type BootCounts, type ResumeCounts } from './app/boot-summary.ts'
-export { floorConfig, readFloorConfig, reloadRecipes, FloorConfigError, RecipeReloadRefused, FloorConfigSchema, RecipeSchema, DEFAULT_CONFIG_PATH,
+export { floorConfig, readFloorConfig, reloadRecipes, FloorConfigError, EXIT_CONFIG, RecipeReloadRefused, FloorConfigSchema, RecipeSchema, DEFAULT_CONFIG_PATH,
   CREDENTIAL_NAME } from './floor-config.ts'
 export type * from './runtime-types.ts'
 export type { LoadedConfig, Machine, Owner, Recipe, RecipeReload } from './machine.ts'

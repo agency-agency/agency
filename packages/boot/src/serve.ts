@@ -9,7 +9,7 @@ import Group from '@deepseek-ai/cordis-plugin-group'
 import type {} from '@deepseek-ai/cordis-plugin-hmr'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader, { type Entry, type EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
-import { activationWarnings, auditEntries, inactiveLine, startupDiagnostic } from './audit.ts'
+import { activationWarnings, auditEntries, inactiveLine, startExitCode, startupDiagnostic } from './audit.ts'
 import { installFailLoud } from './fail-loud.ts'
 import {
   composeEntries,
@@ -146,7 +146,8 @@ export interface ServeOptions {
  * - An unhandled rejection or uncaught exception, at any time, prints one line and exits 1 after a release
  *   bounded at 2 s (`installFailLoud`).
  * - A required row that is enabled but not active, a required id no layer inserts, or an inactive root Include
- *   prints a `start_failed` diagnostic listing every inactive row, disposes the tree and exits 1. Other inactive
+ *   prints a `start_failed` diagnostic listing every inactive row, disposes the tree and exits 1, or with the `exitCode`
+ *   of the error a failed required row rejected with (`startExitCode`: 78 for a bad floor.jsonc). Other inactive
  *   rows are warnings: never silent, and never fatal.
  * - SIGHUP re-reads every layer and applies them with one `entry.update` on the root Include. Unless `--no-watch`,
  *   a change to the profile's manifest bundle list, its `cordis.patch.yml` or an overlay does the same once the
@@ -228,8 +229,8 @@ export async function serve(args: ServeArgs, installation: Installation, options
   const result = await auditEntries(ctx, { required, bootstrap: rootInclude })
   if (result.fatal.size > 0) {
     process.stderr.write(startupDiagnostic(binName, result))
-    // Dispose, then exit 1 even if a row leaked a handle; bounded like a signal.
-    shutdown.interrupt(1)
+    // Dispose, then exit even if a row leaked a handle; bounded like a signal. 1, or the code a failed row's error names.
+    shutdown.interrupt(startExitCode(result))
     return undefined
   }
   process.stderr.write(activationWarnings(binName, result))
