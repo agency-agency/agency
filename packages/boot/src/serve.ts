@@ -239,7 +239,8 @@ export async function serve(args: ServeArgs, installation: Installation, options
     const id = fiber.entry?.options.id
     if (grace !== undefined || fiber.state !== FIBER_FAILED || id === undefined || !required.includes(id)) return
     grace = setTimeout(() => {
-      // A signal may have taken the tree down meanwhile; its shutdown owns the exit.
+      // A signal's disposal (or a row) may have taken the tree down meanwhile, and the Loader with it: that shutdown owns
+      // the exit.
       if (!starting || ctx.get('loader') === undefined) return
       starting = false
       unwatch()

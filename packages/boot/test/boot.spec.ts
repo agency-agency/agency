@@ -356,19 +356,22 @@ describe('agency serve (spawned)', () => {
     expect((await kept.exit).code).toBe(130)
   }, 30_000)
 
-  it('ends startup soon after a required row fails, naming a slower required row as still starting, without waiting for it', async () => {
-    const fx = fixture({
-      bundles: [{
-        name: 'a',
-        required: ['slow', 'failing'],
-        patch: `- insert:
+  // A required row that fails at once beside one whose start takes 25 s and holds the disposal as long (the store's lock wait).
+  const SLOW_AND_FAILING: FixtureSpec = {
+    bundles: [{
+      name: 'a',
+      required: ['slow', 'failing'],
+      patch: `- insert:
     - id: slow
       name: ${plugin('slow.ts')}
     - id: failing
       name: ${plugin('failing-service.ts')}
 `,
-      }],
-    })
+    }],
+  }
+
+  it('ends startup soon after a required row fails, naming a slower required row as still starting, without waiting for it', async () => {
+    const fx = fixture(SLOW_AND_FAILING)
     const started = Date.now()
     const r = run(['serve', '--profile', fx.profile], fx)
     const { code } = await r.exit
@@ -378,6 +381,15 @@ describe('agency serve (spawned)', () => {
     expect(r.stderr()).toContain('agency: start_failed: 2 required rows did not activate')
     expect(r.stderr()).toContain('fixture service init failed on purpose')
     expect(r.stderr()).toMatch(/ slow \(required\) \([^)]*slow\.ts\)\n {4}still starting when startup ended\n/)
+  }, 30_000)
+
+  it('leaves the exit to a signal that arrives within that grace: SIGTERM exits 0, with no start_failed', async () => {
+    const fx = fixture(SLOW_AND_FAILING)
+    const r = run(['serve', '--profile', fx.profile], fx)
+    await r.waitFor(/fixture service init failing/)
+    r.child.kill('SIGTERM')
+    expect((await r.exit).code).toBe(0)
+    expect(r.stderr()).not.toContain('start_failed')
   }, 30_000)
 
   it('warns about every inactive optional row (failed import, failed apply, pending service) and keeps serving; SIGINT exits 130', async () => {
