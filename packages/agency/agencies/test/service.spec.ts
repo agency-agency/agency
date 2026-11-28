@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -87,6 +87,42 @@ describe('Agencies service', () => {
 
     const outside = await ctx.agencies.of('/tmp/elsewhere')
     expect(outside).toBeUndefined()
+    await fiber.dispose()
+  })
+
+  it('of finds the agency of a path spelled through a symlinked home, even a path not yet created', async () => {
+    testHome = createTempDir()
+    const realHome = join(testHome, 'real')
+    makeAgency(realHome)
+    makeAgency(join(realHome, 'projects', 'widget'))
+    const linkedHome = join(testHome, 'linked')
+    symlinkSync(realHome, linkedHome)
+
+    const ctx = new Context()
+    const fiber = ctx.plugin(Agencies, { home: linkedHome })
+    await fiber
+
+    // Discovery walks the real home, so the roots it returns are real paths.
+    expect((await ctx.agencies.list()).map(a => a.root)).toContain(join(realHome, 'projects', 'widget'))
+    // A caller naturally spells paths the way the home was configured.
+    expect((await ctx.agencies.of(join(linkedHome, 'projects', 'widget', 'src', 'new.ts')))?.id).toBe('projects/widget')
+    expect((await ctx.agencies.of(linkedHome))?.id).toBe('master')
+    await fiber.dispose()
+  })
+
+  it('of answers for where a path physically is: a symlink into another agency leads there', async () => {
+    testHome = createTempDir()
+    makeAgency(testHome)
+    const notes = join(testHome, 'notes')
+    makeAgency(notes)
+    mkdirSync(join(notes, 'journal'), { recursive: true })
+    symlinkSync(join(notes, 'journal'), join(testHome, 'today'))
+
+    const ctx = new Context()
+    const fiber = ctx.plugin(Agencies, { home: testHome })
+    await fiber
+
+    expect((await ctx.agencies.of(join(testHome, 'today', 'draft.md')))?.id).toBe('notes')
     await fiber.dispose()
   })
 
