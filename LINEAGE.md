@@ -21,6 +21,7 @@ a header without a row fails, a file row without its file or header fails, and e
 | `mvschwarz/openrig` | `0c9c28241` | Apache-2.0 | 2026 Mike Schwarz | concepts only, no code |
 | `agency-agency/imagine` | `4ad7578` | MIT | 2026 Connor Prussin | the session catalogue's relay frame protocol (`relay --watch`), concept only |
 | `Heyvhuang/copybook-skills` | `7efd216` | CC-BY-4.0 | 2026 Vox (@Voxyz_ai) | the lane-brief template, as the worker's brief (its skill text is CC BY 4.0; its manifests and configuration are MIT) |
+| `cofy-x/dsh-cron` | `e7a5731` | MIT | 2026 rcyw | the occurrence-to-outcome join, concept only, no code (T10) |
 | `Anmulzhao/DSH-AGINT` | `ed0add8` | MIT | 2026 anmul | plugin conventions, concepts only, no code |
 
 ## Files and concepts
@@ -115,7 +116,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/core/test/core-engine.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/core-engine.spec.ts` | near-verbatim | import path only (F1) |
 | `packages/core/test/stage.spec.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `tests/stage.spec.ts` | near-verbatim | import path only (F1) |
 | `packages/store/src/store.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/store.ts` | port | schema `floor-1` read read-only before any write, foreign files refused; `event` table, `appendEvent`, `pruneEvents`; settings parsed by the floor's registered schema (F1); no re-export of core's `key`, `threadKey`, `ChannelRef` (X3); STRICT tables in a new database, and a failed rollback refuses every later transaction (K3) |
-| `packages/store/src/store-read.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/store-read.ts` | near-verbatim | imports; `events` and `recentEvents` readers added (F1) |
+| `packages/store/src/store-read.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/store-read.ts` | near-verbatim | imports; `events` and `recentEvents` readers added (F1); `sourceTriggers` (T10) |
 | `packages/store/src/effects.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/effects.ts` | near-verbatim | imports (F1); the brain's `assessment`, `relay` and `notice` kinds dropped (H1); doc comments name this floor's users (X3) |
 | `packages/store/src/versions.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/versions.ts` | near-verbatim | imports (F1) |
 | `-` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/app/cache.ts` | dropped | `TextCache`, lifted in F1, had no caller once the brain's paginated resource reads went (H1); removed with its spec `tests/cache.spec.ts` (X3) |
@@ -256,6 +257,7 @@ Modes: `verbatim` (byte for byte apart from the header), `near-verbatim` (mechan
 | `packages/floor/src/sources/github-read.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github-read.ts` | near-verbatim | reads through `Github`, the thread context built from the repository and gh command, imports re-pointed (C) |
 | `packages/floor/src/sources/github-channel.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/github-channel.ts` | near-verbatim | sends through `Github` with the repository and gh command, reply marker `agency:`, imports re-pointed (C) |
 | `packages/floor/src/sources/registry.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/registry.ts` | near-verbatim | `link(channel)` without link inputs; no thread images (F5); `claim()`, the enabled kind's claim (F); instances by ID, and a claim among several copies that binds through the one the pull request belongs to (S4) |
+| `packages/floor/src/scheduled-outcomes.ts` | `cofy-x/dsh-cron` | `e7a5731` | `src/adapter.ts` | concept | an occurrence joined to what it became and how that ended (its `applyProjection`: state, outcome, error, completed time), read from the floor's own Ticket and run records on demand, so it keeps no cursor and no copy (T10) |
 | `packages/floor/src/sources/scheduled.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/scheduled.ts` | port | record `recipe` with `pair` as alias; `Machine` for `Deployment`; inbox default `inbox/scheduled` beside `stateDir` (the heartbeat's); `agency` in the meta; `AGENCY_SCHEDULED_*`; no setup gate (F10) |
 | `packages/floor/src/sources/workflow-backend.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-backend.ts` | near-verbatim | imports re-pointed; `TicketWaiter.forget` for an aborted run; doc lines for run-node admission (F10); a Ticket that ended merged after a ready report answers (F) |
 | `packages/floor/src/sources/workflow-runs.ts` | `mecattaf/dsh-superagent-prototype` | `27e244b` | `src/sources/workflow-runs.ts` | port | `recipe` for `pair` (alias on start); usage from `hc-binding:`; `abort`, `trace`, per-run stop; no setup gate; satisfies `WorkflowToolRuns` (F10); no Source `concurrency` passed on |

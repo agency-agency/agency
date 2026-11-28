@@ -1,5 +1,5 @@
 // Derived from mecattaf/dsh-superagent-prototype@27e244b (MIT), src/app/store-read.ts
-// Changed: imports re-pointed; the event log readers events and recentEvents added.
+// Changed: imports re-pointed; the event log readers events and recentEvents added; `sourceTriggers` reads one source's Triggers by meta fields (T10).
 /** Read-only Store queries for views, tools, and Source polling. */
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
 import type { Decision, Thread, Trigger } from '@factory-floor/core'
@@ -32,6 +32,17 @@ export function storeReads(db: DatabaseSync) {
     const where = [...(options.source ? ["json_extract(t.value, '$.source') = ?"] : []), ...(options.filtered ? ["json_extract(d.value, '$.filtered') IS NOT NULL"] : [])]
     const rows = db.prepare(`SELECT t.value FROM trigger t LEFT JOIN disposition d ON d.id = t.id ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY t.at DESC LIMIT ? OFFSET ?`).all(...(options.source ? [options.source] : []), limit + 1, offset)
     return { items: rows.slice(0, limit).map(row => JSON.parse(String(row.value)) as Trigger), more: rows.length > limit }
+  },
+  /**
+   * The newest `limit` triggers of one source whose meta holds each of `meta`'s pairs, newest first by their own time. The keys
+   * are meta field names (letters, digits, underscore); the values are compared as stored strings.
+   */
+  sourceTriggers: (source: string, meta: Record<string, string>, limit = 50): Trigger[] => {
+    const keys = Object.keys(meta)
+    if (keys.some(name => !/^\w+$/.test(name))) throw new Error(`a meta field name is letters, digits and underscore: ${keys.join(', ')}`)
+    const where = keys.map(name => `AND json_extract(value, '$.meta.${name}') = ?`).join(' ')
+    return db.prepare(`SELECT value FROM trigger WHERE json_extract(value, '$.source') = ? ${where} ORDER BY at DESC, rowid DESC LIMIT ?`)
+      .all(source, ...keys.map(name => meta[name]!), limit).map(row => JSON.parse(String(row.value)) as Trigger)
   },
   /** Latest `limit` triggers on a thread returned oldest-first, optionally bounded before (or through) `before`. */
   threadTriggers: (threadKeyValue: string, limit = 50, before?: TimelinePlace, through = false): Trigger[] => {

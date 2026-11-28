@@ -16,6 +16,7 @@
     "./agency": "./src/agency.ts",
     "./closure": "./src/closure.ts",
     "./estate": "./src/estate.ts",
+    "./scheduled-outcomes": "./src/scheduled-outcomes.ts",
     "./views-sql": "./src/views-sql.ts",
     "./runtime-types": "./src/runtime-types.ts",
     "./executor/port": "./src/executor/port.ts",
