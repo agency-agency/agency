@@ -163,7 +163,7 @@ describe('a recipe with worktree: true', () => {
 
   it('never lends a standing worker to a Ticket that needs a checkout of its own', async () => {
     const f = floorOf()
-    f.machine.standing = [{ name: 'helper', role: 'worker', recipe: 'agent', takesTickets: true }]
+    f.machine.standing = [{ name: 'helper', role: 'worker', recipe: 'agent', cwd: repo, takesTickets: true }]
     await new Standing({ store: f.store, machine: f.machine, masterId: MASTER, hc: f.hc, socket: join(f.directory, 'control.sock'),
       brief: () => 'brief', launch: (launch, run) => run(launch), log: { info: () => {}, warn: () => {} } }).up('fresh')
     const t = await f.ticket('11', { meta: here() })
