@@ -11,6 +11,7 @@ import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import type { RecipeSnapshot } from '@factory-floor/store'
 import type { Machine, Recipe } from '../machine.ts'
+import { inherited } from './brief.ts'
 import { isStep, stepShapeProblems } from './step.ts'
 
 /** An environment name that looks like a credential: no recipe copies one into a worker, whose environment hc records. */
@@ -144,6 +145,16 @@ export function passEnvOf(machine: Pick<Machine, 'passEnv'>, recipe: Pick<Recipe
   const refused = names.filter(name => CREDENTIAL_ENV.test(name))
   if (refused.length) throw new Error(`passEnv names credential-shaped variables, which hc would record with the terminal: ${refused.join(', ')}`)
   return names
+}
+
+/**
+ * The PATH a worker of `recipe` starts with, as the executor builds its environment: an `env` PATH (the recipe's, else the
+ * host's) as written, else the floor's own `env` PATH when `passEnv` names it, without its Nix store entries (`inherited`);
+ * none when neither gives one.
+ */
+export function workerPath(machine: Pick<Machine, 'env' | 'passEnv'>, recipe: Pick<Recipe, 'env' | 'passEnv'>, env: NodeJS.ProcessEnv): string | undefined {
+  if (recipe.env.PATH !== undefined || machine.env.PATH !== undefined) return recipe.env.PATH ?? machine.env.PATH
+  return [...machine.passEnv, ...recipe.passEnv].includes('PATH') ? inherited(['PATH'], env).PATH : undefined
 }
 
 /** What a recipe was when an Assignment launched: the argv it ran and the names (never the values) of its environment. */

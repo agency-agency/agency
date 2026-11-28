@@ -4,8 +4,8 @@
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import { recipeProblems } from '@factory-floor/floor/executor/recipes'
-import { isStep, stepFile } from '@factory-floor/floor/executor/step'
+import { recipeProblems, workerPath } from '@factory-floor/floor/executor/recipes'
+import { isStep, stepFile, stepShapeProblems } from '@factory-floor/floor/executor/step'
 import { LABEL, type HcTerminal } from '@factory-floor/hc'
 import { ControlError } from '@agency/rpc'
 import type { ControlFloor, HandlerDeps } from './port.ts'
@@ -22,27 +22,32 @@ const NameSchema = z.object({ name: z.string().min(1) }).strict()
 const CheckSchema = z.object({ name: z.string().min(1).optional() }).strict()
 const EmptySchema = z.object({}).strict()
 
-/** The recipe's directory problem, if it names one that is not an existing absolute directory. */
+/** The recipe's directory problem, if it names an absolute one that is not an existing directory (`recipeProblems` refuses a relative one). */
 function cwdProblem(cwd: string | undefined): string | undefined {
-  if (cwd === undefined) return undefined
-  if (!isAbsolute(cwd)) return `cwd ${cwd} is not absolute`
+  if (cwd === undefined || !isAbsolute(cwd)) return undefined
   return existsSync(cwd) && statSync(cwd).isDirectory() ? undefined : `cwd ${cwd} is not an existing directory`
 }
 
+/** Whether `path` is a file this process may execute. */
+function executable(path: string): boolean {
+  try { accessSync(path, constants.X_OK); return statSync(path).isFile() } catch { return false }
+}
+
 /**
- * What is wrong with the program a recipe starts, if anything: an absolute path that is not an executable file, or a name that
- * no directory of `searchPath` outside the Nix store holds (the floor passes no store entry on to a worker). Said plainly, with
- * what to do: the harness is not installed where the recipe says.
+ * What is wrong with the program a recipe's terminal starts, said plainly with what to do, if anything: an absolute path
+ * that is not an executable file, a relative path, or a name that no directory of `path` holds. hc runs argv[0] in the
+ * worker's own environment, so a name is looked up on the PATH the worker gets (`workerPath`), not on the floor's.
  */
-function programProblem(program: string, searchPath: string | undefined): string | undefined {
-  const executable = (path: string): boolean => { try { accessSync(path, constants.X_OK); return statSync(path).isFile() } catch { return false } }
+function programProblem(program: string, path: string | undefined): string | undefined {
   if (isAbsolute(program)) {
     if (executable(program)) return undefined
-    return existsSync(program) ? `program ${program} is not an executable file; fix argv[0] or its permissions` : `program ${program} is not installed (no such file); install it there, or point argv[0] at it`
+    return existsSync(program) ? `program ${program} is not an executable file; fix argv[0] or its permissions`
+      : `program ${program} is not installed (no such file); install it there, or point argv[0] at it`
   }
-  const directories = (searchPath ?? '').split(delimiter).filter(entry => entry && !entry.startsWith('/nix/store'))
-  if (directories.some(directory => executable(join(directory, program)))) return undefined
-  return `program ${program} is not on the PATH a worker gets (${directories.join(delimiter) || 'empty'}); use an absolute path in argv[0]`
+  if (program.includes('/')) return `program ${program} is a relative path; use an absolute path in argv[0]`
+  if (path === undefined) return `program ${program} is a name, and a worker gets no PATH to find it on; use an absolute path in argv[0]`
+  if (path.split(delimiter).some(directory => directory && executable(join(directory, program)))) return undefined
+  return `program ${program} is not on the PATH a worker gets (${path}); use an absolute path in argv[0]`
 }
 
 export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler> {
@@ -94,16 +99,20 @@ export function workerHandlers(deps: HandlerDeps): Record<string, ControlHandler
       const templates = hc.state.connected ? new Set((await hc.port.templates()).map(template => template.name)) : undefined
       return Promise.all(names.map(async item => {
         const recipe = recipeOf(item)
-        // The config's own problems (placeholders, credentials, a step's shape, a template hc lacks), then the host's.
-        const problems = recipeProblems(item, recipe, floor.machine, templates && [...templates]).map(problem => problem.slice(item.length + 2))
+        // The config's own problems (placeholders, credentials, a step's shape, a template hc lacks), each without the
+        // recipe name it starts with, then the host's: a template hc could not list, a missing directory, the program.
+        const own = `${item}: `
+        const problems = recipeProblems(item, recipe, floor.machine, templates && [...templates])
+          .map(problem => problem.startsWith(own) ? problem.slice(own.length) : problem)
         if (recipe.template && !templates) problems.push(`template ${recipe.template} unchecked: hc is not connected`)
         const cwd = cwdProblem(recipe.cwd)
-        if (cwd && !problems.includes(`cwd ${recipe.cwd} is not an absolute path`)) problems.push(cwd)
+        if (cwd) problems.push(cwd)
         // A step's program is a promoted steps/<name> that is there and executable, which its launch checks; any other
-        // program is the harness, which has to be installed where the floor will start it.
-        if (isStep(recipe)) { if (!problems.length) await stepFile(recipe.argv![0]!).catch((error: unknown) => { problems.push((error as Error).message) }) }
-        else if (recipe.argv?.length) {
-          const missing = programProblem(recipe.argv[0]!, recipe.env.PATH ?? floor.machine.env.PATH ?? process.env.PATH)
+        // program is the harness, which has to be installed where the floor starts it.
+        if (isStep(recipe)) {
+          if (!stepShapeProblems(recipe).length) await stepFile(recipe.argv![0]!).catch((error: unknown) => { problems.push((error as Error).message) })
+        } else if (recipe.argv?.length) {
+          const missing = programProblem(recipe.argv[0]!, workerPath(floor.machine, recipe, process.env))
           if (missing) problems.push(`the harness ${missing}`)
         }
         return { name: item, ok: problems.length === 0, problems }

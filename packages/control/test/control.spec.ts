@@ -1,6 +1,7 @@
 // The control methods on a real socket: identity by hello and launch token, the role gate of every method, a worker that
 // reports only on its own Ticket, closure reasons, the views (needs-me lists a blocked worker), status with a held launch,
 // the guarded send, and the event stream.
+import { basename, dirname } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { KV } from '@factory-floor/store'
 import { decidedByPeople } from '../src/handlers/floor.ts'
@@ -294,18 +295,27 @@ describe('candidates, workers, tools', () => {
     const f = await setup()
     const person = await f.connect()
     const { recipes } = f.configValue
+    const [node, nodeDir] = [basename(process.execPath), dirname(process.execPath)]
     f.writeConfig({ ...f.configValue, recipes: { ...recipes,
       absent: { harness: 'claude', argv: ['/nonexistent/bin/claude', '{brief}'] },
-      lost: { harness: 'claude', argv: ['no-such-harness-here', '{brief}'] },
+      lost: { harness: 'claude', argv: ['no-such-harness-here', '{brief}'], env: { PATH: '/nonexistent/bin' } },
+      unpathed: { harness: 'claude', argv: [node, '{brief}'] },
+      relative: { harness: 'claude', argv: ['bin/claude', '{brief}'] },
       there: { harness: 'claude', argv: [process.execPath, '{brief}'] },
+      // A name is found on the PATH the worker gets, its recipe's env PATH as written (a Nix store directory included).
+      pathed: { harness: 'claude', argv: [node, '{brief}'], env: { PATH: `/nonexistent/bin:${nodeDir}` } },
       modelled: { harness: 'claude', model: 'opus', argv: [process.execPath, '--model', '{model}', '{brief}'] } } })
     await person.call('recipe.reload')
     const checks = await person.call<{ name: string; ok: boolean; problems: string[] }[]>('recipe.check')
     const by = Object.fromEntries(checks.map(item => [item.name, item]))
     expect(by.absent!.ok).toBe(false)
     expect(by.absent!.problems).toEqual(['the harness program /nonexistent/bin/claude is not installed (no such file); install it there, or point argv[0] at it'])
-    expect(by.lost!.problems).toEqual([expect.stringMatching(/^the harness program no-such-harness-here is not on the PATH a worker gets \(.*\); use an absolute path in argv\[0\]$/)])
+    expect(by.lost!.problems).toEqual(['the harness program no-such-harness-here is not on the PATH a worker gets (/nonexistent/bin); use an absolute path in argv[0]'])
+    // This floor's host passes no PATH on (no passEnv PATH, no env PATH), so a bare name has nothing to be found on.
+    expect(by.unpathed!.problems).toEqual([`the harness program ${node} is a name, and a worker gets no PATH to find it on; use an absolute path in argv[0]`])
+    expect(by.relative!.problems).toEqual(['the harness program bin/claude is a relative path; use an absolute path in argv[0]'])
     expect(by.there).toEqual({ name: 'there', ok: true, problems: [] })
+    expect(by.pathed).toEqual({ name: 'pathed', ok: true, problems: [] })
     expect(by.modelled!.ok).toBe(true)
     // A recipe that reads {model} and names none is refused when the file loads.
     f.writeConfig({ ...f.configValue, recipes: { ...recipes, modelless: { harness: 'claude', argv: [process.execPath, '--model', '{model}'] } } })
