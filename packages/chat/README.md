@@ -85,7 +85,7 @@ The workspace now covers the chat packages:
 | Source | First line of the file | Also |
 |---|---|---|
 | Ovis | `// Derived from devswha/ovis@741a7f1d (MIT), <path in Ovis>`. When the file was changed, the next line says how. | a `LINEAGE.md` row (`devswha/ovis`, `741a7f1d`, the Ovis path, mode `verbatim`, `near-verbatim` or `port`) and a row in `third_party/ovis/NOTICE.md` |
-| Tom's M4b decoder spike (`journal/2026/11/20/measure-m1-m4/artifacts/M4b-journal-dsh-codex`) | `// From the M4b journal spike (2026-11-20), agent-journal/0-proposal.2` | nothing else: `scripts/lineage-check` polices only `Derived from` headers |
+| the author's M4b decoder spike (`journal/2026/11/20/measure-m1-m4/artifacts/M4b-journal-dsh-codex`) | `// From the M4b journal spike (2026-11-20), agent-journal/0-proposal.2` | nothing else: `scripts/lineage-check` polices only `Derived from` headers |
 
 - Write the header with no space before `@`. The plan's text has `devswha/ovis @741a7f1d`, which
   `scripts/lineage-check` rejects as a malformed header. A `Derived from` header without its `LINEAGE.md` row fails
@@ -127,7 +127,7 @@ Experimental packages of this plan live in `packages/experimental/`:
 | File | What |
 |---|---|
 | `src/protocol.ts` | Ovis's card model: `ConversationTurn`, `ConversationPart` (text, thinking, skill, tool, image, compact, notice, shell), `ConversationMetadata`, `ConversationResponse` |
-| `src/journal-contract.ts` | Tom's journal contract `agent-journal/0-proposal.2`: events, `JournalChange` (replace, prepend, append, settle-assistant), `JournalWindow`, `paginate`, `JournalDecoder` |
+| `src/journal-contract.ts` | the author's journal contract `agent-journal/0-proposal.2`: events, `JournalChange` (replace, prepend, append, settle-assistant), `JournalWindow`, `paginate`, `JournalDecoder` |
 | `src/decoder-base.ts` | the spike's `LineDecoder` (byte-split framing, seq, held drafts, checkpoints) and helpers (`textKey`, `asObj`, ...) |
 | `src/reader.ts` | `HarnessReader`, `TranscriptRef`, `WorkerProbe`, `LaunchPlan`, `HarnessId` |
 | `src/hc-port.ts` | `HcLike`, `HcTerminalLike`, `HcStatus`, `HcForeground`, `HcEventLike`, `HcEventDataMap`, `HcCallError` |

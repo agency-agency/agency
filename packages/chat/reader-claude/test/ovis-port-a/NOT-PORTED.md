@@ -4,7 +4,7 @@ Donor: devswha/ovis @741a7f1d, `server/`. Each line names the donor file and cas
 
 ## claude-context.test.ts
 
-- the window half of "uses the matching Claude window in HTTP responses and invalidates a 304 without a transcript append" : the window comes from Ovis's statusline capture file (`statusline-context.ts`, `~/.herdr/statusline-context/`), which factory-floor does not install or read; the ETag/304 part is Ovis's HTTP route. Only the used tokens are ported.
+- the window half of "uses the matching Claude window in HTTP responses and invalidates a 304 without a transcript append" : the window comes from Ovis's statusline capture file (`statusline-context.ts`, `~/.herdr/statusline-context/`), which agency does not install or read; the ETag/304 part is Ovis's HTTP route. Only the used tokens are ported.
 
 ## claude-plan.test.ts
 

@@ -1,6 +1,6 @@
 # Donor pins
 
-factory-floor lifts, ports or re-expresses work from the eight projects below. Each pin is exact: a file carries
+agency lifts, ports or re-expresses work from the eight projects below. Each pin is exact: a file carries
 its donor's pin in its lineage header, and `LINEAGE.md` holds the pins table and one row per lifted file or
 concept. Taking a newer donor revision is a new pin and new rows, never a silent refresh. OpenRig gives concepts
 only, and no code. herdr-app gives only the hc event reducer. The licence notices are in `NOTICE`; the Apache-2.0

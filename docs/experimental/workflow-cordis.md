@@ -237,7 +237,7 @@ Each copy of the host re-derives the resume and identity rules. The schema probe
 first case outside the fixtures. None of them supports the content identity and failure replay the floor runs with
 today.
 
-## 5. Open for Tom
+## 5. Open for the owner
 
 1. **What "actual Cordis" means.** This page reads it as the edges: events, fibers and seams around an unchanged
    kernel. If the intent is to dissolve the interpreter into Cordis nodes (the V1/V5 direction), the spike shows it
@@ -380,13 +380,13 @@ In V1 and V3 (and V4 and V5) the failures on g and h are capability:
 - **Question 4 (`RunOptions.signal`): settled on the evidence for cancellation.** The production path passes i with
   cancellation at the Backend plus fiber disposal, and `packages/workflow` unchanged: nothing dispatched after the
   abort, nothing answered lost, and the resume completes. Nothing measured needs the signal option. Allowing it is
-  still Tom's call.
+  still the owner's call.
 - **Question 1 (edges or dissolve): not settled.** It is a question of intent. The new scores remove the argument that
   "every variant passes": on nine fixtures, the dissolving variants lose exactly the identity and limit rules that the
   kernel gives for free.
 - Questions 2, 3, 6 and 7 are untouched.
 
-### New for Tom
+### New for the owner
 
 1. **The interpreter's agentId per attempt** (note 1). This is a one-line `packages/workflow` change, the first on the
    path besides `RunOptions.signal`. Say yes or no.

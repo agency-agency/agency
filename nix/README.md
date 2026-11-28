@@ -22,7 +22,7 @@
   - `fetchPnpmDeps` uses `fetcherVersion = 4`, and its hash is fixed against the locked nixpkgs (`f36469d`: node 24.19,
     pnpm 11.25).
   - A consumer must not make `nixpkgs` follow its own: another pnpm fetches to another hash.
-  - When `pnpm-lock.yaml` changes, set `hash = ""`, build once on strix and copy the `got:` value.
+  - When `pnpm-lock.yaml` changes, rebuild it and copy the `got:` value (the rule is in `docs/conventions.md`, "Nix and the lock file").
 - **Full install, not `--prod`.** The plugin packages hold `@deepseek-ai/cordis` as a peer plus a devDependency, so
   a prod install links no cordis into them. The closure is about 400 MiB, node included.
 - **Read-only at run time.** Profiles, the Loader's `.cordis/resolve.mjs`, the chat page client, the database and the
@@ -53,10 +53,8 @@ Only `Documentation=` differs, and it is an option.
 
 ## Build
 
-On strix only. Check `df -h /nix` there first and stop under 25 GB. Stage the tree without `node_modules`, then build
-it as a `path:` flake:
+Check `df -h /nix` first and stop under 25 GB free. Then build the package and its three checks:
 
 ```sh
-rsync -a --delete --exclude node_modules --exclude .git ./ strix-coordinator:/tmp/ff-overnight/stage/<id>/
-fleet-exec strix-coordinator --cwd /tmp/ff-overnight/stage/<id> -- nix flake check path:/tmp/ff-overnight/stage/<id> -L
+nix build --no-link .#packages.x86_64-linux.default .#checks.x86_64-linux.boot .#checks.x86_64-linux.module .#checks.x86_64-linux.package
 ```

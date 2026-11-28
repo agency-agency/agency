@@ -15,7 +15,7 @@ row Claude writes, and the note says why.
    any of them; here `info Message held`, `info Try again`, `local Message held` give three notices.
 3. **A cancelled draft stays as a user turn** ("removes sibling drafts after previews but retains prompts whose replies
    were committed"). Two user records with the same `parentUuid` and no reply between them are a draft and its resend;
-   Ovis keeps only the resend, factory-floor shows both.
+   Ovis keeps only the resend, agency shows both.
 4. **No hand-back reader** ("puts a subagent's hand-back report in its card, whichever of the two arrives first",
    "leaves a report longer than a card holds as the message it came as, whole"). C2 left Ovis's hand-back reader out
    (peer-rules.ts). A subagent's SubagentHandback report is shown as a peer notice with its frame text, and the task

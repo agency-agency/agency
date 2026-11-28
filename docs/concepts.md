@@ -4,8 +4,8 @@ This page is the floor's domain in nine short sections. The terms come from the 
 predecessor (`docs/upstream/001-domain.md`, kept verbatim). Where that page and this repository disagree, the code here
 wins. Each section ends with the files that implement it.
 
-Vocabulary: an agent terminal is a **worker**. **Station** means a fleet device, never a terminal. The **brain** is
-the worker with role `brain`. The binary is `agency`.
+Vocabulary: an agent terminal is a **worker**. **Station** means a fleet device, never a terminal. The binary is
+`agency`.
 
 1. [The floor](#1-the-floor)
 2. [Work: from Trigger to report](#2-work-from-trigger-to-report)
@@ -33,10 +33,10 @@ The boot line counts each kind: `boot adopted=… relaunched=… cut=… swept=�
 | Term | Meaning |
 |---|---|
 | profile | A directory with `package.json` (its bundle list) and `cordis.patch.yml`: what `agency serve` composes |
-| bundle | A patch layer of rows: `bundle-base` (store, hc, orchestrator, control, brain, Sources), `bundle-web`, `bundle-chat` |
+| bundle | A patch layer of rows: `bundle-core` (the core), `bundle-base` (store, hc, orchestrator, control, Sources), `bundle-web`, `bundle-chat` |
 | host config | `floor.jsonc`: owner, recipes, executor tunables, standing workers. Nothing in it is a secret. |
 | pause | Sources still record Triggers, but evaluation, launches and replies wait (`agency pause --reason`, `agency resume`) |
-| standing workers | Workers kept with no Ticket, the brain first: `agency up`, `agency down` (section 4) |
+| standing workers | Workers kept with no Ticket: `agency up`, `agency down` (section 4) |
 
 The floor never starts an hc core, never touches a terminal without its own `floor.id` label, and never imports the
 old superagent database.
@@ -87,9 +87,7 @@ workers.
 
 1. Only Tickets are workers. A workflow run that waits on its nodes is none; each of its nodes is a Ticket, admitted
    by the run that started it.
-2. No candidate waits, so `agency eval ls` lists none and `agency eval decide` has nothing to decide. The orchestrator
-   row's `admission: queue` puts the brain and `agency eval decide` back in front of every candidate (section 6); the
-   shell proofs that still drive `eval decide` run that way.
+2. No candidate waits for a decision: the rule decides each request when it arrives.
 
 There are two retry budgets, and they never mix:
 - The **agent budget** covers the task itself. A worker that exits (with any code) or is killed by someone else
@@ -100,8 +98,7 @@ There are two retry budgets, and they never mix:
   (`infraAttempts` + 1) records a `failed` report.
 
 `agency status --estate` shows, per recipe, the work in process, beside the open Intents no live Ticket works on. The
-brain reads the same answer with its tool `orchestrator_estate`, and the panel shows it in its Estate section (JSON:
-`/api/floor/estate`).
+panel shows the same answer in its Estate section (JSON: `/api/floor/estate`).
 
 Code: `packages/floor/src/sources/rule-admission.ts`, `packages/floor/src/executor/hc-executor.ts`,
 `packages/floor/src/estate.ts`.
@@ -170,7 +167,7 @@ person wrote after a report.
 To answer: `agency ticket resolve <id> [answer]` clears an open question and tells the worker the answer.
 `agency ticket retry <id>` starts a new Assignment. `agency send <worker> <text> --force` types into a blocked worker.
 
-To **close** a Ticket, a person or the brain names a reason (`agency ticket close <id> --reason <r>`): `no-follow-on`,
+To **close** a Ticket, a person names a reason (`agency ticket close <id> --reason <r>`): `no-follow-on`,
 `superseded`, `denied`, `canceled`, `escalation` or `handed_off_to`. The reasons `superseded`, `escalation` and
 `handed_off_to` need `--target` (at most 200 characters). The end is stored as `<reason>:<target>`. A missing or
 unknown reason exits 6 and changes nothing.
@@ -187,10 +184,7 @@ An **Eval** judges one batch of Triggers on a Thread, in two layers. At most one
    strength, `explicit` or `inferred`, or drops it. The owner's own words (`direct` and `intent`) are always explicit,
    with no rule needed.
 2. The **assessment** is the rule of section 3: an explicit request the owner typed, or a due scheduled occurrence, is
-   accepted, and anything else is ignored with the reason. Under `admission: queue` it is a judgement instead: the brain
-   receives the candidate as a card and answers with `orchestrator_eval_decide`, or with no brain a person answers with
-   `agency eval decide`. A brain's accept must assess every enabled rule, match at least one, settle the direction and
-   cite intent evidence.
+   accepted, and anything else is ignored with the reason.
 
 | `eval.mode` | Effect |
 |---|---|
@@ -198,25 +192,20 @@ An **Eval** judges one batch of Triggers on a Thread, in two layers. At most one
 | `observe` (default) | Explicit candidates can be accepted. An inferred one that would have been accepted is recorded as `would_accept` and shown in needs-me. |
 | `auto` | Inferred candidates can be accepted too |
 
-Under `queue`, the candidate waits in a durable `assessment` effect until the brain can take it: a live terminal whose
-7501 word is `idle` or `done`. A brain that is working, blocked or gone makes the card wait. Waiting counts no failure
-and starts no deadline. The floor never types the same card twice.
-
 Workflow nodes skip the Eval (section 7). An Eval holds no state. A Policy change is delivered to the Tickets it
 concerns as a notice, and it never cancels them.
 
 Code: `packages/floor/src/policy.ts`, `packages/floor/src/admission.ts`, `packages/floor/src/app/assessor.ts`,
-`packages/floor/src/app/brain.ts`, `packages/floor/src/brain-plugin.ts`.
+`packages/floor/src/sources/rule-admission.ts`.
 
 ## 7. Workflows
 
 A **workflow** is a Claude Code workflow script: `export const meta = …` and a body that calls `agent()`. It runs on
 Substrate's ultracode interpreter, vendored with a small delta (recipe routing, a `resumed` journal line;
 `packages/workflow/VENDORED.md` lists each change). The run is accepted once, when
-a person (`agency workflow start`), the brain (`orchestrator_workflow_start`) or a Ticket starts it.
+a person (`agency workflow start`) or a Ticket starts it.
 
-1. Each `agent()` call becomes a node Trigger of the run. The run admits it without an Eval: no card reaches the brain.
-   The node is still a real Ticket, with a Mandate, an Assignment, a report and events, labelled `floor.run` and
+1. Each `agent()` call becomes a node Trigger of the run. The run admits it without an Eval. The node is still a real Ticket, with a Mandate, an Assignment, a report and events, labelled `floor.run` and
    `floor.node`.
 2. `agent(prompt, {recipe})` picks the node's recipe by name, or by `model` and `effort`. A route that is unknown or
    ambiguous fails and never falls back to another harness.
@@ -287,19 +276,18 @@ guide to the page is [`docs/chat/debug-page.md`](chat/debug-page.md).
 
 ## 9. Commands
 
-Every `agency` verb is one JSON-RPC call on the floor's control socket. A person, a worker and the brain use the same
+Every `agency` verb is one JSON-RPC call on the floor's control socket. A person and a worker use the same
 commands. The floor, not the caller, decides the role.
 
 1. Inside a terminal the floor launched, `$AGENCY_FLOOR_TOKEN_FILE` and `$HC_TERMINAL_ID` (or `$AGENCY_WORKER`) are
-   set. Each verb first says `hello` with them. The floor answers `worker` (bound to its own Ticket) or `brain`.
+   set. Each verb first says `hello` with them. The floor answers `worker`, bound to its own Ticket.
 2. Anywhere else, the CLI is the floor's **person**. The socket is 0600 in a 0700 directory, the same trust as hc's
    own socket.
 3. `agency whoami` prints what `hello` answered.
 4. A method lists the roles that may call it. A worker may report only on its own Ticket, and only while its
    Assignment is the current one. `up` and `down` are the person's alone.
 5. A harness gets the same calls as MCP tools: `agency mcp` is the stdio bridge in each worker's MCP config. A worker
-   sees `whoami` and five tools, such as `orchestrator_report`. The brain sees the `orchestrator_eval*`,
-   `orchestrator_ticket_*` and `orchestrator_workflow_*` tools and the rest of its set.
+   sees `whoami` and five tools, such as `orchestrator_report`.
 
 Every verb takes `--json`. Exit codes follow hc: usage 2, not_found 3, unavailable 5, invalid_params 6, blocked 9,
 conflict 10, forbidden 13, anything else 1. A call that got no answer may have been carried out. The CLI says so and

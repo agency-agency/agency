@@ -39,6 +39,6 @@ listed in each `GAPS.md`.
 
 ## Provenance
 
-The decoder's skeleton is Tom's M4b journal spike (`claude-decoder.ts`, 20 Nov 2026). Ovis's rules were ported into
+The decoder's skeleton is the author's M4b journal spike (`claude-decoder.ts`, 20 Nov 2026). Ovis's rules were ported into
 it from `devswha/ovis@741a7f1d` (MIT): `server/claude-transcript.ts`, `server/transcript-records.ts`,
 `server/conversation-metadata.ts`, `server/claude-store.ts`. Each file's header and `LINEAGE.md` say what changed.

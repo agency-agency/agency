@@ -1,10 +1,10 @@
 # Recipes
 
 A **recipe** is one way to run a worker. It names the argv of an hc terminal, its environment, the harness it runs,
-and how many may run at once. Every Assignment runs under exactly one recipe. The floor reads its recipes from the
+and optionally the model it routes by. Every Assignment runs under exactly one recipe. The floor reads its recipes from the
 `recipes` block of the host config, `~/.config/agency/factory-floor/floor.jsonc`.
 [`packages/service/examples/floor.jsonc`](../packages/service/examples/floor.jsonc) has every block, with the recipes
-`fake`, `shell`, `chats-link-check` (a step), `claude`, `codex` and `dsh`. A spec checks that the example parses and
+`fake`, `shell`, `chats-link-check` (a step), `claude`, `codex`, `dsh` and `opencode`. A spec checks that the example parses and
 launches as written.
 
 Nothing in `floor.jsonc` may be a secret. hc records every environment value with the worker's terminal. A harness
@@ -27,7 +27,7 @@ A recipe name is lowercase words joined by `-`. Unknown keys are refused.
 | `reportsStatus` | boolean | Whether the harness reports its turn state over OSC 7501 (Claude does, as `app claude-code`). It is recorded, and the floor reads hc's status for every worker either way. |
 | `step` | boolean | The program is a promoted protocol step, not a harness (see [Step recipes](#step-recipes)) |
 | `tailLines` | 1-2000 | A step's report carries this many lines of its output (default 40). Only read when `step` is true. |
-| `use_when`, `caveat` | string | One line each for the brain: when the recipe fits, and what to watch out for. `agency recipe ls` and `agency status --estate` show `use_when`. |
+| `use_when`, `caveat` | string | One line each for a reader of the recipe list: when the recipe fits, and what to watch out for. `agency recipe ls` and `agency status --estate` show `use_when`. |
 
 ## Placeholders
 
@@ -65,10 +65,9 @@ Three rules hold for every recipe:
 
 ## Which recipe runs
 
-1. A person's accept names it: `agency eval decide <eval> --accept --recipe <name>`.
-2. Otherwise the Trigger names it. A scheduled occurrence record names a `recipe`, and a workflow node calls
+1. The Trigger names it. A scheduled occurrence record names a `recipe`, and a workflow node calls
    `agent(prompt, {recipe})`. `pair` is accepted as an alias.
-3. Otherwise `defaultRecipe`.
+2. Otherwise `defaultRecipe`.
 
 `model` and `effort` narrow the choice. A named recipe must agree with them. Without a name, exactly one recipe must
 match, or the launch fails: an unknown or ambiguous route never falls back to another harness. `agency ticket retry
@@ -106,21 +105,21 @@ The `executor` block holds the rest of the tunables. Every key is optional:
 ## Checking and reloading
 
 ```sh
-agency recipe ls             # every recipe, its harness and cap
+agency recipe ls             # every recipe and its harness
 agency recipe show claude    # one recipe as the floor read it
 agency recipe check          # each recipe against hc (its template) and the host (its cwd; a step's program)
 agency recipe reload         # read the recipes from floor.jsonc again
 ```
 
-The floor reads `floor.jsonc` at start. A file that does not parse stops the start with exit 78, and
-`factory-floor.service` does not restart it.
+The floor reads `floor.jsonc` at start. A file that does not parse stops the start with exit 78, and a unit that
+sets `RestartPreventExitStatus=78` does not restart it.
 
 `agency recipe reload` reads the file again and swaps the recipes and `defaultRecipe` at once. It prints the
 recipes added, removed and changed. It also names the blocks the file changed that only a restart reads
 (`standing`, `executor`, …). A file that does not load exits 6 (invalid_params) with its problems, and the floor
 keeps the recipes it had. A running worker keeps the argv it was launched with. One whose recipe was removed keeps
 running, but a relaunch of it is refused, and the answer names it. A floor booted before this verb had
-a handler answers not_found (exit 3): restart it instead (`systemctl --user restart factory-floor`).
+a handler answers not_found (exit 3): restart the floor instead.
 
 ## Step recipes
 
@@ -138,118 +137,34 @@ a workflow node, or any Ticket, run a deterministic script with no model.
 ```jsonc
 "chats-link-check": {
   "harness": "shell", "step": true,
-  "argv": ["/home/tom/.agency/protocols/chats/steps/link", "--check"],
+  "argv": ["/path/to/agency-folder/.agency/protocols/chats/steps/link", "--check"],
   "tailLines": 20,
   "use_when": "A workflow node that only checks the chats protocol's links."
 }
 ```
 
-## Standing workers and the brain
+## Standing workers
 
-The `standing` block names workers the floor keeps with no Ticket, the brain first (at most one `role: "brain"`).
-Each entry has a `name` (a valid hc terminal name), `role`, `recipe`, an optional `cwd` and an optional `resume`
-argv. The `resume` argv must hold `{sessionId}`. `agency up` uses it to rebuild a lost worker in its recorded harness
-thread.
+The `standing` block names workers the floor keeps with no Ticket. Each entry has a `name` (a valid hc terminal name),
+`role`, `recipe`, an optional `cwd` and an optional `resume` argv. The `resume` argv must hold `{sessionId}`. `agency
+up` uses it to rebuild a lost worker in its recorded harness thread, and `agency up --plan` shows what it would do.
+`agency adopt <terminal> --as <name>` binds a terminal a person started by hand. No standing worker admits or decides
+work: admission is by rule ([`concepts.md`](concepts.md#3-admission-by-rule-and-no-count)).
 
 ```jsonc
 "standing": [
-  { "name": "brain", "role": "brain", "recipe": "claude-brain",
-    "resume": ["/etc/profiles/per-user/tom/bin/claude", "--resume", "{sessionId}", "--mcp-config", "{mcpConfig}", "--strict-mcp-config"] }
+  { "name": "helper", "role": "worker", "recipe": "claude",
+    "resume": ["/usr/local/bin/claude", "--resume", "{sessionId}", "--mcp-config", "{mcpConfig}", "--strict-mcp-config"] }
 ]
 ```
-
-A `claude-brain` recipe is a `claude` recipe whose `--allowedTools` lists the brain's `orchestrator_*` tools. The brain
-reads each candidate card as one line of JSON typed into its terminal. `agency up --plan` shows what `up` would do,
-and `agency adopt <terminal> --as brain` binds a brain a person started by hand. With no brain, a person decides each
-candidate with `agency eval decide`.
-
-## A real brain
-
-The brain is the standing worker with role `brain`: the floor types each candidate card, worker report, follow-up and
-notice into its terminal as one line of JSON, and it decides with its `orchestrator_*` MCP tools. Without one, a person
-decides each candidate (`agency eval decide`). `tests/e2e/claude-brain.sh` runs a real Claude Code brain (haiku) end to
-end on a private core; the measurements below come from its runs on 26 Nov 2026 (Claude Code 2.1.331, hc 0.1.22).
-
-### Switching one on
-
-The floor reads `standing` only at start (`agency recipe reload` names it among the blocks only a restart reads), so
-this takes one restart.
-
-1. Copy the `claude-brain` recipe from `packages/service/examples/floor.jsonc` into
-   `~/.config/agency/factory-floor/floor.jsonc`, with `cwd` set to a directory the account already trusts.
-2. Add `"standing": [{ "name": "brain", "role": "brain", "recipe": "claude-brain" }]` to the same file.
-3. `systemctl --user restart factory-floor`, then `agency up --fresh`. `agency status` shows the brain live.
-
-`agency down --reason <why>` stops it; a person decides again. After a floor restart, `agency up` keeps a brain whose
-terminal still runs (`resumed`); a lost one starts again only with `--fresh` (no launch listener records its Claude
-session without bundle-chat, so there is nothing to resume).
-
-### The recipe
-
-```jsonc
-"claude-brain": {
-  "harness": "claude",
-  "argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "haiku", "--permission-mode", "default",
-           "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
-           "--allowedTools", "Read,mcp__orchestrator__orchestrator_read,mcp__orchestrator__orchestrator_route,…"],
-  "env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" },
-  "cwd": "<a trusted directory>",
-  "reportsStatus": true
-}
-```
-
-- **`{brief}` first.** For a standing worker it is `Read your brief at <stateDir>/briefs/standing-brain.md`: the floor's
-  note to its brain and the composed brain prompt (34 KB). `--allowedTools` and `--mcp-config` take several values, so
-  a brief after them is read as one more (F21).
-- **`--permission-mode default`.** The seat's own mode (`auto`) lets any worker run any tool. With `default`, a tool
-  outside `--allowedTools` stops the brain on a dialog (`blocked:permission`, the brain's `status` in `agency status`),
-  and nothing is decided until a person answers it.
-- **`--allowedTools`** is `Read` (for the brief) and the 18 tools the bridge offers a brain: `brainTools` in
-  `packages/floor/src/app/tools/main.ts` and the workflow Source's four. `packages/service/test/examples.spec.ts` keeps
-  the example's list equal to those 18 names. `ToolSearch`, which loads the deferred MCP tools, asks for nothing.
-- **A trusted `cwd`.** In a new directory Claude starts on its folder-trust dialog (cursor on "No, exit"), and the brain
-  stays `blocked:permission` until a person presses down, then Enter.
-
-### What a run looks like
-
-One `agency say` from the owner, measured twice (runs 03:36 and 03:38):
-
-| Brain turn | Typed into it | What it did | 7501 at the end |
-|---|---|---|---|
-| 1 | its brief line (argv) | `Read` the brief, then "standing by" | `done` |
-| 2 | the candidate card (433 characters) | `ToolSearch`, then `orchestrator_route` `accept`: a Ticket 3-4 s after the say | `done` |
-| 3 | the `worker_report` relay | `orchestrator_read` of the Ticket; sent nothing to the owner | `done` |
-| 4 | the `notice` that the Ticket ended | nothing to route (03:38; at 03:36 `agency down` came mid-turn) | `done` |
-
-- **Every turn ends on `done`.** Brain delivery types into a brain at `done` unguarded (hc's `if` cannot say `done`),
-  and at `idle` with `if: idle`. These runs never showed `idle`: the argv prompt starts the first turn at once (F21
-  and C12 saw `idle` only at startup).
-- **The card arrives as one message.** The transcript holds it as one user record, and its text parses as one JSON
-  object.
-- **The bridge proves the brain.** Its link line reads
-  `agency mcp: connected to <socket> as brain: 18 tools` (set `AGENCY_MCP_LOG` to a file to see it: Claude keeps a
-  stdio server's stderr to itself).
-- **Each line costs a turn.** A request costs the brain three turns after its first: the card, the report and the
-  notice.
-- **A result reaches the owner only with a deliverable.** Following its brief, the brain did not send a `ready` report
-  that said only "fake worker finished" to the owner: a result goes out with a link to something reviewable.
 
 ### Traps that apply to any Claude recipe
 
 - `--strict-mcp-config` does not stop Claude's built-in `claude-in-chrome` or plugin servers such as `easel`.
 - Claude writes under `$HOME`: MCP logs in `~/.cache/claude-cli-nodejs`, browser native-messaging manifests and a URL
-  handler. Under the live floor HOME is the person's own.
+  handler. Under a floor started from a shell, HOME is the person's own.
 - The account (`CLAUDE_CONFIG_DIR`) is used in place and shared with every session on the seat: each run adds a
   transcript, a line of `history.jsonl` and counters in `.claude.json`.
-
-### Proving it
-
-```sh
-tests/e2e/claude-brain.sh --cwd <a trusted directory> --transcript /tmp/claude-brain.txt
-```
-
-It runs inside `~/.local/bin/runtime-test` on a private core, spends one short haiku session (four turns), and ends
-`CLAUDE BRAIN OK`. No spec runs it, so `./check-runtime` never spends the account.
 
 ## By harness
 
@@ -280,10 +195,10 @@ floors that use it.
 ### claude
 
 ```jsonc
-"argv": ["/etc/profiles/per-user/tom/bin/claude", "{brief}", "--model", "sonnet",
+"argv": ["/usr/local/bin/claude", "{brief}", "--model", "sonnet",
          "--mcp-config", "{mcpConfig}", "--strict-mcp-config",
          "--allowedTools", "mcp__orchestrator__orchestrator_report"],
-"env": { "CLAUDE_CONFIG_DIR": "/home/tom/.claude-work" }
+"env": { "CLAUDE_CONFIG_DIR": "/path/to/claude-config" }
 ```
 
 Measured on Claude Code 2.1.331 under hc 0.1.22:
@@ -315,8 +230,8 @@ MCP config in the example, so it reports only if its brief tells it to run `agen
 
 ### dsh
 
-`dsh tui {brief}`: the DeepSeek harness's interactive tui profile, with the brief as its first prompt. It reports by
-running `agency report`. Not yet measured: that `tui` takes the brief as its first prompt.
+`dsh headless {brief}`: the DeepSeek harness runs the one task and exits. It reports by running `agency report` from its
+bash tool. The example recipe, with its model patch, is proven by `tests/e2e/dsh-worker.sh` on a private core.
 
 ## Profiles
 
