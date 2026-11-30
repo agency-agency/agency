@@ -19,6 +19,13 @@
     "test:expected": "vitest run --config vitest.expected.config.ts"
   },
   "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/cordis-plugin-group": "catalog:",
+    "@deepseek-ai/cordis-plugin-include": "catalog:",
+    "@deepseek-ai/cordis-plugin-loader": "catalog:",
+    "@deepseek-ai/cordis-plugin-timer": "catalog:",
+    "@deepseek-ai/cosmokit": "catalog:",
+    "@deepseek-ai/schemastery": "catalog:",
     "@types/node": "^22.20.1",
     "tsdown": "^0.22.2",
     "tsx": "^4.23.13",
