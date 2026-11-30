@@ -92,7 +92,7 @@ async function dump(
       && !/^(AGENCY_|NODE_OPTIONS$|NODE_PATH$)/i.test(entry[0]),
   ))
   const result = await execa(process.execPath, [
-    builtBin, '--profile', profileName, format, ...args,
+    '--expose-internals', builtBin, '--profile', profileName, format, ...args,
   ], {
     cwd: fixture.root,
     env: { ...env, AGENCY_HOME: fixture.home, AGENCY_TELEMETRY_DISABLED: '1' },

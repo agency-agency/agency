@@ -27,7 +27,7 @@ it('refuses incompatible installation and startup until an exact risk exemption 
   writeFileSync(join(source, 'cordis.patch.yml'), '- insert:\n    - id: compatibility-fixture\n      name: ./index.mjs\n')
   writeFileSync(join(source, 'index.mjs'), 'process.stdout.write("PLUGIN_IMPORTED\\n"); export function apply() { process.stdout.write("PLUGIN_STARTED\\n") }\n')
   const run = async (args: string[]) => {
-    const result = await execa(process.execPath, [bin, ...args], {
+    const result = await execa(process.execPath, ['--expose-internals', bin, ...args], {
       cwd: home, env: { ...process.env, AGENCY_HOME: home }, extendEnv: false, reject: false, timeout: 60_000,
     })
     expect(result.timedOut).toBe(false)
