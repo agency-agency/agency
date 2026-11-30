@@ -1,0 +1,21 @@
+// SHIM, for this lane's own typecheck only. Remove it, with vitest.config.ts beside it, when the root tsconfig.base.json
+// has the paths below and packages/sdk/protocol is a package (@agency-agency/sdk-protocol).
+// `paths` replaces the base's list rather than merging, so the entries the three packages reach are repeated here.
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "incremental": false,
+    "noEmit": true,
+    "rewriteRelativeImportExtensions": false,
+    "paths": {
+      "@agency-agency/error": ["../../util/error/src"],
+      "@agency-agency/atomic-write": ["../../util/atomic-write/src"],
+      "@agency-agency/sdk-protocol": ["../../sdk/protocol/src/transport.ts"],
+      "@agency-agency/rpc": ["../rpc/src"],
+      "@agency-agency/commands": ["../commands/src"],
+      "@agency-agency/commands-socket": ["../commands-socket/src"]
+    }
+  },
+  "include": ["../*/src", "../*/tests"]
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@agency-agency/rpc",
+  "description": "Where a running agency core's Unix socket is, and how it is taken: path, private directory, stale socket, one core per profile",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
+    "src"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@agency-agency/atomic-write": "workspace:*",
+    "@agency-agency/error": "workspace:*"
+  }
+}
