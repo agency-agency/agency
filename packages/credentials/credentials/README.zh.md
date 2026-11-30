@@ -3,7 +3,7 @@ description: "面向用户与维护者的凭据 seam：在不把机密值写进�
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-credentials
+# @agency-agency/credentials
 
 [English](README.md) | 中文
 
@@ -36,7 +36,7 @@ kind: "package-reference"
 加载本地存储包并给出文档路径：
 
 ```yaml
-- name: '@deepseek-ai/dsh-credentials-local'
+- name: '@agency-agency/credentials-local'
   config:
     path: /absolute/path/to/.credentials.yaml
 ```
@@ -47,7 +47,7 @@ kind: "package-reference"
 
 ```ts
 import type { Context } from '@deepseek-ai/cordis'
-import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { credentialRef } from '@agency-agency/credentials'
 
 declare const ctx: Context
 
@@ -68,7 +68,7 @@ await ctx.credentials.unset(ref)                       // no-op when absent; an 
 
 ```ts
 import type { Context } from '@deepseek-ai/cordis'
-import { credentialKey } from '@deepseek-ai/dsh-credentials'
+import { credentialKey } from '@agency-agency/credentials'
 
 declare const ctx: Context
 
@@ -94,7 +94,7 @@ apiKeyEnv: DEEPSEEK_API_KEY
 
 ### 可能出错的地方
 
-- **存储的密钥优先于启动环境**——存在存储值时，`DEEPSEEK_API_KEY=… dsh`（或 CI 机密、容器 `-e`）不会生效；要使用导出的密钥，请 `unset` 存储的密钥。
+- **存储的密钥优先于启动环境**——存在存储值时，`DEEPSEEK_API_KEY=… agency`（或 CI 机密、容器 `-e`）不会生效；要使用导出的密钥，请 `unset` 存储的密钥。
 - **空值无法存储**——存储空字符串会被拒绝；请改为移除密钥。
 - **密钥值绝不会出现在配置界面或诊断信息中**——界面只显示密钥是否已设置、来自哪里、能否修改；值本身留在存储中。
 

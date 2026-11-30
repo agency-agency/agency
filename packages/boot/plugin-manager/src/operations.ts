@@ -12,7 +12,7 @@ import {
   evaluatePluginCompatibility, pluginCompatibilityWarning, type ProfileManifest,
 } from '@agency-agency/app-boot'
 import { PROFILE_TEMPLATES, DEFAULT_PROFILE_BUNDLES } from '@agency-agency/official-bundles'
-import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { scrubbedParentEnv } from '@agency-agency/subprocess'
 import { parseInstallSpec } from './install-spec.ts'
 import { awaitTreeGone, leadsOwnGroup, treeAlive, type RunTree } from './run-tree.ts'
 import { incompatiblePlugin } from './failure.ts'

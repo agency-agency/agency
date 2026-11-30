@@ -4,10 +4,10 @@ import type { PluginLocalizedMeta } from '@agency-agency/package-manifest'
 import type { PluginInventoryEntry } from '@agency-agency/host-plugin-inventory/types'
 export type { PluginEntryId } from '@agency-agency/host-plugin-inventory/types'
 import type { PluginEntryId } from '@agency-agency/host-plugin-inventory/types'
-import type {} from '@deepseek-ai/dsh-typert-protocol'
-import type { DetailFailureReason } from '@deepseek-ai/dsh-plugin-detail/types'
+import type {} from '@agency-agency/typert-protocol'
+import type { DetailFailureReason } from '@agency-agency/plugin-detail/types'
 
-declare module '@deepseek-ai/dsh-typert-protocol' {
+declare module '@agency-agency/typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The profile lists no such bundle, or its directory cannot be resolved. */
     'plugin-manager/unknown-bundle': { readonly name: string }

@@ -4,18 +4,18 @@ import { isAbsolute, join, resolve } from 'node:path'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import semver from 'semver'
-import { evaluatePluginCompatibility, getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
-import { marketInstallTarget, type MarketIndex, type MarketPlugin, type MarketVersion } from '@deepseek-ai/dsh-plugin-market-index'
-import { parseGitMarketIndexSource } from '@deepseek-ai/dsh-plugin-market-index/source'
-import type { BundleInfo } from '@deepseek-ai/dsh-plugin-manager/types'
+import { evaluatePluginCompatibility, getDshRuntimeVersion } from '@agency-agency/app-boot'
+import { marketInstallTarget, type MarketIndex, type MarketPlugin, type MarketVersion } from '@agency-agency/plugin-market-index'
+import { parseGitMarketIndexSource } from '@agency-agency/plugin-market-index/source'
+import type { BundleInfo } from '@agency-agency/plugin-manager/types'
 // Also declares the `pluginManager` service this one reads bundles from.
-import { pinnedGitOrigin } from '@deepseek-ai/dsh-plugin-manager'
-import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
-import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { pinnedGitOrigin } from '@agency-agency/plugin-manager'
+import { MAX_TIMER_DELAY_MS } from '@agency-agency/timeout'
+import { Remote, RemoteError, TypertRemoteService } from '@agency-agency/typert-protocol'
 import {
   DetailFailure, detailImageResponse, languageChain, NPM_FILE_SOURCES, npmFileSourceOrder, npmFiles,
-} from '@deepseek-ai/dsh-plugin-detail'
-import type { NpmFileSource } from '@deepseek-ai/dsh-plugin-detail/types'
+} from '@agency-agency/plugin-detail'
+import type { NpmFileSource } from '@agency-agency/plugin-detail/types'
 import { DetailReader, repositoryOf, type DetailLocation, type RepositoryLocation } from './detail.ts'
 import { repositoryFiles, type RepositoryFileOptions } from './detail-files.ts'
 import { normalizeIndexUrl } from './index-url.ts'
@@ -140,7 +140,7 @@ export default class PluginMarket extends TypertRemoteService {
     const cacheDir = profile === undefined
       ? config.detailCacheDir
       : resolve(profile.dir, config.detailCacheDir ?? join('.plugin-market', 'repositories'))
-    if (cacheDir === undefined || !isAbsolute(cacheDir)) throw new Error('plugin-market: detailCacheDir must be an absolute path when the service runs without a dsh profile')
+    if (cacheDir === undefined || !isAbsolute(cacheDir)) throw new Error('plugin-market: detailCacheDir must be an absolute path when the service runs without a agency profile')
     const lifetime = this.lifetime.signal
     this.repositories = new RepositoryCache({
       dir: cacheDir, maxRepositoryBytes: config.detailRepositoryMaxBytes, maxCacheBytes: config.detailCacheMaxBytes,
@@ -545,7 +545,7 @@ function installationOf(bundle: BundleInfo | undefined, version: string): Market
 function compatibilityOf(
   name: string, version: MarketVersion, exemptions: Readonly<Record<string, readonly string[]>>, runtimeVersion: string,
 ): MarketCompatibility {
-  const manifest = { name, version: version.version, ...version.engines.dsh === undefined ? {} : { engines: { dsh: version.engines.dsh } } }
+  const manifest = { name, version: version.version, ...version.engines.agency === undefined ? {} : { engines: { agency: version.engines.agency } } }
   const issue = evaluatePluginCompatibility(manifest, exemptions, runtimeVersion)
   if (issue === undefined) return { compatible: true }
   return { compatible: false, runtimeVersion: issue.runtimeVersion, requirements: issue.requirements, exempted: issue.exempted }

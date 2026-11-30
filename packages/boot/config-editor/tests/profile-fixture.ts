@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader, { type Entry, type EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
-import { initProfile, mountRootInclude, PROFILE_PATCH_FILENAME, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
+import { initProfile, mountRootInclude, PROFILE_PATCH_FILENAME, readProfilePatches, type ProfileContext } from '@agency-agency/app-boot'
 import ConfigEditor from '../src/index.ts'
 
 /** Module name of the probe row plugin: its `Config` rejects a config that sets `invalid`, and its start throws a config's `fail` text. */
@@ -17,7 +17,7 @@ export const PROBE = 'cordis:probe'
 export const WAITING = 'cordis:waiting'
 
 /** The profile patch of a new profile: the header comment above an empty patch list. */
-export const TEMPLATE = `# Your patch layer for this dsh profile, applied after every bundle layer:
+export const TEMPLATE = `# Your patch layer for this agency profile, applied after every bundle layer:
 # a top-level YAML array of loader patch entries (id-targeted config
 # overrides, disables, and insert lists; \`!!js\` expressions allowed).
 []
@@ -47,7 +47,7 @@ export async function editorProfile(options: { bundle?: EntryOptions[]; patch?: 
   const bundle = join(dir, 'node_modules', 'test-bundle')
   mkdirSync(bundle, { recursive: true })
   writeFileSync(join(home, 'package.json'), '{"name":"test-installation"}\n')
-  writeFileSync(join(bundle, 'package.json'), JSON.stringify({ name: 'test-bundle', version: '1.0.0', dsh: { bundle: { patch: PROFILE_PATCH_FILENAME } } }))
+  writeFileSync(join(bundle, 'package.json'), JSON.stringify({ name: 'test-bundle', version: '1.0.0', agency: { bundle: { patch: PROFILE_PATCH_FILENAME } } }))
   writeFileSync(join(bundle, PROFILE_PATCH_FILENAME), JSON.stringify([{ insert: options.bundle ?? [] }]))
   writeFileSync(join(dir, 'cordis.yml'), '[]\n')
   const profile: ProfileContext = {

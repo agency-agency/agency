@@ -3,7 +3,7 @@ description: "The credential seam for users and maintainers resolving, describin
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-credentials
+# @agency-agency/credentials
 
 English | [中文](README.zh.md)
 
@@ -36,7 +36,7 @@ Use a credential store whenever configuration must stay free of secret values: s
 Load the local store package with a document path:
 
 ```yaml
-- name: '@deepseek-ai/dsh-credentials-local'
+- name: '@agency-agency/credentials-local'
   config:
     path: /absolute/path/to/.credentials.yaml
 ```
@@ -47,7 +47,7 @@ The local store README owns the full configuration surface; the generated [confi
 
 ```ts
 import type { Context } from '@deepseek-ai/cordis'
-import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { credentialRef } from '@agency-agency/credentials'
 
 declare const ctx: Context
 
@@ -68,7 +68,7 @@ A plugin addresses each record by `<scope>/<id>` — its own registered name plu
 
 ```ts
 import type { Context } from '@deepseek-ai/cordis'
-import { credentialKey } from '@deepseek-ai/dsh-credentials'
+import { credentialKey } from '@agency-agency/credentials'
 
 declare const ctx: Context
 
@@ -94,7 +94,7 @@ Requests that need the key use its current stored value, so rotating the key tak
 
 ### What can go wrong
 
-- **A stored key outranks the launching environment** — while a value is stored, `DEEPSEEK_API_KEY=… dsh` (or a CI secret, a container `-e`) does not apply; `unset` the stored key to use the exported one.
+- **A stored key outranks the launching environment** — while a value is stored, `DEEPSEEK_API_KEY=… agency` (or a CI secret, a container `-e`) does not apply; `unset` the stored key to use the exported one.
 - **An empty value cannot be stored** — storing an empty string is refused; remove the key instead.
 - **Key values never appear in configuration UIs or diagnostics** — the UI shows whether a key is set, where it comes from, and whether you can change it; the value itself stays in the store.
 

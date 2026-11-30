@@ -1,6 +1,6 @@
 /**
  * Host-native command execution and path-opening utilities.
- * @module @deepseek-ai/dsh-native-command
+ * @module @agency-agency/native-command
  */
 
 export { runNativeCommand } from './runner.ts'

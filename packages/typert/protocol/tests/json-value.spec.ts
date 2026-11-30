@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { isRemoteJsonValue, isRemoteUplinkItem } from '@deepseek-ai/dsh-typert-protocol'
+import { isRemoteJsonValue, isRemoteUplinkItem } from '@agency-agency/typert-protocol'
 
 /** Evaluate an expression in a fresh realm, as an isolated Client plugin's iframe builds its values. */
 function otherRealm(expression: string): unknown {
