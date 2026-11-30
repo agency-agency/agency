@@ -15,7 +15,7 @@ export default defineConfig(({ env }) => env?.AGENCY_BUILD_FACE === 'client' ? [
   {
     entry: ['lib/types/worker.js'],
     // The Worker starts without the parent's profile resolver, so it carries its whole JavaScript closure.
-    deps: { alwaysBundle: [/^@deepseek-ai\//, /^semver(?:\/|$)/] },
+    deps: { alwaysBundle: [/^@deepseek-ai\//, /^@agency-agency\//, /^semver(?:\/|$)/] },
     outDir: 'lib',
     format: ['cjs'],
     platform: 'node',
