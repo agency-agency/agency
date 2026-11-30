@@ -1752,6 +1752,10 @@ it('answers the configured registries in pnpm\'s comparison form with what pnpm 
   expect(() => PluginManager.Config({ fallbackRegistries: ['ftp://npm.corp.example/'] })).toThrow()
 })
 
+it('takes no bundle detail limits, as it reads no bundle detail', () => {
+  expect(Object.keys(PluginManager.Config({})).filter(key => key.startsWith('detail'))).toEqual([])
+})
+
 it.each(['live', 'startup'] as const)('requires exact risk acknowledgement and preserves exemptions in a %s profile', async (mode) => {
   const { manager, dir, ctx } = await fixture(mode, false, undefined, {}, undefined, (dir) => {
     const file = join(dir, 'node_modules', 'extra', 'package.json')
