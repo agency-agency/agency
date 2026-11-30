@@ -18,15 +18,11 @@ export async function runCli(options?: RunCliOptions): Promise<void> {
 }
 
 if (import.meta.main) {
-  // The installation's pnpm, as the Desktop host hands it to its launcher (apps/desktop-host/src/index.ts:63-73);
-  // unset, the plugin manager runs `pnpm` from PATH.
-  const pnpm = process.env.AGENCY_PNPM
-  const options: RunCliOptions = pnpm === undefined || pnpm === '' ? {} : { packageManager: { command: process.execPath, args: ['--expose-internals', pnpm], env: {} } }
   // Windows ESM can retain an 8.3 spelling while profile resolution expands it.
   const entry = process.platform === 'win32' ? pathToFileURL(realpathSync.native(import.meta.filename)).href : import.meta.url
-  if (entry === import.meta.url) await runCli(options)
+  if (entry === import.meta.url) await runCli()
   else {
     const canonical = await import(entry) as typeof import('./installed-bin.ts')
-    await canonical.runCli(options)
+    await canonical.runCli()
   }
 }

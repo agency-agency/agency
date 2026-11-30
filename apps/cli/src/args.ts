@@ -184,11 +184,11 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
     .action((args: string[], options: BootOptions & { profile?: string }) => {
       // With the app owning -h, the launcher's own help is what a bare
       // `agency -h` (no profile to hand it to) must print.
-      if (options.profile === undefined && args.length > 0) {
+      if (options.profile === undefined) {
         if (args.some(argument => argument === '-h' || argument === '--help')) program.help()
         program.error('error: --profile <name> is required')
       }
-      const profile = options.profile ?? 'default'
+      const profile = options.profile
       if (profile === '') program.error('error: --profile needs a name')
       rejectElectronProfile(program, profile)
       resolved = resolveBoot(program, profile, options, args)
@@ -215,7 +215,7 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
   try {
     const expanded = first !== undefined && !first.startsWith('-') && first !== 'plugin'
       ? ['--profile', ...argv]
-      : argv
+      : first === undefined ? ['--profile', 'default'] : argv
     program.parse(expanded, { from: 'user' })
   } catch (error) {
     // `.exitOverride()` throws `CommanderError` after writing `--version`, `--help`,
