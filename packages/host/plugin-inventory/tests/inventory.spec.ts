@@ -120,6 +120,10 @@ describe('readPluginInventory', () => {
     expect(await inventory.list()).toEqual({ entries: [] })
   })
 
+  it('exports the reader and no remote service', async () => {
+    expect(Object.keys(await import('../src/index.ts')).sort()).toEqual(['pluginEntryId', 'readPluginInventory'])
+  })
+
   it('projects current non-group Loader entries without a second cache', async () => {
     const { ctx, inventory } = await harness()
     const activeId = await ctx.loader.create({ name: 'cordis:active' })
