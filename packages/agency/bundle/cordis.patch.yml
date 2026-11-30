@@ -1,0 +1,24 @@
+# Donors: deepseek-ai/deepseek-harness@841f76d3 packages/bundle/base/cordis.patch.yml and
+# packages/experimental/plugin-market-bundle/cordis.patch.yml (one insert of rows; the
+# `disabled` expression of a row that needs the launcher's profile).
+#
+# agency's own rows, layered after the base and store bundles: the command table, the
+# socket it is served on, the tree, the plugin verbs and the account. The socket needs a
+# profile to name its path, so it is off without one, as dsh's profile rows are.
+
+- insert:
+    - id: commands
+      name: '@agency-agency/commands'
+
+    - id: commands-socket
+      name: '@agency-agency/commands-socket'
+      disabled: !!js "!ctx.get('profileContext')"
+
+    - id: inventory
+      name: '@agency-agency/inventory'
+
+    - id: plugin-commands
+      name: '@agency-agency/plugin-commands'
+
+    - id: cordis-accounts
+      name: '@agency-agency/account'

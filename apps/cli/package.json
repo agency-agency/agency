@@ -46,7 +46,9 @@
     "@agency-agency/http-proxy": "workspace:*",
     "@agency-agency/plugin-manager": "workspace:*",
     "@agency-agency/atomic-write": "workspace:*",
-    "@agency-agency/experimental-plugin-market-bundle": "workspace:*"
+    "@agency-agency/experimental-plugin-market-bundle": "workspace:*",
+    "@agency-agency/bundle": "workspace:*",
+    "@agency-agency/cli": "workspace:*"
   },
   "devDependencies": {
     "@agency-agency/brand": "workspace:*",

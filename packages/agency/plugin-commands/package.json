@@ -1,4 +1,5 @@
 {
+  "//": "Donor: the package manifests of deepseek-ai/deepseek-harness@841f76d3 (for example packages/util/error/package.json): the same fields in the same order, without publishConfig and repository, version 0.1.0.",
   "name": "@agency-agency/plugin-commands",
   "description": "The plugin verbs of the agency command: install, switch on or off, update, remove and list plugins, and configure a row, through the plugin manager and settings of a running core",
   "version": "0.1.0",

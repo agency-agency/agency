@@ -1,7 +1,7 @@
 {
   // Derived from deepseek-ai/deepseek-harness@841f76d3 tsconfig.host.json: the same Host aggregate,
   // with its include globs and project references narrowed to what is lifted here (the vendor/
-  // references in DSH's order).
+  // references in DSH's order), then agency's own packages (packages/agency/*).
   // Host aggregate (the one check unit; see tsconfig.json).
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
@@ -51,6 +51,14 @@
     { "path": "./vendor/group" },
     { "path": "./vendor/timer" },
     { "path": "./vendor/logger-console" },
-    { "path": "./apps/cli" }
+    { "path": "./apps/cli" },
+    { "path": "./packages/agency/account" },
+    { "path": "./packages/agency/bundle" },
+    { "path": "./packages/agency/cli" },
+    { "path": "./packages/agency/commands" },
+    { "path": "./packages/agency/commands-socket" },
+    { "path": "./packages/agency/inventory" },
+    { "path": "./packages/agency/plugin-commands" },
+    { "path": "./packages/agency/rpc" }
   ]
 }

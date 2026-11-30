@@ -1,5 +1,5 @@
 // Donor: agency-agency/agency@0c1631b (nov-spike) packages/agency/rpc/test/env.spec.ts (checkSocketPath, the profile-name refusals, the private directory).
-// Changed: the path cases are for /tmp/agency-core-<uid>/<profile>.sock and AGENCY_CORE_SOCKET on both systems; the limits are 108 and 104 with "shorter than"; privateDir refuses a wider directory instead of tightening it (DSH's cua rule, shared-native.ts:148-150); worker socket, token and workerEnv cases dropped.
+// Changed: the path cases are for AGENCY_CORE_SOCKET, $XDG_RUNTIME_DIR/agency-core/<profile>.sock and /tmp/agency-core-<uid>/<profile>.sock on both systems, each branch with its length limit; the limits are 108 and 104 with "shorter than"; privateDir refuses a wider directory instead of tightening it (DSH's cua rule, shared-native.ts:148-150); worker socket, token and workerEnv cases dropped.
 import { chmod, mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -40,10 +40,16 @@ describe('checkSocketPath', () => {
 describe('controlSocketPath', () => {
   const uid = 1000
 
-  it.each(['linux', 'darwin'])('is /tmp/agency-core-<uid>/<profile>.sock on %s, whatever XDG_RUNTIME_DIR and TMPDIR are', (platform) => {
+  it.each(['linux', 'darwin'])('is $XDG_RUNTIME_DIR/agency-core/<profile>.sock on %s when XDG_RUNTIME_DIR is set, whatever TMPDIR is', (platform) => {
+    expect(controlSocketPath({ profile: 'main', uid, platform, env: { XDG_RUNTIME_DIR: '/run/user/1000' } })).toBe('/run/user/1000/agency-core/main.sock')
+    expect(controlSocketPath({ profile: 'main', uid, platform, env: { XDG_RUNTIME_DIR: '/run/user/1000', TMPDIR: '/var/folders/q2/T/' } })).toBe('/run/user/1000/agency-core/main.sock')
+  })
+
+  it.each(['linux', 'darwin'])('is /tmp/agency-core-<uid>/<profile>.sock on %s when XDG_RUNTIME_DIR is unset or empty, whatever TMPDIR is', (platform) => {
     const want = '/tmp/agency-core-1000/main.sock'
     expect(controlSocketPath({ profile: 'main', uid, platform, env: {} })).toBe(want)
-    expect(controlSocketPath({ profile: 'main', uid, platform, env: { XDG_RUNTIME_DIR: '/run/user/1000', TMPDIR: '/var/folders/q2/T/' } })).toBe(want)
+    expect(controlSocketPath({ profile: 'main', uid, platform, env: { XDG_RUNTIME_DIR: '' } })).toBe(want)
+    expect(controlSocketPath({ profile: 'main', uid, platform, env: { TMPDIR: '/var/folders/q2/T/' } })).toBe(want)
   })
 
   it('never names the folder of the running floor', () => {
@@ -59,6 +65,7 @@ describe('controlSocketPath', () => {
     expect(controlSocketPath({ profile: 'main', uid, env: { [SOCKET_ENV]: '/tmp/override.sock' } })).toBe('/tmp/override.sock')
     expect(controlSocketPath({ uid, env: { [SOCKET_ENV]: '/tmp/override.sock' } })).toBe('/tmp/override.sock')
     expect(controlSocketPath({ profile: 'main', uid, env: { [SOCKET_ENV]: '' } })).toBe('/tmp/agency-core-1000/main.sock')
+    expect(controlSocketPath({ profile: 'main', uid, env: { [SOCKET_ENV]: '/tmp/override.sock', XDG_RUNTIME_DIR: '/run/user/1000' } })).toBe('/tmp/override.sock')
   })
 
   it('has no place for a socket without a profile name or the override', () => {
@@ -78,6 +85,14 @@ describe('controlSocketPath', () => {
     expect(controlSocketPath({ profile: fits, uid, platform, env: {} })).toHaveLength(limit - 1)
     expect(() => controlSocketPath({ profile: `${fits}p`, uid, platform, env: {} })).toThrow(/sun_path/)
     expect(() => controlSocketPath({ uid, platform, env: { [SOCKET_ENV]: `/${'x'.repeat(limit)}` } })).toThrow(/sun_path/)
+  })
+
+  it.each([['linux', 108], ['darwin', 104]])('refuses a path at the sun_path limit on %s under XDG_RUNTIME_DIR', (platform, limit) => {
+    const runtime = '/run/user/1000'
+    const base = `${runtime}/agency-core/`.length + '.sock'.length
+    const fits = 'p'.repeat(limit - 1 - base)
+    expect(controlSocketPath({ profile: fits, uid, platform, env: { XDG_RUNTIME_DIR: runtime } })).toHaveLength(limit - 1)
+    expect(() => controlSocketPath({ profile: `${fits}p`, uid, platform, env: { XDG_RUNTIME_DIR: runtime } })).toThrow(/sun_path/)
   })
 })
 

@@ -11,6 +11,8 @@ export const PROTECTED_PLUGINS: ReadonlySet<string> = new Set([
   '@agency-agency/host-plugin-inventory',
   '@deepseek-ai/cordis-plugin-timer',
   '@agency-agency/hmr',
+  '@agency-agency/commands', '@agency-agency/commands-socket',
+  '@agency-agency/inventory', '@agency-agency/plugin-commands',
 ])
 
 /**

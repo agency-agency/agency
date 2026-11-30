@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getDshRuntimeVersion } from '@agency-agency/app-boot';
 import { CREDENTIAL_KEY, SETTINGS_FILE, createPlugin, Config, HostPluginConfig, type AccountHost } from '../src/index.ts';
 import { DESKTOP_CAPABILITIES } from '../src/contracts-capabilities.ts';
 import { fakeCtx, fakeService, removeHomes, tmpHome, until, type Called, type FakeCtx, type FakeService } from './helpers.ts';
@@ -121,6 +122,12 @@ describe('device-code sign-in as an authorization flow', () => {
     expect(reg.auth).toBe(rec.payload.sessionToken);
     // The token reaches neither an answer nor a notification.
     for (const text of [JSON.stringify(end), JSON.stringify((await r.ctx.call('status')).result)]) expect(text).not.toContain(rec.payload.sessionToken);
+  });
+
+  it('with no hostVersion in the config, the device reports the runtime version the launcher prints', async () => {
+    const r = rig(await service(), { hostVersion: undefined });
+    await signIn(r);
+    expect([...r.svc.devices.values()][0]!.report.dshVersion).toBe(getDshRuntimeVersion());
   });
 
   it('login while signed in is refused with already-signed-in, and asks the service for nothing', async () => {

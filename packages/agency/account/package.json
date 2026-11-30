@@ -1,4 +1,5 @@
 {
+  "//": "Donor: the package manifests of deepseek-ai/deepseek-harness@841f76d3 (for example packages/util/error/package.json): the same fields in the same order, without publishConfig and repository, version 0.1.0.",
   "name": "@agency-agency/account",
   "description": "The agency account plugin: log in from the command line the way tailscale does, log out, and show the account state of this device",
   "version": "0.1.0",
@@ -22,6 +23,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@agency-agency/app-boot": "workspace:*",
     "@agency-agency/commands": "workspace:*",
     "@agency-agency/home-paths": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",

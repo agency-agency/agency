@@ -1,3 +1,4 @@
+// Donor: deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/tsconfig.json (a package project: rootDir src, outDir lib/types, a reference for each project it imports, vendor/ first).
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
@@ -9,7 +10,19 @@
   ],
   "references": [
     {
+      "path": "../../../vendor/cosmokit"
+    },
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
       "path": "../../boot/app-boot"
+    },
+    {
+      "path": "../../sdk/protocol"
     },
     {
       "path": "../commands"

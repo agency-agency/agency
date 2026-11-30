@@ -1,7 +1,8 @@
 // Derived from deepseek-ai/deepseek-harness@841f76d3 tsconfig.base.json. compilerOptions are
 // DSH's, verbatim. paths keeps only DSH's own lines, in DSH's order and through the name table,
 // whose target exists here: the lifted packages, the Cordis set under vendor/, and the stand-ins
-// (VENDORED.md); the subpaths of files left out are not carried.
+// (VENDORED.md); the subpaths of files left out are not carried. agency's own packages
+// (packages/agency/*) follow dsh's lines, one line each in the same form.
 {
   // Doubles as the resolution facade for vite-tsconfig-paths (vitest configs
   // point here). NEVER add include/files to this file: it would leak into
@@ -86,6 +87,15 @@
       "@agency-agency/settings": ["./packages/settings/settings/src"],
       "@agency-agency/subprocess": ["./packages/subprocess/subprocess/src"],
       "@agency-agency/timeout": ["./packages/util/timeout/src"],
+      // agency's own packages (packages/agency/*), after dsh's lines, in dsh's form.
+      "@agency-agency/account": ["./packages/agency/account/src"],
+      "@agency-agency/bundle": ["./packages/agency/bundle/src"],
+      "@agency-agency/cli": ["./packages/agency/cli/src"],
+      "@agency-agency/commands": ["./packages/agency/commands/src"],
+      "@agency-agency/commands-socket": ["./packages/agency/commands-socket/src"],
+      "@agency-agency/inventory": ["./packages/agency/inventory/src"],
+      "@agency-agency/plugin-commands": ["./packages/agency/plugin-commands/src"],
+      "@agency-agency/rpc": ["./packages/agency/rpc/src"],
     }
   }
 }

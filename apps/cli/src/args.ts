@@ -10,7 +10,7 @@
  * `agency --profile tui --resume abc` boots the tui profile with `--resume abc`,
  * and `agency --profile web -h` prints the web app's help, not this one's.
  *
- * `agency <name>` abbreviates `agency --profile <name>`; `plugin` manages a profile's
+ * `agency <command>` runs a command of the running core (`@agency-agency/cli`); `plugin` manages a profile's
  * plugin dependencies by forwarding to pnpm.
  * @module @agency-agency/agency/args
  */
@@ -57,6 +57,12 @@ interface PluginInvocation {
   args: string[]
 }
 
+/** Run a command of the running core: `args` go to `@agency-agency/cli` verbatim. */
+interface ClientInvocation {
+  mode: 'client'
+  args: string[]
+}
+
 /**
  * {@link parseDshArgs} has already printed help, the version, or usage
  * diagnostics. The caller sets `process.exitCode` and returns so Node drains
@@ -68,7 +74,7 @@ interface ExitInvocation {
 }
 
 /** The resolved `agency` invocation. */
-export type DshInvocation = ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation | ExitInvocation
+export type DshInvocation = ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation | ClientInvocation | ExitInvocation
 
 /** Launcher flags for profile boot and configuration dumps. */
 interface BootOptions {
@@ -98,15 +104,6 @@ function rejectElectronProfile(program: Command, profile: string): void {
 
 /** The launcher's own help text; each app prints its own. */
 const HELP_EXAMPLES = `
-Examples:
-  agency web                                   boot the web profile (same as: agency --profile web)
-  agency rescue --from-default-profile web
-                                            recreate rescue from the shipped web template, then boot it
-  agency headless "run the tests"              answer one task, print the result, and exit
-  agency tui --patch ./extra.yml               boot a custom profile with one extra overlay
-  agency tui --resume <session>                arguments after the launcher flags reach the app
-  agency web --help                            the web app's own flags and help
-  agency plugin --profile tui add <package>    install a plugin into the tui profile
 `
 
 /**
@@ -162,8 +159,7 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
   program
     .name('agency')
     .version(version, '-V, --version', 'output the version number')
-    .usage('[--profile] <name> [options] [app-args...]\n       agency plugin --profile <name> <pnpm-args...>')
-    .description('agency: boot a DeepSeek Harness profile — an ordered stack of plugin-bundle patch layers under your own overrides.')
+    .usage('--profile <name> [options] [app-args...]\n       agency <command> [args...]\n       agency plugin --profile <name> <pnpm-args...>')
     .addHelpText('after', HELP_EXAMPLES)
     .exitOverride()
     // The launcher's flags come first and end at the first token it does not
@@ -213,9 +209,8 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
   }
 
   try {
-    const expanded = first !== undefined && !first.startsWith('-') && first !== 'plugin'
-      ? ['--profile', ...argv]
-      : first === undefined ? ['--profile', 'default'] : argv
+    if (first !== undefined && !first.startsWith('-') && first !== 'plugin') return { mode: 'client', args: [...argv] }
+    const expanded = first === undefined ? ['--profile', 'default'] : argv
     program.parse(expanded, { from: 'user' })
   } catch (error) {
     // `.exitOverride()` throws `CommanderError` after writing `--version`, `--help`,

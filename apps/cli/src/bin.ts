@@ -55,6 +55,11 @@ export async function runCli(options: RunCliOptions = {}): Promise<void> {
       process.exitCode = await runPlugin(invocation.profile, invocation.args, options.packageManager)
       break
     }
+    case 'client': {
+      const { runClient } = await import('@agency-agency/cli')
+      process.exitCode = await runClient(invocation.args, { defaultProfile: 'default' })
+      break
+    }
     case 'dump-config': {
       const { runDumpConfig } = await import('./dump-config.ts')
       runDumpConfig(

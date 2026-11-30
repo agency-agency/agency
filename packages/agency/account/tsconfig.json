@@ -1,4 +1,4 @@
-// The donor's compiler options where its code needs them: cordis-accounts@8072e55 tsconfig.base.json has no exactOptionalPropertyTypes, no noUncheckedIndexedAccess, and lib es2024 + dom (fetch types).
+// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/tsconfig.json (a package project: rootDir src, outDir lib/types, a reference for each project it imports, vendor/ first); cordis-accounts@8072e55 tsconfig.base.json for the compiler options its code needs: no exactOptionalPropertyTypes, no noUncheckedIndexedAccess, and lib es2024 + dom (fetch types).
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
@@ -20,6 +20,9 @@
     },
     {
       "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../../boot/app-boot"
     },
     {
       "path": "../commands"

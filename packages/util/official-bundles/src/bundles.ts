@@ -9,7 +9,7 @@ export interface ProfileTemplate {
 /** The shipped profile templates auto-initialized on first use, by name. */
 export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
   default: {
-    bundles: ['@agency-agency/base', '@agency-agency/experimental-plugin-market-bundle'],
+    bundles: ['@agency-agency/base', '@agency-agency/experimental-plugin-market-bundle', '@agency-agency/bundle'],
   },
 }
 

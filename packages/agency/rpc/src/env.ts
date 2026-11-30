@@ -1,5 +1,5 @@
-// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/experimental/cua-macos/src/shared-native.ts:143-150 (the per-user directory under the literal /tmp, mode 0700, owner-checked, refused otherwise) and Swift SharedHelperRuntime.swift:48-50 (path bytes < sizeof(sun_path)); agency-agency/agency@0c1631b (nov-spike) packages/agency/rpc/src/env.ts (AGENCY_CORE_SOCKET, the profile-name rule, checkSocketPath).
-// Changed: the directory is /tmp/agency-core-<uid> on Linux and macOS alike (no XDG_RUNTIME_DIR, no TMPDIR, never agency-floor); the limit is per system, 108 and 104 bytes of sun_path, and the path must be shorter; a directory that is not owned by the user with mode 0700 is refused, not tightened; the floor's worker socket, ENV table, token file and SOCKET_DIR are gone.
+// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/experimental/cua-macos/src/shared-native.ts:143-150 (the per-user directory under the literal /tmp, mode 0700, owner-checked, refused otherwise) and Swift SharedHelperRuntime.swift:48-50 (path bytes < sizeof(sun_path)); agency-agency/agency@0c1631b (nov-spike) packages/agency/rpc/src/env.ts (AGENCY_CORE_SOCKET, the profile-name rule, checkSocketPath); agency-agency/agency@15f5481 packages/agency/rpc/src/env.ts, the prototype's first one (`$XDG_RUNTIME_DIR/agency-core/<profile>.sock` when XDG_RUNTIME_DIR is set, CORE_SOCKET_DIR = 'agency-core').
+// Changed: the directory is $XDG_RUNTIME_DIR/agency-core when XDG_RUNTIME_DIR is set and not empty (the first prototype's rule; DECISIONS "The command"), else /tmp/agency-core-<uid>, on Linux and macOS alike (never TMPDIR, never the old floor's folder, no fallback under XDG_STATE_HOME); the limit is per system, 108 and 104 bytes of sun_path, and the path must be shorter; a directory that is not owned by the user with mode 0700 is refused, not tightened; the floor's worker socket, ENV table, token file and SOCKET_DIR are gone.
 import { mkdir, lstat } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -35,7 +35,10 @@ export function checkSocketPath(path: string, platform: string = process.platfor
   return path
 }
 
-/** The per-user directory of core sockets: `/tmp/agency-core-<uid>`, the shape of DSH's `/tmp/dsh-cua-<uid>`. */
+/** The folder of core sockets under `$XDG_RUNTIME_DIR`: the first prototype's `CORE_SOCKET_DIR`. */
+const RUNTIME_SOCKET_DIR = 'agency-core'
+
+/** The per-user directory of core sockets without `XDG_RUNTIME_DIR`: `/tmp/agency-core-<uid>`, the shape of DSH's `/tmp/dsh-cua-<uid>`. */
 export function socketDirectory(uid: number = userInfo().uid): string {
   return `/tmp/agency-core-${uid}`
 }
@@ -49,8 +52,9 @@ export interface SocketPathOptions {
 }
 
 /**
- * `$AGENCY_CORE_SOCKET` when set and not empty, else `/tmp/agency-core-<uid>/<profile>.sock`: the same on Linux and
- * macOS, whatever `XDG_RUNTIME_DIR` and `TMPDIR` are.
+ * `$AGENCY_CORE_SOCKET` when set and not empty; else `$XDG_RUNTIME_DIR/agency-core/<profile>.sock` when
+ * `XDG_RUNTIME_DIR` is set and not empty; else `/tmp/agency-core-<uid>/<profile>.sock`. The same on Linux and macOS
+ * (which has no `XDG_RUNTIME_DIR`), whatever `TMPDIR` is.
  * @throws when the path does not fit `sun_path`, or the profile is missing or not a name that stays one path segment.
  */
 export function controlSocketPath(options: SocketPathOptions = {}): string {
@@ -65,6 +69,8 @@ export function controlSocketPath(options: SocketPathOptions = {}): string {
   if (!PROFILE.test(profile)) {
     throw new HarnessError(`profile name ${JSON.stringify(profile)} must be [A-Za-z0-9._-], starting alphanumeric, to name a socket`, 'SOCKET_PROFILE')
   }
+  const runtime = env.XDG_RUNTIME_DIR
+  if (runtime !== undefined && runtime !== '') return checkSocketPath(join(runtime, RUNTIME_SOCKET_DIR, `${profile}.sock`), platform)
   return checkSocketPath(join(socketDirectory(options.uid), `${profile}.sock`), platform)
 }
 

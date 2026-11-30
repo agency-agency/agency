@@ -1,0 +1,45 @@
+{
+  "//": "Donors: deepseek-ai/deepseek-harness@841f76d3 packages/bundle/base/package.json and packages/experimental/plugin-market-bundle/package.json (a bundle package: its substance is cordis.patch.yml, named by the manifest's bundle.patch field, with the mounted packages as dependencies), without publishConfig and repository, version 0.1.0.",
+  "name": "@agency-agency/bundle",
+  "description": "agency's own rows as a profile bundle: the command table, its socket, the tree, the plugin verbs and the account",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "cordis.patch.yml",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
+    "src"
+  ],
+  "license": "MIT",
+  "agency": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@agency-agency/account": "workspace:*",
+    "@agency-agency/commands": "workspace:*",
+    "@agency-agency/commands-socket": "workspace:*",
+    "@agency-agency/inventory": "workspace:*",
+    "@agency-agency/plugin-commands": "workspace:*"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:~"
+  }
+}

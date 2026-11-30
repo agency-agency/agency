@@ -260,7 +260,7 @@ describe('the socket', () => {
     expect(existsSync(path)).toBe(false)
   })
 
-  it('is at $AGENCY_CORE_SOCKET over the profile, and at /tmp/agency-core-<uid>/<profile>.sock without it', async () => {
+  it('is at $AGENCY_CORE_SOCKET over the profile, and at /tmp/agency-core-<uid>/<profile>.sock without it or XDG_RUNTIME_DIR', async () => {
     const path = join(makeDirectory(), 'env.sock')
     vi.stubEnv('AGENCY_CORE_SOCKET', path)
     const withEnv = await core({}, 'someprofile')
@@ -268,6 +268,7 @@ describe('the socket', () => {
     await withEnv[Context.root].fiber.dispose()
     contexts.pop()
     vi.stubEnv('AGENCY_CORE_SOCKET', '')
+    vi.stubEnv('XDG_RUNTIME_DIR', '')
     const profile = `cs-test-${process.pid}-${Date.now()}`
     const byProfile = `/tmp/agency-core-${userInfo().uid}/${profile}.sock`
     const ctx = await core({}, profile)

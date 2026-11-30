@@ -10,7 +10,8 @@
 // refs/heads/upstream/dsh, else refs/remotes/origin/upstream/dsh). For each one it
 //   1. copies the working-tree file and runs the name table backwards over it (scripts/names/reverse.pl),
 //   2. compares the result with dsh's file at the pin: equal passes; a tsconfig.json under apps/ or
-//      packages/ also passes when it equals dsh's file under B3 (scripts/b3.mjs);
+//      packages/ also passes when it equals dsh's file under B3 (scripts/b3.mjs), and in one that
+//      also carries a recorded edit, a hunk B3 alone makes needs no row;
 //   3. otherwise diffs the two with no context and accepts a hunk only when rows of VENDORED.md's
 //      "Recorded lines" table name that file and pin lines that contain every line it changes.
 // It also fails when a lifted file is under no row of VENDORED.md's manifest tables (the tables
@@ -18,9 +19,14 @@
 // lifted package's directory is not on upstream/dsh and no row records it as `new`, when a lifted
 // file is gone and no row records it as `deleted`, and when a row names an entry that the log does
 // not define or lines that no longer differ.
+// agency's own code: a package directory (packages/<tier>/<name>/, apps/<name>/, vendor/<name>/) that
+// holds no lifted file is agency's own, and every file in it must name its donor in its first lines
+// (RULES "No invention": "Every new file names its donor file and pin in its first lines"): a line
+// that starts with `Donor:` or `Donors:`, bare (Markdown), after a comment leader, or as the "//"
+// key of a package.json. The window is the prototype gate's (HEADER_LINES = 5 in its scripts/lib/lineage-check.ts).
 // Usage: scripts/lineage-check   (exit 0: ok; 1: problems, one per line on stderr)
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -139,15 +145,24 @@ try {
     const a = readFileSync(join(up, p))
     const b = readFileSync(join(rev, p))
     if (a.equals(b)) { equal++; continue }
+    const hunksOf = (to) => [...spawnSync('git', ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U0', '--', join(up, p), to], { encoding: 'utf8', maxBuffer: 1 << 26 })
+      .stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*\n((?:[-+\\].*\n?)*)/gm)]
+    const b3Hunks = new Set()
     if (/^(apps|packages)\/.*tsconfig\.json$/.test(p)) {
       const expected = dropMissingReferences(a.toString('utf8'), join(root, p))
       if (expected && expected.text === b.toString('utf8')) { byB3++; continue }
+      if (expected && expected.dropped > 0) {
+        const b3 = join(tmp, 'b3', p)
+        mkdirSync(dirname(b3), { recursive: true })
+        writeFileSync(b3, expected.text)
+        for (const h of hunksOf(b3)) b3Hunks.add(`${h[1]},${h[2]}\n${h[5]}`)
+      }
     }
     const whole = recs.find((r) => r.kind === 'whole')
     if (whole) { whole.used = true; recordedFiles++; continue }
-    const diff = spawnSync('git', ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U0', '--', join(up, p), join(rev, p)], { encoding: 'utf8', maxBuffer: 1 << 26 })
     let uncovered = 0
-    for (const m of diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*\n((?:[-+\\].*\n?)*)/gm)) {
+    for (const m of hunksOf(join(rev, p))) {
+      if (b3Hunks.has(`${m[1]},${m[2]}\n${m[5]}`)) continue
       hunks++
       const from = Number(m[1])
       const count = m[2] === undefined ? 1 : Number(m[2])
@@ -181,6 +196,19 @@ try {
     if (rec) { rec.used = true; added++ } else problem(`${p}: not on ${ref}, in a lifted package, and no VENDORED.md row records it as new`)
   }
 
+  // agency's own files: every file of a package directory with no lifted file names its donor.
+  const DONOR_LINES = 5
+  const DONOR_LINE = /^\s*(?:(?:\/\/|#|<!--|\/?\*+|"\/\/":\s*")\s*)?Donors?:/
+  let own = 0
+  for (const p of tracked) {
+    const dir = packageDir(p)
+    if (!dir || liftedDirs.has(dir) || !existsSync(join(root, p))) continue
+    const head = readFileSync(join(root, p)).subarray(0, 8000)
+    const lines = head.includes(0) ? [] : head.toString('utf8').split('\n').slice(0, DONOR_LINES)
+    if (lines.some((line) => DONOR_LINE.test(line))) own++
+    else problem(`${p}: agency's own file and no donor line ("Donor:" or "Donors:") in its first ${DONOR_LINES} lines`)
+  }
+
   for (const [file, recs] of records) {
     for (const r of recs) {
       if (!r.used) problem(`VENDORED.md:${r.line}: ${r.entry} records ${r.kind === 'lines' ? `pin lines ${r.from}-${r.to} of` : `${r.kind}`} ${file}, which no longer differ${r.kind === 'lines' ? '' : 's'} that way`)
@@ -192,7 +220,7 @@ try {
     console.error(`lineage-check: ${problems.length} problem${problems.length === 1 ? '' : 's'} above`)
     process.exitCode = 1
   } else {
-    console.log(`lineage-check: ok (${lifted.length} lifted files at ${ref}: ${equal} equal under the name table, ${byB3} by B3, ${recordedFiles} with recorded edits in ${hunks} hunks; ${added} new files recorded)`)
+    console.log(`lineage-check: ok (${lifted.length} lifted files at ${ref}: ${equal} equal under the name table, ${byB3} by B3, ${recordedFiles} with recorded edits in ${hunks} hunks; ${added} new files recorded; ${own} own files name their donor)`)
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true })

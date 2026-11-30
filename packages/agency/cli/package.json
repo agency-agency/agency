@@ -1,4 +1,5 @@
 {
+  "//": "Donor: the package manifests of deepseek-ai/deepseek-harness@841f76d3 (for example packages/util/error/package.json): the same fields in the same order, without publishConfig and repository, version 0.1.0.",
   "name": "@agency-agency/cli",
   "description": "The client of a running agency core: connects to its socket, calls a command by the words on the command line and prints the answer",
   "version": "0.1.0",

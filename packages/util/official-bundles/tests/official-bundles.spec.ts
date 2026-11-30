@@ -32,9 +32,9 @@ describe('Official catalogs', () => {
 })
 
 describe('Shipped profile templates', () => {
-  it('stack the store client bundle on base', () => {
+  it('stack the store client bundle and agency\'s own bundle on base', () => {
     expect(PROFILE_TEMPLATES).toEqual({
-      default: { bundles: ['@agency-agency/base', '@agency-agency/experimental-plugin-market-bundle'] },
+      default: { bundles: ['@agency-agency/base', '@agency-agency/experimental-plugin-market-bundle', '@agency-agency/bundle'] },
     })
   })
 })
@@ -42,8 +42,12 @@ describe('Shipped profile templates', () => {
 describe('Protected plugins', () => {
   it('are the rows management itself needs, and no agent, model or web row', () => {
     expect([...PROTECTED_PLUGINS].sort()).toEqual([
+      '@agency-agency/commands',
+      '@agency-agency/commands-socket',
       '@agency-agency/hmr',
       '@agency-agency/host-plugin-inventory',
+      '@agency-agency/inventory',
+      '@agency-agency/plugin-commands',
       '@agency-agency/plugin-manager',
       '@deepseek-ai/cordis-plugin-include',
       '@deepseek-ai/cordis-plugin-loader',

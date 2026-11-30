@@ -1,0 +1,16 @@
+// Donor: deepseek-ai/deepseek-harness@841f76d3 packages/experimental/plugin-market-bundle/tsconfig.json (a bundle project: rootDir src, outDir lib/types, Cordis as its one reference).
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cordis"
+    }
+  ]
+}

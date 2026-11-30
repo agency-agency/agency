@@ -1,4 +1,5 @@
 {
+  "//": "Donor: the package manifests of deepseek-ai/deepseek-harness@841f76d3 (for example packages/util/error/package.json): the same fields in the same order, without publishConfig and repository, version 0.1.0.",
   "name": "@agency-agency/inventory",
   "description": "The tree command of a running agency core: the plugin inventory of the Loader as a table, with the cause of a plugin that failed to load",
   "version": "0.1.0",

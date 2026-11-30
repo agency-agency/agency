@@ -1,6 +1,7 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/plugin.ts.
-// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is `config.agencyHome`, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the profile, the registry setting, `probeDsh` and the `dsh` command (restore) and the overrides `runInstall`, `argv1` and `keepAliveMs` left out; the host version is `config.hostVersion` or `unknown`; the flow registration and the start that does not block startup are as written.
+// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is `config.agencyHome`, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the profile, the registry setting, `probeDsh` and the `dsh` command (restore) and the overrides `runInstall`, `argv1` and `keepAliveMs` left out; the host version is `config.hostVersion`, else the runtime version the launcher prints for `--version` (app-boot's `getDshRuntimeVersion`, a read of its manifest); the flow registration and the start that does not block startup are as written.
 // Cordis function plugin: `name`, `inject`, `Config` (Schemastery, as the Loader reads it), `apply(ctx, config)`.
+import { getDshRuntimeVersion } from '@agency-agency/app-boot';
 import { resolveDshHome } from '@agency-agency/home-paths';
 import { Config, HostPluginConfig, type HostSettings, readSettings } from './config.ts';
 import { accountCommands } from './commands.ts';
@@ -40,7 +41,7 @@ export function createPlugin(overrides: ApplyOverrides = {}) {
     } catch {
       misconfigured ??= 'platform.unsupported';
     }
-    const hostVersion = config.hostVersion ?? 'unknown';
+    const hostVersion = config.hostVersion ?? getDshRuntimeVersion();
 
     const host = new AccountHost({
       config: effective,

@@ -12,12 +12,12 @@ export const name = 'commands-socket'
 export const inject = ['commands']
 
 export interface CommandsSocketConfig {
-  /** The socket path; default `controlSocketPath` of the profile: `$AGENCY_CORE_SOCKET`, else `/tmp/agency-core-<uid>/<profile>.sock`. */
+  /** The socket path; default `controlSocketPath` of the profile: `$AGENCY_CORE_SOCKET`, else `$XDG_RUNTIME_DIR/agency-core/<profile>.sock`, else `/tmp/agency-core-<uid>/<profile>.sock`. */
   path?: string
 }
 
 export const Config: Schema<CommandsSocketConfig> = Schema.object({
-  path: Schema.string().description('The socket path; default $AGENCY_CORE_SOCKET, else /tmp/agency-core-<uid>/<profile>.sock.'),
+  path: Schema.string().description('The socket path; default $AGENCY_CORE_SOCKET, else $XDG_RUNTIME_DIR/agency-core/<profile>.sock, else /tmp/agency-core-<uid>/<profile>.sock.'),
 })
 
 /**
