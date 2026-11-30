@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // scripts/prove: the proof chain, run against one agency binary, one line per Done line of RULES.md.
 // Donors: ./check-runtime in this repository (the runtime-test wrapper on Linux, and running vitest on the expected configuration
-// vitest.expected.config.ts), and vitest's own JSON reporter for the result of each case. No dsh donor: dsh has no such script.
+// vitest.expected.config.ts), ./check (its lineage and boundary steps, run here for lines 12 and 8), and vitest's own JSON reporter for
+// the result of each case. No dsh donor: dsh has no such script.
 // Usage: scripts/prove [--bin PATH] [--verbose] [VITEST ARGS...]
 //   --bin PATH   the `agency` executable under test (a Nix store path's bin/agency); else $AGENCY_BIN; else the built launcher,
 //                run as `node --expose-internals apps/cli/lib/bin.js` (build first: `pnpm run build`).
 // It prints `line N: Done` or `line N: Not done: <the first failing case> (<its first message line>)` for each line the suites
-// cover, and exits 1 when any is Not done or the run itself failed. A case named KNOWN FAILURE keeps a defect on record: it is
-// reported as Not done, as it is.
+// cover, and exits 1 when any is Not done or the run itself failed. A line is Done only when every one of its cases passed: a case
+// that was skipped or did not run makes it Not done. Line 8 is scripts/check-boundary, and line 12 is its suite together with
+// scripts/lineage-check (its first half); both run only when no vitest arguments narrow the run.
 // It runs on macOS with plain Node: no bash, no pnpm. On Linux it wraps itself in ~/.local/bin/runtime-test when that exists.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -19,6 +21,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const suites = 'packages/agency/bundle/tests/chain'
 /** The Done lines of RULES.md the suites prove, as the suite files name them (`line-NN-<what>.expected.e2e.ts`). */
 const LINES = [1, 2, 3, 4, 5, 6, 7, 9, 10, 12]
+/** Done lines proved by a check script of this repository, alone (8) or with the line's suite (12). */
+const SCRIPTS = new Map([[8, 'scripts/check-boundary'], [12, 'scripts/lineage-check']])
 
 const args = process.argv.slice(2)
 let verbose = false
@@ -68,10 +72,20 @@ try {
         cases.push({ title: test.title, status: test.status, message: (test.failureMessages ?? []).join('\n') })
       }
     }
+    if (passed.length === 0) {
+      for (const [line, script] of SCRIPTS) {
+        const check = spawnSync(process.execPath, [join(root, script)], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
+        if (verbose) process.stderr.write(`${check.stdout}${check.stderr}`)
+        const said = `${check.stdout}${check.stderr}`.trim().split('\n').at(-1) ?? ''
+        const cases = byLine.get(line) ?? []
+        byLine.set(line, cases)
+        cases.push({ title: script, status: check.status === 0 ? 'passed' : 'failed', message: said })
+      }
+    }
     let notDone = 0
-    for (const line of [...new Set([...LINES, ...byLine.keys()])].sort((a, b) => a - b)) {
+    for (const line of [...new Set([...LINES, ...SCRIPTS.keys(), ...byLine.keys()])].sort((a, b) => a - b)) {
       const cases = byLine.get(line)
-      const failing = (cases ?? []).filter(test => test.status !== 'passed' && test.status !== 'pending')
+      const failing = (cases ?? []).filter(test => test.status !== 'passed')
       if (cases === undefined) {
         if (passed.length === 0) { console.log(`line ${line}: Not done: no suite ran`); notDone++ }
       } else if (failing.length === 0) {

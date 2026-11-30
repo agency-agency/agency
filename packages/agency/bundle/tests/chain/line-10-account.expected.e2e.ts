@@ -2,12 +2,14 @@
 // with its `fakeService` (packages/agency/account/tests/helpers.ts), packages/agency/account/tests/account.expected.e2e.ts (the verbs through the launcher); tailscale's
 // `login`, `status` and `logout` as the account verbs print them (DECISIONS "Account verbs follow tailscale").
 // RULES Done line 10: sign-in from the CLI the way `tailscale login` works, sign-out, and status; the core works signed out and with the account service unreachable.
-// The service is the donor's fakeService, started by this suite on loopback.
+// The service is the donor's fakeService, started by this suite on loopback. The store client with the service unreachable uses the loopback
+// stand-in index of packages/agency/store-verbs/tests/stand-in.ts, as line-09-store.expected.e2e.ts does.
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { fakeService, type FakeService } from '../../../account/tests/helpers.ts'
+import { indexDocument, listing, serveIndex } from '../../../store-verbs/tests/stand-in.ts'
 import { agency, alive, binary, sandbox, startCore, stopCore, tree, type Core } from '../helper.ts'
 
 const SETTINGS_FILE = 'cordis-accounts.settings.json'
@@ -93,9 +95,24 @@ describe('line 10: login, status and logout against the account service, and the
       expect(status.stdout).toContain('# Health check:\n#     - The account service did not answer. This host keeps working without it.\n')
     })
 
-    // DECISIONS "Account verbs follow tailscale ... signed in with a health warning exits 0". packages/agency/cli/src/account.ts:73 returns 1 for it.
-    it('KNOWN FAILURE: status signed in with a health warning exits 0', async () => {
+    // DECISIONS "Account verbs follow tailscale ... signed in with a health warning exits 0" (tailscale's status.go:246-249).
+    it('status signed in with a health warning exits 0', async () => {
       expect((await agency(box, 'status')).status).toBe(0)
+    })
+
+    it('the store client works with the account service unreachable: an index is set, read and listed', async () => {
+      const index = await serveIndex({ '/index.json': indexDocument([listing('chain-addon', '1.0.0', 'https://git.example.invalid/acme/addon', '0'.repeat(40))]) })
+      try {
+        const url = `${index.url}/index.json`
+        const set = await agency(box, 'settings.update', 'plugin-market', '--patch', JSON.stringify({ indexes: [url] }))
+        expect([set.status, set.stderr]).toEqual([0, ''])
+        const listed = await agency(box, 'plugin_market.list_plugins', url)
+        expect(listed.status).toBe(0)
+        expect((JSON.parse(listed.stdout) as { entries: { name: string }[] }).entries.map(entry => entry.name)).toEqual(['chain-addon'])
+        expect(index.requests).toContain('/index.json')
+      } finally {
+        await index.close()
+      }
     })
 
     it('logout works: it exits 0 and the device is signed out', async () => {
