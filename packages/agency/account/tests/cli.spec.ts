@@ -1,9 +1,9 @@
-// Donors: tailscale v1.98.10 cmd/tailscale/cli/up.go (777, 738-744), status.go (262-271) and logout.go (38-43) for what each verb prints, to which stream, and how it ends; packages/agency/cli/tests/run.spec.ts for the way a client is run against a throwaway core; cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/helpers.ts `fakeService` for the service.
+// Donors: tailscale v1.98.10 cmd/tailscale/cli/up.go (505, 738-744, 777, 805-811), status.go (78, 88-101, 138-154, 157-249, 262-271), logout.go (38-43) and main.go (23) for what each verb prints, to which stream, and how it ends; packages/agency/cli/tests/run.spec.ts for the way a client is run against a throwaway core; cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/helpers.ts `fakeService` for the service.
 // Changed: new file. `login`, `logout` and `status` are run through the real client (runCli) and the real socket plugin against a core with the real credentials provider and authorization service in a scratch home, and the fake account service of helpers.ts.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { NOT_RUNNING } from '@agency-agency/cli'
+import { NOT_RUNNING, accountOutcome } from '@agency-agency/cli'
 import { CREDENTIAL_KEY } from '../src/index.ts'
 import { fakeService, until, type FakeService } from './helpers.ts'
 import { startCore, stopCores } from './core.ts'
@@ -29,6 +29,9 @@ function approver(svc: FakeService, how: 'approve' | 'deny' = 'approve'): (text:
 }
 
 const loginText = (url: string) => `\nTo authenticate, visit:\n\n\t${url}\n\n`
+/** The signed-in row: alias, owner and OS, each cell followed by tabwriter's two spaces of padding. */
+const selfRow = `quiet-otter-41  Ada Fixture  ${process.platform}  \n`
+const unreachable = 'The account service did not answer. This host keeps working without it.'
 
 describe('with no core running', () => {
   it.each(['login', 'logout', 'status'])('%s prints the not-running sentence, exit 1', async (verb) => {
@@ -56,35 +59,47 @@ describe('status', () => {
     await pending
   })
 
-  it('signed in prints the account name and the device alias on stdout and exits 0', async () => {
+  it('signed in prints one row, as tailscale prints its own node: the device alias, the account and the OS, on stdout, exit 0', async () => {
     const svc = await service()
     const core = await startCore({ serviceUrl: svc.url })
     expect((await core.run(['login'], undefined, approver(svc))).code).toBe(0)
-    expect(await core.run(['status'])).toEqual({ code: 0, out: 'Ada Fixture  quiet-otter-41\n', err: '' })
+    expect(await core.run(['status'])).toEqual({ code: 0, out: selfRow, err: '' })
   })
 
-  it('--json prints the state as JSON, with the same exit code', async () => {
+  it('--json prints the state as JSON indented by two spaces with no newline after it, and exits 0 in every state, as tailscale\'s does', async () => {
     const svc = await service()
     const core = await startCore({ serviceUrl: svc.url })
     const out = await core.run(['status', '--json'])
-    expect(out.code).toBe(1)
-    expect(JSON.parse(out.out)).toEqual({ state: 'signed-out', account: null, device: null, signin: null, lastError: null })
+    expect(out).toEqual({ code: 0, out: JSON.stringify({ state: 'signed-out', account: null, device: null, signin: null, lastError: null }, null, 2), err: '' })
     await core.run(['login'], undefined, approver(svc))
-    const signed = await core.run(['status', '--json'])
+    const signed = await core.run(['--json', 'status'])
     expect(signed.code).toBe(0)
-    expect(JSON.parse(signed.out)).toMatchObject({ state: 'device-registered', account: { displayName: 'Ada Fixture' } })
+    expect(signed.out.endsWith('}')).toBe(true)
+    expect(JSON.parse(signed.out)).toMatchObject({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform } })
   })
 
-  it('in the error state (the service stopped answering) prints the account and the last error, exit 1', async () => {
+  it('in the error state with an account (the service stopped answering) prints the row, a blank line and the health lines, exit 1', async () => {
     const svc = await service()
     const core = await startCore({ serviceUrl: svc.url })
     await core.run(['login'], undefined, approver(svc))
     await svc.close()
     await core.host.beat()
-    const out = await core.run(['status'])
-    expect(out.code).toBe(1)
-    expect(out.err).toBe('')
-    expect(out.out).toBe('Ada Fixture\nservice-unreachable: The account service did not answer. This host keeps working without it.\n')
+    expect(await core.run(['status'])).toEqual({ code: 1, out: `${selfRow}\n# Health check:\n#     - ${unreachable}\n`, err: '' })
+  })
+
+  it('misconfigured prints the health line, a blank line and "Logged out.", exit 1', async () => {
+    const core = await startCore({ serviceUrl: 'not a url' })
+    expect(await core.run(['status'])).toEqual({ code: 1, out: '# Health check:\n#     - The accounts plugin is misconfigured on this host.\n\nLogged out.\n', err: '' })
+  })
+
+  it('words that are not flags are refused before anything is asked: tailscale\'s lines, exit 1', async () => {
+    const svc = await service()
+    const core = await startCore({ serviceUrl: svc.url })
+    expect(await core.run(['status', 'now'])).toEqual({ code: 1, out: '', err: "unexpected non-flag arguments to 'agency status'\n" })
+    expect(await core.run(['logout', 'a', 'b'])).toEqual({ code: 1, out: '', err: 'too many non-flag arguments: ["a" "b"]\n' })
+    expect(await core.run(['login', 'please'])).toEqual({ code: 1, out: '', err: 'too many non-flag arguments: ["please"]\n' })
+    expect(svc.log).toEqual([])
+    expect(core.host.state.state).toBe('signed-out')
   })
 })
 
@@ -116,6 +131,12 @@ describe('login', () => {
     expect(readdirSync(core.home).filter((name) => !name.startsWith('.credentials.yaml.') && name !== '.credentials.yaml.lock')).toEqual(['.credentials.yaml'])
   })
 
+  it('prints "Success." only when it printed the address earlier, as tailscale does (up.go:738-744)', () => {
+    const registered = { state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: 'linux' }, signin: null, lastError: null }
+    expect(accountOutcome('login', registered, true, false)).toEqual({ err: 'Success.\n', code: 0 })
+    expect(accountOutcome('login', registered, false, false)).toEqual({ code: 0 })
+  })
+
   it('opens no browser: neither the client nor the plugin starts a process', () => {
     for (const dir of [join(import.meta.dirname, '..', 'src'), join(import.meta.dirname, '..', '..', 'cli', 'src')]) {
       for (const file of readdirSync(dir)) {
@@ -128,7 +149,7 @@ describe('login', () => {
     const svc = await service()
     const core = await startCore({ serviceUrl: svc.url })
     await core.run(['login'], undefined, approver(svc))
-    expect(await core.run(['login'])).toEqual({ code: 1, out: '', err: 'agency: already-signed-in\n' })
+    expect(await core.run(['login'])).toEqual({ code: 1, out: '', err: 'already-signed-in\n' })
   })
 
   it('when the request is denied prints the address, then the refusal and no "Success.", exit 1', async () => {
@@ -137,7 +158,7 @@ describe('login', () => {
     const out = await core.run(['login'], undefined, approver(svc, 'deny'))
     expect(out.code).toBe(1)
     expect(out.out).toBe('')
-    expect(out.err).toMatch(/^\nTo authenticate, visit:\n\n\thttp:\/\/127\.0\.0\.1:\d+\/device\?user_code=[A-Z0-9]+\n\nagency: The sign-in request was denied\.\n$/)
+    expect(out.err).toMatch(/^\nTo authenticate, visit:\n\n\thttp:\/\/127\.0\.0\.1:\d+\/device\?user_code=[A-Z0-9]+\n\nThe sign-in request was denied\.\n$/)
     expect(out.err).not.toContain('Success.')
     expect(existsSync(core.credentials)).toBe(false)
     expect((await core.run(['status'])).out).toBe('Logged out.\n')
@@ -152,31 +173,31 @@ describe('login', () => {
     const out = core.run(['login'], undefined, () => { now += 1801_000; release() })
     const end = await out
     expect(end.code).toBe(1)
-    expect(end.err).toMatch(/agency: The sign-in code expired before it was approved\. Start again\.\n$/)
+    expect(end.err).toMatch(/\n\nThe sign-in code expired before it was approved\. Start again\.\n$/)
     expect(end.err).not.toContain('Success.')
     expect(existsSync(core.credentials)).toBe(false)
-    expect((await core.run(['status'])).out).toMatch(/^code-expired: /)
+    expect(await core.run(['status'])).toEqual({ code: 1, out: '# Health check:\n#     - The sign-in code expired before it was approved. Start again.\n\nLogged out.\n', err: '' })
   })
 
-  it('Ctrl-C withdraws the attempt: the client exits 1 after the address, and the core is signed out, with nothing stored', async () => {
+  it('Ctrl-C prints "context canceled" after the address and exits 1; the sign-in stays pending, status shows "Log in at:", and approving it later signs in', async () => {
     const svc = await service()
     const core = await startCore({ serviceUrl: svc.url })
     const abort = new AbortController()
     const out = await core.run(['login'], abort.signal, () => abort.abort())
-    expect(out.code).toBe(1)
-    expect(out.err).toMatch(/^\nTo authenticate, visit:\n\n\t[^\n]+\n\n$/)
-    await until(() => core.host.state.state === 'signed-out')
-    expect(core.host.state.lastError).toBeNull()
-    expect(existsSync(core.credentials)).toBe(false)
-    expect((await core.run(['status'])).out).toBe('Logged out.\n')
+    const url = core.host.state.signin!.verificationUriComplete
+    expect(out).toEqual({ code: 1, out: '', err: `${loginText(url)}context canceled\n` })
+    expect(await core.run(['status'])).toEqual({ code: 1, out: `Logged out.\nLog in at: ${url}\n`, err: '' })
+    approver(svc)(url)
+    await until(() => core.host.state.state === 'device-registered')
+    expect(await core.run(['status'])).toEqual({ code: 0, out: selfRow, err: '' })
   })
 
   it('with the service unreachable fails at once with service-unreachable and prints no address, exit 1', async () => {
     const svc = await service()
     await svc.close()
     const core = await startCore({ serviceUrl: svc.url })
-    expect(await core.run(['login'])).toEqual({ code: 1, out: '', err: 'agency: service-unreachable\n' })
-    expect((await core.run(['status'])).out).toMatch(/^service-unreachable: /)
+    expect(await core.run(['login'])).toEqual({ code: 1, out: '', err: 'service-unreachable\n' })
+    expect(await core.run(['status'])).toEqual({ code: 1, out: `# Health check:\n#     - ${unreachable}\n\nLogged out.\n`, err: '' })
   })
 })
 
@@ -218,8 +239,6 @@ describe('a core that starts with a record and the service down', () => {
     await svc.close()
     const again = await startCore({ serviceUrl: svc.url }, {}, first.home)
     await until(() => again.host.state.state === 'error')
-    const out = await again.run(['status'])
-    expect(out.code).toBe(1)
-    expect(out.out).toMatch(/^Ada Fixture\nservice-unreachable: /)
+    expect(await again.run(['status'])).toEqual({ code: 1, out: `${selfRow}\n# Health check:\n#     - ${unreachable}\n`, err: '' })
   })
 })

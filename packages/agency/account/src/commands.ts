@@ -1,14 +1,14 @@
-// Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/routes.ts (`runAction`, lines 168-191: `signin.start` calls `host.startSignIn()`, `signin.cancel` calls `host.cancelSignIn()`, `signout` calls `host.signOut`) for what each verb asks of the host; tailscale v1.98.10 cmd/tailscale/cli/up.go (595-611, 738-750: the watch starts before the login starts, the call ends when the state is Running; Ctrl-C ends the watch), login.go, logout.go and status.go (262-271) for which verb ends when and what it answers.
-// Changed: new file. The three verbs are commands of the core's table (packages/agency/commands) and not routes of a web server; `login` is a streamed call (it sends a notification with the URL, then ends with the state `device-registered`, or throws the failure); `status` answers the state, with the token never in it; `logout` answers nothing. The printing is the client's (packages/agency/cli/src/account.ts).
+// Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/routes.ts (`runAction`, lines 168-191: `signin.start` calls `host.startSignIn()`, `signout` calls `host.signOut`; `accountStateHandler` and host.ts `accountState()`, lines 154-164: a misconfigured host answers the state `error` with `host-misconfigured`) for what each verb asks of the host; tailscale v1.98.10 cmd/tailscale/cli/up.go (595-611, 738-750: the watch starts before the login starts, the call ends when the state is Running; Ctrl-C cancels the watch only, and the login stays pending in the backend), login.go, logout.go and status.go (262-271) for which verb ends when and what it answers.
+// Changed: new file. The three verbs are commands of the core's table (packages/agency/commands) and not routes of a web server; `login` is a streamed call (it sends a notification with the URL, then ends with the state `device-registered`, or throws the failure); the call ending stops the watch and leaves the sign-in pending, as tailscale's Ctrl-C does and as the donor's flow runs on when its page is closed (`logout` withdraws it, as the donor's sign-out does); `status` answers the state, with the token never in it, and for a misconfigured host the donor's 503 document's state; `logout` answers nothing. The printing is the client's (packages/agency/cli/src/account.ts).
 import { CommandError, type CommandSpec } from '@agency-agency/commands';
 import type { AccountHost } from './host.ts';
-import type { HostState } from './state.ts';
+import { type HostState, stateError } from './state.ts';
 
 /** What `status` and the end of `login` answer: the state as the person sees it. No token, no user code, no id. */
 export interface AccountView {
   state: HostState['state'];
   account: { displayName: string } | null;
-  device: { alias: string } | null;
+  device: { alias: string; platform: string } | null;
   /** While a sign-in is pending: the address to open, which already carries the code. */
   signin: { url: string } | null;
   lastError: { code: string; message: string } | null;
@@ -18,10 +18,16 @@ export function accountView(s: HostState): AccountView {
   return {
     state: s.state,
     account: s.account ? { displayName: s.account.displayName } : null,
-    device: s.device ? { alias: s.device.label } : null,
+    device: s.device ? { alias: s.device.label, platform: s.device.platform } : null,
     signin: s.signin ? { url: s.signin.verificationUriComplete } : null,
     lastError: s.lastError ? { code: s.lastError.code, message: s.lastError.message } : null,
   };
+}
+
+/** The state a verb reads: the host's, or, when the plugin cannot run, the donor's 503 answer (state `error`, `host-misconfigured`, no account). */
+function currentState(host: AccountHost): HostState {
+  if (!host.opts.misconfigured) return host.state;
+  return { ...host.state, state: 'error', account: null, device: null, signin: null, lastError: stateError('host-misconfigured') };
 }
 
 /** The three verbs over one host. */
@@ -45,8 +51,6 @@ export function accountCommands(host: AccountHost): CommandSpec[] {
           if (notified !== undefined && s.state !== 'signing-in' && s.state !== 'signed-in') finish(s);
         };
         const off = host.subscribe((e) => onState(e.state));
-        const withdraw = (): void => host.cancelSignIn();
-        call.signal.addEventListener('abort', withdraw, { once: true });
         try {
           const started = await host.startSignIn();
           if (!started.ok) throw new CommandError(started.error === 'already-signed-in' ? 'conflict' : 'unavailable', started.error);
@@ -55,7 +59,6 @@ export function accountCommands(host: AccountHost): CommandSpec[] {
           if (last.state === 'device-registered') return accountView(last);
           throw new CommandError('unavailable', last.lastError?.message ?? 'the sign-in was withdrawn');
         } finally {
-          call.signal.removeEventListener('abort', withdraw);
           off();
         }
       },
@@ -70,7 +73,7 @@ export function accountCommands(host: AccountHost): CommandSpec[] {
     {
       name: 'status',
       summary: 'Show the agency account state of this device.',
-      handler: () => accountView(host.state),
+      handler: () => accountView(currentState(host)),
     },
   ];
 }

@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/config.ts.
-// Changed: left out `registryUrl` and `registryScope` (restore), `profile` (the profile restored into), `dshCommand` (the frozen install), `accountState` with `ExtensionOrigin` (the browser-extension seam), `allowTestHooks` (restore tests), `probeDshVersion` and `probeDsh` (the dsh probe) and, from `readSettings`, the refusal of a settings file inside the synced profile tree (`settings.inside-synced-tree`; the profile tree is only synced by restore); `dshHome` is `agencyHome`; `SETTINGS_FILE`, `serviceUrl` and its default, `clientId`, `heartbeatMs`, `requestTimeoutMs` and the settings reader are as written. Added: `Config`, the same fields as a Schemastery schema, because Cordis accepts any Standard Schema at run time but the Loader's diff and DSH's config-schema tool (app-boot/src/config-schema/collect.ts:212) take only a native Schemastery one; `apply` still parses with `HostPluginConfig`, as the donor does.
+// Changed: left out `registryUrl` and `registryScope` (restore), `profile` (the profile restored into), `dshCommand` (the frozen install), `accountState` with `ExtensionOrigin` (the browser-extension seam), `allowTestHooks` (restore tests), `probeDshVersion` and `probeDsh` (the dsh probe), and the `registryUrl` and `profile` settings (restore); `dshHome` is `agencyHome`; `SETTINGS_FILE`, `serviceUrl` and its default, `clientId`, `heartbeatMs`, `requestTimeoutMs` and the settings reader, with its refusal of a file inside the profile tree, are as written. Added: `Config`, the same fields as a Schemastery schema, because Cordis accepts any Standard Schema at run time but the Loader writes a committed config back through `Config.simplify` (vendor/loader/src/index.ts:136-139), which only Schemastery has, and DSH's config-schema tool (app-boot/src/config-schema/collect.ts:212) takes only a native Schemastery one; `apply` still parses with `HostPluginConfig`, as the donor does.
 // The plugin row's config, plus machine-local settings read from $AGENCY_HOME/cordis-accounts.settings.json.
 // zod validates what a row or the settings file holds; `Config` below is the same set of fields as the schema Cordis and the Loader read.
 import Schema from '@deepseek-ai/schemastery';
@@ -48,7 +48,7 @@ export const Config: Schema<HostPluginConfigInput> = Schema.object({
   requestTimeoutMs: Schema.natural().min(1).default(10_000).description('Per-request timeout for service calls.'),
 });
 
-/** Machine-local settings: never synced. */
+/** Machine-local settings: never synced, refused if they resolve inside the synced profile tree. */
 export const HostSettings = z
   .object({
     serviceUrl: HttpUrl.optional(),
@@ -58,7 +58,12 @@ export type HostSettings = z.output<typeof HostSettings>;
 
 export const SETTINGS_FILE = 'cordis-accounts.settings.json';
 
-export type SettingsResult = { ok: true; settings: HostSettings } | { ok: false; rule: 'settings.invalid' };
+export type SettingsResult = { ok: true; settings: HostSettings } | { ok: false; rule: 'settings.inside-synced-tree' | 'settings.invalid' };
+
+function isInside(child: string, parent: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
 
 /** Read `$AGENCY_HOME/cordis-accounts.settings.json` (absent = empty). */
 export function readSettings(agencyHome: string): SettingsResult {
@@ -69,6 +74,13 @@ export function readSettings(agencyHome: string): SettingsResult {
   } catch {
     return { ok: true, settings: {} };
   }
+  let profilesReal = path.join(agencyHome, 'profiles');
+  try {
+    profilesReal = fs.realpathSync(profilesReal);
+  } catch {
+    /* no profiles dir yet */
+  }
+  if (isInside(real, profilesReal)) return { ok: false, rule: 'settings.inside-synced-tree' };
   try {
     const parsed = HostSettings.safeParse(JSON.parse(fs.readFileSync(real, 'utf8')));
     return parsed.success ? { ok: true, settings: parsed.data } : { ok: false, rule: 'settings.invalid' };

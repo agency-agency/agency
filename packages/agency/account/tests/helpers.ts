@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/helpers.ts.
-// Changed: `fakeService` and `until` are as written (the service still answers the profile endpoints it always did; this plugin never asks); `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE`, `snapshotDir`, `tmpHome`'s profile folder and the `.credentials`-less record map are not carried (web and restore). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read).
+// Changed: `fakeService` and `until` are as written (the service still answers the profile endpoints it always did; this plugin never asks); `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE`, `snapshotDir`, `tmpHome`'s profile folder and the `.credentials`-less record map are not carried (web and restore). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`.
 // Fake Cordis ctx and a small fake account service, both on 127.0.0.1 port 0.
 // The fake ctx models the contracts of the DSH seams it stands for (credentials records, authorization flows
 // with NOT_COMMITTED) and the command table; it is not DSH.
@@ -237,7 +237,7 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
     }
     const hb = p.match(/^\/v1\/devices\/([^/]+)\/(heartbeat|revoke)$/);
     if (hb && req.method === 'POST') {
-      const d = svc.devices.get(hb[1]);
+      const d = svc.devices.get(hb[1]!);
       if (!d) return send(404, { error: 'not_found' });
       if (d.revoked || d.token !== auth) return send(401, { error: 'device_revoked' });
       if (hb[2] === 'heartbeat') {
@@ -259,7 +259,7 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
     const sm = p.match(/^\/v1\/profile\/snapshots\/([^/]+)$/);
     if (sm && req.method === 'GET') {
       if (!authed) return send(401, { error: 'unauthorized' });
-      const s = svc.snapshots.get(sm[1]);
+      const s = svc.snapshots.get(sm[1]!);
       return s ? send(200, s) : send(404, { error: 'not_found' });
     }
     send(404, { error: 'not_found' });

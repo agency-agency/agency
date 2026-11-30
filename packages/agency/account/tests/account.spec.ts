@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts: "unsigned use makes no outbound request" (259-283), the device-code cases (285-403: the whole flow with a measured report, interval and slow_down, a denied request, cancel, a revoked record, an outage, a record found at start, a declared darwin device) and sign-out in mode keep (561-603: revoke at the service, delete the record, the service down).
-// Changed: the request helper is a command call (`ctx.call('login')` and the other verbs; helpers.ts); `signin.start` is `login`, `signin.cancel` is the call's signal aborting, `/account-state/v1` and the host page are `status`; the cases for the web routes, admission, the seam document and its JSON schema, the host page's text, restore and sign-out mode `remove` are not carried (cut). New: the verbs' own answers (login's notification and end, the already-signed-in refusal, status in each state, logout silent), a service that is down at login, a misconfigured host, the settings file, the Config schema's defaults, and that no record but the account's own is touched.
+// Changed: the request helper is a command call (`ctx.call('login')` and the other verbs; helpers.ts); `signin.start` is `login`, `/account-state/v1` and the host page are `status`; `signin.cancel` is `logout` while the sign-in is pending (the call ending only stops the wait, as tailscale's Ctrl-C does); the case of a settings file inside the profile tree (236-247) asks `status`; the cases for the web routes, admission, the seam document and its JSON schema, the host page's text, restore and sign-out mode `remove` are not carried (cut). New: the verbs' own answers (login's notification and end, the already-signed-in refusal, status in each state, logout silent), a service that is down at login, a misconfigured host, the Config schema's defaults, and that no record but the account's own is touched.
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -110,11 +110,11 @@ describe('device-code sign-in as an authorization flow', () => {
     expect(end.error).toBeUndefined();
     // One notification, before the end, with the address and nothing else: not the token, not the code on its own.
     expect(end.notices).toEqual([{ state: 'signing-in', url: login.url }]);
-    expect(end.result).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41' }, signin: null, lastError: null });
+    expect(end.result).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null });
     const rec = r.ctx.records.get(CREDENTIAL_KEY) as { kind: string; payload: any };
     expect(rec.kind).toBe('grant');
     expect(rec.payload).toMatchObject({ schema: 'cordis-accounts/session/1', accountId: r.svc.accountId, alias: 'quiet-otter-41', deviceId: expect.stringMatching(/^dev_/) });
-    const dev = [...r.svc.devices.values()][0];
+    const dev = [...r.svc.devices.values()][0]!;
     expect(dev.report).toMatchObject({ schema: 'device-capability/1', provenance: 'measured', platform: process.platform });
     if (process.platform === 'linux' && !process.env.DOMICILE_SOCKET) expect(dev.report.requiresDomicile).toEqual([...DESKTOP_CAPABILITIES]);
     const reg = r.svc.log.find((l) => l.path === '/v1/devices/register')!;
@@ -174,12 +174,25 @@ describe('device-code sign-in as an authorization flow', () => {
     await ctx.dispose();
   });
 
-  it('the call ending (Ctrl-C) withdraws the attempt: signed out, no error, nothing committed', async () => {
+  it('the call ending (Ctrl-C) stops the wait only: the sign-in stays pending, status shows its address, and approving it later signs in', async () => {
     const r = rig(await service());
     const abort = new AbortController();
     const login = await startLogin(r, abort.signal);
     abort.abort();
-    await login.ended;
+    expect((await login.ended).error).toBeDefined();
+    await new Promise((res) => setTimeout(res, 50));
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'signing-in', signin: { url: login.url } });
+    r.svc.approve(login.userCode);
+    await until(() => r.host.state.state === 'device-registered');
+    expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(true);
+  });
+
+  it('logout while a sign-in is pending withdraws it: signed out, no error, nothing committed (the donor\'s signin.cancel)', async () => {
+    const r = rig(await service());
+    const abort = new AbortController();
+    await startLogin(r, abort.signal);
+    abort.abort();
+    await r.ctx.call('logout');
     await until(() => r.host.state.state === 'signed-out');
     expect(r.host.state.lastError).toBeNull();
     expect(r.ctx.records.size).toBe(0);
@@ -222,7 +235,8 @@ describe('device-code sign-in as an authorization flow', () => {
   it('a darwin declared device reports no desktop.* and provenance declared', async () => {
     const r = rig(await service(), { declarePlatform: 'darwin' });
     await signIn(r);
-    const dev = [...r.svc.devices.values()][0];
+    expect((await r.ctx.call('status')).result).toMatchObject({ device: { platform: 'darwin' } });
+    const dev = [...r.svc.devices.values()][0]!;
     expect(dev.report).toMatchObject({ provenance: 'declared', platform: 'darwin', unavailableOnPlatform: [...DESKTOP_CAPABILITIES] });
   });
 });
@@ -264,7 +278,7 @@ describe('logout', () => {
     const res = await r.ctx.call('logout');
     expect(res).toMatchObject({ result: undefined, error: undefined, notices: [] });
     expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
-    expect([...r.svc.devices.values()][0].revoked).toBe(true);
+    expect([...r.svc.devices.values()][0]!.revoked).toBe(true);
     expect(r.svc.log.some((l) => /\/revoke$/.test(l.path))).toBe(true);
     expect((await r.ctx.call('status')).result).toMatchObject({ state: 'signed-out', lastError: null });
   });
@@ -298,7 +312,7 @@ describe('status', () => {
     r.svc.approve(login.userCode);
     await login.ended;
     const view = (await r.ctx.call('status')).result;
-    expect(view).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41' }, signin: null, lastError: null });
+    expect(view).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null });
     const rec = r.ctx.records.get(CREDENTIAL_KEY) as { payload: any };
     expect(JSON.stringify(view)).not.toContain(rec.payload.sessionToken);
     expect(JSON.stringify(view)).not.toContain(r.svc.accountId);
@@ -331,7 +345,7 @@ describe('API keys are never read', () => {
 describe('configuration', () => {
   it('a bad row config leaves the host in the error state with host-misconfigured, and login refuses', async () => {
     const r = rig(await service(), { serviceUrl: 'not a url' });
-    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'error', lastError: { code: 'host-misconfigured' } });
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'error', account: null, device: null, signin: null, lastError: { code: 'host-misconfigured', message: 'The accounts plugin is misconfigured on this host.' } });
     expect((await r.ctx.call('login')).error).toMatchObject({ message: 'host-misconfigured' });
     expect(r.ctx.flows.size).toBe(0);
     expect(r.svc.log).toEqual([]);
@@ -343,9 +357,21 @@ describe('configuration', () => {
     fs.writeFileSync(path.join(home, SETTINGS_FILE), JSON.stringify({ serviceUrl: `${svc.url}/` }));
     const a = rig(svc, { serviceUrl: 'http://127.0.0.1:9' }, { home });
     expect(a.host.opts.config.serviceUrl).toBe(svc.url);
+    await signIn(a);
+    expect(svc.log.some((l) => l.path === '/v1/devices/register')).toBe(true);
     fs.writeFileSync(path.join(home, SETTINGS_FILE), '{"registryUrl": 1}');
     const b = rig(svc, {}, { home });
     expect((await b.ctx.call('status')).result).toMatchObject({ state: 'error', lastError: { code: 'host-misconfigured' } });
+  });
+
+  it('a settings file that resolves inside the profile tree is refused: status answers host-misconfigured and no sign-in flow is registered', async () => {
+    const home = tmpHome();
+    fs.mkdirSync(path.join(home, 'profiles', 'default'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'profiles', 'default', 'settings.json'), '{}');
+    fs.symlinkSync(path.join(home, 'profiles', 'default', 'settings.json'), path.join(home, SETTINGS_FILE));
+    const r = rig(await service(), {}, { home });
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'error', lastError: { code: 'host-misconfigured' } });
+    expect(r.ctx.flows.size).toBe(0);
   });
 
   it('the home is the core home: AGENCY_HOME when the context has no profile and no agencyHome is configured', async () => {

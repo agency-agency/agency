@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts.
-// Changed: the restore engine and everything only restore used left out (`RestoreEngine`, `InstallRunner`, `restoreEvents`, `restore*`, `refreshPending`, `recordApplied`, `requireSession`, `recoverOnStart` and `activeSnapshotId` at start, `discardStaged` and `removeLocal` at sign-out, the `restartRequired`, `pendingRestore` and `lastSnapshotApplied` state, the `dshHome`, `profile` and `dsh` options and the `runInstall` option); `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the state alone and `broadcast` sends the host state, not the projection; `signOut(mode)` is `signOut()` (only mode `keep` is left); a misconfigured host starts in state `error` with `host-misconfigured`, where the donor answered 503 from its web route; two comments name the verb where the donor named the host page; `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written; the device flow, the heartbeat, `start`, `startSignIn` and `localSignOut` are as written apart from the restore lines named above.
+// Changed: the restore engine and everything only restore used left out (`RestoreEngine`, `InstallRunner`, `restoreEvents`, `restore*`, `refreshPending`, `recordApplied`, `requireSession`, `recoverOnStart` and `activeSnapshotId` at start, `discardStaged` and `removeLocal` at sign-out, the `restartRequired`, `pendingRestore` and `lastSnapshotApplied` state, the `dshHome`, `profile` and `dsh` options and the `runInstall` option); `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the state alone and `broadcast` sends the host state, not the projection; `signOut(mode)` is `signOut()` (only mode `keep` is left); two comments name the verb where the donor named the host page; `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written; the device flow, the heartbeat, `start`, `startSignIn` and `localSignOut` are as written apart from the restore lines named above.
 // AccountHost: the plugin's state machine. Owns the credential record, the device-code flow,
 // the heartbeat and the state fan-out. The verbs call into it; it never reads
 // HOME, and it makes no outbound request unless a credential record exists or a person starts
@@ -26,7 +26,7 @@ export interface AccountHostOptions {
   credentials: CredentialsSeam;
   authorization: AuthorizationSeam;
   hostVersion: string;
-  /** Set when the plugin cannot run (bad settings, unsupported platform): the state is `error` with `host-misconfigured`. */
+  /** Set when the plugin cannot run (bad settings, unsupported platform): every state answer is 503. */
   misconfigured?: string | null;
   fetch?: FetchLike;
   now?: () => Date;
@@ -75,7 +75,6 @@ export class AccountHost {
     this.opts = opts;
     const now = opts.now ?? (() => new Date());
     this.s = initialState(now());
-    if (opts.misconfigured) this.s = { ...this.s, state: 'error', lastError: stateError('host-misconfigured') };
     this.platform = opts.config.declarePlatform ?? safePlatform();
     this.service = new ServiceClient({
       baseUrl: opts.config.serviceUrl,
