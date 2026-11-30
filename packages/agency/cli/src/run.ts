@@ -1,10 +1,11 @@
 // Donors: agency-agency/agency@0c1631b (nov-spike) packages/agency/cli/src/run.ts (CliIo and processIo, the flow of runCli: path, connect, commands.schema, findCommand, argvToParams, call, render, an error to stderr with an exit code; the help text, the `no command` and usage-error lines; the global flags --json, --socket and --profile pulled from anywhere before a `--`); deepseek-ai/deepseek-harness@841f76d3 packages/sdk/protocol/src/transport.ts (`JsonRpcLineTransport` over the connected socket: `request`, `onNotification`) and packages/experimental/cua-macos/src/shared-native.ts:262 (ENOENT, ECONNREFUSED, ECONNRESET: no server); tailscale v1.98.10 cmd/tailscale/cli/diag.go:47-63 (the sentence when the daemon is not running), cmd/tailscale/tailscale.go:22-24 (every error is printed to stderr and exits 1) and cmd/tailscale/cli/up.go:595-611, 738-750, 803-811 (the watch starts before the action, notices go to stderr as they arrive, the reply ends the call with exit 0, Ctrl-C cancels it and exits 1, no timeout).
-// Changed: DSH's transport replaces the prototype's ControlClient; no hello, worker, timeouts, `stream` flag, `watch()` (reply first, then items until the connection closes), `--version`, `plugin new` or per-kind exit codes: every error exits 1, and one the core answered is printed `<bin>: <message>` (the wire carries no kind); the help names no floor or version; the core is never started; with no core the sentence is tailscale's with the name changed and no systemd hint; a reply that carries an `application` other than `applied` (a plugin manager's ChangeResult, or the `result` of an update) exits 1 after it is printed (command map 6.3); a notification a handler sends is printed to stderr as it arrives; an abort of `io.signal` (Ctrl-C) closes the connection, which aborts the handler's signal, and exits 1; there is no default profile of its own: the launcher gives `defaultProfile`.
+// Changed: the three account verbs (`login`, `logout`, `status`) print as tailscale prints for them, through account.ts: their answers, their failures (the message alone), words after them that are not flags, and an interrupted `login`; DSH's transport replaces the prototype's ControlClient; no hello, worker, timeouts, `stream` flag, `watch()` (reply first, then items until the connection closes), `--version`, `plugin new` or per-kind exit codes: every error exits 1, and one the core answered is printed `<bin>: <message>` (the wire carries no kind); the help names no floor or version; the core is never started; with no core the sentence is tailscale's with the name changed and no systemd hint; a reply that carries an `application` other than `applied` (a plugin manager's ChangeResult, or the `result` of an update) exits 1 after it is printed (command map 6.3); a notification a handler sends is printed to stderr as it arrives; an abort of `io.signal` (Ctrl-C) closes the connection, which aborts the handler's signal, and exits 1; there is no default profile of its own: the launcher gives `defaultProfile`.
 import { createConnection, type Socket } from 'node:net'
 import type { CommandDescriptor } from '@agency-agency/commands'
 import { controlSocketPath } from '@agency-agency/rpc'
 import { JsonRpcLineTransport } from '@agency-agency/sdk-protocol'
 import { findCommand, argvToParams, UsageError } from './args.ts'
+import { ACCOUNT_VERBS, accountFailure, accountInterrupt, accountOutcome, accountUsage, loginNotice } from './account.ts'
 import { render } from './render.ts'
 
 /** Everything a command touches outside the core, so a spec can run the client in-process. */
@@ -154,7 +155,14 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
     return 1
   }
   const transport = new JsonRpcLineTransport(socket, socket)
-  transport.onNotification((_method, params) => { io.err(`${JSON.stringify(params)}\n`) })
+  // `login` sends the address to open; it is printed as tailscale prints it (account.ts). Every other notification is printed as it came.
+  let printedNotice = false
+  let verb: string | undefined
+  transport.onNotification((_method, params) => {
+    const notice = verb === 'login' ? loginNotice(params) : null
+    if (notice !== null) printedNotice = true
+    io.err(notice ?? `${JSON.stringify(params)}\n`)
+  })
   transport.start()
   try {
     const schema = await transport.request('commands.schema', {}, io.signal) as { commands: CommandDescriptor[] }
@@ -171,6 +179,11 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
     }
     const { descriptor } = found
     const consumed = head.length === 0 || found.used <= head.length ? 1 : found.used - head.length + 1
+    const usage = ACCOUNT_VERBS.has(descriptor.name) ? accountUsage(binName, descriptor.name, rest.slice(consumed)) : undefined
+    if (usage !== undefined) {
+      io.err(usage)
+      return 1
+    }
     let params: Record<string, unknown>
     try {
       params = argvToParams(descriptor, rest.slice(consumed))
@@ -179,14 +192,27 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
       io.err(`${descriptor.name}: ${error.message}\n`)
       return 1
     }
+    verb = descriptor.name
     const result = await transport.request(descriptor.name, params, io.signal)
+    if (ACCOUNT_VERBS.has(descriptor.name)) {
+      const outcome = accountOutcome(descriptor.name, result, printedNotice, json)
+      if (outcome.out !== undefined) io.out(outcome.out)
+      if (outcome.err !== undefined) io.err(outcome.err)
+      return outcome.code
+    }
     if (result !== undefined) io.out(`${render(result, { json })}\n`)
     return didNotApply(result) ? 1 : 0
   } catch (error) {
-    // An interrupt abandons the call without a word, as tailscale's Ctrl-C does; closing the connection (below) is what tells the handler.
-    if (io.signal?.aborted === true) return 1
-    // The prototype printed `<kind>: <message>`; DSH's transport carries the message only.
-    io.err(`${binName}: ${error instanceof Error ? error.message : String(error)}\n`)
+    const account = verb !== undefined && ACCOUNT_VERBS.has(verb)
+    // An interrupt abandons the call; closing the connection (below) is what tells the handler. `login` prints what tailscale's does (account.ts).
+    if (io.signal?.aborted === true) {
+      const interrupt = account ? accountInterrupt(verb!) : undefined
+      if (interrupt !== undefined) io.err(interrupt)
+      return 1
+    }
+    const message = error instanceof Error ? error.message : String(error)
+    // The prototype printed `<kind>: <message>`; DSH's transport carries the message only. An account verb's failure is printed alone, as tailscale prints an error.
+    io.err(account ? accountFailure(message) : `${binName}: ${message}\n`)
     return 1
   } finally {
     transport.close()

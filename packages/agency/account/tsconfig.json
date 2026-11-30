@@ -1,0 +1,31 @@
+// The donor's compiler options where its code needs them: cordis-accounts@8072e55 tsconfig.base.json has no exactOptionalPropertyTypes, no noUncheckedIndexedAccess, and lib es2024 + dom (fetch types).
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "exactOptionalPropertyTypes": false,
+    "noUncheckedIndexedAccess": false,
+    "lib": ["es2024", "dom"]
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cosmokit"
+    },
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../commands"
+    },
+    {
+      "path": "../../util/home-paths"
+    }
+  ]
+}

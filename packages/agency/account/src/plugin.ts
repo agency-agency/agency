@@ -1,0 +1,69 @@
+// Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/plugin.ts.
+// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is `config.agencyHome`, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the profile, the registry setting, `probeDsh` and the `dsh` command (restore) and the overrides `runInstall`, `argv1` and `keepAliveMs` left out; the host version is `config.hostVersion` or `unknown`; the flow registration and the start that does not block startup are as written.
+// Cordis function plugin: `name`, `inject`, `Config` (Schemastery, as the Loader reads it), `apply(ctx, config)`.
+import { resolveDshHome } from '@agency-agency/home-paths';
+import { Config, HostPluginConfig, type HostSettings, readSettings } from './config.ts';
+import { accountCommands } from './commands.ts';
+import { AccountHost } from './host.ts';
+import { toPlatform } from './platform-capabilities.ts';
+import type { HostContext, ProfileContextLike } from './seams.ts';
+import type { FetchLike } from './service-client.ts';
+
+export const name = 'cordis-accounts';
+export const inject = ['commands', 'authorization', 'credentials'];
+export { Config };
+
+/** Test and demo seams; the launcher never passes these. */
+export interface ApplyOverrides {
+  fetch?: FetchLike;
+  now?: () => Date;
+  capabilityReport?: AccountHostCtor['capabilityReport'];
+  sleep?: AccountHostCtor['sleep'];
+  onHost?: (host: AccountHost) => void;
+}
+type AccountHostCtor = ConstructorParameters<typeof AccountHost>[0];
+
+export function createPlugin(overrides: ApplyOverrides = {}) {
+  return function apply(ctx: HostContext, rawConfig: unknown): AccountHost {
+    // Cordis validates through `Config` already; parsing again makes direct calls (tests) behave the same.
+    const parsed = HostPluginConfig.safeParse(rawConfig ?? {});
+    const profileContext = (ctx.get?.('profileContext') as ProfileContextLike | undefined) ?? undefined;
+    let misconfigured: string | null = parsed.success ? null : 'config.invalid';
+    const config = parsed.success ? parsed.data : HostPluginConfig.parse({});
+    const agencyHome = config.agencyHome ?? profileContext?.home ?? resolveDshHome();
+    const settings = readSettings(agencyHome);
+    if (!settings.ok) misconfigured ??= settings.rule;
+    const s: HostSettings = settings.ok ? settings.settings : {};
+    const effective = { ...config, ...(s.serviceUrl ? { serviceUrl: s.serviceUrl } : {}) };
+    try {
+      if (!config.declarePlatform) toPlatform(process.platform);
+    } catch {
+      misconfigured ??= 'platform.unsupported';
+    }
+    const hostVersion = config.hostVersion ?? 'unknown';
+
+    const host = new AccountHost({
+      config: effective,
+      credentials: ctx.credentials,
+      authorization: ctx.authorization,
+      hostVersion,
+      misconfigured,
+      fetch: overrides.fetch,
+      now: overrides.now,
+      capabilityReport: overrides.capabilityReport,
+      sleep: overrides.sleep,
+    });
+    overrides.onHost?.(host);
+
+    for (const spec of accountCommands(host)) ctx.commands.register(spec);
+    if (!misconfigured) ctx.effect(() => ctx.authorization.registerFlow(host.flow), 'cordis-accounts: sign-in flow');
+    ctx.effect(() => {
+      void host.start().catch(() => undefined);
+      return () => host.dispose();
+    }, 'cordis-accounts: host');
+    return host;
+  };
+}
+
+/** The entry the Loader calls. */
+export const apply = createPlugin();
