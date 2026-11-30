@@ -12,15 +12,6 @@
       "path": "../../util/package-manifest"
     },
     {
-      "path": "../../../vendor/cordis"
-    },
-    {
-      "path": "../../../vendor/loader"
-    },
-    {
-      "path": "../../../vendor/schemastery"
-    },
-    {
       "path": "../app-boot"
     },
     {
@@ -30,13 +21,7 @@
       "path": "../../util/atomic-write"
     },
     {
-      "path": "../../core/agent"
-    },
-    {
       "path": "../../host/plugin-inventory"
-    },
-    {
-      "path": "../../llm/llm"
     },
     {
       "path": "../../util/error"
@@ -48,37 +33,19 @@
       "path": "../../typert/protocol"
     },
     {
-      "path": "../../core/tools"
-    },
-    {
       "path": "../../util/values"
     },
     {
       "path": "../hmr"
     },
     {
-      "path": "../../../vendor/timer"
-    },
-    {
       "path": "../../util/brand"
-    },
-    {
-      "path": "../../sandbox/sandbox-policy"
-    },
-    {
-      "path": "../../sandbox/sandbox"
-    },
-    {
-      "path": "../../interaction/user-approval"
     },
     {
       "path": "../../util/plugin-detail"
     },
     {
       "path": "../../util/timeout"
-    },
-    {
-      "path": "../../client/connection/tsconfig.host.json"
     }
   ]
 }

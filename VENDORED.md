@@ -114,6 +114,7 @@ These are agency's own, written for the build around the lift. Each names its do
 | `tsdown.config.ts` | dsh `tsdown.config.ts` | Host face only; no Typert decorator plugin; no desktop host. |
 | `vitest.config.ts` | dsh `vitest.config.ts` | Same plugins, budget, setup and project split for the lifted tiers; no coverage gate, platform exclusion lists or aliases for packages not lifted. |
 | `scripts/with-node`, `check`, `check-runtime` | `agency-agency/agency@0c1631b` (`nov-spike`) | Adapted to this workspace (see each file). |
+| `scripts/apply-b3` | none | Re-applies B3 (project references) after a roll-in; dsh has no script that drops references. |
 | `scripts/check-private` | none | The smallest grep for the public-repository rule; no donor has a scan. |
 | `LICENSE`, `NOTICE`, `licenses/` | `nov-spike` `LICENSE` and `NOTICE`; dsh `LICENSE`; dsh `vendor/cordis/LICENSE` | See B2. |
 
@@ -155,6 +156,27 @@ IDs are stable: remove an entry when its divergence no longer exists, never renu
 
   Left as dsh wrote it, because the table has no row for it: `HarnessError`; identifiers that contain `Dsh` (`getDshRuntimeVersion`, `resolveDshHome`, `defaultDshHome`, `parseDshArgs`, the `Dsh…` types) and the constants `DSH_ENV_PREFIX`, `DSH_HOME_DIR_NAME`, `DSH_HOME_ENV`, `DEFAULT_DSH_HOME_DISPLAY`, `DSH_LAUNCH_ENVIRONMENT_KEY`; the word `DSH` in prose; `@deepseek-ai/dsh-<x>` for a package that is not lifted; fixture names and temporary-directory prefixes in tests (`dsh-x`, `dsh-hmr-config-`, `dsh-plugin-market-detail-`, `dsh-weather`, `http://dsh.local`); the git ref namespace `refs/dsh/` in `packages/boot/plugin-market/src/repository-cache.ts:325,328` and its test (`tests/repository-cache.spec.ts:391`); the short package names `dsh-app-boot`, `dsh-cmdline`, `dsh-hmr`, `dsh-plugin-market-index`, `dsh-plugin-detail`, `dsh-authorization`, `dsh-credentials-local` in README prose. Retire: never; each cut removes its own kept names.
 - **B2 · Root `LICENSE`**: on the work branch the root `LICENSE` is agency's MIT licence. dsh's root `LICENSE` at the pin is kept unchanged, below a one-line source note, as `licenses/deepseek-harness.txt`. Retire: never.
+- **B3 · Project references** (`scripts/apply-b3`): in every lifted `tsconfig.json` under `apps/` and `packages/`, a `references` entry is removed when its path goes through `vendor/` (the Cordis set comes from npm here: dsh builds it from its own `vendor/` directory, which is not lifted) or names a project that is not in this repository (a dsh package that is not lifted, or one that was cut). Nothing else in those files changes; the layout of the entries that stay is kept. dsh's own record of this kind of build edit is its `vendor/README.md` B2, "All `tsconfig.json` files: regenerated to extend the repo-root `tsconfig.base.json`, emit TypeScript intermediates to `lib/types`, and declare project references. Retire: DSH-owned; keep on every sync." dsh regenerates those files with `scripts/rescope-vendor.ts` for the vendored set only; it has no script that drops references, so `scripts/apply-b3` has no donor. It is idempotent: a second run prints `0 files changed`; `--check` lists what a roll-in left to drop and exits 1. Run it after step 4 of the roll-in below. Without it `tsc -b` stops with TS5083 and TS6053 and vitest's transform fails with TSCONFIG_ERROR on every spec of a package that references a missing project. Files, with the references dropped of those the file had at the pin plus the second set:
+
+  | File | Dropped |
+  |---|---|
+  | `apps/cli/tsconfig.json` | 16 of 24 |
+  | `packages/boot/app-boot/tsconfig.json` | 4 of 10 |
+  | `packages/boot/cmdline/tsconfig.json` | 3 of 3 |
+  | `packages/boot/config-editor/tsconfig.json` | 3 of 6 |
+  | `packages/boot/hmr/tsconfig.json` | 5 of 7 |
+  | `packages/boot/plugin-manager/tsconfig.json` | 11 of 24 |
+  | `packages/boot/plugin-market/tsconfig.json` | 6 of 18 |
+  | `packages/bundle/base/tsconfig.json` | 2 of 3 |
+  | `packages/credentials/authorization/tsconfig.json` | 2 of 4 |
+  | `packages/credentials/credentials/tsconfig.json` | 2 of 4 |
+  | `packages/credentials/credentials-local/tsconfig.json` | 3 of 7 |
+  | `packages/host/plugin-inventory/tsconfig.json` | 3 of 7 |
+  | `packages/subprocess/subprocess/tsconfig.json` | 2 of 5 |
+  | `packages/typert/protocol/tsconfig.json` | 2 of 5 |
+  | `packages/util/launch-environment/tsconfig.json` | 1 of 1 |
+
+  Removing an entry removes an edge of the build graph and no code: a package whose source still imports a package that is not lifted now reports that import as a type error, which is the intended signal for the lanes that satisfy it (DECISIONS "Satisfying an import of a package that is not lifted"). Retire: when the last reference to a vendored or non-lifted project is gone from every lifted tsconfig.json.
 
 ### Upstream
 
@@ -162,7 +184,9 @@ None.
 
 ### Patches
 
-None yet. Each edit to a lifted file gets its entry here, with the next `P` number, when it lands.
+Each edit to a lifted file gets its entry here, with the next `P` number, when it lands.
+
+- **P1 · `scripts/test-proxy-environment.spec.ts:36-37`**: the test "finds the configurations that declare a setup at all" lists the five Vitest configurations dsh has at the pin (`vitest.bench.config.ts`, `vitest.config.ts`, `vitest.e2e.config.ts`, `vitest.expected.config.ts`, `vitest.snapshot.config.ts`). agency has `vitest.config.ts` and `vitest.expected.config.ts`; the list now names those two. The other three serve suites that are not lifted: `benchmarks/` (its `globalSetup` file `benchmarks/support/scaling-report.ts` is not lifted), `snapshots/` and `scripts/session-snapshot-corpus.corpus.ts` (recorded model sessions), and the real-API suite, which spends model tokens. A configuration that points at files that do not exist would be invented only to make this list true. The assertions that follow ("runs the setup in every setupFiles it declares") are unchanged and run over the configurations that exist. Retire: when a lane adds one of the three configurations, its name returns to the list.
 
 ## Rolling in a new dsh
 
@@ -177,7 +201,7 @@ Done weekly, alongside the Cordis bump, with plain git and no tool of agency's o
 5. Prove it: the reverse substitution on a scratch copy of every lifted path of the work branch, diffed with `diff -r` against `git archive upstream/dsh`, must print only the root `LICENSE` (B2). Also run the forward substitution on a scratch copy of `git archive upstream/dsh`: it must equal the work branch, the `LICENSE` apart.
 6. Read the dsh root files the workspace files derive from (`git -C <dsh> diff OLD NEW -- package.json pnpm-workspace.yaml tsconfig.base.json tsconfig.json tsconfig.host.json tsdown.config.ts vitest.config.ts`) and carry over what bears on the lifted set.
 7. Set the catalog in `pnpm-workspace.yaml` to the versions in dsh's `vendor/<name>/package.json` at NEW. The globs (`packages/*/*`, `apps/*`) already cover a new package directory. npm ranges are the ones dsh's own manifests carry; nothing is re-pinned. Every `'-'` override whose package is now a workspace package is removed, and every dsh package a new manifest names that is not lifted gets one (list the names the manifests still reference and compare it with the overrides). Run `pnpm install --no-frozen-lockfile` once, commit the lockfile, and check `pnpm install --frozen-lockfile`.
-8. Add the new packages' lines to `tsconfig.base.json` `paths` and repair the packages' `tsconfig.json` references (this was not part of the second set's step and is left to the next one), then run `./check` and `./check-runtime`, then update the pin in this file and the log.
+8. Add the new packages' lines to `tsconfig.base.json` `paths` (dsh's own lines, through the name table, for every package and subpath whose file exists here) and the new packages' `tsconfig.json` to the `references` of `tsconfig.host.json`; run `scripts/with-node scripts/apply-b3` (B3) and check it with `--check`; then run `./check` and `./check-runtime`, then update the pin in this file and the log.
 
 ## Numbers the lift brings
 
