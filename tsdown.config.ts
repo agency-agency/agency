@@ -2,7 +2,7 @@
 // JavaScript `tsc -b` emits under lib/types; the workspace globs are narrowed to the lifted tiers
 // (vendor/*, as DSH has it, and packages/*/*).
 // Not carried: the Client face (DSH_BUILD_FACE=client; no client package is lifted), the Typert
-// decorator plugin (packages/typert is not lifted) and apps/desktop-host.
+// decorator plugin (its package, packages/typert/generator, is not lifted) and apps/desktop-host.
 import { globSync } from 'node:fs'
 import { defineConfig } from 'tsdown'
 import { workspacePackageGlobs } from './scripts/workspace-package-globs.ts'
