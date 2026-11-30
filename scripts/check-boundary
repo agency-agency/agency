@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+// scripts/check-boundary: the check for Done line 8, "nothing agentic and no web host is in the core".
+// No donor. dsh is an agent product and has no such boundary: its nearest scripts
+// (verify-default-product-isolation.ts, product-package-policy.ts, package-dependency-policy.ts)
+// keep experimental packages out of default installs, not agent code out of a core. So this is the
+// smallest scan over package manifests and import specifiers.
+//
+// It exits 1 when a workspace package (vendor/*, packages/*/*, apps/*) or the root
+//   - names a banned package in dependencies, devDependencies, peerDependencies,
+//     optionalDependencies or peerDependenciesMeta of its package.json,
+//   - imports, re-exports, requires, mocks or augments one in a source or test file
+//     (.ts .tsx .mts .cts .js .mjs .cjs), including an import written inside a string, or
+//   - mounts one as a row of its shipped Cordis patch (`name:` in cordis.patch.yml).
+// Banned: a dsh or agency package whose name carries one of the words below, and the npm agent and
+// model SDKs that dsh's own packages depend on (the list below is read from dsh's manifests at the pin).
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+const SCOPED = /^(?:@deepseek-ai\/dsh-|@agency-agency\/)([^/]+)/
+const WORDS = /(?:^|-)(?:agents?|subagents?|llm|models?|tools?|sandbox|web|webserver|gateway|remotes?|connection|session|prompt)(?:-|$)/
+const SDKS = [
+  /^@agentclientprotocol\//, /^@anthropic-ai\//, /^@earendil-works\//, /^@modelcontextprotocol\//,
+  /^@openai\//, /^openai(?:\/|$)/, /^@google\/genai(?:\/|$)/, /^@trycua\//, /^@browserbasehq\//,
+]
+const SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'peerDependenciesMeta']
+const SOURCE = /\.(?:[cm]?ts|tsx|[cm]?js)$/
+const SPECIFIERS = [
+  /\bfrom\s*['"`]([^'"`\s]+)['"`]/g,
+  /\bimport\s*['"`]([^'"`\s]+)['"`]/g,
+  /\bimport\s*\(\s*['"`]([^'"`\s]+)['"`]/g,
+  /\brequire(?:\.resolve)?\s*\(\s*['"`]([^'"`\s]+)['"`]/g,
+  /\bvi\.(?:mock|doMock|unmock|importActual|importMock)\s*\(\s*['"`]([^'"`\s]+)['"`]/g,
+  /\bdeclare\s+module\s+['"`]([^'"`\s]+)['"`]/g,
+]
+
+/** @returns why `name` is banned, or undefined. */
+function banned(name) {
+  const scoped = SCOPED.exec(name)
+  if (scoped && WORDS.test(scoped[1])) return 'a dsh or agency agent, model, tool, sandbox, web, gateway or connection package'
+  if (SDKS.some(re => re.test(name))) return 'an agent or model SDK'
+  return undefined
+}
+
+function* files(dir) {
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name === 'lib' || name.startsWith('.')) continue
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) yield* files(path)
+    else yield path
+  }
+}
+
+function packages() {
+  const out = [root]
+  for (const [top, depth] of [['vendor', 1], ['packages', 2], ['apps', 1]]) {
+    const base = join(root, top)
+    if (!existsSync(base)) continue
+    let dirs = [base]
+    for (let i = 0; i < depth; i++) {
+      dirs = dirs.flatMap(d => readdirSync(d).map(n => join(d, n)).filter(p => statSync(p).isDirectory()))
+    }
+    out.push(...dirs.filter(d => existsSync(join(d, 'package.json'))))
+  }
+  return out
+}
+
+const problems = []
+let manifests = 0
+let sources = 0
+for (const dir of packages()) {
+  const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  manifests++
+  for (const section of SECTIONS) {
+    for (const name of Object.keys(manifest[section] ?? {})) {
+      const why = banned(name)
+      if (why) problems.push(`${relative(root, join(dir, 'package.json'))}: ${section} names ${name} (${why})`)
+    }
+  }
+  if (dir === root) continue
+  const patch = join(dir, 'cordis.patch.yml')
+  if (existsSync(patch)) {
+    readFileSync(patch, 'utf8').split('\n').forEach((line, n) => {
+      const m = /^\s*name:\s*['"]?([^'"\s#]+)/.exec(line)
+      const why = m && banned(m[1])
+      if (why) problems.push(`${relative(root, patch)}:${n + 1}: mounts ${m[1]} (${why})`)
+    })
+  }
+  for (const file of files(dir)) {
+    if (!SOURCE.test(file)) continue
+    sources++
+    readFileSync(file, 'utf8').split('\n').forEach((line, n) => {
+      for (const re of SPECIFIERS) {
+        for (const m of line.matchAll(re)) {
+          const why = banned(m[1])
+          if (why) problems.push(`${relative(root, file)}:${n + 1}: ${m[1]} (${why})`)
+        }
+      }
+    })
+  }
+}
+
+for (const p of problems) console.error(p)
+if (problems.length > 0) {
+  console.error(`check-boundary: ${problems.length} banned reference${problems.length === 1 ? '' : 's'} above`)
+  process.exit(1)
+}
+console.log(`check-boundary: ok (${manifests} manifests, ${sources} source files)`)

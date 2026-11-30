@@ -8,12 +8,12 @@
 // In every tsconfig.json under apps/ and packages/ it removes a `references` entry when its path
 // names a project that is not in this repository (a dsh package that is not lifted, or one that was
 // cut). References into vendor/ stay: the Cordis set is lifted from dsh's vendor/ (DECISIONS).
-// Nothing else in the file changes, and the layout of the remaining entries is kept (one line each
-// or expanded, as the file had it). A file with nothing to drop is not written, so a second run
-// changes nothing.
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+// The rule itself is scripts/b3.mjs, which scripts/lineage-check also uses. A file with nothing
+// to drop is not written, so a second run changes nothing.
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { dropMissingReferences } from './b3.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const check = process.argv.includes('--check')
@@ -27,46 +27,14 @@ function* tsconfigs(dir) {
   }
 }
 
-function target(file, ref) {
-  const path = resolve(dirname(file), ref)
-  return path.endsWith('.json') ? path : join(path, 'tsconfig.json')
-}
-
-function keep(file, ref) {
-  return existsSync(target(file, ref))
-}
-
-// Finds `"references": [ ... ]` and returns [start of '[', end after ']'].
-function span(text) {
-  const key = text.indexOf('"references"')
-  if (key < 0) return null
-  const start = text.indexOf('[', key)
-  let depth = 0
-  for (let i = start; i < text.length; i++) {
-    if (text[i] === '[') depth++
-    else if (text[i] === ']' && --depth === 0) return [start, i + 1]
-  }
-  throw new Error('unbalanced references array')
-}
-
 let changed = 0
 for (const top of ['apps', 'packages']) {
   for (const file of tsconfigs(join(root, top))) {
-    const text = readFileSync(file, 'utf8')
-    const at = span(text)
-    if (!at) continue
-    const refs = JSON.parse(text.slice(...at))
-    const kept = refs.filter((r) => keep(file, r.path))
-    if (kept.length === refs.length) continue
-    const compact = /\{ "path"/.test(text.slice(...at))
-    const indent = text.slice(0, at[0]).split('\n').pop().match(/^\s*/)[0]
-    const item = (r) => compact
-      ? `${indent}  { "path": ${JSON.stringify(r.path)} }`
-      : `${indent}  {\n${indent}    "path": ${JSON.stringify(r.path)}\n${indent}  }`
-    const body = kept.length === 0 ? '[]' : `[\n${kept.map(item).join(',\n')}\n${indent}]`
+    const result = dropMissingReferences(readFileSync(file, 'utf8'), file)
+    if (!result || result.dropped === 0) continue
     changed++
-    console.log(`${relative(root, file)}: dropped ${refs.length - kept.length} of ${refs.length}`)
-    if (!check) writeFileSync(file, text.slice(0, at[0]) + body + text.slice(at[1]))
+    console.log(`${relative(root, file)}: dropped ${result.dropped} of ${result.total}`)
+    if (!check) writeFileSync(file, result.text)
   }
 }
 console.log(`apply-b3: ${changed} file${changed === 1 ? '' : 's'} ${check ? 'to change' : 'changed'}`)

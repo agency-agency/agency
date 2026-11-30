@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+// scripts/lineage-check: Done line 12 as a check, "every lifted file equals dsh's file at the pin
+// except for the name table and the recorded edits".
+// Donors: the reverse-substitution proof the build used for B1 (scripts/names/reverse.pl, then
+// `diff -r` against `git archive upstream/dsh`), and the shape of the prototype's lineage gate
+// (agency-agency/agency@0c1631b scripts/lib/lineage-check.ts: markdown tables read as data, one
+// problem per line, exit 1 on any). dsh itself has no such check.
+//
+// The lifted files are the paths on upstream/dsh (LINEAGE_UPSTREAM overrides the ref; else
+// refs/heads/upstream/dsh, else refs/remotes/origin/upstream/dsh). For each one it
+//   1. copies the working-tree file and runs the name table backwards over it (scripts/names/reverse.pl),
+//   2. compares the result with dsh's file at the pin: equal passes; a tsconfig.json under apps/ or
+//      packages/ also passes when it equals dsh's file under B3 (scripts/b3.mjs);
+//   3. otherwise diffs the two with no context and accepts a hunk only when rows of VENDORED.md's
+//      "Recorded lines" table name that file and pin lines that contain every line it changes.
+// It also fails when a lifted file is under no row of VENDORED.md's manifest tables (the tables
+// whose first column is "Path"), when a manifest row names nothing on upstream/dsh, when a file in a
+// lifted package's directory is not on upstream/dsh and no row records it as `new`, when a lifted
+// file is gone and no row records it as `deleted`, and when a row names an entry that the log does
+// not define or lines that no longer differ.
+// Usage: scripts/lineage-check   (exit 0: ok; 1: problems, one per line on stderr)
+import { execFileSync, spawnSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { dropMissingReferences } from './b3.mjs'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
+
+function upstreamRef() {
+  if (process.env.LINEAGE_UPSTREAM) return process.env.LINEAGE_UPSTREAM
+  for (const ref of ['refs/heads/upstream/dsh', 'refs/remotes/origin/upstream/dsh']) {
+    if (spawnSync('git', ['rev-parse', '--verify', '--quiet', ref], { cwd: root }).status === 0) return ref
+  }
+  throw new Error('lineage-check: no upstream/dsh branch (set LINEAGE_UPSTREAM)')
+}
+
+const cell = (raw) => raw.trim()
+/** Every markdown table whose first header cell is `first`, as rows of cells keyed by lowercased header. */
+function tables(text, first) {
+  const out = []
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const head = lines[i].trim()
+    if (!head.startsWith('|')) continue
+    const keys = head.slice(1, -1).split('|').map((k) => cell(k).toLowerCase())
+    if (keys[0] !== first.toLowerCase() || !/^\|[\s:|-]+\|$/.test(lines[i + 1]?.trim() ?? '')) continue
+    let j = i + 2
+    for (; j < lines.length && lines[j].trim().startsWith('|'); j++) {
+      const values = lines[j].trim().slice(1, -1).split(/(?<!\\)\|/).map(cell)
+      const row = { line: j + 1 }
+      keys.forEach((k, n) => (row[k] = values[n] ?? ''))
+      out.push(row)
+    }
+    i = j
+  }
+  return out
+}
+const firstCode = (text) => /`([^`]+)`/.exec(text)?.[1]
+
+const problems = []
+const problem = (message) => problems.push(message)
+
+const ref = upstreamRef()
+const vendored = readFileSync(join(root, 'VENDORED.md'), 'utf8')
+const lifted = git('ls-tree', '-r', '--name-only', '-z', ref).split('\0').filter(Boolean)
+const liftedSet = new Set(lifted)
+
+// Manifest coverage.
+const manifest = tables(vendored, 'Path').map((row) => ({ line: row.line, path: firstCode(row.path) })).filter((r) => r.path)
+const covers = (m, p) => (m.endsWith('/') ? p.startsWith(m) : p === m)
+for (const p of lifted) if (!manifest.some((m) => covers(m.path, p))) problem(`${p}: lifted file is under no manifest row of VENDORED.md`)
+for (const m of manifest) if (!lifted.some((p) => covers(m.path, p))) problem(`VENDORED.md:${m.line}: manifest row ${m.path} names nothing on ${ref}`)
+
+// Recorded lines.
+const ids = new Set([...vendored.matchAll(/\*\*([BUPS]\d+) ·/g)].map((m) => m[1]))
+const records = new Map()
+for (const row of tables(vendored, 'Entry')) {
+  const file = firstCode(row.file)
+  const entry = row.entry.replace(/`/g, '')
+  if (!file || !row['pin lines']) { problem(`VENDORED.md:${row.line}: recorded-lines row needs a file and pin lines`); continue }
+  if (!ids.has(entry)) problem(`VENDORED.md:${row.line}: entry ${entry} is not defined in the log`)
+  const ranges = row['pin lines'].split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
+    if (s === 'whole' || s === 'new' || s === 'deleted') return { kind: s, used: false }
+    const m = /^(\d+)(?:-(\d+))?$/.exec(s)
+    if (!m) { problem(`VENDORED.md:${row.line}: cannot read pin lines "${s}"`); return null }
+    return { kind: 'lines', from: Number(m[1]), to: Number(m[2] ?? m[1]), used: false }
+  }).filter(Boolean)
+  const list = records.get(file) ?? []
+  list.push(...ranges.map((r) => ({ ...r, entry, line: row.line })))
+  records.set(file, list)
+}
+
+// Lifted package directories: a file there that is not on upstream/dsh must be recorded as new.
+const packageDir = (p) => {
+  const parts = p.split('/')
+  if (parts[0] === 'packages' && parts.length > 3) return parts.slice(0, 3).join('/') + '/'
+  if ((parts[0] === 'apps' || parts[0] === 'vendor') && parts.length > 2) return parts.slice(0, 2).join('/') + '/'
+  return null
+}
+const liftedDirs = new Set(lifted.map(packageDir).filter(Boolean))
+
+const tmp = mkdtempSync(join(tmpdir(), 'lineage-check-'))
+try {
+  const up = join(tmp, 'up')
+  const rev = join(tmp, 'rev')
+  mkdirSync(up)
+  mkdirSync(rev)
+  const tar = spawnSync('sh', ['-c', 'git archive --format=tar "$1" | tar -x -C "$2"', 'sh', ref, up], { cwd: root })
+  if (tar.status !== 0) throw new Error(`lineage-check: git archive ${ref} failed: ${tar.stderr}`)
+
+  const present = []
+  for (const p of lifted) {
+    const source = join(root, p)
+    if (!existsSync(source) || !statSync(source).isFile()) continue
+    mkdirSync(dirname(join(rev, p)), { recursive: true })
+    copyFileSync(source, join(rev, p))
+    present.push(p)
+  }
+  const text = present.filter((p) => !readFileSync(join(rev, p)).subarray(0, 8000).includes(0))
+  for (let i = 0; i < text.length; i += 200) {
+    execFileSync('perl', ['-pi', join(root, 'scripts/names/reverse.pl'), ...text.slice(i, i + 200)], { cwd: rev })
+  }
+
+  let equal = 0
+  let byB3 = 0
+  let recordedFiles = 0
+  let hunks = 0
+  for (const p of lifted) {
+    const recs = records.get(p) ?? []
+    if (!present.includes(p)) {
+      const del = recs.find((r) => r.kind === 'deleted')
+      if (del) del.used = true
+      else problem(`${p}: lifted file is gone and no VENDORED.md row records it as deleted`)
+      continue
+    }
+    const a = readFileSync(join(up, p))
+    const b = readFileSync(join(rev, p))
+    if (a.equals(b)) { equal++; continue }
+    if (/^(apps|packages)\/.*tsconfig\.json$/.test(p)) {
+      const expected = dropMissingReferences(a.toString('utf8'), join(root, p))
+      if (expected && expected.text === b.toString('utf8')) { byB3++; continue }
+    }
+    const whole = recs.find((r) => r.kind === 'whole')
+    if (whole) { whole.used = true; recordedFiles++; continue }
+    const diff = spawnSync('git', ['diff', '--no-index', '--no-color', '--no-ext-diff', '-U0', '--', join(up, p), join(rev, p)], { encoding: 'utf8', maxBuffer: 1 << 26 })
+    let uncovered = 0
+    for (const m of diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*\n((?:[-+\\].*\n?)*)/gm)) {
+      hunks++
+      const from = Number(m[1])
+      const count = m[2] === undefined ? 1 : Number(m[2])
+      // A hunk is covered when every pin line it changes is in a recorded range (an insertion: the
+      // line it follows or the line after it), whichever entries the ranges belong to.
+      const lines = recs.filter((r) => r.kind === 'lines')
+      const inRange = (n) => lines.some((r) => r.from <= n && n <= r.to)
+      const span = count === 0 ? [from, from + 1] : Array.from({ length: count }, (_, k) => from + k)
+      const covered = count === 0 ? span.some(inRange) : span.every(inRange)
+      const hit = lines.filter((r) => span.some((n) => r.from <= n && n <= r.to))
+      if (!covered) {
+        uncovered++
+        const where = count === 0 ? `after pin line ${from}` : count === 1 ? `pin line ${from}` : `pin lines ${from}-${from + count - 1}`
+        const first = m[5].split('\n').find((l) => /^[-+]/.test(l)) ?? ''
+        problem(`${p}: ${where} differ from dsh and no VENDORED.md entry records them: ${first.slice(0, 120)}`)
+      }
+      for (const r of hit) r.used = true
+    }
+    if (uncovered === 0) recordedFiles++
+  }
+
+  // New files in lifted package directories.
+  const tracked = git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean)
+  let added = 0
+  for (const p of tracked) {
+    if (liftedSet.has(p) || !existsSync(join(root, p))) continue
+    const dir = packageDir(p)
+    if (!dir || !liftedDirs.has(dir)) continue
+    const rec = (records.get(p) ?? []).find((r) => r.kind === 'new')
+    if (rec) { rec.used = true; added++ } else problem(`${p}: not on ${ref}, in a lifted package, and no VENDORED.md row records it as new`)
+  }
+
+  for (const [file, recs] of records) {
+    for (const r of recs) {
+      if (!r.used) problem(`VENDORED.md:${r.line}: ${r.entry} records ${r.kind === 'lines' ? `pin lines ${r.from}-${r.to} of` : `${r.kind}`} ${file}, which no longer differ${r.kind === 'lines' ? '' : 's'} that way`)
+    }
+  }
+
+  for (const p of problems) console.error(p)
+  if (problems.length > 0) {
+    console.error(`lineage-check: ${problems.length} problem${problems.length === 1 ? '' : 's'} above`)
+    process.exitCode = 1
+  } else {
+    console.log(`lineage-check: ok (${lifted.length} lifted files at ${ref}: ${equal} equal under the name table, ${byB3} by B3, ${recordedFiles} with recorded edits in ${hunks} hunks; ${added} new files recorded)`)
+  }
+} finally {
+  rmSync(tmp, { recursive: true, force: true })
+}

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Derived from agency-agency/agency@0c1631b (nov-spike) ./check.
 # ./check: the gate every landing passes.
+#   Lineage: scripts/lineage-check, every lifted file equals dsh's at the pin but for the name table
+#   and the edits VENDORED.md records.
+#   Boundary: scripts/check-boundary, no package names, imports or mounts an agent, model, tool,
+#   sandbox, web, gateway or connection package.
 #   The workspace typecheck: tsc -b tsconfig.json, the shape of DSH's `typecheck` (packages build
 #   to lib/types, then the Host aggregate checks the tests and scripts against them).
 #   Every unit spec: vitest run over vitest.config.ts.
@@ -38,6 +42,8 @@ unit() {
     pnpm -s exec vitest run
 }
 
+step lineage node scripts/lineage-check
+step boundary node scripts/check-boundary
 step typecheck pnpm -s exec tsc -b tsconfig.json
 step unit unit
 echo 'check: all ok'
