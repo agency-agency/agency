@@ -84,7 +84,7 @@ function requireInternal(id: string): unknown {
 }
 
 function loadNodeInternals(): NativeAccess {
-  const realm = requireInternal('internal/bootstrap/realm') as { internalBinding(id: 'modules'): PackageBinding }
+  const realm = (requireInternal('internal/bootstrap/realm') ?? requireInternal('internal/test/binding')) as { internalBinding(id: 'modules'): PackageBinding }
   const esm = requireInternal('internal/modules/esm/loader') as {
     getOrInitializeCascadedLoader(): NativeAccess['esmLoader']
   }

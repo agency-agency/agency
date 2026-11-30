@@ -10,7 +10,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { PackageManifests } from '../src/package-manifest.ts'
 
 const require = createRequire(import.meta.url)
-const addon = require('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }
+const nativeAddon = require('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }
+const addon = {
+  requireBuiltin(id: string): unknown {
+    try { return nativeAddon.requireBuiltin(id) } catch (error) {
+      if (!process.execArgv.includes('--expose-internals')) throw error
+      return require(id === 'internal/bootstrap/realm' ? 'internal/test/binding' : id)
+    }
+  },
+}
 const reader = addon.requireBuiltin('internal/modules/package_json_reader') as {
   read: (path: string, options?: { isESM: boolean; base: string; specifier: string }) => { exists: boolean; type: string }
   getPackageScopeConfig: (url: string) => { exists: boolean; type: string; pjsonPath: string }
