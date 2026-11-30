@@ -114,6 +114,7 @@ it('reads a market entry detail document through the composed profile', async ()
     if (detail.status !== 'found') throw new Error('expected a document')
     await ctx.fiber.dispose()
     ctx = undefined
+    expect(RecordingConnection.routes.has('/api/plugin-market/detail-file')).toBe(false)
   } finally {
     vi.unstubAllGlobals()
     try { await ctx?.fiber.dispose() } finally { rmSync(home, { recursive: true, force: true }) }
