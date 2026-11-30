@@ -4,17 +4,21 @@
 import { fileURLToPath } from 'node:url'
 import tsconfigPaths from 'vite-tsconfig-paths'
 import { defineConfig } from 'vitest/config'
+import { standardDecoratorPlugin } from '../../../vitest.shared.ts'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 
 export default defineConfig({
-  plugins: [tsconfigPaths({ projects: [`${root}tsconfig.base.json`] })],
+  plugins: [tsconfigPaths({ projects: [`${root}tsconfig.base.json`] }), standardDecoratorPlugin()],
   resolve: {
     alias: {
       '@agency-agency/sdk-protocol': `${root}packages/sdk/protocol/src/transport.ts`,
       '@agency-agency/rpc': `${root}packages/agency/rpc/src/index.ts`,
       '@agency-agency/commands': `${root}packages/agency/commands/src/index.ts`,
       '@agency-agency/commands-socket': `${root}packages/agency/commands-socket/src/index.ts`,
+      '@agency-agency/inventory': `${root}packages/agency/inventory/src/index.ts`,
+      '@agency-agency/cli': `${root}packages/agency/cli/src/index.ts`,
+      '@agency-agency/plugin-commands': `${root}packages/agency/plugin-commands/src/index.ts`,
     },
   },
   test: {
