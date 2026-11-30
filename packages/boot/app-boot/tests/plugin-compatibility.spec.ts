@@ -54,24 +54,24 @@ describe('plugin compatibility', () => {
 
   it.each(['*', '^0.1.0', '~0.1.0', '>=0.1.0 <0.2.0', '0.1.x', '0.1.0 - 0.1.9', '^0.2.0 || ^0.1.0', runtime])(
     'includes prereleases in supported semver range %s', (range) => {
-      expect(check({ '@agency-agency/agency': range, '@deepseek-ai/dsh-session': range })).toBeUndefined()
+      expect(check({ '@agency-agency/agency': range, '@agency-agency/session': range })).toBeUndefined()
     },
   )
 
   it.each(['workspace:^', 'workspace:~', 'workspace:*'])('uses the source runtime for %s', (range) => {
-    expect(check({ '@deepseek-ai/dsh-session': range })).toBeUndefined()
+    expect(check({ '@agency-agency/session': range })).toBeUndefined()
   })
 
   it('checks the intersection of agency requirements and returns only mismatches', () => {
     expect(check({
       '@agency-agency/agency': '^0.1.0',
-      '@deepseek-ai/dsh-session': '>=0.2.0',
-      '@deepseek-ai/dsh-tools': '<0.1.0',
+      '@agency-agency/session': '>=0.2.0',
+      '@agency-agency/tools': '<0.1.0',
       '@deepseek-ai/cordis': '^99.0.0',
     })).toEqual({
       ...identity,
       runtimeVersion: runtime,
-      requirements: { '@deepseek-ai/dsh-session': '>=0.2.0', '@deepseek-ai/dsh-tools': '<0.1.0' },
+      requirements: { '@agency-agency/session': '>=0.2.0', '@agency-agency/tools': '<0.1.0' },
       exempted: false,
     })
   })
@@ -85,7 +85,7 @@ describe('plugin compatibility', () => {
   it('ignores unrelated names and dependency fields', () => {
     expect(check({
       '@deepseek-ai/cordis': 'broken', '@deepseek-ai/cordis-plugin-loader': '^99',
-      '@other/dsh': '^99', '@deepseek-ai/dshx': '^99', agency: '^99',
+      '@other/dsh': '^99', '@agency-agencyx': '^99', agency: '^99',
       constructor: '^99', hasOwnProperty: '^99', ['__proto__']: '^99',
     })).toBeUndefined()
     expect(evaluatePluginCompatibility({ dependencies: { '@agency-agency/agency': '^99' } }, {}, runtime)).toBeUndefined()
@@ -116,7 +116,7 @@ describe('plugin compatibility', () => {
   it('ignores inherited peer declarations and inherited peer entries', () => {
     expect(evaluatePluginCompatibility(Object.create(incompatible) as object, {}, runtime)).toBeUndefined()
     expect(check(Object.create(incompatible.peerDependencies) as object)).toBeUndefined()
-    expect(check(Object.assign(Object.create({ '@agency-agency/agency': '^99' }) as object, { '@deepseek-ai/dsh-session': '*' }))).toBeUndefined()
+    expect(check(Object.assign(Object.create({ '@agency-agency/agency': '^99' }) as object, { '@agency-agency/session': '*' }))).toBeUndefined()
   })
 
   it('rejects an invalid explicit runtime even when no peers are declared', () => {
@@ -211,10 +211,10 @@ describe('compatibility warning', () => {
   it.each([false, true])('retains mismatch details and risk when exemption status is %s', (exempted) => {
     expect(pluginCompatibilityWarning({
       ...identity, runtimeVersion: runtime,
-      requirements: { '@agency-agency/agency': '^0.2.0', '@deepseek-ai/dsh-session': 'broken' }, exempted,
+      requirements: { '@agency-agency/agency': '^0.2.0', '@agency-agency/session': 'broken' }, exempted,
     })).toBe(
       'Plugin @example/plugin@2.0.0 is incompatible with agency 0.1.7-alpha.1: '
-      + 'requirements {"@agency-agency/agency":"^0.2.0","@deepseek-ai/dsh-session":"broken"}. '
+      + 'requirements {"@agency-agency/agency":"^0.2.0","@agency-agency/session":"broken"}. '
       + 'Running it may cause crashes or data loss. '
       + 'Update the plugin or install a plugin version compatible with this agency runtime. '
       + 'To accept this risk explicitly, grant the exact-version exemption for @example/plugin@2.0.0 on agency 0.1.7-alpha.1 '

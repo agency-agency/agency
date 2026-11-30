@@ -119,7 +119,7 @@ export async function setProfileVersionExemption(
   }
   const current = getDshRuntimeVersion()
   if (enabled && runtimeVersion !== current) {
-    throw new Error(`Cannot approve DSH ${runtimeVersion}: this application runs DSH ${current}. Use --dsh-version ${current}.`)
+    throw new Error(`Cannot approve DSH ${runtimeVersion}: this application runs DSH ${current}. Use --agency-version ${current}.`)
   }
   await mkdir(profileDir, { recursive: true })
   const filename = join(profileDir, PROFILE_COMPATIBILITY_FILENAME)

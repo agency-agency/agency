@@ -25,8 +25,8 @@ async function versionCommand(profile: string, args: readonly string[]): Promise
     const argumentsIterator = rest.values()
     for (const argument of argumentsIterator) {
       if (argument === '--accept-risk' && command === 'allow-version' && !acceptRisk) acceptRisk = true
-      else if (argument === '--dsh-version' && runtimeVersion === undefined) runtimeVersion = argumentsIterator.next().value
-      else if (argument.startsWith('--dsh-version=') && runtimeVersion === undefined) runtimeVersion = argument.slice('--dsh-version='.length)
+      else if (argument === '--agency-version' && runtimeVersion === undefined) runtimeVersion = argumentsIterator.next().value
+      else if (argument.startsWith('--agency-version=') && runtimeVersion === undefined) runtimeVersion = argument.slice('--agency-version='.length)
       else if (!argument.startsWith('-') && packageVersion === undefined) packageVersion = argument
       else throw new Error(`unexpected argument ${JSON.stringify(argument)}`)
     }
@@ -34,7 +34,7 @@ async function versionCommand(profile: string, args: readonly string[]): Promise
     let request: { packageVersion: string; runtimeVersion: string } | undefined
     if (command !== 'version-exemptions') {
       if (packageVersion === undefined || runtimeVersion === undefined) {
-        throw new Error(`usage: agency plugin ${command} <package@version> --dsh-version <exact>${command === 'allow-version' ? ' --accept-risk' : ''}`)
+        throw new Error(`usage: agency plugin ${command} <package@version> --agency-version <exact>${command === 'allow-version' ? ' --accept-risk' : ''}`)
       }
       request = { packageVersion, runtimeVersion }
     }
@@ -98,7 +98,7 @@ export async function runPlugin(profile: string, args: readonly string[], packag
     : await runPluginCommand(context, args, options)
   if (result.exitCode === 127) process.stderr.write('agency: pnpm was not found; install pnpm and make it available on PATH.\n')
   for (const { name, version, runtimeVersion } of result.incompatible ?? []) {
-    process.stderr.write(`agency: to accept the risk, run: agency plugin --profile ${profile} allow-version ${name}@${version} --dsh-version ${runtimeVersion} --accept-risk\n`)
+    process.stderr.write(`agency: to accept the risk, run: agency plugin --profile ${profile} allow-version ${name}@${version} --agency-version ${runtimeVersion} --accept-risk\n`)
   }
   if (result.exitCode !== 0) process.stderr.write(`agency: plugin command failed; diagnostics: ${result.logPath}\n`)
   if (result.exitCode !== 0 && args.some(argument => /^git\+|^github:|\.git(?:#|$)/.test(argument))) {
