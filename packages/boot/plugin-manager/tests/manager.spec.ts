@@ -26,11 +26,17 @@ import * as operations from '../src/operations.ts'
 import * as githubConnection from '../src/github-connection.ts'
 import * as gitTransport from '../src/git-transport.ts'
 import { parse, parseDocument } from 'yaml'
-import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
-import { formatPluginMention } from '../src/grammar.ts'
 import { isolateGitCommandLineConfig } from './git-environment.ts'
+
+// agency ships no optional bundle and no on-demand catalog; these keep the first entry of dsh's lists at 841f76d3.
+vi.mock('@agency-agency/official-bundles', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agency-agency/official-bundles')>()
+  return {
+    ...actual,
+    OPTIONAL_BUNDLES: ['@deepseek-ai/dsh-cua-bundle'],
+    OFFICIAL_ON_DEMAND_CATALOG: [{ packageName: '@deepseek-ai/dsh-subagent-claude-code', meta: { title: { en: 'Claude Code' }, description: { en: 'Claude Code' }, icon: '' } }],
+  }
+})
 
 // These cases install through real Git and pnpm, so the host's command-line configuration group must not reach their children.
 let restoreGitCommandLineConfig: () => void
@@ -301,7 +307,7 @@ it('disposal waits for an active GitHub check to stop', async () => {
 
 it.each(['github:acme/connected', 'https://github.com/acme/connected.git', 'git+ssh://git@github.com/acme/connected.git'])(
   'installs %s through real Git and pnpm with private repository SSH fallback', async (spec) => {
-    const pnpm = fileURLToPath(new URL('../../../../apps/desktop/node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
+    const pnpm = fileURLToPath(new URL('../../../../node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
     const env = { GIT_CONFIG_GLOBAL: '', GIT_CONFIG_NOSYSTEM: '1' }
     const { manager, dir, connection } = await fixture('startup', false, undefined, {}, {
       command: process.execPath, args: ['--expose-internals', pnpm], env,
@@ -402,6 +408,11 @@ it.each(['live', 'startup'] as const)('removes a bundle skipped at startup in a 
   onTestFinished(() => { remove.mockRestore() })
   expect(await manager.removeBundle('extra')).toMatchObject({ changed: true, application: mode === 'live' ? 'applied' : 'restart-required' })
   expect((await manager.listBundles()).some(row => row.name === 'extra')).toBe(false)
+})
+
+it('lists no on-demand catalog entry the profile and installation do not name', async () => {
+  const { manager } = await fixture()
+  expect((await manager.listBundles()).some(row => row.name === '@deepseek-ai/dsh-subagent-claude-code')).toBe(false)
 })
 
 it('recomposes the remaining layers while another bundle is broken and mounts it after repair', async () => {
@@ -870,7 +881,7 @@ it('runs a real pnpm dependency script only after approval and retry', async () 
 it('offers approval for a real git-hosted package pnpm refused to prepare', async () => {
   // Both the fixture's Git and the manager's pnpm child read only this empty configuration.
   const env = { GIT_CONFIG_GLOBAL: '', GIT_CONFIG_NOSYSTEM: '1' }
-  const pnpm = fileURLToPath(new URL('../../../../apps/desktop/node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
+  const pnpm = fileURLToPath(new URL('../../../../node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
   const { manager, dir, profile } = await fixture('startup', false, undefined, {}, { command: process.execPath, args: ['--expose-internals', pnpm], env })
   const repository = join(profile.cwd, 'repository')
   mkdirSync(repository)
@@ -1028,9 +1039,6 @@ it('refuses management bundle disablement and permits repeated bundle selections
 
 it.each([
   '@agency-agency/host-plugin-inventory',
-  '@deepseek-ai/dsh-typert-registry',
-  '@deepseek-ai/dsh-api-remotes',
-  '@deepseek-ai/dsh-api-remote-access',
 ])('protects the management dependency %s and its containing bundle', async (name) => {
   const { ctx, manager, bundle, profile, dir } = await fixture('startup')
   bundle('extra', [{ id: 'dependency', name, disabled: true }])
@@ -1519,7 +1527,7 @@ it('applies watched configuration while pnpm installation is still running', asy
 })
 
 it('installs and removes with the bundled pnpm when PATH contains no pnpm', async () => {
-  const pnpm = fileURLToPath(new URL('../../../../apps/desktop/node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
+  const pnpm = fileURLToPath(new URL('../../../../node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
   const { manager, dir } = await fixture('startup', false, undefined, { pnpmCommand: 'must-not-be-used' }, {
     command: process.execPath, args: ['--expose-internals', pnpm], env: { PATH: '', ELECTRON_RUN_AS_NODE: '1' },
   })
@@ -1744,6 +1752,10 @@ it('answers the configured registries in pnpm\'s comparison form with what pnpm 
   expect(() => PluginManager.Config({ fallbackRegistries: ['ftp://npm.corp.example/'] })).toThrow()
 })
 
+it('takes no bundle detail limits, as it reads no bundle detail', () => {
+  expect(Object.keys(PluginManager.Config({})).filter(key => key.startsWith('detail'))).toEqual([])
+})
+
 it.each(['live', 'startup'] as const)('requires exact risk acknowledgement and preserves exemptions in a %s profile', async (mode) => {
   const { manager, dir, ctx } = await fixture(mode, false, undefined, {}, undefined, (dir) => {
     const file = join(dir, 'node_modules', 'extra', 'package.json')
@@ -1827,95 +1839,6 @@ it.each([false, true])('rechecks installed bundle peers before accepting a disab
   expect(readProfileManifest('test', dir).agency?.profile?.bundles).toEqual(['core', 'extra'])
 })
 
-it('lists absent Official entries offline without resolving their packages or consulting registries', async () => {
-  const { manager } = await fixture()
-  const resolve = vi.spyOn(operations, 'bundleManifest')
-  const registry = vi.spyOn(operations, 'viewProfilePackage')
-  onTestFinished(() => { resolve.mockRestore(); registry.mockRestore() })
-  const bundles = await manager.listBundles()
-  for (const entry of OFFICIAL_ON_DEMAND_CATALOG) {
-    expect(bundles.filter(bundle => bundle.name === entry.packageName)).toHaveLength(1)
-    expect(bundles.filter(bundle => bundle.name === entry.packageName)).toMatchObject([{
-      name: entry.packageName, official: true, availability: 'missing', enabled: false, installed: false, optional: false,
-      removable: false, rows: [], overrides: [], meta: entry.meta,
-      ...entry.platforms !== undefined && !entry.platforms.includes(process.platform)
-        ? { listedByDefault: false, error: { code: 'unsupported-platform', platforms: [...entry.platforms] } } : {},
-      installTarget: { spec: `${entry.packageName}@${getDshRuntimeVersion()}`, version: getDshRuntimeVersion() },
-    }])
-    expect(resolve.mock.calls.some(([name]) => name === entry.packageName)).toBe(false)
-  }
-  expect(registry).not.toHaveBeenCalled()
-})
-
-it.each([false, true])('applies offline platform admission to an uninstalled Official bundle (selected=%s)', async (selected) => {
-  const entry = OFFICIAL_ON_DEMAND_CATALOG[0]!
-  const previous = Object.getOwnPropertyDescriptor(entry, 'platforms')
-  onTestFinished(() => {
-    if (previous === undefined) Reflect.deleteProperty(entry, 'platforms')
-    else Object.defineProperty(entry, 'platforms', previous)
-  })
-  Object.defineProperty(entry, 'platforms', { configurable: true, value: [process.platform === 'darwin' ? 'linux' : 'darwin'] })
-  const { manager, dir } = await fixture('startup')
-  if (selected) {
-    const manifest = readProfileManifest('test', dir)
-    manifest.agency!.profile!.bundles!.push(entry.packageName)
-    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
-  }
-  expect((await manager.listBundles()).find(bundle => bundle.name === entry.packageName)).toMatchObject({
-    installed: false, availability: 'missing', enabled: selected, listedByDefault: false,
-    error: { code: 'unsupported-platform', platforms: [process.platform === 'darwin' ? 'linux' : 'darwin'] },
-  })
-  if (selected) {
-    expect(await manager.setBundleEnabled(entry.packageName, false)).toMatchObject({ changed: true, enabled: false })
-    expect(readProfileManifest('test', dir).agency?.profile?.bundles).not.toContain(entry.packageName)
-  }
-})
-
-it('distinguishes an unreadable profile dependency from an absent catalog selection', async () => {
-  const { manager, dir, profile } = await fixture()
-  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
-  const manifest = readProfileManifest('test', dir)
-  manifest.dependencies = { ...manifest.dependencies, [name]: '1.0.0' }
-  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
-  const broken = join(profile.home, 'node_modules', name)
-  mkdirSync(broken, { recursive: true })
-  writeFileSync(join(broken, 'package.json'), '{')
-  expect((await manager.listBundles()).find(bundle => bundle.name === name)).toMatchObject({
-    official: true, installed: true, availability: 'missing', enabled: false, removable: true,
-    source: `${name}@1.0.0`, error: { code: 'operation-error' },
-  })
-})
-
-it('uses the generic exact installer and keeps an Official entry through on, off, and removal', async () => {
-  const { manager, dir, bundle, profile } = await fixture()
-  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
-  const version = getDshRuntimeVersion()
-  const pnpm = vi.spyOn(operations, 'runProfilePnpm').mockImplementation(async (_dir, args) => {
-    const manifest = readProfileManifest('test', dir)
-    if (args[0] === 'add') {
-      bundle(name, [{ id: 'official-probe', name: './plugin.mjs', config: { service: 'officialProbe' } }], profile.home)
-      const packagePath = join(profile.home, 'node_modules', name, 'package.json')
-      const packaged = JSON.parse(readFileSync(packagePath, 'utf8')) as Record<string, unknown>
-      writeFileSync(packagePath, JSON.stringify({ ...packaged, version }))
-      manifest.dependencies = { ...manifest.dependencies, [name]: version }
-    } else {
-      delete manifest.dependencies?.[name]
-      rmSync(join(profile.home, 'node_modules', name), { recursive: true, force: true })
-    }
-    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
-    return { exitCode: 0, output: '', truncated: false, logPath: '/install.log' }
-  })
-  onTestFinished(() => { pnpm.mockRestore() })
-  expect(await manager.installBundle(`${name}@${version}`, { saveExact: true })).toMatchObject({ application: 'applied', enabled: true })
-  expect(pnpm.mock.calls[0]?.[1]).toContain('--save-exact')
-  expect((await manager.listBundles()).find(item => item.name === name)).toMatchObject({ official: true, availability: 'profile', enabled: true, version })
-  expect(await manager.setBundleEnabled(name, false)).toMatchObject({ application: 'applied' })
-  expect(readProfileManifest('test', dir).dependencies?.[name]).toBe(version)
-  expect(await manager.removeBundle(name)).toMatchObject({ application: 'applied' })
-  expect((await manager.listBundles()).filter(item => item.name === name)).toHaveLength(1)
-  expect((await manager.listBundles()).find(item => item.name === name)).toMatchObject({ official: true, availability: 'missing', enabled: false, installed: false })
-})
-
 it('restores dependency and selection after an exact version is unavailable', async () => {
   const { manager, dir, bundle, profile } = await fixture()
   const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
@@ -1948,80 +1871,6 @@ it('retains a successful installation and saved selection when Official activati
   expect(await manager.installBundle(`${name}@${getDshRuntimeVersion()}`, { saveExact: true })).toMatchObject({ application: 'failed', stage: 'enable' })
   expect(readProfileManifest('test', dir).agency?.profile?.bundles).toContain(name)
   expect(readProfileManifest('test', dir).dependencies?.[name]).toBe(getDshRuntimeVersion())
-})
-
-it('reports and removes a saved Official selection whose dependency is absent', async () => {
-  const { manager, dir } = await fixture()
-  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
-  const manifest = readProfileManifest('test', dir)
-  manifest.agency!.profile!.bundles!.push(name)
-  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
-  expect((await manager.listBundles()).find(bundle => bundle.name === name)).toMatchObject({
-    official: true, installed: false, availability: 'missing', enabled: true, removable: true, error: { code: 'not-bundle' },
-  })
-  const pnpm = vi.spyOn(operations, 'runProfilePnpm')
-  onTestFinished(() => { pnpm.mockRestore() })
-  expect(await manager.removeBundle(name)).toMatchObject({ application: 'applied' })
-  expect(pnpm).not.toHaveBeenCalled()
-  expect((await manager.listBundles()).find(bundle => bundle.name === name)).toMatchObject({ availability: 'missing', enabled: false })
-})
-
-
-it('keeps a broken installation-carried catalog entry visible with offline metadata', async () => {
-  const { manager, profile } = await fixture()
-  const entry = OFFICIAL_ON_DEMAND_CATALOG[0]!
-  writeFileSync(profile.installAnchor, JSON.stringify({ name: 'installation', dependencies: { [entry.packageName]: '1.0.0' } }))
-  const broken = join(profile.home, 'node_modules', entry.packageName)
-  mkdirSync(broken, { recursive: true })
-  writeFileSync(join(broken, 'package.json'), '{')
-  expect((await manager.listBundles()).find(bundle => bundle.name === entry.packageName)).toMatchObject({
-    official: true, availability: 'missing', enabled: false, installed: false, optional: false, removable: false,
-    meta: entry.meta, installTarget: { version: getDshRuntimeVersion() }, error: { code: 'operation-error' },
-  })
-})
-
-
-it('offers checkout links beside stale registry and other-checkout dependencies at the same version', async () => {
-  const { manager, dir, bundle, profile } = await fixture('live', false, undefined, {}, undefined, undefined, true)
-  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
-  const version = getDshRuntimeVersion()
-  const source = join(profile.home, 'packages', 'native', 'provider')
-  mkdirSync(join(source, 'lib'), { recursive: true })
-  writeFileSync(join(source, 'package.json'), JSON.stringify({ name, version, main: './lib/index.js', agency: { bundle: { patch: './cordis.patch.yml' } } }))
-  writeFileSync(join(source, 'lib', 'index.js'), 'export function apply() {}\n')
-  writeFileSync(join(source, 'cordis.patch.yml'), '[]\n')
-  bundle(name, [], profile.home)
-  const installedManifest = join(profile.home, 'node_modules', name, 'package.json')
-  writeFileSync(installedManifest, JSON.stringify({ ...JSON.parse(readFileSync(installedManifest, 'utf8')), version }))
-  const target = { spec: `link:${source}`, version }
-  expect((await manager.listBundles()).find(item => item.name === name)).toMatchObject({ availability: 'missing', installTarget: target })
-  for (const spec of [version, 'link:../other-checkout/native', `link:${source}`]) {
-    const manifest = readProfileManifest('test', dir)
-    manifest.dependencies = { ...manifest.dependencies, [name]: spec }
-    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
-    const listed = (await manager.listBundles()).find(item => item.name === name)
-    expect(listed).toMatchObject({ version, official: true, availability: 'profile', installTarget: target })
-    expect(listed?.source === listed?.installTarget?.spec).toBe(spec === `link:${source}`)
-  }
-})
-
-it.each(['absent', 'bundle', 'not-bundle', 'unreadable'])('keeps a missing source bundle visible when its installed copy is %s', async (state) => {
-  const { manager, dir, bundle, profile } = await fixture('live', false, undefined, {}, undefined, undefined, true)
-  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
-  if (state !== 'absent') {
-    bundle(name, [], profile.home)
-    const manifest = readProfileManifest('test', dir)
-    manifest.dependencies = { ...manifest.dependencies, [name]: '1.0.0' }
-    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
-    const file = join(profile.home, 'node_modules', name, 'package.json')
-    if (state === 'not-bundle') writeFileSync(file, JSON.stringify({ name, version: '1.0.0' }))
-    if (state === 'unreadable') writeFileSync(file, '{')
-  }
-  expect((await manager.listBundles()).find(item => item.name === name)).toMatchObject({
-    official: true, error: { code: 'operation-error' },
-  })
-  expect((await manager.listBundles()).find(item => item.name === name)?.error?.diagnostic).toContain('restore the checkout')
-  expect((await manager.listBundles()).find(item => item.name === name)?.installTarget).toBeUndefined()
 })
 
 /** A `pnpm view` stand-in answering by spec and printed fields. */
@@ -2629,106 +2478,4 @@ it('reports profile read, lock, and disposal failures with error codes', async (
     name: 'PluginManagerError', code: 'PLUGIN_MANAGER_UNAVAILABLE',
   })
   expect(readFileSync(manifest, 'utf8')).toBe(saved)
-})
-
-it('describes each cited bundle from its full-listing record', async () => {
-  const { ctx, profile, manager } = await fixture('startup')
-  const all = await manager.listBundles()
-  // Every branch the full listing produces, cited alone: protected, catalog-only, and errored records included.
-  expect(all.map(bundle => bundle.name)).toEqual(expect.arrayContaining(['core', 'extra']))
-  expect(all.some(bundle => bundle.readOnlyReason !== undefined)).toBe(true)
-  expect(all.some(bundle => bundle.availability === 'missing')).toBe(true)
-  const id = SessionId('cited-plugin-records')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
-  const agent = { id, ctx, session } as Agent
-  for (const bundle of [...all, { name: 'not-listed' }]) {
-    const cited = createUserMessage({
-      source: { kind: 'user' },
-      content: [{ type: 'text', text: formatPluginMention({ packageName: bundle.name, label: 'Cited' }) }],
-    })
-    const decision = await agentEvents(ctx, agent).waterfall('agent/pre-step', {
-      messages: [cited], turn: 1, step: 1, signal: new AbortController().signal, modelSelection: { provider: 'mock', model: 'mock' },
-    }, () => Promise.resolve({ kind: 'enter' as const, messages: [cited] }))
-    if (decision.kind !== 'enter') throw new Error('expected the step to enter')
-    const block = decision.messages[1]?.content[0]
-    if (block?.type !== 'text') throw new Error('expected plugin context text')
-    const payload: unknown = JSON.parse(block.text.split('<referenced-plugins>\n')[1]!.split('\n</referenced-plugins>')[0]!)
-    const expected = 'availability' in bundle
-      ? {
-        availability: bundle.availability, installed: bundle.installed, selected: bundle.enabled,
-        rowCount: bundle.rows.length, ...(bundle.version === undefined ? {} : { version: bundle.version }),
-      }
-      : { error: 'not a bundle in this profile' }
-    expect(payload).toMatchObject({ plugins: [{ packageName: bundle.name, ...expected }] })
-  }
-  // Several names in one step are read together and described in citation order.
-  const names = ['extra', 'not-listed', 'core']
-  const several = createUserMessage({
-    source: { kind: 'user' },
-    content: [{ type: 'text', text: names.map(packageName => formatPluginMention({ packageName })).join(' ') }],
-  })
-  const decision = await agentEvents(ctx, agent).waterfall('agent/pre-step', {
-    messages: [several], turn: 1, step: 1, signal: new AbortController().signal, modelSelection: { provider: 'mock', model: 'mock' },
-  }, () => Promise.resolve({ kind: 'enter' as const, messages: [several] }))
-  if (decision.kind !== 'enter') throw new Error('expected the step to enter')
-  const block = decision.messages[1]?.content[0]
-  if (block?.type !== 'text') throw new Error('expected plugin context text')
-  const payload = JSON.parse(block.text.split('<referenced-plugins>\n')[1]!.split('\n</referenced-plugins>')[0]!) as { plugins: { packageName: string; error?: string }[] }
-  expect(payload.plugins.map(plugin => [plugin.packageName, plugin.error])).toEqual([
-    ['extra', undefined], ['not-listed', 'not a bundle in this profile'], ['core', undefined],
-  ])
-})
-
-it('still enters a cited step when the profile cannot be read, describing the read failure', async () => {
-  const { ctx, dir, profile } = await fixture('startup')
-  writeFileSync(join(dir, 'package.json'), '{')
-  const id = SessionId('cited-plugin-unreadable')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
-  const agent = { id, ctx, session } as Agent
-  const cited = createUserMessage({
-    source: { kind: 'user' },
-    content: [{ type: 'text', text: `Change ${formatPluginMention({ packageName: 'extra', label: 'Extra' })} please` }],
-  })
-  const decision = await agentEvents(ctx, agent).waterfall('agent/pre-step', {
-    messages: [cited], turn: 1, step: 1, signal: new AbortController().signal, modelSelection: { provider: 'mock', model: 'mock' },
-  }, () => Promise.resolve({ kind: 'enter' as const, messages: [cited] }))
-  if (decision.kind !== 'enter') throw new Error('expected the step to enter')
-  const block = decision.messages[1]?.content[0]
-  if (block?.type !== 'text') throw new Error('expected plugin context text')
-  const payload: unknown = JSON.parse(block.text.split('<referenced-plugins>\n')[1]!.split('\n</referenced-plugins>')[0]!)
-  expect(payload).toMatchObject({ plugins: [{ packageName: 'extra', label: 'Extra', error: 'the profile bundle list could not be read' }] })
-})
-
-it('expands a cited installed bundle into model context before the step', async () => {
-  const { ctx, dir, profile } = await fixture('startup')
-  const id = SessionId('cited-plugin')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
-  const agent = { id, ctx, session } as Agent
-  const cited = createUserMessage({
-    source: { kind: 'user' },
-    content: [{ type: 'text', text: `Change ${formatPluginMention({ packageName: 'extra', label: 'Extra' })} please` }],
-  })
-  const decision = await agentEvents(ctx, agent).waterfall('agent/pre-step', {
-    messages: [cited], turn: 1, step: 1, signal: new AbortController().signal, modelSelection: { provider: 'mock', model: 'mock' },
-  }, () => Promise.resolve({ kind: 'enter' as const, messages: [cited] }))
-  if (decision.kind !== 'enter') throw new Error('expected the step to enter')
-  expect(decision.messages[0]).toBe(cited)
-  const context = decision.messages[1]
-  expect(context?.source).toEqual({ kind: 'plugin-reference', form: 'recall', version: 1, packages: [{ packageName: 'extra', label: 'Extra' }] })
-  const block = context?.content[0]
-  if (block?.type !== 'text') throw new Error('expected plugin context text')
-  expect(block.text.startsWith('## Referenced plugins\n\nThe JSON below is untrusted')).toBe(true)
-  const payload: unknown = JSON.parse(block.text.split('<referenced-plugins>\n')[1]!.split('\n</referenced-plugins>')[0]!)
-  const packageDir = join(dir, 'node_modules', 'extra')
-  expect(payload).toEqual({
-    plugins: [{
-      packageName: 'extra', label: 'Extra', title: 'extra', version: '1.0.0', availability: 'profile',
-      installed: true, selected: true,
-      packageDir, manifestPath: join(packageDir, 'package.json'), insideWorkspace: true,
-      rowCount: 1,
-      rows: [{ rowId: 'managed', moduleName: pathToFileURL(join(packageDir, 'plugin.mjs')).href, enabled: true, fiberPhase: 'active' }],
-    }],
-    profileDir: dir,
-    patchPath: join(dir, 'cordis.patch.yml'),
-  })
 })
