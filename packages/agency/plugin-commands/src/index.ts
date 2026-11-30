@@ -1,5 +1,5 @@
-// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, the options install passes (only those given), the target cast to `PluginEntryId`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `listPlugins` 490, `listBundles` 516) and src/types.ts (`InstallBundleOptions`, `UpdateBundleOptions`) for what each verb calls; packages/client/ui-plugin-manager/src/client/manager-store.ts (975, 1008: `listVersions(name, {})`, then `updateBundle(name, to, { registry })` with the registry that answered); packages/settings/settings/src/index.ts `update(ns, patch)` (348) for `settings.update`, the call the command map names; packages/sdk/server/src/index.ts for the function-plugin shape.
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text or its offset and limit; `update_bundle` is `listVersions` then `updateBundle` as the command map and DSH's plugin page do, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time.
+// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, the options install passes (only those given), the target cast to `PluginEntryId`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `listPlugins` 490, `listBundles` 516) and src/types.ts (`InstallBundleOptions` with its `expected`, `UpdateBundleOptions`) for what each verb calls; packages/client/ui-plugin-manager/src/client/manager-store.ts (975, 1008: `listVersions(name, {})`, then `updateBundle(name, to, { registry })` with the registry that answered); packages/settings/settings/src/index.ts `update(ns, patch)` (348) for `settings.update`, the call the command map names; packages/sdk/server/src/index.ts for the function-plugin shape.
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text or its offset and limit; `install_bundle` also takes `expected`, which the tool does not pass and the command map's install row and the store map (A1 1f) do, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as the command map and DSH's plugin page do, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time.
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { CommandError, type CommandSpec } from '@agency-agency/commands'
@@ -37,7 +37,17 @@ function givenInstall(params: Record<string, unknown>): InstallBundleOptions {
     ...params.enabled === undefined ? {} : { enabled: params.enabled === true },
     ...params.approvedBuilds === undefined ? {} : { approvedBuilds: (params.approvedBuilds as unknown[]).map(text) },
     ...params.registry === undefined ? {} : { registry: text(params.registry) },
+    ...params.expected === undefined ? {} : { expected: expectedPackage(params.expected) },
   }
+}
+
+/** The `expected` option as the manager types it, `{ name, version }`, or a refusal before the manager is called. */
+function expectedPackage(value: unknown): { name: string; version: string } {
+  const expected = value as { name?: unknown; version?: unknown } | null
+  if (typeof expected !== 'object' || expected === null || typeof expected.name !== 'string' || typeof expected.version !== 'string') {
+    throw new CommandError('invalid_params', 'parameter "expected" must be {"name": string, "version": string}')
+  }
+  return { name: expected.name, version: expected.version }
 }
 
 /**
@@ -81,6 +91,7 @@ export function pluginCommands(ctx: Context, manager: () => PluginManagerMethods
         enabled,
         registry,
         approvedBuilds,
+        expected: { type: 'json', description: 'The package and version the spec must install, as {"name": ..., "version": ...}; anything else is undone and refused.' },
       },
       handler: params => manager().installBundle(text(params.target), givenInstall(params)),
     },

@@ -9,7 +9,7 @@ Donor: DSH's `plugin_manager` tool (action and parameter names), the plugin mana
 | `list_plugins`, `list_bundles` | `listPlugins()`, `listBundles()` |
 | `set_plugin <target> --enabled/--no-enabled` | `setPluginEnabled(id, enabled)` |
 | `set_bundle <target> --enabled/--no-enabled` | `setBundleEnabled(name, enabled)` |
-| `install_bundle <target> [--enabled/--no-enabled] [--registry] [--approvedBuilds]` | `installBundle(spec, options)` |
+| `install_bundle <target> [--enabled/--no-enabled] [--registry] [--approvedBuilds] [--expected '{"name":..,"version":..}']` | `installBundle(spec, options)` |
 | `remove_bundle <target>` | `removeBundle(name)` |
 | `update_bundle <target> [--version] [--registry] [--spec] [--approvedBuilds]` | `listVersions(name)` then `updateBundle(name, version, options)` |
 | `settings.update <ns> --patch '{...}'` | `settings.update(ns, patch)` (DSH's `settings` service, read with `get`) |

@@ -73,15 +73,17 @@ describe('plugin verbs', () => {
     expect(manager.installBundle).toHaveBeenLastCalledWith('/abs/checkout', {})
     await run(ctx, 'install_bundle', {
       target: 'pkg@1', enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'],
+      expected: { name: 'pkg', version: '1.0.0' },
     })
     expect(manager.installBundle).toHaveBeenLastCalledWith('pkg@1', {
-      enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'],
+      enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'], expected: { name: 'pkg', version: '1.0.0' },
     })
   })
 
-  it('install_bundle takes no expected package: the store client passes that to installBundle itself', async () => {
+  it('install_bundle refuses an expected that is not {name, version}, before calling the manager', async () => {
     const { ctx, manager } = await core()
-    await expect(run(ctx, 'install_bundle', { target: 'pkg', expected: { name: 'pkg', version: '1.0.0' } })).rejects.toMatchObject({ code: 'invalid_params' })
+    await expect(run(ctx, 'install_bundle', { target: 'pkg', expected: { name: 'pkg' } })).rejects.toMatchObject({ code: 'invalid_params' })
+    await expect(run(ctx, 'install_bundle', { target: 'pkg', expected: 'pkg@1' })).rejects.toThrow(/expected/)
     expect(manager.installBundle).not.toHaveBeenCalled()
   })
 

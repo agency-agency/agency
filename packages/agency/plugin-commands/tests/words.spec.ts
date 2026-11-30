@@ -69,14 +69,14 @@ describe('the plugin verbs from the command line', () => {
     expect(JSON.parse(result.out)).toMatchObject({ application: 'failed', target: '@scope/b' })
   })
 
-  it('install_bundle <path> with --registry and --approvedBuilds twice; --expected is not a flag', async () => {
+  it('install_bundle <path> with --registry, --approvedBuilds twice and --expected', async () => {
     const { manager, run } = await start()
-    const result = await run('install_bundle', '/abs/checkout', '--registry', 'https://registry.example/', '--approvedBuilds', 'a', '--approvedBuilds', 'b')
+    const result = await run('install_bundle', '/abs/checkout', '--registry', 'https://registry.example/', '--approvedBuilds', 'a', '--approvedBuilds', 'b', '--expected', '{"name":"pkg","version":"1.0.0"}')
     expect(result.code).toBe(0)
     expect(manager.installBundle).toHaveBeenCalledWith('/abs/checkout', {
-      registry: 'https://registry.example/', approvedBuilds: ['a', 'b'],
+      registry: 'https://registry.example/', approvedBuilds: ['a', 'b'], expected: { name: 'pkg', version: '1.0.0' },
     })
-    expect((await run('install_bundle', '/abs/checkout', '--expected', '{"name":"pkg","version":"1.0.0"}')).code).toBe(1)
+    expect((await run('install_bundle', '/abs/checkout', '--expected', '{bad')).code).toBe(1)
     expect(manager.installBundle).toHaveBeenCalledOnce()
   })
 
