@@ -18,7 +18,7 @@ async function configuration(): Promise<string> {
   await writeFile(join(root, 'cordis.yml'), [
     '- id: agent', '  name: ./provider.mjs', '  disabled: true',
     '  config:', '    privateValue: do-not-export-this',
-    '- id: agent-loop', '  name: ./consumer.mjs', '',
+    '- id: plugin-manager', '  name: ./consumer.mjs', '',
   ].join('\n'))
   return join(root, 'cordis.yml')
 }
@@ -68,7 +68,7 @@ it('reports omitted plugin and missing-service counts instead of silently droppi
   const services = Array.from({ length: 257 }, (_, index) => `missing${index}`)
   await writeFile(join(root, 'consumer.mjs'), `export const inject = ${JSON.stringify(services)}; export function apply() {}\n`)
   await writeFile(config, [
-    '- id: agent-loop\n  name: ./consumer.mjs',
+    '- id: plugin-manager\n  name: ./consumer.mjs',
     ...Array.from({ length: 257 }, (_, index) => `- id: disabled-${index}\n  name: ./provider.mjs\n  disabled: true`), '',
   ].join('\n'))
   const error: unknown = await boot('diagnostic-test', config).catch((failure: unknown) => failure)
@@ -83,7 +83,7 @@ it('reports a registered same-scope provider whose value is unavailable', async 
   const config = await configuration()
   await writeFile(join(roots.at(-1)!, 'provider.mjs'), 'export function apply(ctx) { ctx.provide("agents", undefined) }\n')
   await writeFile(join(roots.at(-1)!, 'consumer.mjs'), 'export const inject = ["agents", "unprovided"]; export function apply() {}\n')
-  await writeFile(config, '- id: agent\n  name: ./provider.mjs\n- id: agent-loop\n  name: ./consumer.mjs\n')
+  await writeFile(config, '- id: agent\n  name: ./provider.mjs\n- id: plugin-manager\n  name: ./consumer.mjs\n')
   const error: unknown = await boot('diagnostic-test', config)
     .catch((failure: unknown) => failure)
   if (!(error instanceof StartupError)) throw error
@@ -113,7 +113,7 @@ it.each(['same-scope', 'other-scope'] as const)('attributes a nested %s provider
   const parent = visibility === 'same-scope' ? 'ctx' : 'ctx.isolate("agents")'
   await writeFile(join(roots.at(-1)!, 'consumer.mjs'), 'export const inject = ["agents", "unprovided"]; export function apply() {}\n')
   await writeFile(join(roots.at(-1)!, 'provider.mjs'), `export async function apply(ctx) { await ${parent}.plugin({ name: "nested-provider", apply(child) { child.provide("agents", undefined) } }) }\n`)
-  await writeFile(config, '- id: agent\n  name: ./provider.mjs\n- id: agent-loop\n  name: ./consumer.mjs\n')
+  await writeFile(config, '- id: agent\n  name: ./provider.mjs\n- id: plugin-manager\n  name: ./consumer.mjs\n')
   const failure: unknown = await boot('diagnostic-test', config).then(async (ctx) => {
     await ctx.fiber.dispose()
     throw new Error('Expected the missing service to prevent startup')

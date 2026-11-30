@@ -30,6 +30,21 @@ import {
 } from '../src/profile.ts'
 import { registerHooksThreadStacks } from './hooks-thread-stack.ts'
 
+/** The same lookup as `internalModules()` in the resolver: `--expose-internals` first, then the builtin addon. */
+function internalAddon(): { requireBuiltin(id: string): unknown } {
+  const require = createRequire(import.meta.url)
+  return {
+    requireBuiltin(id: string): unknown {
+      if (process.execArgv.includes('--expose-internals')) {
+        try {
+          return require(id)
+        } catch {}
+      }
+      return (require('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }).requireBuiltin(id)
+    },
+  }
+}
+
 const roots: string[] = []
 const registrations: RuntimeInterception[] = []
 
@@ -77,7 +92,7 @@ function conditionalPkg(dir: string, name: string, importMarker: number, require
 }
 
 async function importFrom(specifier: string, parent: string): Promise<Record<string, unknown>> {
-  const addon = createRequire(import.meta.url)('node-addon-require-builtin') as {
+  const addon = internalAddon() as {
     requireBuiltin(id: string): unknown
   }
   const loader = addon.requireBuiltin('internal/modules/esm/loader') as {
@@ -91,7 +106,7 @@ async function importFrom(specifier: string, parent: string): Promise<Record<str
 function resolveFrom(
   specifier: string, parent: string | undefined, attributes: ImportAttributes = {}, skipSyncHooks = false,
 ): string {
-  const addon = createRequire(import.meta.url)('node-addon-require-builtin') as {
+  const addon = internalAddon() as {
     requireBuiltin(id: string): unknown
   }
   const loader = addon.requireBuiltin('internal/modules/esm/loader') as {
@@ -854,7 +869,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     expect(resolveFrom('fs', parent)).toBe('node:fs')
     expect(resolveFrom('node:path', pathToFileURL(join(f.root, 'outside.mjs')).href, {}, true)).toBe('node:path')
 
-    const addon = createRequire(import.meta.url)('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }
+    const addon = internalAddon() as { requireBuiltin(id: string): unknown }
     const internal = addon.requireBuiltin('internal/modules/cjs/loader') as {
       Module: {
         _resolveFilename(
@@ -1364,7 +1379,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     registrations.push(registration)
     expect(await importFrom('conditional-lib', pathToFileURL(join(f.profile.dir, 'entry.mjs')).href))
       .toMatchObject({ marker: 21 })
-    const addon = createRequire(import.meta.url)('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }
+    const addon = internalAddon() as { requireBuiltin(id: string): unknown }
     const internal = addon.requireBuiltin('internal/modules/cjs/loader') as {
       Module: {
         new(id?: string): { filename?: string; paths?: string[] }
@@ -1394,7 +1409,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     conditionalPkg(f.installed, 'conditional-lib', 11, 12)
     const registration = installRuntimeInterception(await resolutionOf(f))
     registrations.push(registration)
-    const addon = createRequire(import.meta.url)('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }
+    const addon = internalAddon() as { requireBuiltin(id: string): unknown }
     const internal = addon.requireBuiltin('internal/modules/cjs/loader') as {
       Module: {
         new(id?: string): { filename?: string; paths?: string[] }
@@ -1421,7 +1436,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     const f = fixture()
     const registration = installRuntimeInterception(await resolutionOf(f))
     registrations.push(registration)
-    const addon = createRequire(import.meta.url)('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }
+    const addon = internalAddon() as { requireBuiltin(id: string): unknown }
     const internal = addon.requireBuiltin('internal/modules/cjs/loader') as {
       Module: {
         new(id?: string): { children: unknown[]; filename?: string; paths?: string[] }

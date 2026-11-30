@@ -2,13 +2,13 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  CONNECTOR_BUNDLES, EXPERIMENTAL_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
-  OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES, PROFILE_TEMPLATES,
+  CONNECTOR_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
+  OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, PROFILE_TEMPLATES, PROTECTED_PLUGINS,
 } from '../src/index.ts'
 
 describe('Official catalogs', () => {
-  it('offers exactly the two native subagent integrations on demand', () => {
-    expect(ON_DEMAND_BUNDLES).toEqual(['@deepseek-ai/dsh-subagent-claude-code', '@deepseek-ai/dsh-subagent-codex'])
+  it('offers nothing on demand', () => {
+    expect(ON_DEMAND_BUNDLES).toEqual([])
   })
 
   it.each([
@@ -27,27 +27,23 @@ describe('Official catalogs', () => {
   })
 })
 
-describe('Optional Office bundle', () => {
-  it('ships disabled by default and appears in More with the Experimental badge', () => {
-    const office = '@deepseek-ai/dsh-office-frame-forwarding-bundle'
-    expect(OPTIONAL_BUNDLES).toContain(office)
-    expect(MORE_BUNDLES).toContain(office)
-    expect(EXPERIMENTAL_BUNDLES.has(office)).toBe(true)
-    expect(HIDDEN_BUNDLES.has(office)).toBe(false)
-    for (const template of Object.values(PROFILE_TEMPLATES)) {
-      expect(template.bundles).not.toContain(office)
-    }
+describe('Shipped profile templates', () => {
+  it('stack the store client bundle on base', () => {
+    expect(PROFILE_TEMPLATES).toEqual({
+      default: { bundles: ['@agency-agency/base', '@agency-agency/experimental-plugin-market-bundle'] },
+    })
   })
 })
 
-describe('Shipped profile templates', () => {
-  it('stack each mode bundle on base except the standalone minimal SDK', () => {
-    expect(PROFILE_TEMPLATES).toEqual({
-      acp: { bundles: ['@agency-agency/base', '@deepseek-ai/dsh-acp-app'] },
-      web: { bundles: ['@agency-agency/base', '@deepseek-ai/dsh-web-app'] },
-      headless: { bundles: ['@agency-agency/base', '@deepseek-ai/dsh-headless'] },
-      sdk: { bundles: ['@agency-agency/base', '@deepseek-ai/dsh-sdk-app'] },
-      'sdk-minimal': { bundles: ['@deepseek-ai/dsh-sdk-minimal'] },
-    })
+describe('Protected plugins', () => {
+  it('are the rows management itself needs, and no agent, model or web row', () => {
+    expect([...PROTECTED_PLUGINS].sort()).toEqual([
+      '@agency-agency/hmr',
+      '@agency-agency/host-plugin-inventory',
+      '@agency-agency/plugin-manager',
+      '@deepseek-ai/cordis-plugin-include',
+      '@deepseek-ai/cordis-plugin-loader',
+      '@deepseek-ai/cordis-plugin-timer',
+    ])
   })
 })

@@ -34,6 +34,40 @@ import {
 import { PROFILE_TEMPLATES } from '@agency-agency/official-bundles'
 import { installRuntimeInterception } from '../src/profile-resolution/resolver.ts'
 
+// agency ships one template and retires no bundle; the two cases below test the mechanisms with the data dsh ships.
+vi.mock('@agency-agency/official-bundles', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@agency-agency/official-bundles')>()
+  return {
+    ...original,
+    PROFILE_TEMPLATES: {
+      ...original.PROFILE_TEMPLATES,
+      headless: { bundles: ['@agency-agency/base', '@deepseek-ai/dsh-headless'] },
+    },
+    INSTALLATION_OWNED_PROFILE_TUPLES: {
+      headless: ['@agency-agency/base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless'],
+    },
+    RETIRED_BUNDLES: new Set([
+      '@deepseek-ai/dsh-experimental-schedule-bundle',
+      '@deepseek-ai/dsh-experimental-agent-team-profile',
+    ]),
+  }
+})
+
+/** The same lookup as `internalModules()` in the resolver: `--expose-internals` first, then the builtin addon. */
+function internalAddon(): { requireBuiltin(id: string): unknown } {
+  const require = createRequire(import.meta.url)
+  return {
+    requireBuiltin(id: string): unknown {
+      if (process.execArgv.includes('--expose-internals')) {
+        try {
+          return require(id)
+        } catch {}
+      }
+      return (require('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }).requireBuiltin(id)
+    },
+  }
+}
+
 const tempRoots: string[] = []
 afterAll(() => {
   for (const root of tempRoots.splice(0)) rmSync(root, { recursive: true, force: true })
@@ -116,7 +150,7 @@ function stageProfile(home: string, name: string, bundleAnchor: string): Profile
 async function importFromResolution(
   resolution: RuntimeResolution, specifier: string,
 ): Promise<Record<string, unknown>> {
-  const addon = createRequire(import.meta.url)('node-addon-require-builtin') as {
+  const addon = internalAddon() as {
     requireBuiltin(id: string): unknown
   }
   const loader = addon.requireBuiltin('internal/modules/esm/loader') as {
@@ -362,9 +396,9 @@ describe('loadProfile', () => {
     const home = tmp()
     expect(() => loadProfile('t', 'custom', anchor, home))
       .toThrow('profile "custom" does not exist')
-    loadProfile('t', 'web', anchor, home)
-    expect(readProfileManifest('t', resolveProfileDir('web', home)).agency?.profile?.bundles)
-      .toEqual([...PROFILE_TEMPLATES.web?.bundles ?? []])
+    loadProfile('t', 'default', anchor, home)
+    expect(readProfileManifest('t', resolveProfileDir('default', home)).agency?.profile?.bundles)
+      .toEqual([...PROFILE_TEMPLATES.default?.bundles ?? []])
   })
 
   it('normalizes only the exact installation-owned headless bundle tuple', () => {
