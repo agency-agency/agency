@@ -142,7 +142,7 @@ it.each([
 it('runs Desktop package operations under the shared writer lock with bundled pnpm', async () => {
   const { home } = fixture()
   const dir = join(home, 'profiles', 'desktop')
-  initProfile(dir, PROFILE_TEMPLATES.web!.bundles)
+  initProfile(dir, PROFILE_TEMPLATES.default!.bundles)
   const manifest = readFileSync(join(dir, 'package.json'), 'utf8')
   const packageManager = { command: '/installation/electron', args: ['/installation/pnpm.mjs'], env: { ELECTRON_RUN_AS_NODE: '1' } }
   vi.mocked(runProfilePnpm).mockImplementation(async (context, args, options) => {
@@ -163,7 +163,7 @@ it('runs Desktop package operations under the shared writer lock with bundled pn
 it('applies version approvals to the existing Desktop profile without replacing its bundle selection', async () => {
   const { home } = fixture()
   const dir = join(home, 'profiles', 'desktop')
-  initProfile(dir, PROFILE_TEMPLATES.web!.bundles)
+  initProfile(dir, PROFILE_TEMPLATES.default!.bundles)
   const manifest = readFileSync(join(dir, 'package.json'), 'utf8')
   const runtime = getDshRuntimeVersion()
   expect(await runPlugin('desktop', ['allow-version', 'example-plugin@1.2.3', '--agency-version', runtime, '--accept-risk'])).toBe(0)

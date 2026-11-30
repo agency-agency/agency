@@ -83,20 +83,20 @@ describe('initializeProfileFromDefault', () => {
 
   it('does not copy the local source profile dependencies or user patch', () => {
     withHome((home) => {
-      const sourceDir = resolveProfileDir('web', home)
+      const sourceDir = resolveProfileDir('default', home)
       initProfile(sourceDir, ['local-bundle'])
       const sourceManifest = readProfileManifest('test', sourceDir)
       sourceManifest.dependencies = { 'local-bundle': '1.0.0' }
       writeProfileManifest(sourceDir, sourceManifest)
       writeFileSync(join(sourceDir, PROFILE_PATCH_FILENAME), '- id: local-only\n  disabled: true\n')
 
-      initializeProfileFromDefault('rescue', 'web', home)
+      initializeProfileFromDefault('rescue', 'default', home)
 
       const targetDir = resolveProfileDir('rescue', home)
       const target = readProfileManifest('test', targetDir)
       expect(target.dependencies).toEqual({})
       expect(target.agency?.profile).toEqual({
-        bundles: [...PROFILE_TEMPLATES.web!.bundles],
+        bundles: [...PROFILE_TEMPLATES.default!.bundles],
       })
       expect(readFileSync(join(targetDir, PROFILE_PATCH_FILENAME), 'utf8')).not.toContain('local-only')
     })
@@ -112,13 +112,13 @@ describe('initializeProfileFromDefault', () => {
       writeFileSync(join(dir, PROFILE_PATCH_FILENAME), '- id: existing\n  disabled: true\n')
       mkdirSync(join(dir, 'node_modules', 'existing-bundle'), { recursive: true })
 
-      initializeProfileFromDefault('rescue', 'web', home)
+      initializeProfileFromDefault('rescue', 'default', home)
 
       expect(readProfileManifest('test', dir)).toEqual({
         name: 'agency-profile-rescue',
         private: true,
         dependencies: {},
-        agency: { profile: { bundles: [...PROFILE_TEMPLATES.web!.bundles] } },
+        agency: { profile: { bundles: [...PROFILE_TEMPLATES.default!.bundles] } },
       })
       expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).not.toContain('existing')
       expect(existsSync(join(dir, 'node_modules'))).toBe(false)
@@ -132,10 +132,10 @@ describe('initializeProfileFromDefault', () => {
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, 'residual'), '')
 
-      initializeProfileFromDefault('rescue', 'web', home)
+      initializeProfileFromDefault('rescue', 'default', home)
 
       expect(existsSync(join(dir, 'residual'))).toBe(false)
-      expect(readProfileManifest('test', dir).agency?.profile).toEqual(PROFILE_TEMPLATES.web)
+      expect(readProfileManifest('test', dir).agency?.profile).toEqual(PROFILE_TEMPLATES.default)
     })
   })
 
@@ -150,7 +150,7 @@ describe('initializeProfileFromDefault', () => {
       }
 
       expect(() => {
-        initializeProfileFromDefault('rescue', 'web', home)
+        initializeProfileFromDefault('rescue', 'default', home)
       }).toThrow('rename failed')
       expect(readFileSync(join(dir, 'package.json'))).toEqual(before)
       expect(readdirSync(dirname(dir))).toEqual(['rescue'])
@@ -169,7 +169,7 @@ describe('initializeProfileFromDefault', () => {
 
       let failure: unknown
       try {
-        initializeProfileFromDefault('rescue', 'web', home)
+        initializeProfileFromDefault('rescue', 'default', home)
       } catch (error) {
         failure = error
       }
@@ -195,7 +195,7 @@ describe('initializeProfileFromDefault', () => {
       }
 
       expect(() => {
-        initializeProfileFromDefault('rescue', 'web', home)
+        initializeProfileFromDefault('rescue', 'default', home)
       }).toThrow('profile "rescue" was recreated concurrently')
       expect(readProfileManifest('test', dir).agency?.profile).toEqual({ bundles: ['concurrent-bundle'] })
       expect(readdirSync(dirname(dir))).toEqual(['rescue'])
@@ -204,13 +204,13 @@ describe('initializeProfileFromDefault', () => {
 
   it('rejects a case variant of a shipped profile without changing it', () => {
     withHome((home) => {
-      const dir = resolveProfileDir('web', home)
+      const dir = resolveProfileDir('default', home)
       initProfile(dir, ['existing-bundle'])
       const before = readFileSync(join(dir, 'package.json'))
 
       expect(() => {
-        initializeProfileFromDefault('Web', 'headless', home)
-      }).toThrow('profile "Web" names shipped profile "web"')
+        initializeProfileFromDefault('Default', 'default', home)
+      }).toThrow('profile "Default" names shipped profile "default"')
       expect(readFileSync(join(dir, 'package.json'))).toEqual(before)
     })
   })
@@ -218,7 +218,7 @@ describe('initializeProfileFromDefault', () => {
   it.each(Object.keys(PROFILE_TEMPLATES))('rejects shipped target name %s without creating it', (name) => {
     withHome((home) => {
       expect(() => {
-        initializeProfileFromDefault(name, 'web', home)
+        initializeProfileFromDefault(name, 'default', home)
       })
         .toThrow(`names shipped profile ${JSON.stringify(name)}`)
       expect(existsSync(resolveProfileDir(name, home))).toBe(false)
@@ -241,7 +241,7 @@ describe('initializeProfileFromDefault', () => {
     const ready = [join(home, 'ready-1'), join(home, 'ready-2')]
     const children = ready.map(marker => execa(
       process.execPath,
-      ['--import', tsxLoader, childEntry, home, 'rescue', 'web', marker, gate],
+      ['--import', tsxLoader, childEntry, home, 'rescue', 'default', marker, gate],
       { reject: false, timeout: CHILD_TIMEOUT_MS },
     ))
     try {
@@ -253,7 +253,7 @@ describe('initializeProfileFromDefault', () => {
         expect(result.stderr).toContain('was recreated concurrently')
       }
       const dir = resolveProfileDir('rescue', home)
-      expect(readProfileManifest('test', dir).agency?.profile).toEqual(PROFILE_TEMPLATES.web)
+      expect(readProfileManifest('test', dir).agency?.profile).toEqual(PROFILE_TEMPLATES.default)
       expect(readdirSync(dirname(dir))).toEqual(['rescue'])
     } finally {
       for (const child of children) child.kill('SIGKILL')

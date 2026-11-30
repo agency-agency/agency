@@ -21,25 +21,13 @@ function hmr(layers: PatchOptions[][]) {
 }
 
 describe('YAML-owned profile HMR', () => {
-  it('enables configuration watching in the base and web compositions', () => {
-    expect(hmr([bundle('base'), bundle('web-app')])).toMatchObject({ config: { root: [] } })
+  it('enables configuration watching in the base composition', () => {
     expect(hmr([bundle('base')]).disabled).not.toBe(true)
-  })
-
-  it.each(['headless', 'sdk-app', 'acp-app'] as const)('%s disables HMR with a bundle override', (mode) => {
-    expect(hmr([bundle('base'), bundle(mode)])).toMatchObject({ disabled: true })
-    expect(hmr([bundle('base'), bundle(mode), [{ id: 'hmr', disabled: false }]])).toMatchObject({
-      disabled: false, config: { root: [] },
-    })
   })
 
   it('selects module roots through a later YAML layer', () => {
     expect(hmr([bundle('base'), [{ id: 'hmr', config: { root: ['.'] } }]])).toMatchObject({
       config: { root: ['.'] },
     })
-  })
-
-  it('keeps the standalone sdk-minimal tree free of HMR', () => {
-    expect(composeEntries([bundle('sdk-minimal')]).find(entry => entry.id === 'hmr')).toBeUndefined()
   })
 })
