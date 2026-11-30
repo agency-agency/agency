@@ -154,3 +154,8 @@ it('reports unreadable sources as detail-unavailable and keeps other failures', 
     read.mockRestore()
   }
 })
+
+it('registers no detail-image route on a connection service', async () => {
+  const { routes } = await mount({ connection: true })
+  expect([...routes.keys()]).toEqual([])
+})
