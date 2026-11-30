@@ -761,7 +761,16 @@ class ResolutionRouter {
 
 function internalModules(): InternalModules {
   const require = createRequire(import.meta.url)
-  const addon = require('node-addon-require-builtin') as { requireBuiltin(moduleId: string): unknown }
+  const addon = {
+    requireBuiltin(moduleId: string): unknown {
+      if (process.execArgv.includes('--expose-internals')) {
+        try {
+          return require(moduleId)
+        } catch {}
+      }
+      return (require('node-addon-require-builtin') as { requireBuiltin(moduleId: string): unknown }).requireBuiltin(moduleId)
+    },
+  }
   const esmModule = addon.requireBuiltin('internal/modules/esm/loader') as {
     getOrInitializeCascadedLoader(): ModuleLoaderV1 | ModuleLoaderV2
   }

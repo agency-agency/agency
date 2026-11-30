@@ -33,6 +33,16 @@ import {
 } from '../src/index.ts'
 import { PROFILE_TEMPLATES } from '@agency-agency/official-bundles'
 import { installRuntimeInterception } from '../src/profile-resolution/resolver.ts'
+import { internalAddon } from './internal-addon.ts'
+
+// agency ships no `headless` template; the installation-owned tuple case keeps dsh's to exercise the normalization.
+vi.mock('@agency-agency/official-bundles', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@agency-agency/official-bundles')>()
+  return {
+    ...original,
+    PROFILE_TEMPLATES: { ...original.PROFILE_TEMPLATES, headless: { bundles: ['@agency-agency/base', '@deepseek-ai/dsh-headless'] } },
+  }
+})
 
 const tempRoots: string[] = []
 afterAll(() => {
@@ -116,7 +126,7 @@ function stageProfile(home: string, name: string, bundleAnchor: string): Profile
 async function importFromResolution(
   resolution: RuntimeResolution, specifier: string,
 ): Promise<Record<string, unknown>> {
-  const addon = createRequire(import.meta.url)('node-addon-require-builtin') as {
+  const addon = internalAddon() as {
     requireBuiltin(id: string): unknown
   }
   const loader = addon.requireBuiltin('internal/modules/esm/loader') as {
@@ -362,9 +372,9 @@ describe('loadProfile', () => {
     const home = tmp()
     expect(() => loadProfile('t', 'custom', anchor, home))
       .toThrow('profile "custom" does not exist')
-    loadProfile('t', 'web', anchor, home)
-    expect(readProfileManifest('t', resolveProfileDir('web', home)).agency?.profile?.bundles)
-      .toEqual([...PROFILE_TEMPLATES.web?.bundles ?? []])
+    loadProfile('t', 'default', anchor, home)
+    expect(readProfileManifest('t', resolveProfileDir('default', home)).agency?.profile?.bundles)
+      .toEqual([...PROFILE_TEMPLATES.default?.bundles ?? []])
   })
 
   it('normalizes only the exact installation-owned headless bundle tuple', () => {

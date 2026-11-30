@@ -61,7 +61,6 @@
     "@deepseek-ai/cordis-plugin-timer": "workspace:~",
     "@agency-agency/launch-environment": "workspace:*",
     "@agency-agency/home-paths": "workspace:*",
-    "@deepseek-ai/dsh-system-prompt": "workspace:*",
     "@types/semver": "^7.8.0",
     "@deepseek-ai/cordis": "workspace:~"
   }
