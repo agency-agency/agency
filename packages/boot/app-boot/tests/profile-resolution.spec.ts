@@ -141,18 +141,18 @@ function fixture(name = '@deepseek-ai/dsh-core'): {
   installed: string
   profile: Profile
 } {
-  // root plays $DSH_HOME; the running dsh lives in a global install outside the profiles tree.
+  // root plays $AGENCY_HOME; the running agency lives in a global install outside the profiles tree.
   // Node reports resolved module paths through the native realpath: /private/var for a macOS tmpdir under /var,
   // and the long directory name for a Windows tmpdir spelled with an 8.3 short name.
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-profile-resolution-')))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'agency-profile-resolution-')))
   roots.push(root)
-  const installDir = join(root, 'global', 'node_modules', '@deepseek-ai', 'dsh')
+  const installDir = join(root, 'global', 'node_modules', '@agency-agency', 'agency')
   const installed = join(installDir, 'node_modules', name)
-  const installAnchor = pkg(installDir, '@deepseek-ai/dsh', 0, { [name]: '*' })
+  const installAnchor = pkg(installDir, '@agency-agency/agency', 0, { [name]: '*' })
   pkg(installed, name, 1)
   const profileDir = join(root, 'profiles', 'web')
   file(join(profileDir, 'package.json'), JSON.stringify({
-    name: 'dsh-profile-web', private: true, dependencies: { 'missing-local': '*' },
+    name: 'agency-profile-web', private: true, dependencies: { 'missing-local': '*' },
   }))
   return {
     root,
@@ -286,7 +286,7 @@ describe('runtime resolution', { concurrent: false }, () => {
       symlinkSync(dirname(f.installAnchor), dirname(installAnchor), 'junction')
     }
     if (origin === 'bundle') {
-      pkg(dirname(f.installAnchor), '@deepseek-ai/dsh', 0)
+      pkg(dirname(f.installAnchor), '@agency-agency/agency', 0)
       f.profile.layers.push({
         packageName: 'bridge', packageDir: f.installed,
         patchPaths: [join(f.installed, 'cordis.patch.yml')], patches: [],
@@ -296,7 +296,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     const resolution = await createRuntimeResolution({
       installAnchor, profile: f.profile, home: f.root,
     })
-    expect(resolution.entries.find(entry => entry.name === '@deepseek-ai/dsh')?.declarer).toBe(f.installAnchor)
+    expect(resolution.entries.find(entry => entry.name === '@agency-agency/agency')?.declarer).toBe(f.installAnchor)
     expect(resolution.entries.find(entry => entry.name === 'middle')?.declarer)
       .toBe(join(bridge, 'package.json'))
     expect(resolution.entries.find(entry => entry.name === 'leaf')).toMatchObject({
@@ -534,7 +534,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   it('keeps a profile-local package ahead of the resolution', async () => {
     const f = fixture()
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web',
+      name: 'agency-profile-web',
       private: true,
       dependencies: { '@deepseek-ai/dsh-core': '*', 'linked-local': '*' },
     }))
@@ -564,7 +564,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   it('preserves an npm alias package self-reference', async () => {
     const f = fixture()
     file(f.installAnchor, JSON.stringify({
-      name: '@deepseek-ai/dsh',
+      name: '@agency-agency/agency',
       version: '0.0.0',
       type: 'module',
       exports: { import: './index.js', require: './index.cjs' },
@@ -573,7 +573,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     const installedRealName = join(dirname(f.installAnchor), 'node_modules', 'real-name')
     pkg(installedRealName, 'real-name', 7)
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web',
+      name: 'agency-profile-web',
       private: true,
       dependencies: { alias: 'npm:real-name' },
     }))
@@ -614,7 +614,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   it('keeps package imports aliases on the resolution route', async () => {
     const f = fixture()
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web',
+      name: 'agency-profile-web',
       private: true,
       imports: { '#@deepseek-ai/dsh-core': '@deepseek-ai/dsh-core' },
     }))
@@ -639,7 +639,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   it('imports package aliases through the resolution and reports the original importer', async () => {
     const f = fixture()
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web',
+      name: 'agency-profile-web',
       private: true,
       imports: { '#library': '@deepseek-ai/dsh-core', '#missing': '@deepseek-ai/dsh-core/missing' },
     }))
@@ -656,7 +656,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   it('leaves relative package imports targets and their diagnostics to Node', async () => {
     const f = fixture()
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web',
+      name: 'agency-profile-web',
       private: true,
       imports: { '#missing-relative': './missing.cjs' },
     }))
@@ -679,7 +679,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   it('keeps local and native-after-resolution package imports targets in native order', async () => {
     const f = fixture()
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web',
+      name: 'agency-profile-web',
       private: true,
       imports: { '#local': 'local-import', '#ancestor': 'ancestor-import' },
     }))
@@ -714,7 +714,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   it('does not inherit package imports across node_modules', async () => {
     const f = fixture()
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web', private: true, imports: { '#@deepseek-ai/dsh-core': '@deepseek-ai/dsh-core' },
+      name: 'agency-profile-web', private: true, imports: { '#@deepseek-ai/dsh-core': '@deepseek-ai/dsh-core' },
     }))
     const nested = join(f.profile.dir, 'node_modules', 'manifestless', 'entry.cjs')
     file(nested, '')
@@ -729,7 +729,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   it('falls through a missing local CommonJS subpath to the resolution', async () => {
     const f = fixture()
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web',
+      name: 'agency-profile-web',
       private: true,
       dependencies: { '@deepseek-ai/dsh-core': '*' },
     }))
@@ -758,7 +758,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   it('treats null exports as legacy CommonJS package resolution', async () => {
     const f = fixture()
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web',
+      name: 'agency-profile-web',
       private: true,
       dependencies: { '@deepseek-ai/dsh-core': '*' },
     }))
@@ -1005,7 +1005,7 @@ describe('runtime resolution', { concurrent: false }, () => {
       dir: profileDir,
       patchPath: join(profileDir, 'cordis.patch.yml'),
     }
-    file(join(profileDir, 'package.json'), JSON.stringify({ name: 'dsh-profile-web', private: true }))
+    file(join(profileDir, 'package.json'), JSON.stringify({ name: 'agency-profile-web', private: true }))
     file(join(profileDir, 'node_modules', '@deepseek-ai/dsh-core', 'package.json'), JSON.stringify({
       name: '@deepseek-ai/dsh-core', version: '2.0.0',
     }))
@@ -1080,7 +1080,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     const name = '@deepseek-ai/dsh-core'
     const f = fixture(name)
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web', private: true, dependencies: { [name]: '*' },
+      name: 'agency-profile-web', private: true, dependencies: { [name]: '*' },
       imports: { '#library': name },
     }))
     const parentDir = importer === 'profile' ? f.profile.dir : join(f.profile.dir, 'node_modules', 'my-plugin')
@@ -1112,14 +1112,14 @@ describe('runtime resolution', { concurrent: false }, () => {
     expect(realpathSync(shared)).toBe(target)
   })
 
-  it('treats a profile symlink into .dsh-module-fallback as an ordinary local package', async () => {
+  it('treats a profile symlink into .agency-module-fallback as an ordinary local package', async () => {
     const f = fixture()
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web', private: true, dependencies: { '@deepseek-ai/dsh-core': '*' },
+      name: 'agency-profile-web', private: true, dependencies: { '@deepseek-ai/dsh-core': '*' },
     }))
     const target = join(f.root, 'old-dsh', 'node_modules', '@deepseek-ai', 'dsh-core')
     pkg(target, '@deepseek-ai/dsh-core', 9)
-    const owned = join(f.profile.dir, '.dsh-module-fallback', 'node_modules', '@deepseek-ai/dsh-core')
+    const owned = join(f.profile.dir, '.agency-module-fallback', 'node_modules', '@deepseek-ai/dsh-core')
     const projected = join(f.profile.dir, 'node_modules', '@deepseek-ai/dsh-core')
     mkdirSync(dirname(owned), { recursive: true })
     mkdirSync(dirname(projected), { recursive: true })
@@ -1151,7 +1151,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     const middleDir = join(selected, 'node_modules', middle)
     const leafDir = join(middleDir, 'node_modules', leaf)
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web', private: true, dependencies: { [plugin]: '*' },
+      name: 'agency-profile-web', private: true, dependencies: { [plugin]: '*' },
     }))
     pkg(pluginDir, plugin, 1, { [dependency]: '*' })
     pkg(selected, dependency, 2, { [middle]: '*' })
@@ -1202,25 +1202,25 @@ describe('runtime resolution', { concurrent: false }, () => {
     const plugin = 'shared-plugin'
     for (const [bundle, marker] of [['bundle-a', 1], ['bundle-b', 2]] as const) {
       file(join(modules, bundle, 'package.json'), JSON.stringify({
-        name: bundle, version: '1.0.0', dependencies: { [plugin]: '*' }, dsh: { bundle: { patch: './cordis.patch.yml' } },
+        name: bundle, version: '1.0.0', dependencies: { [plugin]: '*' }, agency: { bundle: { patch: './cordis.patch.yml' } },
       }))
       file(join(modules, bundle, 'cordis.patch.yml'), '[]\n')
       pkg(join(modules, bundle, 'node_modules', plugin), plugin, marker)
     }
     // A link-backend launch projected bundle-a's plugin while bundle-a was selected.
-    const owned = join(profileDir, '.dsh-module-fallback', 'node_modules', plugin)
+    const owned = join(profileDir, '.agency-module-fallback', 'node_modules', plugin)
     mkdirSync(dirname(owned), { recursive: true })
     symlinkSync(join(modules, 'bundle-a', 'node_modules', plugin), owned, process.platform === 'win32' ? 'junction' : 'dir')
     symlinkSync(owned, join(modules, plugin), process.platform === 'win32' ? 'junction' : 'dir')
     file(join(profileDir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web', private: true,
+      name: 'agency-profile-web', private: true,
       dependencies: { 'bundle-a': '*', 'bundle-b': '*' },
-      dsh: { profile: { bundles: ['bundle-b'] } },
+      agency: { profile: { bundles: ['bundle-b'] } },
     }))
 
-    const profile = loadProfile('dsh', 'web', f.installAnchor, f.root)
+    const profile = loadProfile('agency', 'web', f.installAnchor, f.root)
     expect(profile.layers.map(layer => layer.packageName)).toEqual(['bundle-b'])
-    expect(existsSync(join(profileDir, '.dsh-module-fallback'))).toBe(false)
+    expect(existsSync(join(profileDir, '.agency-module-fallback'))).toBe(false)
     expect(existsSync(join(modules, plugin))).toBe(false)
     const resolution = await createRuntimeResolution({ installAnchor: f.installAnchor, profile, home: f.root })
     expect(resolution.entries.find(entry => entry.name === plugin)).toMatchObject({
@@ -1242,7 +1242,7 @@ describe('runtime resolution', { concurrent: false }, () => {
       patchPaths: [join(bundle, 'cordis.patch.yml')], patches: [],
     })
     const target = join(f.root, 'old-dsh', 'node_modules', 'bridge')
-    const owned = join(f.profile.dir, '.dsh-module-fallback', 'node_modules', 'bridge')
+    const owned = join(f.profile.dir, '.agency-module-fallback', 'node_modules', 'bridge')
     const projected = join(f.profile.dir, 'node_modules', 'bridge')
     pkg(target, 'bridge', 9)
     mkdirSync(dirname(owned), { recursive: true })
@@ -1271,7 +1271,7 @@ describe('runtime resolution', { concurrent: false }, () => {
       patchPaths: [join(bundleDir, 'cordis.patch.yml')], patches: [],
     })
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web', private: true, dependencies: { 'my-plugin': '*', 'my-bundle': '*' },
+      name: 'agency-profile-web', private: true, dependencies: { 'my-plugin': '*', 'my-bundle': '*' },
     }))
     const logical: Record<LookupLayer, string> = {
       private: join(pluginDir, 'node_modules', name),
@@ -1327,7 +1327,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   })
 
   it('uses shared packages in the canonicalized profiles tree before its ancestors', async () => {
-    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-profile-resolution-symlink-')))
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'agency-profile-resolution-symlink-')))
     roots.push(root)
     const carrier = join(root, 'carrier')
     const profilesDir = join(root, 'home', 'profiles')
@@ -1924,7 +1924,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   it('publishes and restores the resolution inherited by owned Workers', async () => {
     const f = fixture()
     const resolution = await resolutionOf(f)
-    const key = '@deepseek-ai/dsh-app-boot/profile-resolution'
+    const key = '@agency-agency/app-boot/profile-resolution'
     const previous = getEnvironmentData(key)
     const dispose = registerWorkerResolution(resolution)
     try {
@@ -2092,7 +2092,7 @@ describe('runtime resolution', { concurrent: false }, () => {
   } {
     const f = fixture()
     const installDir = dirname(f.installAnchor)
-    pkg(installDir, '@deepseek-ai/dsh', 0, { '@deepseek-ai/dsh-core': '*', '@deepseek-ai/dsh-util': '*' })
+    pkg(installDir, '@agency-agency/agency', 0, { '@deepseek-ai/dsh-core': '*', '@deepseek-ai/dsh-util': '*' })
     pkg(join(installDir, 'node_modules', '@deepseek-ai', 'dsh-util'), '@deepseek-ai/dsh-util', 2)
     const linkedRoot = join(f.root, 'work', 'my-plugin')
     const writeManifest = (peers: Record<string, string> | undefined): void => {
@@ -2110,7 +2110,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     writeManifest(peerDependencies)
     file(join(linkedRoot, 'index.js'), 'export const marker = 30\n')
     file(join(linkedRoot, 'index.cjs'), 'module.exports = { marker: 30 }\n')
-    // The devDependency copy a type checker needs, the plugin's own third-party version, and a dsh package
+    // The devDependency copy a type checker needs, the plugin's own third-party version, and a agency package
     // declared as a plain dependency.
     pkg(join(linkedRoot, 'node_modules', '@deepseek-ai', 'dsh-core'), '@deepseek-ai/dsh-core', 21)
     pkg(join(linkedRoot, 'node_modules', 'zod'), 'zod', 22)
@@ -2126,7 +2126,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     mkdirSync(modules, { recursive: true })
     symlinkSync(linkedRoot, join(modules, 'my-plugin'), linkType)
     file(join(f.profile.dir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-web', private: true, dependencies: { 'my-plugin': '*' },
+      name: 'agency-profile-web', private: true, dependencies: { 'my-plugin': '*' },
     }))
     return { f, linkedRoot, helper, writeManifest }
   }
@@ -2137,7 +2137,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     function unsavedFixture(): ReturnType<typeof linkedPluginFixture> {
       const result = linkedPluginFixture()
       file(join(result.f.profile.dir, 'package.json'), JSON.stringify({
-        name: 'dsh-profile-web', private: true, dependencies: {},
+        name: 'agency-profile-web', private: true, dependencies: {},
       }))
       return result
     }
@@ -2432,7 +2432,7 @@ describe('runtime resolution', { concurrent: false }, () => {
         selected: join(installDir, 'node_modules', 'outer-peer'), marker: 3,
       },
     ]
-    pkg(installDir, '@deepseek-ai/dsh', 0, Object.fromEntries(queries.map(({ name }) => [name, '*'])))
+    pkg(installDir, '@agency-agency/agency', 0, Object.fromEntries(queries.map(({ name }) => [name, '*'])))
     for (const [index, query] of queries.entries()) {
       pkg(join(installDir, 'node_modules', query.name), query.name, index + 1)
       pkg(query.nativeDir, query.name, query.nativeMarker)
@@ -2480,7 +2480,7 @@ describe('runtime resolution', { concurrent: false }, () => {
       const name = '@deepseek-ai/dsh-core'
       const f = fixture(name)
       const installDir = dirname(f.installAnchor)
-      pkg(installDir, '@deepseek-ai/dsh', 0, {
+      pkg(installDir, '@agency-agency/agency', 0, {
         [name]: '*', 'host-consumer': '*', 'workspace-consumer': '*',
       })
       const hostSource = join(installDir, 'src')
@@ -2572,7 +2572,7 @@ describe('runtime resolution', { concurrent: false }, () => {
     // A cache-busting query on the importer, as hot module replacement re-imports it, changes nothing.
     expect(resolveFrom('@deepseek-ai/dsh-core', `${parent}?t=1`)).toBe(pathToFileURL(join(f.installed, 'index.js')).href)
     expect(resolveFrom('zod', `${parent}?t=1`)).toBe(pathToFileURL(join(linkedRoot, 'node_modules', 'zod', 'index.js')).href)
-    // Plain dependencies keep the plugin's own copies, including a dsh package declared as one.
+    // Plain dependencies keep the plugin's own copies, including a agency package declared as one.
     await expectResolution('zod', join(linkedRoot, 'node_modules', 'zod'), 22)
     await expectResolution('@deepseek-ai/dsh-util', join(linkedRoot, 'node_modules', '@deepseek-ai', 'dsh-util'), 23)
     // An undeclared name without an entry follows the real ancestor chain.

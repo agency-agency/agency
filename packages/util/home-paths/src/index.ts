@@ -1,7 +1,7 @@
 /**
  * Shared filesystem path helpers for DeepSeek Harness user data.
  *
- * @module @deepseek-ai/dsh-home-paths
+ * @module @agency-agency/home-paths
  */
 
 import { opendir, realpath } from 'node:fs/promises'
@@ -9,13 +9,13 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
 /** Directory name for the default DeepSeek Harness home under the OS home. */
-export const DSH_HOME_DIR_NAME = '.dsh'
+export const DSH_HOME_DIR_NAME = '.agency/core'
 
 /** Stable user-facing display form for the default DeepSeek Harness home. */
 export const DEFAULT_DSH_HOME_DISPLAY = `~/${DSH_HOME_DIR_NAME}`
 
 /** Environment variable that overrides the default DeepSeek Harness home. */
-export const DSH_HOME_ENV = 'DSH_HOME'
+export const DSH_HOME_ENV = 'AGENCY_HOME'
 
 /** Directory name for the default shared agent configuration root under the OS home. */
 export const AGENTS_HOME_DIR_NAME = '.agents'
@@ -24,7 +24,7 @@ export const AGENTS_HOME_DIR_NAME = '.agents'
 export const DEFAULT_AGENTS_HOME_DISPLAY = `~/${AGENTS_HOME_DIR_NAME}`
 
 /** Environment variable that overrides the default shared agent configuration root. */
-export const AGENTS_HOME_ENV = 'DSH_AGENTS_HOME'
+export const AGENTS_HOME_ENV = 'AGENCY_AGENTS_HOME'
 
 /**
  * Give a native filesystem watcher one canonical spelling of a path, even
@@ -124,12 +124,12 @@ function rootDisplay(resolvedRoot: string, defaultRoot: string, defaultLabel: st
 /**
  * Resolve the single-root DeepSeek Harness home.
  *
- * Precedence, highest first: an explicit configured path, `$DSH_HOME`, then
- * `~/.dsh`. The harness keeps all user data under one root. An empty or
- * whitespace-only `$DSH_HOME` is treated as unset, so a blank override never
+ * Precedence, highest first: an explicit configured path, `$AGENCY_HOME`, then
+ * `~/.agency/core`. The harness keeps all user data under one root. An empty or
+ * whitespace-only `$AGENCY_HOME` is treated as unset, so a blank override never
  * resolves the home to the current working directory.
  * @param configured - explicit harness-home override, which has highest precedence.
- * @param env - environment mapping used to read `DSH_HOME`.
+ * @param env - environment mapping used to read `AGENCY_HOME`.
  * @returns the normalized absolute harness home path.
  */
 export function resolveDshHome(configured?: string, env: Record<string, string | undefined> = process.env): string {
@@ -139,13 +139,13 @@ export function resolveDshHome(configured?: string, env: Record<string, string |
 /**
  * Resolve the shared agent configuration root.
  *
- * Precedence, highest first: an explicit configured path, `$DSH_AGENTS_HOME`,
+ * Precedence, highest first: an explicit configured path, `$AGENCY_AGENTS_HOME`,
  * then `~/.agents`. The root holds configuration shared with other agent tools,
  * so it stays independent of the DeepSeek Harness home. An empty or
- * whitespace-only `$DSH_AGENTS_HOME` is treated as unset, so a blank override
+ * whitespace-only `$AGENCY_AGENTS_HOME` is treated as unset, so a blank override
  * never resolves the root to the current working directory.
  * @param configured - explicit shared-root override, which has highest precedence.
- * @param env - environment mapping used to read `DSH_AGENTS_HOME`.
+ * @param env - environment mapping used to read `AGENCY_AGENTS_HOME`.
  * @returns the normalized absolute shared agent configuration root.
  */
 export function resolveAgentsHome(configured?: string, env: Record<string, string | undefined> = process.env): string {
@@ -154,11 +154,11 @@ export function resolveAgentsHome(configured?: string, env: Record<string, strin
 
 /**
  * Join path segments onto the resolved DeepSeek Harness home. It addresses the
- * existing top-level entries; a new path uses {@link dshPath} with its category.
+ * existing top-level entries; a new path uses {@link agencyPath} with its category.
  * @param segments - path segments appended to the Harness home; an empty list returns the home itself.
  * @returns the normalized absolute joined path.
  */
-export function dshHomePath(...segments: string[]): string {
+export function agencyHomePath(...segments: string[]): string {
   return join(resolveDshHome(), ...segments)
 }
 
@@ -168,14 +168,14 @@ export function dshHomePath(...segments: string[]): string {
  * @param segments - additional path segments after the first child, if any.
  * @returns the normalized absolute cache path.
  */
-export function dshCachePath(optionsOrSegment: { dshHome?: string } | string = {}, ...segments: string[]): string {
-  if (typeof optionsOrSegment === 'string') return dshPath('cache', optionsOrSegment, ...segments)
-  return dshPath({ category: 'cache', dshHome: optionsOrSegment.dshHome }, ...segments)
+export function agencyCachePath(optionsOrSegment: { agencyHome?: string } | string = {}, ...segments: string[]): string {
+  if (typeof optionsOrSegment === 'string') return agencyPath('cache', optionsOrSegment, ...segments)
+  return agencyPath({ category: 'cache', agencyHome: optionsOrSegment.agencyHome }, ...segments)
 }
 
 /**
  * Category directory under the Harness home, named after the XDG Base Directory
- * kinds. A new file kept under `$DSH_HOME` belongs to exactly one category, and
+ * kinds. A new file kept under `$AGENCY_HOME` belongs to exactly one category, and
  * the category directory name equals the category. Existing top-level entries,
  * such as `sessions/`, `profiles/`, and `.credentials.yaml`, keep their current
  * locations; the [home path categories proposal](../../../../.agents/notes/proposed/architecture/2026-11-04-dsh-home-path-categories.md)
@@ -196,8 +196,8 @@ export type DshHomeCategory = 'config' | 'data' | 'state' | 'cache' | 'backup'
 export interface DshPathLocation {
   /** Category directory to join under. */
   category: DshHomeCategory
-  /** Explicit harness-home override, resolved by {@link resolveDshHome}; omission uses `$DSH_HOME`, then `~/.dsh`. */
-  dshHome?: string | undefined
+  /** Explicit harness-home override, resolved by {@link resolveDshHome}; omission uses `$AGENCY_HOME`, then `~/.agency/core`. */
+  agencyHome?: string | undefined
 }
 
 /**
@@ -208,20 +208,20 @@ export interface DshPathLocation {
  * @param segments - path segments appended to the category directory; an empty list returns the directory itself.
  * @returns the normalized absolute path.
  */
-export function dshPath(location: DshHomeCategory | DshPathLocation, ...segments: string[]): string {
-  const { category, dshHome } = typeof location === 'string' ? { category: location, dshHome: undefined } : location
-  return join(resolveDshHome(dshHome), category, ...segments)
+export function agencyPath(location: DshHomeCategory | DshPathLocation, ...segments: string[]): string {
+  const { category, agencyHome } = typeof location === 'string' ? { category: location, agencyHome: undefined } : location
+  return join(resolveDshHome(agencyHome), category, ...segments)
 }
 
 /**
  * Describe a resolved harness home symbolically for user-facing display.
  *
  * It never returns an absolute machine path: the default home is labelled
- * `~/.dsh`, and any configured home is labelled `$DSH_HOME`.
+ * `~/.agency/core`, and any configured home is labelled `$AGENCY_HOME`.
  * @param resolvedHome - the absolute path returned by {@link resolveDshHome}.
- * @returns `~/.dsh` for the default home, otherwise `$DSH_HOME`.
+ * @returns `~/.agency/core` for the default home, otherwise `$AGENCY_HOME`.
  */
-export function dshHomeDisplay(resolvedHome: string): string {
+export function agencyHomeDisplay(resolvedHome: string): string {
   return rootDisplay(resolvedHome, defaultDshHome(), DEFAULT_DSH_HOME_DISPLAY, DSH_HOME_ENV)
 }
 
@@ -229,9 +229,9 @@ export function dshHomeDisplay(resolvedHome: string): string {
  * Describe a resolved shared agent configuration root symbolically for user-facing display.
  *
  * It never returns an absolute machine path: the default root is labelled
- * `~/.agents`, and any configured root is labelled `$DSH_AGENTS_HOME`.
+ * `~/.agents`, and any configured root is labelled `$AGENCY_AGENTS_HOME`.
  * @param resolvedHome - the absolute path returned by {@link resolveAgentsHome}.
- * @returns `~/.agents` for the default root, otherwise `$DSH_AGENTS_HOME`.
+ * @returns `~/.agents` for the default root, otherwise `$AGENCY_AGENTS_HOME`.
  */
 export function agentsHomeDisplay(resolvedHome: string): string {
   return rootDisplay(resolvedHome, defaultAgentsHome(), DEFAULT_AGENTS_HOME_DISPLAY, AGENTS_HOME_ENV)

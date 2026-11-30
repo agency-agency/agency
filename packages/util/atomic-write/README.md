@@ -3,7 +3,7 @@ description: "Atomic file replacement and cross-process writer locking for packa
 kind: "package-library"
 ---
 
-# @deepseek-ai/dsh-atomic-write
+# @agency-agency/atomic-write
 
 English | [中文](README.zh.md)
 
@@ -30,10 +30,10 @@ Use `writeFileAtomic` when a file-backed store must replace complete text or bin
 ### Writing a file atomically
 
 ```ts
-import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { writeFileAtomic } from '@agency-agency/atomic-write'
 
 declare const text: string
-await writeFileAtomic('/home/u/.dsh/cordis.patch.yml', text, { mode: 0o600 })
+await writeFileAtomic('/home/u/.agency/core/cordis.patch.yml', text, { mode: 0o600 })
 ```
 
 Parent directories are created as needed, and readers observe either the old or the new complete content. On Windows, transient replacement interference reported as `EACCES`, `EBUSY`, or `EPERM` is retried for a bounded interval; any remaining failure removes the temporary file and leaves the target untouched.
@@ -43,14 +43,14 @@ Parent directories are created as needed, and readers observe either the old or 
 For a read-render-commit cycle that a bare atomic commit cannot make safe on its own, hold the writer lock around the operation:
 
 ```text
-import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { withFileLock, writeFileAtomic } from '@agency-agency/atomic-write'
 
 declare const render: (previous: string) => string
 declare const readCurrent: () => Promise<string>
 
-await withFileLock('/home/u/.dsh/cordis.patch.yml', async () => {
+await withFileLock('/home/u/.agency/core/cordis.patch.yml', async () => {
   const previous = await readCurrent()
-  await writeFileAtomic('/home/u/.dsh/cordis.patch.yml', render(previous), { mode: 0o600 })
+  await writeFileAtomic('/home/u/.agency/core/cordis.patch.yml', render(previous), { mode: 0o600 })
 })
 ```
 

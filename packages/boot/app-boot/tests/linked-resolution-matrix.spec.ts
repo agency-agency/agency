@@ -300,7 +300,7 @@ class MatrixFixture {
   readonly packageDir: string
   readonly sources = new Map<string, Source>()
   readonly importerDir: string
-  readonly installDir = join(this.root, 'installation', 'node_modules', '@deepseek-ai', 'dsh')
+  readonly installDir = join(this.root, 'installation', 'node_modules', '@agency-agency', 'agency')
   readonly runtimeDir: string
   readonly peerProjection: PeerProjection[] = []
 
@@ -319,7 +319,7 @@ class MatrixFixture {
   setup(): void {
     const value = this.scenario
     manifest(this.installDir, {
-      name: '@deepseek-ai/dsh', version: '1.0.0',
+      name: '@agency-agency/agency', version: '1.0.0',
       dependencies: value.inRuntime ? { [value.name]: '*' } : {},
     })
     if (value.inRuntime) this.package(this.runtimeDir, 'runtime')
@@ -577,7 +577,7 @@ function writeNodeComparison(output: string, selected: readonly MatrixRow[]): vo
 }
 
 afterAll(() => {
-  const parent = process.env.DSH_RESOLUTION_MATRIX_REPORT_DIR
+  const parent = process.env.AGENCY_RESOLUTION_MATRIX_REPORT_DIR
   if (parent === undefined) return
   mkdirSync(parent, { recursive: true })
   const output = mkdtempSync(join(resolve(parent), 'run-'))

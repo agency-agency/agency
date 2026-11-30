@@ -10,7 +10,7 @@ Cordis is not lifted: agency takes it from npm, as published, at the versions ds
 
 ## Manifest
 
-The agency name is the name table's result; it is not applied yet (B1).
+The agency name is the name table's result (B1).
 
 ### Whole packages
 
@@ -110,7 +110,25 @@ IDs are stable: remove an entry when its divergence no longer exists, never renu
 
 ### Build
 
-- **B1 · The name table** (not applied yet): `@deepseek-ai/dsh-<x>` → `@agency-agency/<x>`; `@deepseek-ai/dsh` → `@agency-agency/agency`; the manifest key `dsh` → `agency`; `engines.dsh` → `engines.agency`; the bin name and `'dsh'` passed as the app name → `agency`; `DSH_HOME` → `AGENCY_HOME`; home `~/.dsh` → `~/.agency/core`; the env prefix `DSH_` → `AGENCY_`; `dshHomePath`, `dshPath` and like identifiers → `agencyHomePath`, `agencyPath`; `dsh-profile-`, `.dsh-module-fallback` and `dsh plugin …` in messages → the same with `agency`. `HarnessError` stays. `@deepseek-ai/cordis` and `@deepseek-ai/cordis-plugin-*` are npm packages and keep their names. Applied literal for literal in one commit; no constant or indirection is introduced for names. Retire: never.
+- **B1 · The name table**: applied literal for literal, in one commit, to every lifted file; no constant or indirection is introduced for names.
+
+  | dsh | agency |
+  |---|---|
+  | `@deepseek-ai/dsh-<x>` (a lifted package) | `@agency-agency/<x>` |
+  | `@deepseek-ai/dsh` (the CLI package) | `@agency-agency/agency` |
+  | manifest key `dsh` in `package.json` | `agency` |
+  | `engines.dsh` | `engines.agency` |
+  | bin name and `'dsh'` passed as the app name | `agency` |
+  | `DSH_HOME` | `AGENCY_HOME` |
+  | home `~/.dsh` | `~/.agency/core` |
+  | env prefix `DSH_` | `AGENCY_` |
+  | `dshHomePath`, `dshPath` and like identifiers | `agencyHomePath`, `agencyPath` |
+  | `dsh-profile-`, `.dsh-module-fallback`, `dsh plugin …` in messages | the same with `agency` |
+  | `HarnessError` | stays as dsh wrote it |
+
+  `@deepseek-ai/cordis` and `@deepseek-ai/cordis-plugin-*` are npm packages and keep their names. Files: 165 of the 279 lifted paths, and `tsconfig.base.json` (its `paths` lines name the lifted packages). Sites at the pin, counted as substitutions: 331 lifted-package specifiers (some written as the path pair `'@deepseek-ai', 'dsh-<x>'`), 65 `@deepseek-ai/dsh` (the CLI package, 63 plus 2 as a path pair), 222 documentation keys derived from a package name (`deepseek-ai-dsh-<x>` → `agency-agency-<x>`, in `README.i18n.yaml`), 198 `DSH_` environment names, 43 home paths `.dsh`, 151 manifest-key reads and writes (`.dsh`, `?.dsh`, `engines.dsh`, `package.json.dsh`), 661 bare `dsh` words (the key in object literals and JSON, the bin name and app-name literals, `dsh plugin …` and `dsh:` message text, prose naming the command), 40 `dsh-profile-` / `dsh-profile/`, 18 `.dsh-module-fallback`, 13 message lines after `\n`, 91 `dsh`-prefixed identifiers. The constant lines in `packages/util/home-paths/src/index.ts` keep their identifiers and change their values (`DSH_HOME_DIR_NAME = '.agency/core'`, `DSH_HOME_ENV = 'AGENCY_HOME'`).
+
+  Left as dsh wrote it, because the table has no row for it: `HarnessError`; identifiers that contain `Dsh` (`getDshRuntimeVersion`, `resolveDshHome`, `defaultDshHome`, `parseDshArgs`, the `Dsh…` types) and the constants `DSH_ENV_PREFIX`, `DSH_HOME_DIR_NAME`, `DSH_HOME_ENV`, `DEFAULT_DSH_HOME_DISPLAY`, `DSH_LAUNCH_ENVIRONMENT_KEY`; the `--dsh-version` flag; the word `DSH` in prose; `@deepseek-ai/dsh-<x>` for a package that is not lifted, and the peer prefix `'@deepseek-ai/dsh-'` in `packages/boot/app-boot/src/plugin-compatibility.ts`; fixture names and temporary-directory prefixes in tests (`dsh-x`, `dsh-hmr-config-`); the short package names `dsh-app-boot`, `dsh-cmdline`, `dsh-hmr` in README prose. Retire: never; each cut removes its own kept names.
 - **B2 · Root `LICENSE`**: on the work branch the root `LICENSE` is agency's MIT licence. dsh's root `LICENSE` at the pin is kept unchanged, below a one-line source note, as `licenses/deepseek-harness.txt`. Retire: never.
 
 ### Upstream

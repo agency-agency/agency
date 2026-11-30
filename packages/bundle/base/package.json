@@ -1,6 +1,6 @@
 {
-  "name": "@deepseek-ai/dsh-base",
-  "description": "The shared dsh core as a profile bundle: the first patch layer of base-backed profiles, inserting core rows over the empty profile root",
+  "name": "@agency-agency/base",
+  "description": "The shared agency core as a profile bundle: the first patch layer of base-backed profiles, inserting core rows over the empty profile root",
   "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
@@ -31,7 +31,7 @@
     "src"
   ],
   "license": "MIT",
-  "dsh": {
+  "agency": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
@@ -67,7 +67,7 @@
     "@deepseek-ai/dsh-fs-sandbox": "workspace:*",
     "@deepseek-ai/dsh-goal": "workspace:*",
     "@deepseek-ai/dsh-goal-round-driver": "workspace:*",
-    "@deepseek-ai/dsh-hmr": "workspace:*",
+    "@agency-agency/hmr": "workspace:*",
     "@deepseek-ai/dsh-jobs-local": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-llm-deepseek-account": "workspace:*",
@@ -78,7 +78,7 @@
     "@deepseek-ai/dsh-otel": "workspace:*",
     "@deepseek-ai/dsh-permission-presets": "workspace:*",
     "@deepseek-ai/dsh-plan-mode": "workspace:*",
-    "@deepseek-ai/dsh-plugin-manager": "workspace:*",
+    "@agency-agency/plugin-manager": "workspace:*",
     "@deepseek-ai/dsh-plugin-package-inventory-deepseek": "workspace:*",
     "@deepseek-ai/dsh-ptc-runtime-node": "workspace:*",
     "@deepseek-ai/dsh-pwsh-sandbox": "workspace:*",

@@ -1,9 +1,9 @@
 /**
  * Installation-owned bundle lists and the plugin manager's protected and presented packages, kept apart from the code that applies them.
- * @module @deepseek-ai/dsh-official-bundles
+ * @module @agency-agency/official-bundles
  */
 
-import type { DshBundleManifest, LocalizedText } from '@deepseek-ai/dsh-package-manifest'
+import type { DshBundleManifest, LocalizedText } from '@agency-agency/package-manifest'
 
 export {
   CONNECTOR_BUNDLES, DEFAULT_PROFILE_BUNDLES, INSTALLATION_OWNED_PROFILE_TUPLES, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES,

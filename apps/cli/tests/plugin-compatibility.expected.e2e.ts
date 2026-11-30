@@ -17,18 +17,18 @@ it('refuses incompatible installation and startup until an exact risk exemption 
   mkdirSync(profile, { recursive: true })
   mkdirSync(source)
   const profileFile = join(profile, 'package.json')
-  const initial = { name: 'compatibility-profile', private: true, dependencies: {}, dsh: { profile: { bundles: [] } } }
+  const initial = { name: 'compatibility-profile', private: true, dependencies: {}, agency: { profile: { bundles: [] } } }
   writeFileSync(profileFile, JSON.stringify(initial))
   writeFileSync(join(profile, 'pnpm-workspace.yaml'), 'packages:\n  - .\nnodeLinker: hoisted\nautoInstallPeers: false\n')
   writeFileSync(join(source, 'package.json'), JSON.stringify({
     name: 'compatibility-fixture', version: '1.0.0', type: 'module',
-    peerDependencies: { '@deepseek-ai/dsh': '999.0.0' }, dsh: { bundle: { patch: './cordis.patch.yml' } },
+    peerDependencies: { '@agency-agency/agency': '999.0.0' }, agency: { bundle: { patch: './cordis.patch.yml' } },
   }))
   writeFileSync(join(source, 'cordis.patch.yml'), '- insert:\n    - id: compatibility-fixture\n      name: ./index.mjs\n')
   writeFileSync(join(source, 'index.mjs'), 'process.stdout.write("PLUGIN_IMPORTED\\n"); export function apply() { process.stdout.write("PLUGIN_STARTED\\n") }\n')
   const run = async (args: string[]) => {
     const result = await execa(process.execPath, [bin, ...args], {
-      cwd: home, env: { ...process.env, DSH_HOME: home }, extendEnv: false, reject: false, timeout: 60_000,
+      cwd: home, env: { ...process.env, AGENCY_HOME: home }, extendEnv: false, reject: false, timeout: 60_000,
     })
     expect(result.timedOut).toBe(false)
     expect(result.signal).toBeUndefined()
@@ -47,7 +47,7 @@ it('refuses incompatible installation and startup until an exact risk exemption 
   // A package installed outside DSH still goes through the independent startup check.
   cpSync(source, join(profile, 'node_modules', 'compatibility-fixture'), { recursive: true })
   writeFileSync(profileFile, JSON.stringify({ ...initial,
-    dependencies: { 'compatibility-fixture': `file:${source}` }, dsh: { profile: { bundles: ['compatibility-fixture'] } },
+    dependencies: { 'compatibility-fixture': `file:${source}` }, agency: { profile: { bundles: ['compatibility-fixture'] } },
   }))
   const deniedStartup = await run(['--profile', 'compatibility'])
   expect(deniedStartup.stdout).not.toContain('PLUGIN_IMPORTED')
@@ -59,7 +59,7 @@ it('refuses incompatible installation and startup until an exact risk exemption 
   expect(granted.stderr).toContain('break the application or corrupt data')
   // The exemption is profile metadata of its own; the dependency manifest and bundle list stay untouched.
   expect(JSON.parse(readFileSync(join(profile, 'compatibility.json'), 'utf8'))).toEqual({ 'compatibility-fixture@1.0.0': [version] })
-  expect(JSON.parse(readFileSync(profileFile, 'utf8'))).not.toHaveProperty('dsh.profile.versionExemptions')
+  expect(JSON.parse(readFileSync(profileFile, 'utf8'))).not.toHaveProperty('agency.profile.versionExemptions')
   expect((await plugin(['add', source, '--offline', '--ignore-scripts'])).exitCode).toBe(0)
   const admittedStartup = await run(['--profile', 'compatibility'])
   expect(admittedStartup.exitCode).toBe(0)

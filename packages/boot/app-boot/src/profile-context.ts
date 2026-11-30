@@ -25,13 +25,13 @@ export interface ProfileContext {
   readonly startedBundles: readonly string[]
   /** Absolute command-line overlay files in argv order, read on every composition and applied above profile and home patches. */
   readonly overlayPaths: readonly string[]
-  /** Launch-time DSH_TELEMETRY_DISABLED value; any non-empty value opts out. */
+  /** Launch-time AGENCY_TELEMETRY_DISABLED value; any non-empty value opts out. */
   readonly telemetryDisabledEnv: string | undefined
 }
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** Present only in a profile launched by dsh. */
+    /** Present only in a profile launched by agency. */
     profileContext: ProfileContext
   }
 }
@@ -45,7 +45,7 @@ const TELEMETRY_ROW_ID = 'session-telemetry-otel'
  * exports nothing, so the switch is then trivially satisfied and no patch is
  * generated — custom profiles need not mount telemetry to run with the
  * switch set.
- * @param disabledEnv - the raw `DSH_TELEMETRY_DISABLED` value (`undefined` when unset).
+ * @param disabledEnv - the raw `AGENCY_TELEMETRY_DISABLED` value (`undefined` when unset).
  * @param hasRow - whether the composition carries the telemetry row.
  * @returns the disable patch, or `undefined` when no hard-disable patch is required.
  */
