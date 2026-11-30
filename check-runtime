@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Derived from agency-agency/agency@0c1631b (nov-spike) ./check-runtime.
+# ./check-runtime [VITEST ARGS...]: the runtime specs inside ~/.local/bin/runtime-test, which gives
+# them a private /run/user tree and PID/IPC namespaces. The runtime specs are the suites DSH runs as
+# `test:expected` (vitest.expected.config.ts: *.expected.e2e.ts), which start the built launcher, so
+# the workspace is built first. HOME, AGENCY_HOME and the XDG folders point into a fresh scratch
+# folder under ${TMPDIR:-/tmp}. Without the wrapper nothing runs: runtime specs never touch the live
+# session.
+set -euo pipefail
+root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+cd "$root"
+rt="$HOME/.local/bin/runtime-test"
+if [ ! -x "$rt" ]; then
+  echo "check-runtime: $rt is missing; refusing to run runtime specs without it" >&2
+  exit 1
+fi
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/agency-check-runtime.XXXXXX")"
+trap 'rm -rf -- "$scratch"' EXIT
+mkdir -p "$scratch/home" "$scratch/config" "$scratch/data" "$scratch/state" "$scratch/cache"
+scripts/with-node pnpm -s run build
+scripts/with-node "$rt" -- env -u DSH_HOME HOME="$scratch/home" AGENCY_HOME="$scratch/home/.agency/core" \
+  XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" \
+  XDG_STATE_HOME="$scratch/state" XDG_CACHE_HOME="$scratch/cache" \
+  pnpm -s run test:expected "$@"

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Derived from agency-agency/agency@0c1631b (nov-spike) scripts/with-node.
+# scripts/with-node CMD [ARGS...]: run CMD with Node 24 and pnpm 11 on PATH.
+# A shell that already has node >= 24 and pnpm 11 runs CMD directly, so nesting costs nothing.
+# Otherwise the Node 24.22.2 and pnpm 11.17.0 this workspace is verified with are used from the
+# Nix store when present there; failing that, nixpkgs provides node 24 and pnpm 11.
+set -euo pipefail
+[ $# -ge 1 ] || { echo 'usage: scripts/with-node CMD [ARGS...]' >&2; exit 2; }
+# pnpm must not swap itself for another version from the network.
+export npm_config_manage_package_manager_versions=false
+# No interactive prompt when pnpm wants to recreate node_modules (non-TTY agents).
+export npm_config_confirm_modules_purge=false
+usable() {
+  command -v node >/dev/null 2>&1 && command -v pnpm >/dev/null 2>&1 \
+    && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' \
+    && [[ "$(pnpm --version 2>/dev/null)" == 11.* ]]
+}
+if usable; then
+  exec "$@"
+fi
+node_dir=/nix/store/3kfmdqn711fqcc2y1qnjssancqf7b36l-nodejs-24.22.2/bin
+pnpm_dir=/nix/store/9izjimkn9k5pjwb4l8pdiwnfiwmfjzw1-pnpm-11.17.0/bin
+if [ -x "$node_dir/node" ] && [ -x "$pnpm_dir/pnpm" ]; then
+  export PATH="$node_dir:$pnpm_dir:$PATH"
+  exec "$@"
+fi
+exec nix shell nixpkgs#nodejs_24 nixpkgs#pnpm --command "$@"

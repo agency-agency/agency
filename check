@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Derived from agency-agency/agency@0c1631b (nov-spike) ./check.
+# ./check: the gate every landing passes.
+#   The workspace typecheck: tsc -b tsconfig.json, the shape of DSH's `typecheck` (packages build
+#   to lib/types, then the Host aggregate checks the tests and scripts against them).
+#   Every unit spec: vitest run over vitest.config.ts.
+# The unit specs run with HOME and the XDG folders in a fresh scratch folder under ${TMPDIR:-/tmp},
+# so no spec reads or writes the real home. Runtime specs (the *.expected.e2e.ts suites, which
+# start the built launcher) are ./check-runtime's.
+set -euo pipefail
+root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+cd "$root"
+if ! command -v node >/dev/null 2>&1 || ! command -v pnpm >/dev/null 2>&1; then
+  exec scripts/with-node "$root/check" "$@"
+fi
+[ $# -eq 0 ] || { echo 'usage: ./check' >&2; exit 2; }
+if [ ! -f node_modules/.modules.yaml ]; then
+  echo 'check: no node_modules; run scripts/with-node pnpm install' >&2
+  exit 1
+fi
+
+step() {
+  local name=$1; shift
+  local t0=$SECONDS
+  echo "check: $name"
+  "$@"
+  echo "check: $name ok ($((SECONDS - t0)) s)"
+}
+
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/agency-check.XXXXXX")"
+trap 'rm -rf -- "$scratch"' EXIT
+
+unit() {
+  mkdir -p "$scratch/home" "$scratch/config" "$scratch/data" "$scratch/state" "$scratch/cache"
+  env -u DSH_HOME HOME="$scratch/home" AGENCY_HOME="$scratch/home/.agency/core" \
+    XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" \
+    XDG_STATE_HOME="$scratch/state" XDG_CACHE_HOME="$scratch/cache" \
+    pnpm -s exec vitest run
+}
+
+step typecheck pnpm -s exec tsc -b tsconfig.json
+step unit unit
+echo 'check: all ok'

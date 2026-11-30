@@ -1,0 +1,16 @@
+{
+  // Derived from deepseek-ai/deepseek-harness@841f76d3 tsconfig.json: the same solution file,
+  // minus the Client aggregate (tsconfig.client.json), because no client package is lifted.
+  // Solution file: the whole-repo graph for `tsc -b tsconfig.json` and the
+  // tsserver entry. `extends` carries the base paths for get-tsconfig
+  // consumers — tsx running scripts/ (no nearer tsconfig)
+  // resolves workspace imports through this file. `files: []` keeps it
+  // program-less.
+  // NEVER add include/files entries, and NEVER flatten this solution into a
+  // single ts.Program (scripts seed tsconfig.host.json).
+  "extends": "./tsconfig.base.json",
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.host.json" }
+  ]
+}

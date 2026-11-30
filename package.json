@@ -1,0 +1,30 @@
+{
+  "//": "Derived from deepseek-ai/deepseek-harness@841f76d3 package.json (the repository root, @deepseek-ai/dsh-root). Kept: private ESM root, workspaces, packageManager, engines, the build and test scripts the lifted packages use, and DSH's ranges for the root devDependencies those scripts need. packageManager and engines are lowered to the pnpm 11.17.0 and Node 24.22.2 this build is verified with; VENDORED.md says why.",
+  "name": "@agency-agency/root",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.17.0",
+  "engines": {
+    "node": "^24.22.2 || >=26.13.1"
+  },
+  "workspaces": [
+    "packages/*/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "tsc -b tsconfig.json && tsdown --config-loader native",
+    "typecheck": "tsc -b tsconfig.json",
+    "test": "vitest run",
+    "test:expected": "vitest run --config vitest.expected.config.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "tsdown": "^0.22.2",
+    "tsx": "^4.23.13",
+    "typescript": "^6.0.3",
+    "vite": "8.2.2",
+    "vite-tsconfig-paths": "^6.1.1",
+    "vitest": "^4.1.11"
+  }
+}

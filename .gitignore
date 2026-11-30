@@ -1,0 +1,11 @@
+# Derived from deepseek-ai/deepseek-harness@841f76d3 .gitignore: the entries that apply to this workspace.
+.env
+node_modules/
+lib/
+*.tsbuildinfo
+pnpm-debug.log
+.pnpm-store/
+.cache/
+coverage/
+tmp/
+.DS_Store

@@ -1,0 +1,33 @@
+{
+  // Derived from deepseek-ai/deepseek-harness@841f76d3 tsconfig.host.json: the same Host aggregate,
+  // with its include globs and project references narrowed to what is lifted here.
+  // Host aggregate (the one check unit; see tsconfig.json).
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rewriteRelativeImportExtensions": false
+  },
+  "include": [
+    "apps/cli/tests/**/*.ts",
+    "packages/*/*/tests/**/*.ts",
+    "scripts/**/*.ts"
+  ],
+  "references": [
+    { "path": "./packages/boot/app-boot" },
+    { "path": "./packages/boot/cmdline" },
+    { "path": "./packages/boot/hmr" },
+    { "path": "./packages/boot/plugin-manager" },
+    { "path": "./packages/bundle/base" },
+    { "path": "./packages/host/plugin-inventory" },
+    { "path": "./packages/util/atomic-write" },
+    { "path": "./packages/util/brand" },
+    { "path": "./packages/util/error" },
+    { "path": "./packages/util/home-paths" },
+    { "path": "./packages/util/http-proxy" },
+    { "path": "./packages/util/launch-environment" },
+    { "path": "./packages/util/official-bundles" },
+    { "path": "./packages/util/package-manifest" },
+    { "path": "./packages/util/plugin-market-index" },
+    { "path": "./apps/cli" }
+  ]
+}
