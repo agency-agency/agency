@@ -22,6 +22,7 @@ it('inserts agency\'s own rows through the agency.bundle.patch manifest field, t
     ['commands-socket', '@agency-agency/commands-socket'],
     ['inventory', '@agency-agency/inventory'],
     ['plugin-commands', '@agency-agency/plugin-commands'],
+    ['store-verbs', '@agency-agency/store-verbs'],
     ['cordis-accounts', '@agency-agency/account'],
   ])
   expect(rows.find(row => row.id === 'commands-socket')?.disabled).toEqual({ __jsExpr: "!ctx.get('profileContext')" })

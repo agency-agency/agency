@@ -15,7 +15,7 @@ describe('line 2: agency tree shows what is loaded and what failed, with its cau
   it('shows every row of the default profile loaded', async () => {
     const rows = await tree(box)
     for (const id of ['plugin-manager', 'timer', 'hmr', 'config-editor', 'settings', 'authorization', 'credentials', 'plugin-market',
-      'commands', 'commands-socket', 'inventory', 'plugin-commands', 'cordis-accounts']) {
+      'commands', 'commands-socket', 'inventory', 'plugin-commands', 'store-verbs', 'cordis-accounts']) {
       expect(rows.get(`include:${id}`), id).toMatchObject({ enabled: 'true', fiberPhase: 'active', diagnostic: '-' })
     }
   })

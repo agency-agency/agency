@@ -71,7 +71,7 @@ describe('a core started by bare agency, reached by a second agency call', () =>
     const tree = await agency('tree')
     expect(tree.status).toBe(0)
     for (const row of ['plugin-manager', 'timer', 'hmr', 'config-editor', 'settings', 'authorization', 'credentials', 'plugin-market',
-      'commands', 'commands-socket', 'inventory', 'plugin-commands', 'cordis-accounts']) {
+      'commands', 'commands-socket', 'inventory', 'plugin-commands', 'store-verbs', 'cordis-accounts']) {
       expect(tree.stdout).toMatch(new RegExp(`^include:${row} +\\S+ +true +active +-$`, 'm'))
     }
   })

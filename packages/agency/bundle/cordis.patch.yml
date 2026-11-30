@@ -3,7 +3,7 @@
 # `disabled` expression of a row that needs the launcher's profile).
 #
 # agency's own rows, layered after the base and store bundles: the command table, the
-# socket it is served on, the tree, the plugin verbs and the account. The socket needs a
+# socket it is served on, the tree, the plugin verbs, the store verbs and the account. The socket needs a
 # profile to name its path, so it is off without one, as dsh's profile rows are.
 
 - insert:
@@ -19,6 +19,9 @@
 
     - id: plugin-commands
       name: '@agency-agency/plugin-commands'
+
+    - id: store-verbs
+      name: '@agency-agency/store-verbs'
 
     - id: cordis-accounts
       name: '@agency-agency/account'
