@@ -78,13 +78,13 @@ describe('status', () => {
     expect(JSON.parse(signed.out)).toMatchObject({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform } })
   })
 
-  it('in the error state with an account (the service stopped answering) prints the row, a blank line and the health lines, exit 1', async () => {
+  it('in the error state with an account (the service stopped answering) prints the row, a blank line and the health lines, exit 0', async () => {
     const svc = await service()
     const core = await startCore({ serviceUrl: svc.url })
     await core.run(['login'], undefined, approver(svc))
     await svc.close()
     await core.host.beat()
-    expect(await core.run(['status'])).toEqual({ code: 1, out: `${selfRow}\n# Health check:\n#     - ${unreachable}\n`, err: '' })
+    expect(await core.run(['status'])).toEqual({ code: 0, out: `${selfRow}\n# Health check:\n#     - ${unreachable}\n`, err: '' })
   })
 
   it('misconfigured prints the health line, a blank line and "Logged out.", exit 1', async () => {
@@ -239,6 +239,6 @@ describe('a core that starts with a record and the service down', () => {
     await svc.close()
     const again = await startCore({ serviceUrl: svc.url }, {}, first.home)
     await until(() => again.host.state.state === 'error')
-    expect(await again.run(['status'])).toEqual({ code: 1, out: `${selfRow}\n# Health check:\n#     - ${unreachable}\n`, err: '' })
+    expect(await again.run(['status'])).toEqual({ code: 0, out: `${selfRow}\n# Health check:\n#     - ${unreachable}\n`, err: '' })
   })
 })
