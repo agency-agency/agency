@@ -15,7 +15,7 @@ import {
   reconcileProfilePatches, PluginPackages, readPluginMeta, getDshRuntimeVersion,
   type ProfileContext, type RuntimeResolution,
 } from '@agency-agency/app-boot'
-import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG } from '@agency-agency/official-bundles'
+import { OPTIONAL_BUNDLES } from '@agency-agency/official-bundles'
 import PluginManager, { type Config, type PluginChange, type PluginInstallLogChunk, type PluginInstallProgress, type PluginInstallRequestId } from '../src/index.ts'
 import type { PluginEntryId, PluginOperation } from '../src/types.ts'
 import Hmr from '@agency-agency/hmr'
@@ -27,6 +27,12 @@ import * as githubConnection from '../src/github-connection.ts'
 import * as gitTransport from '../src/git-transport.ts'
 import { parse, parseDocument } from 'yaml'
 import { isolateGitCommandLineConfig } from './git-environment.ts'
+
+// agency ships no optional bundle; the optional-bundle case keeps the first entry of dsh's list at 841f76d3.
+vi.mock('@agency-agency/official-bundles', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agency-agency/official-bundles')>()
+  return { ...actual, OPTIONAL_BUNDLES: ['@deepseek-ai/dsh-cua-bundle'] }
+})
 
 // These cases install through real Git and pnpm, so the host's command-line configuration group must not reach their children.
 let restoreGitCommandLineConfig: () => void
@@ -297,7 +303,7 @@ it('disposal waits for an active GitHub check to stop', async () => {
 
 it.each(['github:acme/connected', 'https://github.com/acme/connected.git', 'git+ssh://git@github.com/acme/connected.git'])(
   'installs %s through real Git and pnpm with private repository SSH fallback', async (spec) => {
-    const pnpm = fileURLToPath(new URL('../node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
+    const pnpm = fileURLToPath(new URL('../../../../node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
     const env = { GIT_CONFIG_GLOBAL: '', GIT_CONFIG_NOSYSTEM: '1' }
     const { manager, dir, connection } = await fixture('startup', false, undefined, {}, {
       command: process.execPath, args: ['--expose-internals', pnpm], env,
@@ -866,7 +872,7 @@ it('runs a real pnpm dependency script only after approval and retry', async () 
 it('offers approval for a real git-hosted package pnpm refused to prepare', async () => {
   // Both the fixture's Git and the manager's pnpm child read only this empty configuration.
   const env = { GIT_CONFIG_GLOBAL: '', GIT_CONFIG_NOSYSTEM: '1' }
-  const pnpm = fileURLToPath(new URL('../node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
+  const pnpm = fileURLToPath(new URL('../../../../node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
   const { manager, dir, profile } = await fixture('startup', false, undefined, {}, { command: process.execPath, args: ['--expose-internals', pnpm], env })
   const repository = join(profile.cwd, 'repository')
   mkdirSync(repository)
@@ -1024,9 +1030,6 @@ it('refuses management bundle disablement and permits repeated bundle selections
 
 it.each([
   '@agency-agency/host-plugin-inventory',
-  '@deepseek-ai/dsh-typert-registry',
-  '@deepseek-ai/dsh-api-remotes',
-  '@deepseek-ai/dsh-api-remote-access',
 ])('protects the management dependency %s and its containing bundle', async (name) => {
   const { ctx, manager, bundle, profile, dir } = await fixture('startup')
   bundle('extra', [{ id: 'dependency', name, disabled: true }])
@@ -1515,7 +1518,7 @@ it('applies watched configuration while pnpm installation is still running', asy
 })
 
 it('installs and removes with the bundled pnpm when PATH contains no pnpm', async () => {
-  const pnpm = fileURLToPath(new URL('../node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
+  const pnpm = fileURLToPath(new URL('../../../../node_modules/pnpm/bin/pnpm.mjs', import.meta.url))
   const { manager, dir } = await fixture('startup', false, undefined, { pnpmCommand: 'must-not-be-used' }, {
     command: process.execPath, args: ['--expose-internals', pnpm], env: { PATH: '', ELECTRON_RUN_AS_NODE: '1' },
   })
@@ -1825,7 +1828,7 @@ it.each([false, true])('rechecks installed bundle peers before accepting a disab
 
 it('restores dependency and selection after an exact version is unavailable', async () => {
   const { manager, dir, bundle, profile } = await fixture()
-  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
+  const name = '@deepseek-ai/dsh-subagent-claude-code'
   bundle(name, [], profile.home)
   const manifest = readProfileManifest('test', dir)
   manifest.dependencies = { ...manifest.dependencies, [name]: '1.0.0' }
@@ -1843,7 +1846,7 @@ it('restores dependency and selection after an exact version is unavailable', as
 
 it('retains a successful installation and saved selection when Official activation fails', async () => {
   const { manager, dir, bundle, profile } = await fixture()
-  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
+  const name = '@deepseek-ai/dsh-subagent-claude-code'
   const pnpm = vi.spyOn(operations, 'runProfilePnpm').mockImplementation(async () => {
     bundle(name, [{ id: 'official-probe', name: './plugin.mjs', config: { fail: true } }], profile.home)
     const manifest = readProfileManifest('test', dir)

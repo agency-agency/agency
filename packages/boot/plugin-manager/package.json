@@ -102,7 +102,6 @@
     "@agency-agency/hmr": "workspace:*",
     "@deepseek-ai/cordis-plugin-timer": "workspace:~",
     "@agency-agency/brand": "workspace:*",
-    "@types/hosted-git-info": "^3.0.5",
-    "pnpm": "11.17.0"
+    "@types/hosted-git-info": "^3.0.5"
   }
 }
