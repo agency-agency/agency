@@ -4,7 +4,15 @@ import {
   Remote,
   RemoteScope,
   remoteMethods,
+  type TypertContext,
 } from '@agency-agency/typert-protocol'
+
+declare module '@agency-agency/typert-protocol' {
+  interface TypertContextMap {
+    /** Agent Context identity shared by Host and Client adapters. */
+    agent: TypertContext<string>
+  }
+}
 
 class Goals extends TypertRemoteService {
   constructor(ctx: Context) {
