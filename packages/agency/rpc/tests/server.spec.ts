@@ -94,16 +94,18 @@ describe('listenOnSocket', () => {
     socket.destroy()
   })
 
-  it('gives one core when two start at once', async () => {
-    await start(join(root, 'warm.sock')) // the directory exists
-    await servers.pop()!.close()
-    const results = await Promise.allSettled([start(), start()])
-    expect(results.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected'])
-    const refused = results.find(r => r.status === 'rejected') as PromiseRejectedResult
-    expect(refused.reason).toMatchObject({ code: 'CORE_RUNNING' })
-    const socket = await connect()
-    expect(await echoes(socket)).toBe('ping')
-    socket.destroy()
+  it('gives one core when several start at once, and the others are told a core runs', async () => {
+    for (let round = 0; round < 5; round++) {
+      const results = await Promise.allSettled(Array.from({ length: 6 }, () => start()))
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+      for (const result of results) {
+        if (result.status === 'rejected') expect(result.reason).toMatchObject({ code: 'CORE_RUNNING' })
+      }
+      const socket = await connect()
+      expect(await echoes(socket)).toBe('ping')
+      socket.destroy()
+      await servers.pop()!.close()
+    }
   })
 
   it('never removes a path that is not a socket', async () => {
