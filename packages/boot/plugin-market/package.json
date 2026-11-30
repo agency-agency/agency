@@ -22,10 +22,6 @@
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
     },
-    "./tools": {
-      "types": "./lib/types/tools.d.ts",
-      "default": "./lib/types/tools.js"
-    },
     "./typert": {
       "types": "./lib/typert.host.d.ts",
       "default": "./lib/typert.host.js"
@@ -77,7 +73,6 @@
     "@agency-agency/settings": "workspace:*",
     "@agency-agency/subprocess": "workspace:*",
     "@agency-agency/error": "workspace:*",
-    "@deepseek-ai/dsh-tools": "workspace:*",
     "@agency-agency/typert-protocol": "workspace:*"
   },
   "peerDependenciesMeta": {
@@ -90,20 +85,13 @@
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@deepseek-ai/cosmokit": "workspace:~",
     "@agency-agency/app-boot": "workspace:*",
-    "@deepseek-ai/dsh-client-connection": "workspace:*",
     "@agency-agency/config-editor": "workspace:*",
-    "@deepseek-ai/dsh-llm": "workspace:*",
     "@agency-agency/error": "workspace:*",
     "@agency-agency/plugin-manager": "workspace:*",
     "@agency-agency/settings": "workspace:*",
     "@agency-agency/subprocess": "workspace:*",
-    "@deepseek-ai/dsh-system-prompt": "workspace:*",
-    "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
-    "@deepseek-ai/dsh-tool-testkit": "workspace:*",
-    "@deepseek-ai/dsh-tools": "workspace:*",
     "@agency-agency/typert-protocol": "workspace:*",
     "@types/hosted-git-info": "^3.0.5",
-    "@types/semver": "^7.8.0",
-    "@deepseek-ai/dsh-session-projection": "workspace:*"
+    "@types/semver": "^7.8.0"
   }
 }

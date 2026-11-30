@@ -155,30 +155,7 @@ it('reports unreadable sources as detail-unavailable and keeps other failures', 
   }
 })
 
-it('serves images beside a read document and maps failures to statuses', async () => {
-  serve({
-    [INDEX]: index,
-    [`https://raw.githubusercontent.com/o/r/${COMMIT}/pkg/README.md`]: '# Git ![a](a.png)',
-    [`https://raw.githubusercontent.com/o/r/${COMMIT}/pkg/a.png`]: 'png',
-  })
-  const { market, routes } = await mount({ connection: true })
-  const detail = await market.readEntryDetail(INDEX, 'from-git', '1.0.0', 'en')
-  if (detail.status !== 'found') throw new Error('expected a document')
-  const route = routes.get('/api/plugin-market/detail-file')!
-  const get = (query: string) => route(new Request(`http://dsh.local/api/plugin-market/detail-file${query}`))
-  const ok = await get(`?document=${detail.document}&path=a.png`)
-  expect([ok.status, ok.headers.get('content-type'), ok.headers.get('x-content-type-options'), await ok.text()])
-    .toEqual([200, 'image/png', 'nosniff', 'png'])
-  expect((await get(`?document=${detail.document}`)).status).toBe(400)
-  expect((await get(`?document=${detail.document}&path=missing.png`)).status).toBe(404)
-  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('x'.repeat(10), { headers: { 'content-length': String(6 * 1024 * 1024) } }))))
-  expect((await get(`?document=${detail.document}&path=large.png`)).status).toBe(413)
-  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
-  expect((await get(`?document=${detail.document}&path=b.png`)).status).toBe(502)
-  const image = vi.spyOn(DetailReader.prototype, 'image').mockRejectedValueOnce(new TypeError('bug'))
-  try {
-    await expect(get(`?document=${detail.document}&path=c.png`)).rejects.toThrow('bug')
-  } finally {
-    image.mockRestore()
-  }
+it('registers no detail-image route on a connection service', async () => {
+  const { routes } = await mount({ connection: true })
+  expect([...routes.keys()]).toEqual([])
 })

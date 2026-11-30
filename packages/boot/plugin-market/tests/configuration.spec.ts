@@ -70,7 +70,7 @@ class RecordingConnection extends Service {
   constructor(ctx: Context) { super(ctx, 'connection') }
 }
 
-it('reads a market entry detail document and serves its images through the composed profile', async () => {
+it('reads a market entry detail document through the composed profile', async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-plugin-market-detail-')))
   const commit = 'c'.repeat(40)
   const raw = `https://raw.githubusercontent.com/o/r/${commit}/pkg`
@@ -112,13 +112,6 @@ it('reads a market entry detail document and serves its images through the compo
     expect(detail).toMatchObject({ status: 'found', origin: 'locale', markdown: '# Test entry\n\n![diagram](img/diagram.svg)\n' })
     expect(await market.readEntryDetail('https://first.example/index.json', 'from-git', '1.0.0', 'zh-CN')).toMatchObject({ origin: 'locale', markdown: '# 测试条目\n' })
     if (detail.status !== 'found') throw new Error('expected a document')
-    const serve = RecordingConnection.routes.get('/api/plugin-market/detail-file')!
-    const image = await serve(new Request(`http://dsh.local/api/plugin-market/detail-file?document=${detail.document}&path=img%2Fdiagram.svg`))
-    expect(image.status).toBe(200)
-    expect(image.headers.get('content-type')).toBe('image/svg+xml')
-    expect(image.headers.get('content-security-policy')).toContain('sandbox')
-    expect(await image.text()).toContain('<svg')
-    expect((await serve(new Request(`http://dsh.local/api/plugin-market/detail-file?document=${detail.document}&path=..%2F..%2Fpackage.json`))).status).toBe(404)
     await ctx.fiber.dispose()
     ctx = undefined
     expect(RecordingConnection.routes.has('/api/plugin-market/detail-file')).toBe(false)

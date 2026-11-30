@@ -13,7 +13,7 @@ import { pinnedGitOrigin } from '@agency-agency/plugin-manager'
 import { MAX_TIMER_DELAY_MS } from '@agency-agency/timeout'
 import { Remote, RemoteError, TypertRemoteService } from '@agency-agency/typert-protocol'
 import {
-  DetailFailure, detailImageResponse, languageChain, NPM_FILE_SOURCES, npmFileSourceOrder, npmFiles,
+  DetailFailure, languageChain, NPM_FILE_SOURCES, npmFileSourceOrder, npmFiles,
 } from '@agency-agency/plugin-detail'
 import type { NpmFileSource } from '@agency-agency/plugin-detail/types'
 import { DetailReader, repositoryOf, type DetailLocation, type RepositoryLocation } from './detail.ts'
@@ -22,10 +22,9 @@ import { normalizeIndexUrl } from './index-url.ts'
 import { RepositoryCache } from './repository-cache.ts'
 import { parseIndexInWorker } from './parse-thread.ts'
 import { MarketSearch } from './search.ts'
-// Type-only: `settings.update`, the Loader's `loader/volatile-update` event, and the `connection` Fetch routes.
+// Type-only: `settings.update` and the Loader's `loader/volatile-update` event.
 import type {} from '@agency-agency/settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
-import type {} from '@deepseek-ai/dsh-client-connection'
 import type {
   MarketCompatibility, MarketIndexSummary, MarketInstallation, MarketListingEntry, MarketListingVersion, MarketQuery, MarketSearchResult,
   PluginDetail,
@@ -83,9 +82,6 @@ function causeChainOf(error: unknown, depth = 0): string {
     ? `${error.message}: ${causeChainOf(error.cause, depth + 1)}`
     : messageOf(error)
 }
-
-/** The Fetch route serving images beside detail documents. */
-const DETAIL_FILE_PATH = '/api/plugin-market/detail-file'
 
 /** Registries whose packages the public npm file CDNs serve. */
 const PUBLIC_REGISTRIES = new Set(['registry.npmjs.org', 'registry.npmmirror.com'])
@@ -153,11 +149,6 @@ export default class PluginMarket extends TypertRemoteService {
       { maxDocumentBytes: config.detailMaxBytes, maxImageBytes: config.detailImageMaxBytes, ttlMs: config.cacheTtlMs },
       this.detailRepositoryOptions(),
     )
-    ctx.inject(['connection'], (scope) => {
-      scope.effect(() => scope.connection.fetch.register({
-        path: DETAIL_FILE_PATH, methods: ['GET'], requestBody: 'buffered', fetch: request => this.serveDetailFile(request),
-      }), `plugin-market: ${DETAIL_FILE_PATH}`)
-    })
     ctx.on('loader/volatile-update', () => {
       const configured = new Set(this.sources().flatMap(source => source.error === undefined ? [source.url] : []))
       for (const url of [...this.cache.keys(), ...this.errors.keys()]) {
@@ -343,22 +334,6 @@ export default class PluginMarket extends TypertRemoteService {
     } catch (error) {
       if (!(error instanceof DetailFailure)) throw error
       throw new RemoteError('plugin-market/detail-unavailable', error.message, { reason: error.reason }, { cause: error })
-    }
-  }
-
-  /** Answer `GET ${DETAIL_FILE_PATH}?document=<id>&path=<destination>` with one image beside a read detail document. */
-  private async serveDetailFile(request: Request): Promise<Response> {
-    const params = new URL(request.url).searchParams
-    const document = params.get('document')
-    const path = params.get('path')
-    // Images stay cached as long as their document's result.
-    const cache = `private, max-age=${String(Math.floor(this.config.cacheTtlMs / 1000))}`
-    if (document === null || path === null) return detailImageResponse('invalid', cache)
-    try {
-      return detailImageResponse(await this.details.image(document, path), cache)
-    } catch (error) {
-      if (!(error instanceof DetailFailure)) throw error
-      return detailImageResponse(error.reason, cache)
     }
   }
 

@@ -9,7 +9,7 @@ import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { boot, initProfile, readProfilePatches, type ProfileContext } from '@agency-agency/app-boot'
 import ConfigEditor from '@agency-agency/config-editor'
 import Hmr from '@agency-agency/hmr'
-import DefaultModel from '@deepseek-ai/dsh-agent-default-model'
+import DefaultModel from './default-model.ts'
 import Settings from '../src/index.ts'
 
 export async function configurationFixture(

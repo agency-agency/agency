@@ -39,18 +39,15 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@agency-agency/brand": "workspace:*",
-    "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@agency-agency/brand": "workspace:*",
-    "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "@deepseek-ai/cordis-plugin-timer": "workspace:~",
     "@agency-agency/app-boot": "workspace:*",
     "@agency-agency/hmr": "workspace:*",
-    "@deepseek-ai/dsh-agent-default-model": "workspace:*",
     "yaml": "^2.8.1"
   },
   "dependencies": {

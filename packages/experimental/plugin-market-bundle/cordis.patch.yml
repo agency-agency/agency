@@ -6,5 +6,3 @@
     - id: plugin-market
       name: '@agency-agency/plugin-market'
       disabled: !!js "!ctx.get('profileContext')"
-    - id: ui-plugin-market
-      name: '@deepseek-ai/dsh-client-ui-plugin-market'
