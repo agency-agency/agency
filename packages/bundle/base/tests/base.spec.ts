@@ -29,5 +29,9 @@ describe('dsh-base bundle', () => {
     expect(rows.find(row => row.id === 'hmr')).toMatchObject({
       config: { root: [] },
     })
+    expect(rows.filter(row => row.id === 'subagent-codex')).toHaveLength(0)
+    expect(rows.filter(row => row.id === 'subagent-claude-code')).toHaveLength(0)
+    expect(manifest.dependencies).not.toHaveProperty('@deepseek-ai/dsh-subagent-codex')
+    expect(manifest.dependencies).not.toHaveProperty('@deepseek-ai/dsh-subagent-claude-code')
   })
 })

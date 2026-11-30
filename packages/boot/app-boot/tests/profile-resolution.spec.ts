@@ -29,21 +29,7 @@ import {
   type RuntimeResolution,
 } from '../src/profile.ts'
 import { registerHooksThreadStacks } from './hooks-thread-stack.ts'
-
-/** The same lookup as `internalModules()` in the resolver: `--expose-internals` first, then the builtin addon. */
-function internalAddon(): { requireBuiltin(id: string): unknown } {
-  const require = createRequire(import.meta.url)
-  return {
-    requireBuiltin(id: string): unknown {
-      if (process.execArgv.includes('--expose-internals')) {
-        try {
-          return require(id)
-        } catch {}
-      }
-      return (require('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }).requireBuiltin(id)
-    },
-  }
-}
+import { internalAddon } from './internal-addon.ts'
 
 const roots: string[] = []
 const registrations: RuntimeInterception[] = []

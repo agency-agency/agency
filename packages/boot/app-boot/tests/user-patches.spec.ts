@@ -351,10 +351,10 @@ describe('profile reconciliation settlement', () => {
 
   it('fails startup for a required row whose options the Loader rejects, at its source position', async () => {
     const dir = tmp()
-    writeFileSync(join(dir, 'cordis.yml'), '- id: plugin-manager\n  name: ./webserver.mjs\n  disabled: maybe\n')
+    writeFileSync(join(dir, 'cordis.yml'), '- id: webserver\n  name: ./webserver.mjs\n  disabled: maybe\n')
     const error = await boot(NAME, join(dir, 'cordis.yml')).catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(StartupError)
-    expect((error as Error).message).toContain('  plugin-manager (required)\n    Package: ./webserver.mjs')
+    expect((error as Error).message).toContain('  webserver (required)\n    Package: ./webserver.mjs')
     expect((error as Error).message).toContain(`disabled must be a boolean (at disabled, ${join(dir, 'cordis.yml')}:3:13)`)
   })
 

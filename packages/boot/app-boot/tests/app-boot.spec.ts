@@ -613,9 +613,16 @@ describe('installFailLoud', () => {
 
 describe('auditStartupEntries', () => {
   const requiredIds = [
-    'plugin-manager',
-    'timer',
-    'hmr',
+    'agent-loop',
+    'tool-registry-native',
+    'tool-registry-ptc',
+    'webserver',
+    'web-runtime',
+    'modules',
+    'connection',
+    'headless-runner',
+    'acp',
+    'sdk-jsonrpc-server',
   ]
 
   interface FakeEntry {
@@ -682,7 +689,7 @@ describe('auditStartupEntries', () => {
 
   it.each([
     { id: 'tool-todo', required: false },
-    { id: 'plugin-manager', required: true },
+    { id: 'webserver', required: true },
   ])('reports a throwing disabled expression on $id (required: $required)', async ({ id, required }) => {
     const error = new Error('disabled evaluation failed')
     const warn = vi.fn()
@@ -793,18 +800,18 @@ describe('auditStartupEntries', () => {
 
   it('fails startup for required options their group rejected and lists optional ones', async () => {
     const error = await auditStartupEntries(ctxWith([], [
-      { id: 'plugin-manager', name: './webserver.mjs', disabled: 'yes' },
+      { id: 'webserver', name: './webserver.mjs', disabled: 'yes' },
       { id: 'tool-todo', name: 7 },
       { id: 'valid', name: './valid.mjs' },
     ]), NAME, vi.fn()).catch((error: unknown) => error)
     expect(error).toBeInstanceOf(StartupError)
     const message = (error as Error).message
     expect(message).toContain(`${NAME}: startup failed: 1 required plugin did not activate`)
-    expect(message).toContain('  plugin-manager (required)\n    Package: ./webserver.mjs\n    invalid entry options: EntryValidationError: invalid entry options:\n      - disabled must be a boolean (at disabled)')
+    expect(message).toContain('  webserver (required)\n    Package: ./webserver.mjs\n    invalid entry options: EntryValidationError: invalid entry options:\n      - disabled must be a boolean (at disabled)')
     expect(message).toContain('  tool-todo\n    Package: 7\n')
     expect(message).not.toContain('valid.mjs')
     expect((error as StartupError).entries.map(entry => [entry.id, entry.required, entry.fiberState])).toEqual([
-      ['plugin-manager', true, undefined], ['tool-todo', false, undefined],
+      ['webserver', true, undefined], ['tool-todo', false, undefined],
     ])
   })
 
@@ -816,7 +823,7 @@ describe('auditStartupEntries', () => {
 
   it('omits an error cause when required plugins are only waiting for services', async () => {
     const error = await auditStartupEntries(ctxWith([
-      { fiber: fiber(0, undefined, { webStartup: {} }), options: { id: 'hmr', name: './connection.mjs' } },
+      { fiber: fiber(0, undefined, { webStartup: {} }), options: { id: 'connection', name: './connection.mjs' } },
     ]), NAME, vi.fn()).catch((error: unknown) => error)
     expect(error).toBeInstanceOf(StartupError)
     expect(Object.hasOwn(error as StartupError, 'cause')).toBe(false)
@@ -826,7 +833,7 @@ describe('auditStartupEntries', () => {
 
   it('keeps diagnostic metadata available without expanding it in ordinary error inspection', () => {
     const entries = [{
-      id: 'hmr', module: './connection.mjs', required: true, fiberState: 0,
+      id: 'connection', module: './connection.mjs', required: true, fiberState: 0,
       outcome: { kind: 'pending' as const, missing: ['webStartup'] },
     }]
     const error = new StartupError('waiting for webStartup', entries)
@@ -853,7 +860,7 @@ describe('auditStartupEntries', () => {
     const aggregate = new AggregateError([leaf, 'plain failure'], 'activation failed', { cause: leaf })
     aggregate.stack = 'AggregateError: activation failed\n    at plugin.mjs:3:4'
     const error = await auditStartupEntries(ctxWith([
-      { fiber: fiber(3, aggregate), options: { id: 'plugin-manager', name: './plugin.mjs' } },
+      { fiber: fiber(3, aggregate), options: { id: 'webserver', name: './plugin.mjs' } },
     ]), NAME, vi.fn()).catch((error: unknown) => error)
     expect((error as Error).message).toContain('AggregateError: activation failed')
     expect((error as Error).message).toContain('    Error: leaf failure\n        at plugin.mjs:1:2')
@@ -867,9 +874,9 @@ describe('auditStartupEntries', () => {
     original.stack = `${original.name}: ${original.message}\n    at Server.listen (node:net:1:2)`
     const warn = vi.fn()
     const error = await auditStartupEntries(ctxWith([
-      { fiber: fiber(0, undefined, { webServer: {} }), options: { id: 'timer', name: './web.mjs' } },
-      { fiber: fiber(3, original), options: { id: 'plugin-manager', name: '@deepseek-ai/dsh-host-webserver' } },
-      { fiber: fiber(0, undefined, { webStartup: {} }), options: { id: 'hmr', name: './connection.mjs' } },
+      { fiber: fiber(0, undefined, { webServer: {} }), options: { id: 'web-runtime', name: './web.mjs' } },
+      { fiber: fiber(3, original), options: { id: 'webserver', name: '@deepseek-ai/dsh-host-webserver' } },
+      { fiber: fiber(0, undefined, { webStartup: {} }), options: { id: 'connection', name: './connection.mjs' } },
       { fiber: fiber(0), options: { id: 'unknown', name: './unknown.mjs' } },
     ]), NAME, warn).catch((error: unknown) => error)
     expect(error).toBeInstanceOf(StartupError)
@@ -877,16 +884,16 @@ describe('auditStartupEntries', () => {
       "dsh-test-bin: startup failed: 3 required plugins did not activate
 
       Failed plugins (1):
-        plugin-manager (required)
+        webserver (required)
           Package: @deepseek-ai/dsh-host-webserver
           Error: listen EADDRINUSE: address already in use 127.0.0.1:3080
               at Server.listen (node:net:1:2)
 
       Plugins waiting for services (3):
-        Plugin            Missing services
-        timer (required)  webServer
-        hmr (required)    webStartup
-        unknown           unknown"
+        Plugin                  Missing services
+        web-runtime (required)  webServer
+        connection (required)   webStartup
+        unknown                 unknown"
     `)
     expect(warn).not.toHaveBeenCalled()
   })
@@ -894,9 +901,9 @@ describe('auditStartupEntries', () => {
   it('rejects a required entry pending on an injected service', async () => {
     await expect(auditStartupEntries(ctxWith([{
       fiber: fiber(0, undefined, { headlessStartup: {} }),
-      options: { id: 'hmr', name: '@deepseek-ai/dsh-headless' },
+      options: { id: 'headless-runner', name: '@deepseek-ai/dsh-headless' },
     }]), NAME, vi.fn())).rejects.toThrow(
-      'hmr (required)  headlessStartup',
+      'headless-runner (required)  headlessStartup',
     )
   })
 })
@@ -924,12 +931,12 @@ describe('boot', () => {
   it('retains import errors and inactive-entry metadata after disposing the startup tree', async () => {
     const dir = tmp()
     const config = join(dir, 'cordis.yml')
-    writeFileSync(config, '- id: plugin-manager\n  name: ./missing.mjs\n')
+    writeFileSync(config, '- id: webserver\n  name: ./missing.mjs\n')
     const failure = await boot(NAME, config).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(StartupError)
     const error = failure as StartupError
     expect(error.entries).toEqual([{
-      id: 'plugin-manager', module: './missing.mjs', required: true, fiberState: undefined,
+      id: 'webserver', module: './missing.mjs', required: true, fiberState: undefined,
       outcome: { kind: 'failed', error: expect.objectContaining({ message: expect.stringContaining('missing.mjs') as string }) as Error, phase: 'failed to import' },
     }])
     expect(error.startup?.configurationPath).toBe(config)
@@ -951,7 +958,7 @@ describe('boot', () => {
       }
     `)
     const config = join(dir, 'cordis.yml')
-    writeFileSync(config, '- id: cleanup\n  name: ./cleanup.mjs\n- id: plugin-manager\n  name: ./missing.mjs\n')
+    writeFileSync(config, '- id: cleanup\n  name: ./cleanup.mjs\n- id: webserver\n  name: ./missing.mjs\n')
     let root!: Context
     const failure = await boot(NAME, config, undefined, (ctx) => {
       root = ctx
@@ -1249,7 +1256,7 @@ describe('boot', () => {
   ])('disposes startup after a required %s failure', async (_kind, source, config, message) => {
     const dir = tmp()
     if (source !== undefined) writeFileSync(join(dir, 'required.mjs'), source)
-    writeFileSync(join(dir, 'cordis.yml'), `- id: plugin-manager\n  name: ./required.mjs\n${config}`)
+    writeFileSync(join(dir, 'cordis.yml'), `- id: webserver\n  name: ./required.mjs\n${config}`)
     let disposed = false
     await expect(boot(NAME, join(dir, 'cordis.yml'), undefined, (ctx) => {
       ctx.effect(() => () => { disposed = true })
@@ -1271,14 +1278,14 @@ describe('boot', () => {
     writeFileSync(join(dir, 'cordis.yml'), [
       '- id: good',
       '  name: ./good.mjs',
-      '- id: plugin-manager',
+      '- id: webserver',
       '  name: ./required-failure.mjs',
       '',
     ].join('\n'))
 
     await expect(boot(NAME, join(dir, 'cordis.yml'))).rejects.toThrow(new RegExp([
       'startup failed: 1 required plugin did not activate',
-      String.raw`plugin-manager \(required\)`,
+      String.raw`webserver \(required\)`,
       'required apply failure',
     ].join(String.raw`[\s\S]*`)))
     disposed = (globalThis as { __DSH_REQUIRED_TEST_DISPOSED__?: boolean }).__DSH_REQUIRED_TEST_DISPOSED__ ?? false

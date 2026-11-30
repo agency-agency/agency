@@ -9,21 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createRuntimeResolution, type Profile } from '../src/profile.ts'
 import { barePackageName, installRuntimeInterception } from '../src/profile-resolution/resolver.ts'
-
-/** The same lookup as `internalModules()` in the resolver: `--expose-internals` first, then the builtin addon. */
-function internalAddon(): { requireBuiltin(id: string): unknown } {
-  const require = createRequire(import.meta.url)
-  return {
-    requireBuiltin(id: string): unknown {
-      if (process.execArgv.includes('--expose-internals')) {
-        try {
-          return require(id)
-        } catch {}
-      }
-      return (require('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }).requireBuiltin(id)
-    },
-  }
-}
+import { internalAddon } from './internal-addon.ts'
 
 type Layout = 'single-flat' | 'single-pnpm' | 'pnpm-monorepo'
 type Method = 'esm-resolve' | 'esm-meta-resolve' | 'esm-import' | 'cjs-resolve' | 'cjs-require' | 'cjs-paths' | 'metadata'

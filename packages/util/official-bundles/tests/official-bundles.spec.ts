@@ -3,12 +3,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONNECTOR_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
-  OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, PROFILE_TEMPLATES, PROTECTED_PLUGINS,
+  OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES, PROFILE_TEMPLATES, PROTECTED_PLUGINS,
 } from '../src/index.ts'
 
 describe('Official catalogs', () => {
   it('offers nothing on demand', () => {
     expect(ON_DEMAND_BUNDLES).toEqual([])
+  })
+
+  it('ships no optional bundle', () => {
+    expect(OPTIONAL_BUNDLES).toEqual([])
   })
 
   it.each([

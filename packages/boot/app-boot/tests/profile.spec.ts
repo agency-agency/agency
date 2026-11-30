@@ -33,40 +33,16 @@ import {
 } from '../src/index.ts'
 import { PROFILE_TEMPLATES } from '@agency-agency/official-bundles'
 import { installRuntimeInterception } from '../src/profile-resolution/resolver.ts'
+import { internalAddon } from './internal-addon.ts'
 
-// agency ships one template and retires no bundle; the two cases below test the mechanisms with the data dsh ships.
+// agency ships no `headless` template; the installation-owned tuple case keeps dsh's to exercise the normalization.
 vi.mock('@agency-agency/official-bundles', async (importOriginal) => {
   const original = await importOriginal<typeof import('@agency-agency/official-bundles')>()
   return {
     ...original,
-    PROFILE_TEMPLATES: {
-      ...original.PROFILE_TEMPLATES,
-      headless: { bundles: ['@agency-agency/base', '@deepseek-ai/dsh-headless'] },
-    },
-    INSTALLATION_OWNED_PROFILE_TUPLES: {
-      headless: ['@agency-agency/base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless'],
-    },
-    RETIRED_BUNDLES: new Set([
-      '@deepseek-ai/dsh-experimental-schedule-bundle',
-      '@deepseek-ai/dsh-experimental-agent-team-profile',
-    ]),
+    PROFILE_TEMPLATES: { ...original.PROFILE_TEMPLATES, headless: { bundles: ['@agency-agency/base', '@deepseek-ai/dsh-headless'] } },
   }
 })
-
-/** The same lookup as `internalModules()` in the resolver: `--expose-internals` first, then the builtin addon. */
-function internalAddon(): { requireBuiltin(id: string): unknown } {
-  const require = createRequire(import.meta.url)
-  return {
-    requireBuiltin(id: string): unknown {
-      if (process.execArgv.includes('--expose-internals')) {
-        try {
-          return require(id)
-        } catch {}
-      }
-      return (require('node-addon-require-builtin') as { requireBuiltin(id: string): unknown }).requireBuiltin(id)
-    },
-  }
-}
 
 const tempRoots: string[] = []
 afterAll(() => {
