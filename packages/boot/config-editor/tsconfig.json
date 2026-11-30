@@ -9,6 +9,12 @@
   ],
   "references": [
     {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/loader"
+    },
+    {
       "path": "../hmr"
     },
     {
@@ -16,6 +22,9 @@
     },
     {
       "path": "../../util/atomic-write"
+    },
+    {
+      "path": "../../../vendor/include"
     }
   ]
 }

@@ -1,7 +1,7 @@
 // Derived from deepseek-ai/deepseek-harness@841f76d3 tsconfig.base.json. compilerOptions are
-// DSH's, verbatim. paths keeps only DSH's own lines for the packages lifted here, minus the
-// subpaths of files left out (VENDORED.md); the Cordis set resolves from npm, so its vendor/
-// aliases are not carried.
+// DSH's, verbatim. paths keeps only DSH's own lines, in DSH's order and through the name table,
+// whose target exists here: the lifted packages, the Cordis set under vendor/, and the stand-ins
+// (VENDORED.md); the subpaths of files left out are not carried.
 {
   // Doubles as the resolution facade for vite-tsconfig-paths (vitest configs
   // point here). NEVER add include/files to this file: it would leak into
@@ -32,15 +32,25 @@
     // not declaration path aliases, keep each package/vendor source compiled
     // under its own tsconfig boundary.
     "paths": {
+      "@agency-agency/experimental-plugin-market-bundle": ["./packages/experimental/plugin-market-bundle/src/index.ts"],
       "@agency-agency/agency/profile-boot": ["./apps/cli/src/profile-boot.ts"],
       "@agency-agency/agency/lib/bin.js": ["./apps/cli/src/bin.ts"],
+      "@deepseek-ai/cordis": ["./vendor/cordis/src"],
+      "@deepseek-ai/cosmokit": ["./vendor/cosmokit/src"],
+      "@deepseek-ai/schemastery": ["./vendor/schemastery/src"],
+      "@deepseek-ai/cordis-plugin-loader": ["./vendor/loader/src"],
+      "@deepseek-ai/cordis-plugin-include": ["./vendor/include/src"],
+      "@deepseek-ai/cordis-plugin-group": ["./vendor/group/src"],
+      "@deepseek-ai/cordis-plugin-timer": ["./vendor/timer/src"],
       "@agency-agency/hmr": ["./packages/boot/hmr/src"],
+      "@deepseek-ai/cordis-plugin-logger-console": ["./vendor/logger-console/src"],
       "@agency-agency/subprocess/control": ["./packages/subprocess/subprocess/src/control.ts"],
       "@agency-agency/typert-protocol": ["./packages/typert/protocol/src/index.ts"],
       "@agency-agency/typert-protocol/types": ["./packages/typert/protocol/src/types.ts"],
       "@agency-agency/typert-protocol/remote-info": ["./packages/typert/protocol/src/remote-info.ts"],
       "@agency-agency/credentials/types": ["./packages/credentials/credentials/src/types.ts"],
       "@agency-agency/authorization/types": ["./packages/credentials/authorization/src/types.ts"],
+      "@agency-agency/settings/types": ["./packages/settings/settings/src/types.ts"],
       "@agency-agency/plugin-manager": ["./packages/boot/plugin-manager/src"],
       "@agency-agency/plugin-manager/diagnostic": ["./packages/boot/plugin-manager/src/diagnostic.ts"],
       "@agency-agency/plugin-manager/types": ["./packages/boot/plugin-manager/src/types.ts"],
@@ -51,6 +61,7 @@
       "@agency-agency/plugin-detail/types": ["./packages/util/plugin-detail/src/types.ts"],
       "@agency-agency/host-plugin-inventory": ["./packages/host/plugin-inventory/src"],
       "@agency-agency/host-plugin-inventory/types": ["./packages/host/plugin-inventory/src/types.ts"],
+      "@agency-agency/sdk-protocol": ["./packages/sdk/protocol/src"],
       "@agency-agency/util-values": ["./packages/util/values/src"],
       "@agency-agency/native-command/types": ["./packages/util/native-command/src/types.ts"],
       "@agency-agency/app-boot": ["./packages/boot/app-boot/src"],
@@ -72,6 +83,7 @@
       "@agency-agency/plugin-detail": ["./packages/util/plugin-detail/src"],
       "@agency-agency/plugin-market": ["./packages/boot/plugin-market/src"],
       "@agency-agency/plugin-market-index": ["./packages/util/plugin-market-index/src"],
+      "@agency-agency/settings": ["./packages/settings/settings/src"],
       "@agency-agency/subprocess": ["./packages/subprocess/subprocess/src"],
       "@agency-agency/timeout": ["./packages/util/timeout/src"],
     }

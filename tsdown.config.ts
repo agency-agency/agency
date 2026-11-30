@@ -1,5 +1,6 @@
 // Derived from deepseek-ai/deepseek-harness@841f76d3 tsdown.config.ts. Same Host build over the
-// JavaScript `tsc -b` emits under lib/types; the workspace globs are narrowed to the lifted tiers.
+// JavaScript `tsc -b` emits under lib/types; the workspace globs are narrowed to the lifted tiers
+// (vendor/*, as DSH has it, and packages/*/*).
 // Not carried: the Client face (DSH_BUILD_FACE=client; no client package is lifted), the Typert
 // decorator plugin (packages/typert is not lifted) and apps/desktop-host.
 import { globSync } from 'node:fs'
@@ -12,7 +13,7 @@ import { workspacePackageGlobs } from './scripts/workspace-package-globs.ts'
  * ordering them.
  */
 export default defineConfig(() => {
-  const packages = workspacePackageGlobs(globSync(['packages/*/*/package.json'], { cwd: import.meta.dirname }))
+  const packages = workspacePackageGlobs(globSync(['vendor/*/package.json', 'packages/*/*/package.json'], { cwd: import.meta.dirname }))
   return {
     workspace: [...packages, 'apps/cli'],
     entry: ['lib/types/{index,startup}.js'],

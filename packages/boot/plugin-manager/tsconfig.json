@@ -12,6 +12,15 @@
       "path": "../../util/package-manifest"
     },
     {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/loader"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
       "path": "../app-boot"
     },
     {
@@ -37,6 +46,9 @@
     },
     {
       "path": "../hmr"
+    },
+    {
+      "path": "../../../vendor/timer"
     },
     {
       "path": "../../util/brand"

@@ -8,6 +8,9 @@
     "src"
   ],
   "references": [
+    { "path": "../../../vendor/cordis" },
+    { "path": "../../../vendor/loader" },
+    { "path": "../../../vendor/schemastery" },
     { "path": "../app-boot" },
     { "path": "../plugin-manager" },
     { "path": "../../util/plugin-market-index" },
