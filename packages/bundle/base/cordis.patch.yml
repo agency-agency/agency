@@ -107,7 +107,7 @@
       disabled: !!js "!ctx.get('profileContext')"
 
     - id: settings
-      name: '@deepseek-ai/dsh-settings'
+      name: '@agency-agency/settings'
       disabled: !!js "!ctx.get('profileContext')"
 
     # Credential sources: managed `$AGENCY_HOME/.credentials.yaml`, then inherited

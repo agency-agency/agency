@@ -202,8 +202,8 @@ it('reports an unreachable host as a network failure, a failed local command as 
   // A clone whose commit refs cannot be written fails a local command after a successful fetch; that says nothing about
   // the repository, and the clone is deleted.
   const [clone] = readdirSync(join(root, 'cache'))
-  rmSync(join(root, 'cache', clone as string, 'refs', 'agency'), { recursive: true })
-  writeFileSync(join(root, 'cache', clone as string, 'refs', 'agency'), 'not a directory')
+  rmSync(join(root, 'cache', clone as string, 'refs', 'dsh'), { recursive: true })
+  writeFileSync(join(root, 'cache', clone as string, 'refs', 'dsh'), 'not a directory')
   writeFileSync(join(source.dir, 'README.md'), 'y')
   git(source.dir, 'commit', '--quiet', '-am', 'next')
   const broken = repositories.read(source.url, git(source.dir, 'rev-parse', 'HEAD'), 'README.md', 100, signal)

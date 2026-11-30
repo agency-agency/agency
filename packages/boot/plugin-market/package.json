@@ -74,14 +74,14 @@
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@agency-agency/plugin-manager": "workspace:*",
-    "@deepseek-ai/dsh-settings": "workspace:*",
+    "@agency-agency/settings": "workspace:*",
     "@agency-agency/subprocess": "workspace:*",
     "@agency-agency/error": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@agency-agency/typert-protocol": "workspace:*"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-settings": {
+    "@agency-agency/settings": {
       "optional": true
     }
   },
@@ -95,7 +95,7 @@
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@agency-agency/error": "workspace:*",
     "@agency-agency/plugin-manager": "workspace:*",
-    "@deepseek-ai/dsh-settings": "workspace:*",
+    "@agency-agency/settings": "workspace:*",
     "@agency-agency/subprocess": "workspace:*",
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
     "@deepseek-ai/dsh-tool-registry-native": "workspace:*",

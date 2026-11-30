@@ -6,7 +6,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import { expect, it, vi } from 'vitest'
 import { boot, initProfile, readProfilePatches, type ProfileContext } from '@agency-agency/app-boot'
 import ConfigEditor from '@agency-agency/config-editor'
-import Settings from '@deepseek-ai/dsh-settings'
+import Settings from '@agency-agency/settings'
 import PluginMarket from '../src/index.ts'
 
 /** The `pluginManager` reads the market makes, with an empty profile. */
