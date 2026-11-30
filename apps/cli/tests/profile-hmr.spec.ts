@@ -22,6 +22,7 @@ function hmr(layers: PatchOptions[][]) {
 
 describe('YAML-owned profile HMR', () => {
   it('enables configuration watching in the base composition', () => {
+    expect(hmr([bundle('base')])).toMatchObject({ config: { root: [] } })
     expect(hmr([bundle('base')]).disabled).not.toBe(true)
   })
 

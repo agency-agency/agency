@@ -223,8 +223,11 @@ describe('parseDshArgs', () => {
     expect(exitCode(argv)).toBe(1)
   })
 
+  it('boots the default profile when given no arguments', () => {
+    expect(parse([])).toEqual({ mode: 'profile', profile: 'default', patches: [], args: [] })
+  })
+
   it('rejects missing profile, removed flags, and contradictory inputs', () => {
-    expect(exitCode([])).toBe(1)
     expect(exitCode(['--config', 'c.yml'])).toBe(1) // removed
     expect(exitCode(['-p', 'task'])).toBe(1) // removed
     expect(exitCode(['--profile', ''])).toBe(1)

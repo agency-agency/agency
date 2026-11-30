@@ -215,7 +215,7 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
   try {
     const expanded = first !== undefined && !first.startsWith('-') && first !== 'plugin'
       ? ['--profile', ...argv]
-      : argv
+      : first === undefined ? ['--profile', 'default'] : argv
     program.parse(expanded, { from: 'user' })
   } catch (error) {
     // `.exitOverride()` throws `CommanderError` after writing `--version`, `--help`,
