@@ -23,9 +23,8 @@ import { RepositoryCache } from './repository-cache.ts'
 import { parseIndexInWorker } from './parse-thread.ts'
 import { MarketSearch } from './search.ts'
 // Type-only: `settings.update`, the Loader's `loader/volatile-update` event, and the `connection` Fetch routes.
-import type {} from '@deepseek-ai/dsh-settings'
+import type {} from '@agency-agency/settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
-import type {} from '@deepseek-ai/dsh-client-connection'
 import type {
   MarketCompatibility, MarketIndexSummary, MarketInstallation, MarketListingEntry, MarketListingVersion, MarketQuery, MarketSearchResult,
   PluginDetail,
