@@ -1,12 +1,9 @@
-// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `inspect` 645, `listPlugins` 490, `listBundles` 516) and src/types.ts (`InstallBundleOptions` with `registry` and `expected`, `UpdateBundleOptions`) for what each verb calls; packages/boot/config-editor/src/index.ts `editRow` (119) for `settings.update`, the fallback the command map names while `settings` is not lifted; packages/sdk/server/src/index.ts for the function-plugin shape.
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result; `update_bundle` is `listVersions` then `updateBundle` as the command map describes, with the version optional; `inspect` has no tool action and takes the manager's method name; `settings.update` shallow-merges the patch over the row's raw config through `configEditor.editRow` (the command map's fallback 6.5), because `settings` and its `mergeLayers` are not lifted.
+// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, the options install passes (only those given), the target cast to `PluginEntryId`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `listPlugins` 490, `listBundles` 516) and src/types.ts (`InstallBundleOptions`, `UpdateBundleOptions`) for what each verb calls; packages/client/ui-plugin-manager/src/client/manager-store.ts (975, 1008: `listVersions(name, {})`, then `updateBundle(name, to, { registry })` with the registry that answered); packages/settings/settings/src/index.ts `update(ns, patch)` (348) for `settings.update`, the call the command map names; packages/sdk/server/src/index.ts for the function-plugin shape.
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text or its offset and limit; `update_bundle` is `listVersions` then `updateBundle` as the command map and DSH's plugin page do, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time.
 import type { Context } from '@deepseek-ai/cordis'
-import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
 import Schema from '@deepseek-ai/schemastery'
 import { CommandError, type CommandSpec } from '@agency-agency/commands'
-import type {} from '@agency-agency/config-editor'
-import { pluginEntryId } from '@agency-agency/host-plugin-inventory'
-import type { InstallBundleOptions, PluginManager, UpdateBundleOptions } from '@agency-agency/plugin-manager'
+import type { InstallBundleOptions, PluginEntryId, PluginManager, UpdateBundleOptions } from '@agency-agency/plugin-manager'
 
 export const name = 'plugin-commands'
 export const inject = ['commands', 'pluginManager']
@@ -18,7 +15,12 @@ export const Config: Schema<Config> = Schema.object({})
 /** The plugin manager methods the verbs call, as the manager declares them. */
 export type PluginManagerMethods = Pick<PluginManager,
   'installBundle' | 'setPluginEnabled' | 'setBundleEnabled' | 'removeBundle' | 'listVersions' | 'updateBundle'
-  | 'inspect' | 'listPlugins' | 'listBundles'>
+  | 'listPlugins' | 'listBundles'>
+
+/** What `settings.update` calls: DSH's `settings` service (`SettingsForms.update`), which merges the patch into the row's config. */
+interface SettingsUpdate {
+  update(ns: string, patch: object): Promise<void>
+}
 
 const target = { type: 'string', description: 'Plugin entry id, bundle package name, or installation spec, according to the verb.', required: true, positional: true } as const
 const enabled = { type: 'boolean', description: 'Switch on (--enabled) or off (--no-enabled).' } as const
@@ -29,20 +31,13 @@ function text(value: unknown): string {
   return String(value)
 }
 
-/** Build only the options the caller gave, so the manager's own defaults apply to the rest (exactOptionalPropertyTypes). */
+/** Build only the options the caller gave, so the manager's own defaults apply to the rest, as DSH's tool does. */
 function givenInstall(params: Record<string, unknown>): InstallBundleOptions {
-  const options: InstallBundleOptions = {}
-  if (params.enabled !== undefined) options.enabled = params.enabled === true
-  if (params.registry !== undefined) options.registry = text(params.registry)
-  if (params.approvedBuilds !== undefined) options.approvedBuilds = (params.approvedBuilds as unknown[]).map(text)
-  if (params.expected !== undefined) {
-    const expected = params.expected as { name?: unknown; version?: unknown } | null
-    if (typeof expected !== 'object' || expected === null || typeof expected.name !== 'string' || typeof expected.version !== 'string') {
-      throw new CommandError('invalid_params', 'parameter "expected" must be {"name": string, "version": string}')
-    }
-    options.expected = { name: expected.name, version: expected.version }
+  return {
+    ...params.enabled === undefined ? {} : { enabled: params.enabled === true },
+    ...params.approvedBuilds === undefined ? {} : { approvedBuilds: (params.approvedBuilds as unknown[]).map(text) },
+    ...params.registry === undefined ? {} : { registry: text(params.registry) },
   }
-  return options
 }
 
 /**
@@ -70,7 +65,7 @@ export function pluginCommands(ctx: Context, manager: () => PluginManagerMethods
       name: 'set_plugin',
       summary: 'Switch a plugin on or off.',
       params: { target: { ...target, description: 'Plugin entry id.' }, enabled: { ...enabled, required: true } },
-      handler: params => manager().setPluginEnabled(pluginEntryId(text(params.target)), params.enabled === true),
+      handler: params => manager().setPluginEnabled(text(params.target) as PluginEntryId, params.enabled === true),
     },
     {
       name: 'set_bundle',
@@ -86,7 +81,6 @@ export function pluginCommands(ctx: Context, manager: () => PluginManagerMethods
         enabled,
         registry,
         approvedBuilds,
-        expected: { type: 'json', description: 'The package and version the spec must install, as {"name": ..., "version": ...}; anything else is undone and refused.' },
       },
       handler: params => manager().installBundle(text(params.target), givenInstall(params)),
     },
@@ -127,12 +121,6 @@ export function pluginCommands(ctx: Context, manager: () => PluginManagerMethods
       },
     },
     {
-      name: 'inspect',
-      summary: 'Check an installation spec without installing it.',
-      params: { target: { ...target, description: 'An installation spec.' }, registry },
-      handler: (params, call) => manager().inspect(text(params.target), params.registry === undefined ? {} : { registry: text(params.registry) }, call.signal),
-    },
-    {
       name: 'settings.update',
       summary: 'Merge fields into the configuration of a plugin row of the profile; it applies while running.',
       params: {
@@ -140,22 +128,14 @@ export function pluginCommands(ctx: Context, manager: () => PluginManagerMethods
         patch: { type: 'json', description: 'The fields to merge, as a JSON object.', required: true },
       },
       handler: async (params) => {
-        const ns = text(params.ns)
         const patch = params.patch
         if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) {
           throw new CommandError('invalid_params', 'parameter "patch" must be a JSON object')
         }
-        // Cordis has no optional inject: the editor is read with `get`, as DSH's plugin-market reads its optional services.
-        const editor = ctx.get('configEditor')
-        if (editor === undefined) throw new CommandError('unavailable', 'the configuration editor is not running')
-        const entry: Entry | undefined = editor.entries().find(row => row.options.id === ns)
-        if (entry === undefined) throw new CommandError('not_found', `no profile row "${ns}"`)
-        let config: Record<string, unknown> = {}
-        await editor.editRow(entry, (current) => {
-          config = { ...current, ...patch }
-          return config
-        })
-        return { ns, config }
+        // Cordis has no optional inject: the service is read with `get`, as DSH's plugin-market reads its optional services.
+        const settings = ctx.get('settings') as SettingsUpdate | undefined
+        if (settings === undefined) throw new CommandError('unavailable', 'the settings service is not running')
+        await settings.update(text(params.ns), patch)
       },
     },
   ]

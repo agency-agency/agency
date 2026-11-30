@@ -1,12 +1,12 @@
 // Donor: agency-agency/agency@0c1631b (nov-spike) packages/agency/rpc/test/server.spec.ts (socket 0600 in a 0700 directory; a stale socket removed only after a failed connect and a live one refused; a path that is not a socket never removed; the length refused; close removes the socket).
-// Changed: the control client, hello, identity, token, cap, stream and timeout cases are dropped; a socket that is not owned with mode 0600 is refused (DSH's SharedHelperRuntime.swift:244-255); the inode guard on close is gone (see server.ts); two simultaneous starts give one core (the withFileLock the Swift code takes with flock); the connection is a plain net socket.
+// Changed: the control client, hello, identity, token, cap, stream and timeout cases are dropped; a socket that is not owned with mode 0600 is refused (DSH's SharedHelperRuntime.swift:244-255); the inode guard on close is gone (see server.ts); two simultaneous starts give one core (the withFileLock the Swift code takes with flock); the connection is a plain net socket; new: a real bind one byte under sun_path of this system, and a path with spaces.
 import { spawn } from 'node:child_process'
 import { chmod, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { createConnection } from 'node:net'
 import type { Socket } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { listenOnSocket } from '../src/index.ts'
+import { listenOnSocket, sunPathBytes } from '../src/index.ts'
 import type { SocketServer } from '../src/index.ts'
 
 const LISTEN_THEN_WAIT = "require('node:net').createServer().listen(process.argv[1], () => { require('node:fs').chmodSync(process.argv[1], 0o600); process.stdout.write('up') })"
@@ -127,6 +127,31 @@ describe('listenOnSocket', () => {
 
   it('refuses a socket path that is not shorter than sun_path', async () => {
     await expect(start(join(root, 'd'.repeat(120), 'x.sock'))).rejects.toMatchObject({ code: 'SOCKET_PATH_LENGTH' })
+  })
+
+  it('binds a path one byte shorter than sun_path on this system, and refuses one byte more before binding', async () => {
+    const limit = sunPathBytes()
+    const dir = join(root, 'l')
+    const name = (bytes: number) => join(dir, `${'n'.repeat(bytes - Buffer.byteLength(`${dir}/`) - '.sock'.length)}.sock`)
+    const longest = name(limit - 1)
+    expect(Buffer.byteLength(longest)).toBe(limit - 1)
+    await start(longest)
+    const socket = await connect(longest)
+    expect(await echoes(socket)).toBe('ping')
+    socket.destroy()
+    const over = name(limit)
+    await expect(start(over)).rejects.toMatchObject({ code: 'SOCKET_PATH_LENGTH' })
+    await expect(stat(over)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('serves on a path with spaces in it', async () => {
+    const spaced = join(root, 'a folder', 'core one.sock')
+    await start(spaced)
+    expect((await stat(join(root, 'a folder'))).mode & 0o777).toBe(0o700)
+    expect((await stat(spaced)).mode & 0o777).toBe(0o600)
+    const socket = await connect(spaced)
+    expect(await echoes(socket)).toBe('ping')
+    socket.destroy()
   })
 
   it('keeps no lock file after it starts', async () => {

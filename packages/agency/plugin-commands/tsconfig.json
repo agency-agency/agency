@@ -13,12 +13,6 @@
     },
     {
       "path": "../../boot/plugin-manager"
-    },
-    {
-      "path": "../../boot/config-editor"
-    },
-    {
-      "path": "../../host/plugin-inventory"
     }
   ]
 }

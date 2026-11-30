@@ -1,9 +1,9 @@
-// Donors: agency-agency/agency@0c1631b (nov-spike) packages/agency/cli/src/run.ts (CliIo and processIo, the flow of runCli: path, connect, commands.schema, findCommand, argvToParams, call, render, an error to stderr with an exit code; the global flags --json, --socket and --profile pulled from anywhere before a `--`); deepseek-ai/deepseek-harness@841f76d3 packages/sdk/protocol/src/transport.ts (`JsonRpcLineTransport` over the connected socket: `request`, `onNotification`, `JsonRpcResponseError`) and packages/experimental/cua-macos/src/shared-native.ts:262 (ENOENT, ECONNREFUSED, ECONNRESET: no server); tailscale v1.98.10 cmd/tailscale/cli/diag.go:47-63 (the sentence when the daemon is not running), cmd/tailscale/tailscale.go:22-24 (every error is printed to stderr and exits 1) and cmd/tailscale/cli/up.go:595-611, 738-750, 803-811 (the watch starts before the action, notices go to stderr as they arrive, the reply ends the call with exit 0, Ctrl-C cancels it and exits 1, no timeout).
-// Changed: DSH's transport replaces the prototype's ControlClient; no hello, worker, timeouts, `stream` flag, `watch()` (reply first, then items until the connection closes), `--version`, `plugin new` or per-kind exit codes: every error exits 1; the core is never started; with no core the sentence is tailscale's with the name changed and no systemd hint; a reply that carries an `application` other than `applied` (a plugin manager's ChangeResult, or the `result` of an update) exits 1 after it is printed (command map 6.3); a notification a handler sends is printed to stderr as it arrives; an abort of `io.signal` (Ctrl-C) closes the connection, which aborts the handler's signal, and exits 1; there is no default profile of its own: the launcher gives `defaultProfile`.
+// Donors: agency-agency/agency@0c1631b (nov-spike) packages/agency/cli/src/run.ts (CliIo and processIo, the flow of runCli: path, connect, commands.schema, findCommand, argvToParams, call, render, an error to stderr with an exit code; the help text, the `no command` and usage-error lines; the global flags --json, --socket and --profile pulled from anywhere before a `--`); deepseek-ai/deepseek-harness@841f76d3 packages/sdk/protocol/src/transport.ts (`JsonRpcLineTransport` over the connected socket: `request`, `onNotification`) and packages/experimental/cua-macos/src/shared-native.ts:262 (ENOENT, ECONNREFUSED, ECONNRESET: no server); tailscale v1.98.10 cmd/tailscale/cli/diag.go:47-63 (the sentence when the daemon is not running), cmd/tailscale/tailscale.go:22-24 (every error is printed to stderr and exits 1) and cmd/tailscale/cli/up.go:595-611, 738-750, 803-811 (the watch starts before the action, notices go to stderr as they arrive, the reply ends the call with exit 0, Ctrl-C cancels it and exits 1, no timeout).
+// Changed: DSH's transport replaces the prototype's ControlClient; no hello, worker, timeouts, `stream` flag, `watch()` (reply first, then items until the connection closes), `--version`, `plugin new` or per-kind exit codes: every error exits 1, and one the core answered is printed `<bin>: <message>` (the wire carries no kind); the help names no floor or version; the core is never started; with no core the sentence is tailscale's with the name changed and no systemd hint; a reply that carries an `application` other than `applied` (a plugin manager's ChangeResult, or the `result` of an update) exits 1 after it is printed (command map 6.3); a notification a handler sends is printed to stderr as it arrives; an abort of `io.signal` (Ctrl-C) closes the connection, which aborts the handler's signal, and exits 1; there is no default profile of its own: the launcher gives `defaultProfile`.
 import { createConnection, type Socket } from 'node:net'
 import type { CommandDescriptor } from '@agency-agency/commands'
 import { controlSocketPath } from '@agency-agency/rpc'
-import { JsonRpcLineTransport, JsonRpcResponseError } from '@agency-agency/sdk-protocol'
+import { JsonRpcLineTransport } from '@agency-agency/sdk-protocol'
 import { findCommand, argvToParams, UsageError } from './args.ts'
 import { render } from './render.ts'
 
@@ -22,8 +22,6 @@ export interface RunCliOptions {
   binName?: string
   /** The profile whose socket is used when neither `--profile`, `--socket` nor `$AGENCY_CORE_SOCKET` names one. */
   defaultProfile?: string
-  /** How a notification a handler sends is written to stderr; default one JSON line. Return undefined to print nothing. */
-  notice?(method: string, params: Record<string, unknown>): string | undefined
 }
 
 /** The process's own streams and environment, and Ctrl-C as the abort signal. */
@@ -97,19 +95,21 @@ function connect(path: string): Promise<Socket> {
 }
 
 function helpText(binName: string, commands: readonly CommandDescriptor[]): string {
-  const width = Math.max(0, ...commands.map(command => command.name.length))
-  return [
+  const lines = [
     `Usage: ${binName} [--json] [--socket <path>] [--profile <name>] <command> [...args]`,
     '',
     'Globals:',
-    "  --json            Print the core's answer as JSON.",
-    '  --socket <path>   The core\'s socket (default: $AGENCY_CORE_SOCKET, else the profile\'s).',
-    '  --profile <name>  The profile whose core to reach.',
-    '  --help, -h        Print this help.',
+    '  --json        Print the core\'s answer as JSON.',
+    '  --socket <path>  Path to the core control socket (default: $AGENCY_CORE_SOCKET, else the profile socket).',
+    '  --profile <name>  Profile whose socket to use.',
+    '  --help / -h   Print this help.',
     '',
     'Commands:',
-    ...commands.map(command => `  ${command.name.padEnd(width)}  ${command.summary}`),
-  ].join('\n') + '\n'
+  ]
+  for (const command of commands) {
+    lines.push(`  ${command.name}    ${command.summary}`)
+  }
+  return lines.join('\n') + '\n'
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -154,10 +154,7 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
     return 1
   }
   const transport = new JsonRpcLineTransport(socket, socket)
-  transport.onNotification((method, params) => {
-    const line = !json && options.notice !== undefined ? options.notice(method, params) : JSON.stringify(params)
-    if (line !== undefined) io.err(`${line}\n`)
-  })
+  transport.onNotification((_method, params) => { io.err(`${JSON.stringify(params)}\n`) })
   transport.start()
   try {
     const schema = await transport.request('commands.schema', {}, io.signal) as { commands: CommandDescriptor[] }
@@ -169,7 +166,7 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
     const head = rest[0]!.split('.')
     const found = findCommand(commands, [...head, ...rest.slice(1)])
     if (found === undefined) {
-      io.err(`${binName}: unknown command "${rest[0]}"\n${helpText(binName, commands)}`)
+      io.err(`${binName}: no command ${rest.slice(0, 2).join(' ')}\n${helpText(binName, commands)}`)
       return 1
     }
     const { descriptor } = found
@@ -179,7 +176,7 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
       params = argvToParams(descriptor, rest.slice(consumed))
     } catch (error) {
       if (!(error instanceof UsageError)) throw error
-      io.err(`${binName}: ${descriptor.name}: ${error.message}\n`)
+      io.err(`${descriptor.name}: ${error.message}\n`)
       return 1
     }
     const result = await transport.request(descriptor.name, params, io.signal)
@@ -188,7 +185,8 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
   } catch (error) {
     // An interrupt abandons the call without a word, as tailscale's Ctrl-C does; closing the connection (below) is what tells the handler.
     if (io.signal?.aborted === true) return 1
-    io.err(`${binName}: ${error instanceof JsonRpcResponseError ? error.message : `lost the connection to the core: ${error instanceof Error ? error.message : String(error)}`}\n`)
+    // The prototype printed `<kind>: <message>`; DSH's transport carries the message only.
+    io.err(`${binName}: ${error instanceof Error ? error.message : String(error)}\n`)
     return 1
   } finally {
     transport.close()

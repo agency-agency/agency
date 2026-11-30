@@ -1,6 +1,6 @@
 {
   "name": "@agency-agency/plugin-commands",
-  "description": "The plugin verbs of the agency command: install, switch on or off, update, remove, list, inspect and configure plugins through the plugin manager of a running core",
+  "description": "The plugin verbs of the agency command: install, switch on or off, update, remove and list plugins, and configure a row, through the plugin manager and settings of a running core",
   "version": "0.1.0",
   "type": "module",
   "main": "lib/index.js",
@@ -23,19 +23,16 @@
   "license": "MIT",
   "dependencies": {
     "@agency-agency/commands": "workspace:*",
-    "@agency-agency/config-editor": "workspace:*",
-    "@agency-agency/host-plugin-inventory": "workspace:*",
-    "@agency-agency/plugin-manager": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "workspace:~",
-    "@deepseek-ai/cordis-plugin-loader": "workspace:~"
+    "@agency-agency/plugin-manager": "workspace:*",
+    "@deepseek-ai/cordis": "workspace:~"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "workspace:~",
-    "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@agency-agency/cli": "workspace:*",
-    "@agency-agency/commands-socket": "workspace:*"
+    "@agency-agency/commands-socket": "workspace:*",
+    "@agency-agency/plugin-manager": "workspace:*",
+    "@deepseek-ai/cordis": "workspace:~"
   }
 }

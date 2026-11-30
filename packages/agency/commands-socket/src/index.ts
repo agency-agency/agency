@@ -5,6 +5,8 @@ import Schema from '@deepseek-ai/schemastery'
 import { CommandError } from '@agency-agency/commands'
 import { controlSocketPath, listenOnSocket } from '@agency-agency/rpc'
 import { JsonRpcLineTransport } from '@agency-agency/sdk-protocol'
+// Type-only: the launcher's `profileContext`, read with `get` as DSH's plugin-market reads it.
+import type {} from '@agency-agency/app-boot'
 
 export const name = 'commands-socket'
 export const inject = ['commands']
@@ -28,7 +30,7 @@ export const Config: Schema<CommandsSocketConfig> = Schema.object({
 export async function apply(ctx: Context, config: CommandsSocketConfig): Promise<void> {
   // The launcher provides `profileContext` to every row; a Context built without it has none, and Cordis has no optional
   // `inject`, so it is read with `get`, as DSH's plugin-market does.
-  const profile = (ctx as Context & { get(name: 'profileContext'): { readonly name: string } | undefined }).get('profileContext')
+  const profile = ctx.get('profileContext')
   const path = config.path ?? controlSocketPath({ profile: profile?.name })
   // As DSH's webserver and directory-picker-auto do: the plugin is active only once the effect has run, and a refusal fails it.
   await ctx.effect(async () => {
@@ -49,7 +51,7 @@ export async function apply(ctx: Context, config: CommandsSocketConfig): Promise
             })
           } catch (error) {
             if (!(error instanceof CommandError)) {
-              ctx.logger.error(`${method} failed on ${path}: ${error instanceof Error ? error.stack ?? error.message : String(error)}`)
+              ctx.logger.error('%s failed on %s: %s', method, path, error instanceof Error ? error.stack ?? error.message : String(error))
             }
             throw error
           }

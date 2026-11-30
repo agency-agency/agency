@@ -1,9 +1,11 @@
 // Donors: agency-agency/agency@0c1631b (nov-spike) packages/agency/cli/test/cli.spec.ts (runCli over a real server with a mock CliIo: a call and its output, an unknown command, a usage error, no core running; 169-431) and deepseek-ai/deepseek-harness@841f76d3 packages/sdk/protocol/tests/transport.spec.ts (notifications before a reply, abort); tailscale v1.98.10 cmd/tailscale/cli/up.go (a call that ends on its reply with exit 0, and Ctrl-C with exit 1).
-// Changed: the server is a Cordis core with the command table and the socket plugin, not the prototype's createControlServer; every error exits 1 (the prototype's kinds are gone); the not-running text is tailscale's; new: a notification goes to stderr before the reply is printed, the reply ends the call, an interrupt closes the connection and the handler's signal aborts, a ChangeResult that did not apply exits 1, a connect error that is not "no core" is printed as Node gave it, no default profile.
+// Changed: the server is a Cordis core with the command table and the socket plugin, not the prototype's createControlServer; every error exits 1 (the prototype's kinds are gone); the not-running text is tailscale's; new: a notification goes to stderr before the reply is printed, the reply ends the call, an interrupt closes the connection and the handler's signal aborts, a ChangeResult that did not apply exits 1, a connect error that is not "no core" is printed as Node gave it, no default profile, a socket path with spaces at both ends, a verb registered by a plugin file outside these packages.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { pathToFileURL } from 'node:url'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Commands, { CommandError, type CommandSpec } from '@agency-agency/commands'
 import * as CommandsSocket from '@agency-agency/commands-socket'
 import { didNotApply, NOT_RUNNING, runCli, splitGlobals, type CliIo } from '../src/run.ts'
@@ -12,6 +14,7 @@ const contexts: Context[] = []
 const directories: string[] = []
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   for (const ctx of contexts.splice(0).reverse()) await ctx[Context.root].fiber.dispose()
   for (const directory of directories.splice(0)) {
     try { chmodSync(directory, 0o700) } catch { /* already gone */ }
@@ -125,7 +128,7 @@ describe('runCli, what goes wrong', () => {
     const { io, out, err } = mockIo()
     expect(await runCli(['--socket', path, 'no.such'], io)).toBe(1)
     expect(out).toEqual([])
-    expect(err.join('')).toMatch(/^agency: unknown command "no\.such"\nUsage:[\s\S]*echo +Echo the text\.\n$/)
+    expect(err.join('')).toMatch(/^agency: no command no\.such\nUsage:[\s\S]*\n  echo    Echo the text\.\n$/)
   })
 
   it('a usage error names the command, exit 1, and nothing is called', async () => {
@@ -133,7 +136,7 @@ describe('runCli, what goes wrong', () => {
     const path = await core([{ ...echo, handler: () => { called++ } }])
     const { io, err } = mockIo()
     expect(await runCli(['--socket', path, 'echo'], io)).toBe(1)
-    expect(err.join('')).toBe('agency: echo: missing required parameter "text"\n')
+    expect(err.join('')).toBe('echo: missing required parameter "text"\n')
     const bogus = mockIo()
     expect(await runCli(['--socket', path, 'echo', 'x', '--bogus'], bogus.io)).toBe(1)
     expect(called).toBe(0)
@@ -201,7 +204,8 @@ describe('runCli, what goes wrong', () => {
     await ctx.plugin(CommandsSocket, { path })
     const { io, err } = mockIo()
     expect(await runCli(['--socket', path, 'slow'], io)).toBe(1)
-    expect(err.join('')).toMatch(/^agency: lost the connection to the core/)
+    // The transport's own words for a connection that ended before the reply.
+    expect(err.join('')).toBe('agency: JSON-RPC input closed\n')
   })
 })
 
@@ -226,13 +230,6 @@ describe('runCli, a call that streams', () => {
       'err:{"state":"step 1"}', 'err:{"state":"step 2"}', 'err:{"state":"step 3"}',
       'out:{\n  "state": "final"\n}',
     ])
-  })
-
-  it('writes a notification the way the caller says', async () => {
-    const path = await core([count])
-    const { io, err } = mockIo()
-    expect(await runCli(['--socket', path, 'count'], io, { notice: (_method, params) => `-> ${String(params.state)}` })).toBe(0)
-    expect(err.join('')).toBe('-> step 1\n-> step 2\n-> step 3\n')
   })
 
   it('a reply that is an error ends it with exit 1, after the notifications', async () => {
@@ -310,5 +307,62 @@ describe('splitGlobals', () => {
 
   it('has no default profile of its own', () => {
     expect(splitGlobals(['tree']).profile).toBeUndefined()
+  })
+})
+
+describe('a socket path with spaces', () => {
+  it('reaches a core listening on it, by --socket and by $AGENCY_CORE_SOCKET on both ends', async () => {
+    const path = join(directory(), 'a folder', 'core one.sock')
+    vi.stubEnv('AGENCY_CORE_SOCKET', path)
+    const ctx = new Context()
+    contexts.push(ctx)
+    ctx.provide('profileContext', { name: 'spaced' } as never)
+    await ctx.plugin(Commands)
+    await ctx.plugin(CommandsSocket, {})
+    expect(existsSync(path)).toBe(true)
+    const byFlag = mockIo()
+    expect(await runCli(['--socket', path, 'commands.ls'], byFlag.io)).toBe(0)
+    expect(byFlag.out.join('')).toMatch(/^name +summary\n/)
+    const byEnv = mockIo(undefined, { AGENCY_CORE_SOCKET: path })
+    expect(await runCli(['commands', 'ls'], byEnv.io)).toBe(0)
+    expect(byEnv.out.join('')).toBe(byFlag.out.join(''))
+  })
+})
+
+describe('a verb from a plugin outside these packages', () => {
+  it('is registered by a plugin file the Loader loads, called by its words, and gone once the plugin is removed', async () => {
+    const dir = directory()
+    // Shaped as a store or account plugin would ship it: a file of its own that imports nothing of agency and injects `commands`.
+    writeFileSync(join(dir, 'greeter.mjs'), [
+      "export const name = 'greeter'",
+      "export const inject = ['commands']",
+      'export function apply(ctx) {',
+      '  ctx.commands.register({',
+      "    name: 'greet',",
+      "    summary: 'Greet someone.',",
+      "    params: { who: { type: 'string', description: 'Whom to greet.', required: true, positional: true } },",
+      "    handler: async (params, call) => { call.notify({ state: 'greeting' }); return { greeted: params.who } },",
+      '  })',
+      '}',
+      '',
+    ].join('\n'))
+    const path = join(dir, 'core.sock')
+    const ctx = new Context()
+    contexts.push(ctx)
+    ctx.baseUrl = pathToFileURL(join(dir, 'entry.mjs')).href
+    await ctx.plugin(Loader)
+    await ctx.plugin(Commands)
+    await ctx.plugin(CommandsSocket, { path })
+    const id = await ctx.loader.create({ name: './greeter.mjs' })
+    await vi.waitFor(() => expect(ctx.commands.has('greet')).toBe(true))
+    const first = mockIo()
+    expect(await runCli(['--socket', path, 'greet', 'Mia'], first.io)).toBe(0)
+    expect(first.out.join('')).toBe('{\n  "greeted": "Mia"\n}\n')
+    expect(first.err).toEqual(['{"state":"greeting"}\n'])
+    ctx.loader.remove(id)
+    await vi.waitFor(() => expect(ctx.commands.has('greet')).toBe(false))
+    const after = mockIo()
+    expect(await runCli(['--socket', path, 'greet', 'Mia'], after.io)).toBe(1)
+    expect(after.err.join('')).toMatch(/^agency: no command greet Mia\n/)
   })
 })

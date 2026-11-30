@@ -25,5 +25,10 @@
     "@agency-agency/commands": "workspace:*",
     "@agency-agency/rpc": "workspace:*",
     "@agency-agency/sdk-protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@agency-agency/commands-socket": "workspace:*",
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/cordis-plugin-loader": "workspace:~"
   }
 }

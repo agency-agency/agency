@@ -27,11 +27,10 @@ async function start() {
     removeBundle: vi.fn(async (name: string) => applied(name)),
     listVersions: vi.fn(),
     updateBundle: vi.fn(),
-    inspect: vi.fn(),
     listPlugins: vi.fn(async () => []),
     listBundles: vi.fn(async () => []),
   }
-  const editRow = vi.fn(async (_entry: unknown, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown>) => { change({}, {}) })
+  const settings = { update: vi.fn(async () => {}) }
   const directory = mkdtempSync('/tmp/agency-words-')
   directories.push(directory)
   const path = join(directory, 'core.sock')
@@ -39,7 +38,7 @@ async function start() {
   contexts.push(ctx)
   await ctx.plugin(Commands)
   ctx.provide('pluginManager', manager as never)
-  ctx.provide('configEditor', { entries: () => [{ options: { id: 'row-1' } }], editRow } as never)
+  ctx.provide('settings', settings as never)
   await ctx.plugin(PluginCommands)
   await ctx.plugin(CommandsSocket, { path })
   const run = async (...words: string[]) => {
@@ -48,7 +47,7 @@ async function start() {
     const code = await runCli(['--socket', path, ...words], { env: {}, out: t => { out.push(t) }, err: t => { err.push(t) } })
     return { code, out: out.join(''), err: err.join('') }
   }
-  return { manager, editRow, run }
+  return { manager, settings, run }
 }
 
 describe('the plugin verbs from the command line', () => {
@@ -70,23 +69,23 @@ describe('the plugin verbs from the command line', () => {
     expect(JSON.parse(result.out)).toMatchObject({ application: 'failed', target: '@scope/b' })
   })
 
-  it('install_bundle <path> with --registry, --approvedBuilds twice and --expected', async () => {
+  it('install_bundle <path> with --registry and --approvedBuilds twice; --expected is not a flag', async () => {
     const { manager, run } = await start()
-    const result = await run('install_bundle', '/abs/checkout', '--registry', 'https://registry.example/', '--approvedBuilds', 'a', '--approvedBuilds', 'b', '--expected', '{"name":"pkg","version":"1.0.0"}')
+    const result = await run('install_bundle', '/abs/checkout', '--registry', 'https://registry.example/', '--approvedBuilds', 'a', '--approvedBuilds', 'b')
     expect(result.code).toBe(0)
     expect(manager.installBundle).toHaveBeenCalledWith('/abs/checkout', {
-      registry: 'https://registry.example/', approvedBuilds: ['a', 'b'], expected: { name: 'pkg', version: '1.0.0' },
+      registry: 'https://registry.example/', approvedBuilds: ['a', 'b'],
     })
-    expect((await run('install_bundle', '/abs/checkout', '--expected', '{bad')).code).toBe(1)
+    expect((await run('install_bundle', '/abs/checkout', '--expected', '{"name":"pkg","version":"1.0.0"}')).code).toBe(1)
+    expect(manager.installBundle).toHaveBeenCalledOnce()
   })
 
   it('remove_bundle, and settings update with a patch', async () => {
-    const { manager, editRow, run } = await start()
+    const { manager, settings, run } = await start()
     expect((await run('remove_bundle', 'pkg')).code).toBe(0)
     expect(manager.removeBundle).toHaveBeenCalledWith('pkg')
     const set = await run('settings', 'update', 'row-1', '--patch', '{"level":"debug"}')
-    expect(set.code).toBe(0)
-    expect(editRow).toHaveBeenCalledOnce()
-    expect(JSON.parse(set.out)).toEqual({ ns: 'row-1', config: { level: 'debug' } })
+    expect(set).toEqual({ code: 0, out: '', err: '' })
+    expect(settings.update).toHaveBeenCalledWith('row-1', { level: 'debug' })
   })
 })

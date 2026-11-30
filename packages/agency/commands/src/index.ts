@@ -4,7 +4,7 @@ export {
   CommandError,
   type CommandCall,
   type CommandDescriptor,
-  type CommandErrorCode,
+  type CommandErrorKind,
   type CommandSpec,
   type ParamSpec,
   type TableResult,

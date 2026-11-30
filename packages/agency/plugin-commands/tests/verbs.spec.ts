@@ -1,8 +1,8 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/tests/manager.spec.ts (the manager's own results are what the verbs return: its `ChangeResult` and `PluginUpdateResult` shapes) and agency-agency/agency@0c1631b (nov-spike) packages/agency/commands/test/commands.spec.ts (registering on a Context with `Commands` and dispatching with a call).
-// Changed: no donor tests the verbs; the plugin manager is a stand-in with its method signatures (`Pick<PluginManager, ...>`, type-level import of the real types), because the real manager needs a profile and pnpm: every case asserts the arguments the manager receives and that its result comes back unchanged.
+// Changed: no donor tests the verbs; the plugin manager is a stand-in with its method signatures (`Pick<PluginManager, ...>`, type-level import of the real types), because the real manager needs a profile and pnpm, and `settings` is a stand-in with DSH's `update(ns, patch)`: every case asserts the arguments the service receives and that its result comes back unchanged.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import Commands, { CommandError, type CommandCall } from '@agency-agency/commands'
+import Commands, { type CommandCall } from '@agency-agency/commands'
 import type { ChangeResult, PluginUpdateResult, PluginVersionList } from '@agency-agency/plugin-manager/types'
 import * as PluginCommands from '../src/index.ts'
 
@@ -28,7 +28,6 @@ function standIn() {
     })),
     updateBundle: vi.fn(async (_name: string, version: string): Promise<PluginUpdateResult> =>
       ({ from: '1.0.0', to: version, step: 'install', result: applied('x') })),
-    inspect: vi.fn(async (spec: string) => ({ status: 'ok', spec })),
     listPlugins: vi.fn(async () => [{ entryId: 'a1', moduleName: 'p', enabled: true, fiberPhase: 'active', patchId: 'a', meta: { title: { en: 'P' } } }]),
     listBundles: vi.fn(async () => [{
       name: 'b', official: false, availability: 'profile', enabled: true, installed: true, optional: false, removable: true,
@@ -38,13 +37,13 @@ function standIn() {
   }
 }
 
-async function core(manager = standIn(), editor?: unknown) {
+async function core(manager = standIn(), settings?: unknown) {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(Commands)
   const managerFiber = ctx.plugin({ name: 'stand-in-manager', apply(inner: Context) { inner.provide('pluginManager', manager as never) } })
   await managerFiber
-  if (editor !== undefined) ctx.provide('configEditor', editor as never)
+  if (settings !== undefined) ctx.provide('settings', settings as never)
   const verbs = ctx.plugin(PluginCommands)
   await verbs
   return { ctx, manager, managerFiber, verbs }
@@ -55,7 +54,7 @@ const run = (ctx: Context, name: string, params: Record<string, unknown>, signal
 describe('plugin verbs', () => {
   it('registers every verb, and they leave the table with the plugin', async () => {
     const { ctx, verbs } = await core()
-    const names = ['inspect', 'install_bundle', 'list_bundles', 'list_plugins', 'remove_bundle', 'set_bundle', 'set_plugin', 'settings.update', 'update_bundle']
+    const names = ['install_bundle', 'list_bundles', 'list_plugins', 'remove_bundle', 'set_bundle', 'set_plugin', 'settings.update', 'update_bundle']
     for (const name of names) expect(ctx.commands.has(name), name).toBe(true)
     await verbs.dispose()
     for (const name of names) expect(ctx.commands.has(name), name).toBe(false)
@@ -74,17 +73,15 @@ describe('plugin verbs', () => {
     expect(manager.installBundle).toHaveBeenLastCalledWith('/abs/checkout', {})
     await run(ctx, 'install_bundle', {
       target: 'pkg@1', enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'],
-      expected: { name: 'pkg', version: '1.0.0' },
     })
     expect(manager.installBundle).toHaveBeenLastCalledWith('pkg@1', {
-      enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'], expected: { name: 'pkg', version: '1.0.0' },
+      enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'],
     })
   })
 
-  it('install_bundle refuses an expected that is not {name, version}, before calling the manager', async () => {
+  it('install_bundle takes no expected package: the store client passes that to installBundle itself', async () => {
     const { ctx, manager } = await core()
-    await expect(run(ctx, 'install_bundle', { target: 'pkg', expected: { name: 'pkg' } })).rejects.toBeInstanceOf(CommandError)
-    await expect(run(ctx, 'install_bundle', { target: 'pkg', expected: 'pkg@1' })).rejects.toThrow(/expected/)
+    await expect(run(ctx, 'install_bundle', { target: 'pkg', expected: { name: 'pkg', version: '1.0.0' } })).rejects.toMatchObject({ code: 'invalid_params' })
     expect(manager.installBundle).not.toHaveBeenCalled()
   })
 
@@ -127,15 +124,6 @@ describe('plugin verbs', () => {
     }])
   })
 
-  it('inspect passes the spec, the registry and the call signal', async () => {
-    const { ctx, manager } = await core()
-    const abort = new AbortController()
-    expect(await run(ctx, 'inspect', { target: 'pkg', registry: 'https://registry.example/' }, abort.signal)).toEqual({ status: 'ok', spec: 'pkg' })
-    expect(manager.inspect).toHaveBeenCalledWith('pkg', { registry: 'https://registry.example/' }, abort.signal)
-    await run(ctx, 'inspect', { target: 'pkg' })
-    expect(manager.inspect).toHaveBeenLastCalledWith('pkg', {}, expect.any(AbortSignal))
-  })
-
   describe('update_bundle', () => {
     it('with a version, calls updateBundle at once', async () => {
       const { ctx, manager } = await core()
@@ -169,34 +157,19 @@ describe('plugin verbs', () => {
   })
 
   describe('settings.update', () => {
-    function editor(current: Record<string, unknown>) {
-      const entries = [{ options: { id: 'row-1' } }, { options: { id: 'row-2' } }]
-      const stored: Array<Record<string, unknown>> = []
-      return {
-        stored,
-        entries: () => entries,
-        editRow: vi.fn(async (entry: unknown, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown>) => {
-          expect(entry).toBe(entries[0])
-          stored.push(change(current, {}))
-        }),
-      }
-    }
-
-    it('merges the patch over the row\'s config through the editor', async () => {
-      const fake = editor({ keep: 1, change: 'old' })
-      const { ctx } = await core(standIn(), fake)
-      expect(await run(ctx, 'settings.update', { ns: 'row-1', patch: { change: 'new', added: true } })).toEqual({
-        ns: 'row-1', config: { keep: 1, change: 'new', added: true },
-      })
-      expect(fake.stored).toEqual([{ keep: 1, change: 'new', added: true }])
+    it('hands the row id and the patch to DSH\'s settings service, and answers nothing', async () => {
+      const settings = { update: vi.fn(async () => {}) }
+      const { ctx } = await core(standIn(), settings)
+      expect(await run(ctx, 'settings.update', { ns: 'row-1', patch: { change: 'new', added: true } })).toBeUndefined()
+      expect(settings.update).toHaveBeenCalledWith('row-1', { change: 'new', added: true })
     })
 
-    it('refuses an unknown row, a patch that is not an object, and a missing editor', async () => {
-      const fake = editor({})
-      const { ctx } = await core(standIn(), fake)
-      await expect(run(ctx, 'settings.update', { ns: 'nope', patch: {} })).rejects.toMatchObject({ code: 'not_found' })
+    it('refuses a patch that is not an object, passes on the service\'s own refusal, and says when there is no service', async () => {
+      const settings = { update: vi.fn(async (ns: string) => { throw new Error(`settings namespace "${ns}" is not a profile entry`) }) }
+      const { ctx } = await core(standIn(), settings)
       await expect(run(ctx, 'settings.update', { ns: 'row-1', patch: [1] })).rejects.toMatchObject({ code: 'invalid_params' })
-      expect(fake.editRow).not.toHaveBeenCalled()
+      expect(settings.update).not.toHaveBeenCalled()
+      await expect(run(ctx, 'settings.update', { ns: 'nope', patch: {} })).rejects.toThrow(/nope/)
       const { ctx: bare } = await core()
       await expect(run(bare, 'settings.update', { ns: 'row-1', patch: {} })).rejects.toMatchObject({ code: 'unavailable' })
     })

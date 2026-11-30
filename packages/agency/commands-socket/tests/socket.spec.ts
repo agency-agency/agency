@@ -1,11 +1,11 @@
 // Donor: agency-agency/agency@0c1631b (nov-spike) packages/agency/commands-socket/test/socket.spec.ts (schema, a registered command, the unknown command, socket removed on dispose, a handler's failure logged, params shapes, notify and "the handler is told when the connection ends") and deepseek-ai/deepseek-harness@841f76d3 packages/sdk/server/tests/plugin-shape.spec.ts (the namespace-plugin export shape).
-// Changed: the client is DSH's JsonRpcLineTransport over a net socket, not the prototype's ControlClient; an error arrives as -32603 with its message only; hello, roles, resolvers, the second socket, rpc.discover, data and uncertain cases are dropped; new: a stream of notifications that the reply ends, the path from profileContext, a second core on the same profile refused, a caller that vanished.
+// Changed: the client is DSH's JsonRpcLineTransport over a net socket, not the prototype's ControlClient; an error arrives as -32603 with its message only; hello, roles, resolvers, the second socket, rpc.discover, data and uncertain cases are dropped; new: a stream of notifications that the reply ends, the path from profileContext, a second core on the same profile refused, a caller that vanished, the plugin applied again after its disposal (as a reload does) answering on the same path, a disposed plugin's command unknown to a caller; the logged failure is read through Cordis's Logger.format.
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { createConnection } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Logger, type Exporter } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Commands, { CommandError } from '@agency-agency/commands'
 import { JsonRpcLineTransport, JsonRpcResponseError } from '@agency-agency/sdk-protocol'
@@ -130,7 +130,8 @@ describe('serving the table', () => {
     const path = join(makeDirectory(), 'commands.sock')
     const ctx = await core({ path })
     const logged: string[] = []
-    ctx.logger.exporter({ export: message => { if (message.type === 'error') logged.push(message.args.map(String).join(' ')) } })
+    const exporter: Exporter = { export: message => { if (message.type === 'error') logged.push(Logger.format(exporter, message)) } }
+    ctx.logger.exporter(exporter)
     ctx.commands.register({ name: 'cs.crash', summary: 'Throws a plain error.', handler: () => { throw new TypeError('the store is gone') } })
     ctx.commands.register({ name: 'cs.refuse', summary: 'Refuses.', handler: () => { throw new CommandError('conflict', 'taken') } })
     const client = await connect(path)
@@ -212,9 +213,10 @@ describe('a stream that ends', () => {
 })
 
 describe('the socket', () => {
-  it('opens when the plugin starts and is removed when it is disposed, and the commands of a plugin leave with it', async () => {
+  it('opens when the plugin starts and is removed when it is disposed; applied again, as a reload does, it answers on the same path', async () => {
     const path = join(makeDirectory(), 'commands.sock')
     const ctx = new Context()
+    contexts.push(ctx)
     await ctx.plugin(Commands)
     const fiber = ctx.plugin(CommandsSocket, { path })
     await fiber
@@ -223,6 +225,27 @@ describe('the socket', () => {
     await fiber.dispose()
     expect(existsSync(path)).toBe(false)
     await client.closed
+    await expect(connect(path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await ctx.plugin(CommandsSocket, { path })
+    const again = await connect(path)
+    expect(await again.transport.request('commands.schema', {})).toMatchObject({ version: 1 })
+  })
+
+  it('leaves no command of a plugin that was disposed: a caller is told it is unknown', async () => {
+    const path = join(makeDirectory(), 'commands.sock')
+    const ctx = await core({ path })
+    const verbs = ctx.plugin({
+      name: 'cs-verbs',
+      inject: ['commands'],
+      apply(inner: Context) { inner.commands.register({ name: 'cs.hi', summary: 'Says hi.', handler: () => 'hi' }) },
+    })
+    await verbs
+    const client = await connect(path)
+    expect(await client.transport.request('cs.hi', {})).toBe('hi')
+    await verbs.dispose()
+    expect(await refused(client, 'cs.hi')).toMatchObject({ message: 'unknown command "cs.hi"' })
+    const schema = await client.transport.request('commands.schema', {}) as { commands: Array<{ name: string }> }
+    expect(schema.commands.map(command => command.name)).not.toContain('cs.hi')
   })
 
   it('closes with the command table it serves: with the table off, the socket is gone', async () => {
