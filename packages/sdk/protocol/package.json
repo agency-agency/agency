@@ -1,5 +1,5 @@
 {
-  "//": "Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/sdk/protocol/package.json. Only src/transport.ts is lifted, with its spec: the rest of the package (src/types.ts) imports the llm, session, commands, subagent and user-questions packages, which agency does not carry. Peers and devDependencies on those are dropped. See VENDORED.md.",
+  "//": "Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/sdk/protocol/package.json. Only src/transport.ts is lifted, with its spec: the rest of the package (src/types.ts) imports the llm, session, commands, subagent and user-questions packages, which agency does not carry. Its peers and devDependencies, those five packages and Cordis (which no file taken here imports), are dropped. See VENDORED.md.",
   "name": "@agency-agency/sdk-protocol",
   "description": "Newline-delimited JSON-RPC 2.0 transport over byte streams (the transport of the DeepSeek Harness SDK protocol)",
   "version": "0.2.3-alpha.3",
