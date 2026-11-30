@@ -1,5 +1,5 @@
 {
-  "//": "Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/package.json: dsh's manifest under agency's name table, less the @deepseek-ai/dsh-session peer and the @deepseek-ai/dsh-agent-default-model devDependency, which no file taken here imports. See VENDORED.md.",
+  "//": "Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/package.json: dsh's manifest under agency's name table, less @deepseek-ai/dsh-session (peer and devDependency) and the @deepseek-ai/dsh-agent-default-model devDependency: no file taken here imports them. See VENDORED.md.",
   "name": "@agency-agency/settings",
   "description": "Abstract user-settings seam (ctx.settings) for the DeepSeek Harness",
   "version": "0.2.3-alpha.3",
