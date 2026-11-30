@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scripts/lineage-check: Done line 12 as a check, "every lifted file equals dsh's file at the pin
+// scripts/lineage-check: the lineage rule as a check, "every lifted file equals dsh's file at the pin
 // except for the name table and the recorded edits".
 // Donors: the reverse-substitution proof the build used for B1 (scripts/names/reverse.pl, then
 // `diff -r` against `git archive upstream/dsh`), and the shape of the prototype's lineage gate
@@ -162,7 +162,8 @@ try {
         uncovered++
         const where = count === 0 ? `after pin line ${from}` : count === 1 ? `pin line ${from}` : `pin lines ${from}-${from + count - 1}`
         const first = m[5].split('\n').find((l) => /^[-+]/.test(l)) ?? ''
-        problem(`${p}: ${where} differ from dsh and no VENDORED.md entry records them: ${first.slice(0, 120)}`)
+        const verb = count === 1 ? 'differs' : 'differ'
+        problem(`${p}: ${where} ${verb} from dsh and no VENDORED.md entry records ${count === 1 ? 'it' : 'them'}: ${first.slice(0, 120)}`)
       }
       for (const r of hit) r.used = true
     }

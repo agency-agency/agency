@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// scripts/check-boundary: the check for Done line 8, "nothing agentic and no web host is in the core".
+// scripts/check-boundary: "nothing agentic and no web host is in the core, shown by a check that fails
+// if such an import appears" (the build rules), as one script.
 // No donor. dsh is an agent product and has no such boundary: its nearest scripts
 // (verify-default-product-isolation.ts, product-package-policy.ts, package-dependency-policy.ts)
 // keep experimental packages out of default installs, not agent code out of a core. So this is the
@@ -20,7 +21,8 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const SCOPED = /^(?:@deepseek-ai\/dsh-|@agency-agency\/)([^/]+)/
-const WORDS = /(?:^|-)(?:agents?|subagents?|llm|models?|tools?|sandbox|web|webserver|gateway|remotes?|connection|session|prompt)(?:-|$)/
+// acp and mcp: the agent client protocol and the model context protocol.
+const WORDS = /(?:^|-)(?:agents?|subagents?|llm|models?|tools?|sandbox|web|webserver|gateway|remotes?|connection|session|prompt|acp|mcp)(?:-|$)/
 const SDKS = [
   /^@agentclientprotocol\//, /^@anthropic-ai\//, /^@earendil-works\//, /^@modelcontextprotocol\//,
   /^@openai\//, /^openai(?:\/|$)/, /^@google\/genai(?:\/|$)/, /^@trycua\//, /^@browserbasehq\//,
@@ -39,7 +41,7 @@ const SPECIFIERS = [
 /** @returns why `name` is banned, or undefined. */
 function banned(name) {
   const scoped = SCOPED.exec(name)
-  if (scoped && WORDS.test(scoped[1])) return 'a dsh or agency agent, model, tool, sandbox, web, gateway or connection package'
+  if (scoped && WORDS.test(scoped[1])) return 'a dsh or agency agent, model, tool, sandbox, web, gateway, connection or agent-protocol package'
   if (SDKS.some(re => re.test(name))) return 'an agent or model SDK'
   return undefined
 }
