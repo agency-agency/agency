@@ -1,0 +1,78 @@
+// Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/config.ts.
+// Changed: left out `registryUrl` and `registryScope` (restore), `profile` (the profile restored into), `dshCommand` (the frozen install), `accountState` with `ExtensionOrigin` (the browser-extension seam), `allowTestHooks` (restore tests), `probeDshVersion` and `probeDsh` (the dsh probe) and, from `readSettings`, the refusal of a settings file inside the synced profile tree (`settings.inside-synced-tree`; the profile tree is only synced by restore); `dshHome` is `agencyHome`; `SETTINGS_FILE`, `serviceUrl` and its default, `clientId`, `heartbeatMs`, `requestTimeoutMs` and the settings reader are as written. Added: `Config`, the same fields as a Schemastery schema, because Cordis accepts any Standard Schema at run time but the Loader's diff and DSH's config-schema tool (app-boot/src/config-schema/collect.ts:212) take only a native Schemastery one; `apply` still parses with `HostPluginConfig`, as the donor does.
+// The plugin row's config, plus machine-local settings read from $AGENCY_HOME/cordis-accounts.settings.json.
+// zod validates what a row or the settings file holds; `Config` below is the same set of fields as the schema Cordis and the Loader read.
+import Schema from '@deepseek-ai/schemastery';
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+
+const HttpUrl = z
+  .string()
+  .url()
+  .refine((u) => /^https?:\/\//.test(u), 'http(s) only')
+  .transform((u) => u.replace(/\/+$/, ''));
+
+export const HostPluginConfig = z
+  .object({
+    /** Account service base URL (no trailing slash). */
+    serviceUrl: HttpUrl.default('http://127.0.0.1:4800'),
+    /** Agency home; defaults to `profileContext.home`, else $AGENCY_HOME, else ~/.agency/core. */
+    agencyHome: z.string().min(1).optional(),
+    /** Host version reported to the service. */
+    hostVersion: z.string().min(1).optional(),
+    /** Configured Domicile socket path (Domicile probe also honours $DOMICILE_SOCKET). */
+    domicileSocketPath: z.string().min(1).optional(),
+    /** Simulated second device: report a declared (not measured) capability set for this platform. */
+    declarePlatform: z.enum(['linux', 'darwin']).optional(),
+    /** Device-code client id sent to the service. */
+    clientId: z.string().min(1).default('cordis-host'),
+    /** Heartbeat interval while signed in; 0 disables the timer (one check still runs at start). */
+    heartbeatMs: z.number().int().nonnegative().default(60_000),
+    /** Per-request timeout for service calls. */
+    requestTimeoutMs: z.number().int().positive().default(10_000),
+  })
+  .strict();
+export type HostPluginConfig = z.output<typeof HostPluginConfig>;
+export type HostPluginConfigInput = z.input<typeof HostPluginConfig>;
+
+/** The row's config as Cordis and the Loader see it: the fields of `HostPluginConfig`, with the same defaults. */
+export const Config: Schema<HostPluginConfigInput> = Schema.object({
+  serviceUrl: Schema.string().default('http://127.0.0.1:4800').description('Account service base URL.'),
+  agencyHome: Schema.string().description('Agency home; default the core home.'),
+  hostVersion: Schema.string().description('Host version reported to the service.'),
+  domicileSocketPath: Schema.string().description('Configured Domicile socket path.'),
+  declarePlatform: Schema.union(['linux', 'darwin'] as const).description('Report a declared capability set for this platform.'),
+  clientId: Schema.string().default('cordis-host').description('Device-code client id sent to the service.'),
+  heartbeatMs: Schema.natural().default(60_000).description('Heartbeat interval while signed in; 0 disables the timer.'),
+  requestTimeoutMs: Schema.natural().min(1).default(10_000).description('Per-request timeout for service calls.'),
+});
+
+/** Machine-local settings: never synced. */
+export const HostSettings = z
+  .object({
+    serviceUrl: HttpUrl.optional(),
+  })
+  .strict();
+export type HostSettings = z.output<typeof HostSettings>;
+
+export const SETTINGS_FILE = 'cordis-accounts.settings.json';
+
+export type SettingsResult = { ok: true; settings: HostSettings } | { ok: false; rule: 'settings.invalid' };
+
+/** Read `$AGENCY_HOME/cordis-accounts.settings.json` (absent = empty). */
+export function readSettings(agencyHome: string): SettingsResult {
+  const file = path.join(agencyHome, SETTINGS_FILE);
+  let real: string;
+  try {
+    real = fs.realpathSync(file);
+  } catch {
+    return { ok: true, settings: {} };
+  }
+  try {
+    const parsed = HostSettings.safeParse(JSON.parse(fs.readFileSync(real, 'utf8')));
+    return parsed.success ? { ok: true, settings: parsed.data } : { ok: false, rule: 'settings.invalid' };
+  } catch {
+    return { ok: false, rule: 'settings.invalid' };
+  }
+}

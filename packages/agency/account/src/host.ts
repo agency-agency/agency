@@ -1,0 +1,423 @@
+// Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts.
+// Changed: the restore engine and everything only restore used left out (`RestoreEngine`, `InstallRunner`, `restoreEvents`, `restore*`, `refreshPending`, `recordApplied`, `requireSession`, `recoverOnStart` and `activeSnapshotId` at start, `discardStaged` and `removeLocal` at sign-out, the `restartRequired`, `pendingRestore` and `lastSnapshotApplied` state, the `dshHome`, `profile` and `dsh` options and the `runInstall` option); `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the state alone and `broadcast` sends the host state, not the projection; `signOut(mode)` is `signOut()` (only mode `keep` is left); a misconfigured host starts in state `error` with `host-misconfigured`, where the donor answered 503 from its web route; two comments name the verb where the donor named the host page; `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written; the device flow, the heartbeat, `start`, `startSignIn` and `localSignOut` are as written apart from the restore lines named above.
+// AccountHost: the plugin's state machine. Owns the credential record, the device-code flow,
+// the heartbeat and the state fan-out. The verbs call into it; it never reads
+// HOME, and it makes no outbound request unless a credential record exists or a person starts
+// "Sign in on this device".
+import type { DeviceCapabilityReport } from './contracts-device.ts';
+import type { Platform } from './contracts-capabilities.ts';
+import type { HostPluginConfig } from './config.ts';
+import { declareCapabilities, toPlatform } from './platform-capabilities.ts';
+import { measureCapabilitiesFromProcess } from './platform-process.ts';
+import type { AuthorizationSeam, AuthorizationSession, CredentialsSeam } from './seams.ts';
+import { type FetchLike, ServiceClient, ServiceError } from './service-client.ts';
+import {
+  CREDENTIAL_KEY,
+  type HostState,
+  SessionPayload,
+  initialState,
+  isoSeconds,
+  safeDisplayName,
+  stateError,
+} from './state.ts';
+
+export interface AccountHostOptions {
+  config: HostPluginConfig;
+  credentials: CredentialsSeam;
+  authorization: AuthorizationSeam;
+  hostVersion: string;
+  /** Set when the plugin cannot run (bad settings, unsupported platform): the state is `error` with `host-misconfigured`. */
+  misconfigured?: string | null;
+  fetch?: FetchLike;
+  now?: () => Date;
+  /** Capability report source (tests inject; default measures this process or declares `config.declarePlatform`). */
+  capabilityReport?: () => DeviceCapabilityReport;
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+export type HostEvent = { kind: 'state'; state: HostState };
+type SigninStartResult = { ok: true; userCode: string; verificationUri: string; verificationUriComplete: string; expiresIn: number } | { ok: false; error: string };
+
+const defaultSleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const t = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+
+export class AccountHost {
+  readonly opts: AccountHostOptions;
+  readonly service: ServiceClient;
+  readonly platform: Platform;
+  private s: HostState;
+  private session: SessionPayload | null = null;
+  private report: DeviceCapabilityReport | null = null;
+  private listeners = new Set<(e: HostEvent) => void>();
+  private signinAbort: AbortController | null = null;
+  private signinReady: { resolve: () => void; reject: (e: unknown) => void } | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private disposed = false;
+  private sessionEpoch = 0;
+  private sessionReset: Promise<void> | null = null;
+  private signingOut = false;
+  private signoutTask: Promise<{ ok: true; serviceRevoked: boolean }> | null = null;
+  private credentialWrite: Promise<unknown> = Promise.resolve();
+  private startingSignIn: Promise<SigninStartResult> | null = null;
+
+  constructor(opts: AccountHostOptions) {
+    this.opts = opts;
+    const now = opts.now ?? (() => new Date());
+    this.s = initialState(now());
+    if (opts.misconfigured) this.s = { ...this.s, state: 'error', lastError: stateError('host-misconfigured') };
+    this.platform = opts.config.declarePlatform ?? safePlatform();
+    this.service = new ServiceClient({
+      baseUrl: opts.config.serviceUrl,
+      // Resolved per call so a spy installed on globalThis.fetch sees every request.
+      fetch: opts.fetch ?? ((input, init) => globalThis.fetch(input, init)),
+      timeoutMs: opts.config.requestTimeoutMs,
+      clientId: opts.config.clientId,
+    });
+  }
+
+  private now(): Date {
+    return (this.opts.now ?? (() => new Date()))();
+  }
+
+  // ------------------------------------------------------------------ state
+
+  get state(): HostState {
+    return this.s;
+  }
+
+  private set(patch: Partial<HostState>): void {
+    this.s = { ...this.s, ...patch, updatedAt: isoSeconds(this.now()) };
+    this.broadcast({ kind: 'state', state: this.s });
+  }
+
+  subscribe(fn: (e: HostEvent) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private broadcast(e: HostEvent): void {
+    for (const fn of this.listeners) {
+      try {
+        fn(e);
+      } catch {
+        /* a broken listener never breaks the host */
+      }
+    }
+  }
+
+  capabilityReport(): DeviceCapabilityReport {
+    if (this.report) return this.report;
+    if (this.opts.capabilityReport) this.report = this.opts.capabilityReport();
+    else if (this.opts.config.declarePlatform)
+      this.report = declareCapabilities(this.opts.config.declarePlatform, { dshVersion: this.opts.hostVersion, nodeVersion: process.version, now: this.opts.now });
+    else this.report = measureCapabilitiesFromProcess({ dshVersion: this.opts.hostVersion, domicileSocketPath: this.opts.config.domicileSocketPath, now: this.opts.now });
+    return this.report;
+  }
+
+  // ------------------------------------------------------------------ start / stop
+
+  /** Activation: read the record (no network if absent). */
+  async start(): Promise<void> {
+    if (this.opts.misconfigured) return;
+    const epoch = this.sessionEpoch;
+    const current = () => !this.disposed && !this.signingOut && !this.sessionReset && this.sessionEpoch === epoch;
+    const rec = await this.opts.credentials.readRecord(CREDENTIAL_KEY).catch(() => undefined);
+    if (!current()) return;
+    const parsed = rec && rec.kind === 'grant' ? SessionPayload.safeParse(rec.payload) : null;
+    if (!parsed || !parsed.success) return; // unsigned: nothing else happens, nothing goes out
+    const payload = parsed.data;
+    this.adopt(payload);
+    if (!payload.deviceId) await this.registerDevice().catch(() => undefined);
+    else await this.beat();
+    this.startHeartbeat();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.stopHeartbeat();
+    this.signinAbort?.abort(new Error('disposed'));
+    this.listeners.clear();
+  }
+
+  private adopt(p: SessionPayload): void {
+    if (this.session?.sessionToken !== p.sessionToken) this.sessionEpoch++;
+    this.session = p;
+    this.set({
+      state: p.deviceId ? 'device-registered' : 'signed-in',
+      account: { id: p.accountId, displayName: p.displayName },
+      device: p.deviceId && p.alias ? { id: p.deviceId, label: p.alias, platform: p.platform } : null,
+      lastError: null,
+      signin: null,
+    });
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    if (this.opts.config.heartbeatMs <= 0 || this.disposed) return;
+    this.heartbeatTimer = setInterval(() => void this.beat(), this.opts.config.heartbeatMs);
+    this.heartbeatTimer.unref?.();
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
+  }
+
+  /** One heartbeat. 401 device_revoked signs this host out with lastError revoked. */
+  async beat(): Promise<void> {
+    const p = this.session;
+    if (!p || !p.deviceId) return;
+    const epoch = this.sessionEpoch;
+    try {
+      await this.service.heartbeat(p.sessionToken, p.deviceId, p.lastSnapshotApplied);
+      if (this.isCurrentSession(p, epoch) && this.s.state === 'error') this.adopt(p);
+    } catch (e) {
+      if (this.isCurrentSession(p, epoch)) await this.onServiceError(e);
+    }
+  }
+
+  private async onServiceError(e: unknown): Promise<void> {
+    if (e instanceof ServiceError && (e.revoked || e.status === 401)) {
+      await this.localSignOut();
+      this.set({ lastError: stateError('revoked') });
+      return;
+    }
+    if (this.session) this.set({ state: 'error', lastError: stateError(e instanceof ServiceError && e.kind === 'unreachable' ? 'service-unreachable' : 'unknown') });
+  }
+
+  // ------------------------------------------------------------------ sign-in (authorization flow)
+
+  /** The flow registered with ctx.authorization: RFC 8628 against the service, then device registration. */
+  readonly flow = {
+    key: CREDENTIAL_KEY,
+    label: 'Agency account',
+    methods: [{ id: 'device-code', label: 'Sign in on this device' }] as const,
+    run: (session: AuthorizationSession) => this.runDeviceFlow(session),
+  };
+
+  private async runDeviceFlow(session: AuthorizationSession): Promise<void> {
+    if (this.session) throw new Error('already signed in');
+    const signal = session.signal;
+    this.signinAbort = new AbortController();
+    const all = AbortSignal.any([signal, this.signinAbort.signal]);
+    const epoch = this.sessionEpoch;
+    const sleep = this.opts.sleep ?? defaultSleep;
+    this.set({ state: 'signing-in', account: null, device: null, lastError: null, signin: null });
+    try {
+      const code = await this.service.deviceCode(all);
+      const expiresAt = this.now().getTime() + code.expires_in * 1000;
+      const complete = code.verification_uri_complete ?? `${code.verification_uri}?user_code=${encodeURIComponent(code.user_code)}`;
+      const verificationUri = absolute(code.verification_uri, this.opts.config.serviceUrl);
+      const verificationUriComplete = absolute(complete, this.opts.config.serviceUrl);
+      this.set({ signin: { userCode: code.user_code, verificationUri, verificationUriComplete, expiresAt: new Date(expiresAt).toISOString() } });
+      session.notify({ message: 'Open the account page and enter this code to sign in on this device.', url: verificationUriComplete, code: code.user_code });
+      this.signinReady?.resolve();
+      let interval = Math.max(1, code.interval ?? 5) * 1000;
+      let token: string | null = null;
+      while (!token) {
+        await sleep(interval, all);
+        if (this.now().getTime() >= expiresAt) throw new FlowEnd('code-expired');
+        const r = await this.service.deviceToken(code.device_code, all);
+        if (r.status === 'token') token = r.sessionToken;
+        else if (r.status === 'slow_down') interval += 5000;
+        else if (r.status === 'access_denied') throw new FlowEnd('denied');
+        else if (r.status === 'expired_token') throw new FlowEnd('code-expired');
+      }
+      const me = await this.service.me(token, all);
+      all.throwIfAborted();
+      const payload: SessionPayload = SessionPayload.parse({
+        schema: 'cordis-accounts/session/1',
+        sessionToken: token,
+        accountId: me.id,
+        displayName: safeDisplayName(me.displayName, me.id),
+        deviceId: null,
+        alias: null,
+        platform: this.platform,
+        lastSnapshotApplied: null,
+        since: isoSeconds(this.now()),
+      });
+      // The flow commits through ctx.credentials before resolving (NOT_COMMITTED otherwise).
+      this.credentialWrite = this.opts.credentials.modifyRecord(CREDENTIAL_KEY, async () => !all.aborted && this.sessionEpoch === epoch ? { kind: 'grant', payload } : undefined);
+      await this.credentialWrite;
+      all.throwIfAborted();
+      if (this.sessionEpoch !== epoch) throw new Error('session changed during sign-in');
+      this.adopt(payload);
+      await this.registerDevice();
+      this.startHeartbeat();
+    } catch (e) {
+      this.signinReady?.reject(e);
+      if (!this.session) {
+        if (e instanceof FlowEnd && e.reason === 'denied') this.set({ state: 'signed-out', signin: null, lastError: stateError('denied') });
+        else if (e instanceof FlowEnd) this.set({ state: 'error', signin: null, lastError: stateError('code-expired') });
+        else if (all.aborted) this.set({ state: 'signed-out', signin: null, lastError: null });
+        else this.set({ state: 'error', signin: null, lastError: stateError(e instanceof ServiceError && e.kind === 'unreachable' ? 'service-unreachable' : 'unknown') });
+      }
+      throw e;
+    } finally {
+      this.signinAbort = null;
+      this.signinReady = null;
+    }
+  }
+
+  /** POST /v1/devices/register with the capability report; on success the record gains the device. */
+  private async registerDevice(): Promise<void> {
+    const p = this.session;
+    if (!p) return;
+    const epoch = this.sessionEpoch;
+    try {
+      const device = await this.service.registerDevice(p.sessionToken, this.capabilityReport());
+      if (!this.isCurrentSession(p, epoch)) return;
+      if (device.accountId !== p.accountId) throw new ServiceError('invalid', 200, 'device.account-mismatch');
+      const next: SessionPayload = { ...p, deviceId: device.id, alias: device.alias };
+      this.credentialWrite = this.opts.credentials.modifyRecord(CREDENTIAL_KEY, async () => this.isCurrentSession(p, epoch) ? { kind: 'grant', payload: next } : undefined);
+      await this.credentialWrite;
+      if (!this.isCurrentSession(p, epoch)) return;
+      this.adopt(next);
+    } catch (e) {
+      if (this.isCurrentSession(p, epoch)) await this.onServiceError(e);
+    }
+  }
+
+  /** signin.start (the donor's name for the web action; here the `login` verb): begins an attempt and answers once the code is known. */
+  startSignIn(): Promise<SigninStartResult> {
+    // Share the initial request before a user code exists. A second caller must not replace
+    // the resolver the active authorization flow will notify.
+    if (this.startingSignIn) return this.startingSignIn;
+    const task = this.startSignInOnce();
+    this.startingSignIn = task;
+    void task.finally(() => { if (this.startingSignIn === task) this.startingSignIn = null; }).catch(() => undefined);
+    return task;
+  }
+
+  private async startSignInOnce(): Promise<SigninStartResult> {
+    if (this.opts.misconfigured) return { ok: false, error: 'host-misconfigured' };
+    if (this.signingOut || this.sessionReset) return { ok: false, error: 'signout-in-progress' };
+    if (this.session) return { ok: false, error: 'already-signed-in' };
+    if (this.s.state === 'signing-in' && this.s.signin) return { ok: true, ...this.signinView() };
+    const ready = new Promise<void>((resolve, reject) => (this.signinReady = { resolve, reject }));
+    const attempt = this.opts.authorization.begin({
+      key: CREDENTIAL_KEY,
+      interaction: {
+        notify: () => undefined, // the `login` verb reads the URL from the state it watches
+        prompt: () => Promise.reject(Object.assign(new Error('declined'), { name: 'AuthorizationDeclinedError' })),
+      },
+    });
+    attempt.catch(() => undefined);
+    try {
+      await Promise.race([ready, attempt.then(() => undefined)]);
+    } catch (e) {
+      return { ok: false, error: e instanceof ServiceError && e.kind === 'unreachable' ? 'service-unreachable' : 'signin-failed' };
+    }
+    if (!this.s.signin) return { ok: false, error: 'signin-failed' };
+    return { ok: true, ...this.signinView() };
+  }
+
+  private signinView() {
+    const s = this.s.signin!;
+    return {
+      userCode: s.userCode,
+      verificationUri: s.verificationUri,
+      verificationUriComplete: s.verificationUriComplete,
+      expiresIn: Math.max(0, Math.round((Date.parse(s.expiresAt) - this.now().getTime()) / 1000)),
+    };
+  }
+
+  cancelSignIn(): void {
+    this.opts.authorization.cancel(CREDENTIAL_KEY);
+    this.signinAbort?.abort(new Error('cancelled'));
+  }
+
+  // ------------------------------------------------------------------ sign-out
+
+  private localSignOut(): Promise<void> {
+    if (this.sessionReset) return this.sessionReset;
+    this.stopHeartbeat();
+    this.sessionEpoch++;
+    this.session = null;
+    this.set({ state: 'signed-out', account: null, device: null, lastError: null, signin: null });
+    // Invalidation is synchronous, and reset does not finish while a credential write from the old sign-in can still complete.
+    const reset = (async () => {
+      await this.credentialWrite.catch(() => undefined);
+      await this.opts.credentials.deleteRecord(CREDENTIAL_KEY);
+    })();
+    this.sessionReset = reset;
+    void reset.finally(() => { if (this.sessionReset === reset) this.sessionReset = null; }).catch(() => undefined);
+    return reset;
+  }
+
+  /**
+   * Revoke this device (and its session) at the service, delete the record. (The donor's `signOut(mode)` had a second mode, `remove`,
+   * which also took account-owned setup off this machine; it belongs to restore and is cut, and with it the parameter.)
+   * Upstream "nothing revokes", so the service call is ours; a service failure never blocks local sign-out.
+   */
+  async signOut(): Promise<{ ok: true; serviceRevoked: boolean }> {
+    if (this.signoutTask) return this.signoutTask;
+    const p = this.session;
+    this.signingOut = true;
+    this.cancelSignIn();
+    const task = (async () => {
+      await this.localSignOut();
+      let serviceRevoked = false;
+      if (p) {
+        try {
+          if (p.deviceId) await this.service.revokeDevice(p.sessionToken, p.deviceId);
+          await this.service.signOut(p.sessionToken).catch((e) => {
+            if (!p.deviceId) throw e; // revoking the device already ended its session
+          });
+          serviceRevoked = true;
+        } catch {
+          serviceRevoked = false;
+        }
+      }
+      return { ok: true as const, serviceRevoked };
+    })();
+    this.signoutTask = task;
+    try {
+      return await task;
+    } finally {
+      this.signingOut = false;
+      this.signoutTask = null;
+    }
+  }
+
+  private isCurrentSession(p: SessionPayload, epoch: number): boolean {
+    return !this.disposed && !this.signingOut && !this.sessionReset && this.sessionEpoch === epoch && this.session?.sessionToken === p.sessionToken;
+  }
+}
+
+class FlowEnd extends Error {
+  readonly reason: 'denied' | 'code-expired';
+  constructor(reason: 'denied' | 'code-expired') {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+function absolute(u: string, base: string): string {
+  try {
+    const url = new URL(u, base + '/');
+    return /^https?:$/.test(url.protocol) ? url.toString() : base;
+  } catch {
+    return base;
+  }
+}
+
+function safePlatform(): Platform {
+  try {
+    return toPlatform(process.platform);
+  } catch {
+    return 'linux';
+  }
+}
+

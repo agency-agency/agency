@@ -1,0 +1,142 @@
+// Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/service-client.ts.
+// Changed: `head` and `snapshot`, their two response schemas and the snapshot envelope left out (they serve profile restore, which is cut); the import of `@cordis-accounts/contracts` points at the contracts file beside this one; the rest is as written.
+// The host's only outbound path: calls to the account service (PLAN §3 HTTP table). Every call
+// goes through the injected `fetch`, so the unsigned no-network guarantee is testable with a spy.
+import { Device, type DeviceCapabilityReport } from './contracts-device.ts';
+import { z } from 'zod';
+
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+export class ServiceError extends Error {
+  readonly kind: 'unreachable' | 'http' | 'invalid';
+  readonly status: number;
+  readonly code: string;
+  constructor(kind: 'unreachable' | 'http' | 'invalid', status: number, code: string) {
+    super(`service ${kind}: ${status} ${code}`);
+    this.kind = kind;
+    this.status = status;
+    this.code = code;
+  }
+  get revoked(): boolean {
+    return this.status === 401 && this.code === 'device_revoked';
+  }
+}
+
+export const DeviceCodeResponse = z
+  .object({
+    device_code: z.string().min(1),
+    user_code: z.string().min(1),
+    verification_uri: z.string().min(1),
+    verification_uri_complete: z.string().min(1).optional(),
+    expires_in: z.number().positive(),
+    interval: z.number().nonnegative().optional(),
+  })
+  .loose();
+export type DeviceCodeResponse = z.infer<typeof DeviceCodeResponse>;
+
+export type TokenPoll =
+  | { status: 'token'; sessionToken: string }
+  | { status: 'authorization_pending' | 'slow_down' | 'access_denied' | 'expired_token' };
+
+const MeResponse = z.object({ id: z.string(), displayName: z.string() }).loose();
+
+export interface ServiceClientOptions {
+  baseUrl: string;
+  fetch: FetchLike;
+  timeoutMs: number;
+  clientId: string;
+}
+
+export class ServiceClient {
+  readonly opts: ServiceClientOptions;
+  constructor(opts: ServiceClientOptions) {
+    this.opts = opts;
+  }
+
+  private async call(method: string, path: string, opts: { token?: string; body?: unknown; signal?: AbortSignal; form?: boolean } = {}): Promise<{ status: number; json: unknown }> {
+    const headers: Record<string, string> = { accept: 'application/json' };
+    if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+    let body: string | undefined;
+    if (opts.body !== undefined) {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(opts.body);
+    }
+    const timeout = AbortSignal.timeout(this.opts.timeoutMs);
+    const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+    let res: Response;
+    try {
+      res = await this.opts.fetch(this.opts.baseUrl + path, { method, headers, body, signal, redirect: 'error' });
+    } catch (e) {
+      if (opts.signal?.aborted) throw e;
+      throw new ServiceError('unreachable', 0, 'unreachable');
+    }
+    const text = await res.text().catch(() => '');
+    let json: unknown = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
+    return { status: res.status, json };
+  }
+
+  private static code(json: unknown): string {
+    if (json && typeof json === 'object') {
+      const j = json as Record<string, unknown>;
+      for (const k of ['error', 'code']) if (typeof j[k] === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(j[k] as string)) return (j[k] as string).toLowerCase();
+    }
+    return 'error';
+  }
+
+  private ok(r: { status: number; json: unknown }): unknown {
+    if (r.status >= 200 && r.status < 300) return r.json;
+    throw new ServiceError('http', r.status, ServiceClient.code(r.json));
+  }
+
+  async deviceCode(signal?: AbortSignal): Promise<DeviceCodeResponse> {
+    const r = this.ok(await this.call('POST', '/api/auth/device/code', { body: { client_id: this.opts.clientId, scope: 'device' }, signal }));
+    const p = DeviceCodeResponse.safeParse(r);
+    if (!p.success) throw new ServiceError('invalid', 200, 'device_code.invalid');
+    return p.data;
+  }
+
+  async deviceToken(deviceCode: string, signal?: AbortSignal): Promise<TokenPoll> {
+    const r = await this.call('POST', '/api/auth/device/token', {
+      body: { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: deviceCode, client_id: this.opts.clientId },
+      signal,
+    });
+    if (r.status >= 200 && r.status < 300) {
+      const j = r.json as Record<string, unknown> | null;
+      const token = j && (typeof j.access_token === 'string' ? j.access_token : typeof j.token === 'string' ? j.token : null);
+      if (!token) throw new ServiceError('invalid', r.status, 'device_token.invalid');
+      return { status: 'token', sessionToken: token };
+    }
+    const code = ServiceClient.code(r.json);
+    if (code === 'authorization_pending' || code === 'slow_down' || code === 'access_denied' || code === 'expired_token') return { status: code };
+    throw new ServiceError('http', r.status, code);
+  }
+
+  async me(token: string, signal?: AbortSignal): Promise<{ id: string; displayName: string }> {
+    const p = MeResponse.safeParse(this.ok(await this.call('GET', '/v1/me', { token, signal })));
+    if (!p.success) throw new ServiceError('invalid', 200, 'me.invalid');
+    return { id: p.data.id, displayName: p.data.displayName };
+  }
+
+  async registerDevice(token: string, report: DeviceCapabilityReport, signal?: AbortSignal): Promise<Device> {
+    const p = Device.safeParse(this.ok(await this.call('POST', '/v1/devices/register', { token, body: report, signal })));
+    if (!p.success) throw new ServiceError('invalid', 200, 'device.invalid');
+    return p.data;
+  }
+
+  async heartbeat(token: string, deviceId: string, lastSnapshotApplied: string | null): Promise<void> {
+    this.ok(await this.call('POST', `/v1/devices/${encodeURIComponent(deviceId)}/heartbeat`, { token, body: lastSnapshotApplied ? { lastSnapshotApplied } : {} }));
+  }
+
+  async revokeDevice(token: string, deviceId: string): Promise<void> {
+    this.ok(await this.call('POST', `/v1/devices/${encodeURIComponent(deviceId)}/revoke`, { token, body: {} }));
+  }
+
+  async signOut(token: string): Promise<void> {
+    this.ok(await this.call('POST', '/api/auth/sign-out', { token, body: {} }));
+  }
+}

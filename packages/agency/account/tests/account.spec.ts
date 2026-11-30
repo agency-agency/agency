@@ -1,0 +1,369 @@
+// Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts: "unsigned use makes no outbound request" (259-283), the device-code cases (285-403: the whole flow with a measured report, interval and slow_down, a denied request, cancel, a revoked record, an outage, a record found at start, a declared darwin device) and sign-out in mode keep (561-603: revoke at the service, delete the record, the service down).
+// Changed: the request helper is a command call (`ctx.call('login')` and the other verbs; helpers.ts); `signin.start` is `login`, `signin.cancel` is the call's signal aborting, `/account-state/v1` and the host page are `status`; the cases for the web routes, admission, the seam document and its JSON schema, the host page's text, restore and sign-out mode `remove` are not carried (cut). New: the verbs' own answers (login's notification and end, the already-signed-in refusal, status in each state, logout silent), a service that is down at login, a misconfigured host, the settings file, the Config schema's defaults, and that no record but the account's own is touched.
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CREDENTIAL_KEY, SETTINGS_FILE, createPlugin, Config, HostPluginConfig, type AccountHost } from '../src/index.ts';
+import { DESKTOP_CAPABILITIES } from '../src/contracts-capabilities.ts';
+import { fakeCtx, fakeService, removeHomes, tmpHome, until, type Called, type FakeCtx, type FakeService } from './helpers.ts';
+
+const fastSleep = (sleeps: number[]) => (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    sleeps.push(ms);
+    if (signal.aborted) return reject(signal.reason);
+    const t = setTimeout(resolve, 5);
+    signal.addEventListener('abort', () => (clearTimeout(t), reject(signal.reason)), { once: true });
+  });
+
+interface Rig {
+  ctx: FakeCtx;
+  svc: FakeService;
+  home: string;
+  host: AccountHost;
+  sleeps: number[];
+}
+
+let rigs: Rig[] = [];
+
+function rig(svc: FakeService, config: Record<string, unknown> = {}, opts: { home?: string } = {}): Rig {
+  const home = opts.home ?? tmpHome();
+  const ctx = fakeCtx({ home });
+  const sleeps: number[] = [];
+  let host!: AccountHost;
+  createPlugin({ sleep: fastSleep(sleeps), onHost: (h) => (host = h) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0, hostVersion: '0.1.0', ...config });
+  const r: Rig = { ctx, svc, home, host, sleeps };
+  rigs.push(r);
+  return r;
+}
+
+async function service(): Promise<FakeService> {
+  const svc = await fakeService();
+  closers.push(() => svc.close());
+  return svc;
+}
+const closers: (() => Promise<void>)[] = [];
+
+/** `login` as a person runs it: the call is pending until the sign-in ends. The address it printed carries the user code. */
+async function startLogin(r: Rig, signal?: AbortSignal): Promise<{ ended: Promise<Called>; url: string; userCode: string }> {
+  const ended = r.ctx.call('login', {}, signal);
+  await until(() => r.host.state.signin !== null);
+  const url = r.host.state.signin!.verificationUriComplete;
+  return { ended, url, userCode: r.host.state.signin!.userCode };
+}
+
+async function signIn(r: Rig): Promise<void> {
+  const login = await startLogin(r);
+  r.svc.approve(login.userCode);
+  const end = await login.ended;
+  expect(end.error).toBeUndefined();
+}
+
+afterEach(async () => {
+  for (const r of rigs) {
+    await r.ctx.dispose();
+  }
+  rigs = [];
+  removeHomes();
+  for (const close of closers.splice(0)) await close();
+  vi.restoreAllMocks();
+});
+
+describe('registration', () => {
+  it('registers login, logout and status on the command table, and takes them off with the plugin', async () => {
+    const r = rig(await service());
+    expect([...r.ctx.commandTable.keys()].sort()).toEqual(['login', 'logout', 'status']);
+    expect(r.ctx.flows.has(CREDENTIAL_KEY)).toBe(true);
+    await r.ctx.dispose();
+    expect(r.ctx.commandTable.size).toBe(0);
+    expect(r.ctx.flows.size).toBe(0);
+  });
+});
+
+describe('unsigned use makes no outbound request', () => {
+  it('no fetch and no socket, through start, every verb that does not sign in, and a pause', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const connectSpy = vi.spyOn(net.Socket.prototype, 'connect');
+    const svc = await service();
+    const r = rig(svc, { heartbeatMs: 10 });
+    await r.ctx.call('status');
+    await r.ctx.call('logout');
+    await r.ctx.call('status');
+    await new Promise((res) => setTimeout(res, 300));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(connectSpy).not.toHaveBeenCalled();
+    expect(svc.log).toEqual([]);
+    expect(r.host.state.state).toBe('signed-out');
+  });
+});
+
+describe('device-code sign-in as an authorization flow', () => {
+  it('login: the address is notified, approve ends the call with device-registered, the record is committed and the device registered with a measured report', async () => {
+    const r = rig(await service());
+    const login = await startLogin(r);
+    expect(login.url).toBe(`${r.svc.url}/device?user_code=${login.userCode}`);
+    expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'signing-in', signin: { url: login.url } });
+
+    r.svc.approve(login.userCode);
+    const end = await login.ended;
+    expect(end.error).toBeUndefined();
+    // One notification, before the end, with the address and nothing else: not the token, not the code on its own.
+    expect(end.notices).toEqual([{ state: 'signing-in', url: login.url }]);
+    expect(end.result).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41' }, signin: null, lastError: null });
+    const rec = r.ctx.records.get(CREDENTIAL_KEY) as { kind: string; payload: any };
+    expect(rec.kind).toBe('grant');
+    expect(rec.payload).toMatchObject({ schema: 'cordis-accounts/session/1', accountId: r.svc.accountId, alias: 'quiet-otter-41', deviceId: expect.stringMatching(/^dev_/) });
+    const dev = [...r.svc.devices.values()][0];
+    expect(dev.report).toMatchObject({ schema: 'device-capability/1', provenance: 'measured', platform: process.platform });
+    if (process.platform === 'linux' && !process.env.DOMICILE_SOCKET) expect(dev.report.requiresDomicile).toEqual([...DESKTOP_CAPABILITIES]);
+    const reg = r.svc.log.find((l) => l.path === '/v1/devices/register')!;
+    expect(reg.auth).toBe(rec.payload.sessionToken);
+    // The token reaches neither an answer nor a notification.
+    for (const text of [JSON.stringify(end), JSON.stringify((await r.ctx.call('status')).result)]) expect(text).not.toContain(rec.payload.sessionToken);
+  });
+
+  it('login while signed in is refused with already-signed-in, and asks the service for nothing', async () => {
+    const r = rig(await service());
+    await signIn(r);
+    const asked = r.svc.log.length;
+    const again = await r.ctx.call('login');
+    expect(again.error).toMatchObject({ code: 'conflict', message: 'already-signed-in' });
+    expect(again.notices).toEqual([]);
+    expect(r.svc.log.length).toBe(asked);
+  });
+
+  it('honours interval and slow_down while polling', async () => {
+    const r = rig(await service());
+    r.svc.slowDownOnce = true;
+    const login = await startLogin(r);
+    await until(() => r.sleeps.length >= 2);
+    r.svc.approve(login.userCode);
+    expect((await login.ended).error).toBeUndefined();
+    expect(r.sleeps[0]).toBe(1000);
+    expect(r.sleeps[1]).toBe(6000);
+  });
+
+  it('a denied request ends signed-out with lastError denied, commits nothing, and login fails with that message', async () => {
+    const r = rig(await service());
+    const login = await startLogin(r);
+    r.svc.deny(login.userCode);
+    const end = await login.ended;
+    expect(end.error).toMatchObject({ message: 'The sign-in request was denied.' });
+    expect(await r.ctx.call('status')).toMatchObject({ result: { state: 'signed-out', account: null, lastError: { code: 'denied' } } });
+    expect(r.ctx.records.size).toBe(0);
+  });
+
+  it('a code that expires ends in the error state with code-expired, commits nothing', async () => {
+    const svc = await service();
+    let t = Date.now();
+    const ctx = fakeCtx({ home: tmpHome() });
+    let host!: AccountHost;
+    // Held at the first poll until the clock has passed the code's lifetime (the fake service says 1800 seconds).
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    createPlugin({ sleep: () => held, now: () => new Date(t), onHost: (h) => (host = h) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0 });
+    const ended = ctx.call('login');
+    await until(() => host.state.signin !== null);
+    t += 1801_000;
+    release();
+    const end = await ended;
+    expect(end.error).toMatchObject({ message: 'The sign-in code expired before it was approved. Start again.' });
+    expect(host.state).toMatchObject({ state: 'error', lastError: { code: 'code-expired' } });
+    expect(ctx.records.size).toBe(0);
+    await ctx.dispose();
+  });
+
+  it('the call ending (Ctrl-C) withdraws the attempt: signed out, no error, nothing committed', async () => {
+    const r = rig(await service());
+    const abort = new AbortController();
+    const login = await startLogin(r, abort.signal);
+    abort.abort();
+    await login.ended;
+    await until(() => r.host.state.state === 'signed-out');
+    expect(r.host.state.lastError).toBeNull();
+    expect(r.ctx.records.size).toBe(0);
+  });
+
+  it('a revoked device flips to signed-out with lastError revoked and the record removed', async () => {
+    const r = rig(await service());
+    await signIn(r);
+    r.svc.revokeAll();
+    await r.host.beat();
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'signed-out', account: null, lastError: { code: 'revoked' } });
+    expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
+  });
+
+  it('a service outage is state error with service-unreachable; the account stays shown', async () => {
+    const r = rig(await service());
+    await signIn(r);
+    await r.svc.close();
+    await r.host.beat();
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'error', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41' }, lastError: { code: 'service-unreachable' } });
+  });
+
+  it('a record found at start is adopted (with a heartbeat) without a new sign-in', async () => {
+    const home = tmpHome();
+    const svc = await service();
+    const a = rig(svc, {}, { home });
+    await signIn(a);
+    const record = a.ctx.records.get(CREDENTIAL_KEY)!;
+    await a.ctx.dispose();
+    const ctx = fakeCtx({ home });
+    ctx.records.set(CREDENTIAL_KEY, record);
+    let host!: AccountHost;
+    createPlugin({ onHost: (h) => (host = h) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0 });
+    await until(() => host.state.state === 'device-registered');
+    expect(svc.log.filter((l) => l.path.endsWith('/heartbeat')).length).toBe(1);
+    expect((await ctx.call('status')).result).toMatchObject({ state: 'device-registered', account: { displayName: 'Ada Fixture' } });
+    await ctx.dispose();
+  });
+
+  it('a darwin declared device reports no desktop.* and provenance declared', async () => {
+    const r = rig(await service(), { declarePlatform: 'darwin' });
+    await signIn(r);
+    const dev = [...r.svc.devices.values()][0];
+    expect(dev.report).toMatchObject({ provenance: 'declared', platform: 'darwin', unavailableOnPlatform: [...DESKTOP_CAPABILITIES] });
+  });
+});
+
+describe('service unreachable', () => {
+  it('the core starts, status answers, and login fails with service-unreachable', async () => {
+    const svc = await service();
+    const url = svc.url;
+    await svc.close();
+    const r = rig(svc, { serviceUrl: url });
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'signed-out' });
+    const end = await r.ctx.call('login');
+    expect(end.error).toMatchObject({ message: 'service-unreachable' });
+    expect(r.host.state).toMatchObject({ state: 'error', lastError: { code: 'service-unreachable' } });
+  });
+
+  it('a record found at start with the service down starts as the error state, still showing the account', async () => {
+    const home = tmpHome();
+    const svc = await service();
+    const a = rig(svc, {}, { home });
+    await signIn(a);
+    const record = a.ctx.records.get(CREDENTIAL_KEY)!;
+    await a.ctx.dispose();
+    await svc.close();
+    const ctx = fakeCtx({ home });
+    ctx.records.set(CREDENTIAL_KEY, record);
+    let host!: AccountHost;
+    createPlugin({ onHost: (h) => (host = h) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0 });
+    await until(() => host.state.state === 'error');
+    expect((await ctx.call('status')).result).toMatchObject({ state: 'error', account: { displayName: 'Ada Fixture' }, lastError: { code: 'service-unreachable' } });
+    await ctx.dispose();
+  });
+});
+
+describe('logout', () => {
+  it('revokes the device at the service, deletes the record, and answers nothing', async () => {
+    const r = rig(await service());
+    await signIn(r);
+    const res = await r.ctx.call('logout');
+    expect(res).toMatchObject({ result: undefined, error: undefined, notices: [] });
+    expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
+    expect([...r.svc.devices.values()][0].revoked).toBe(true);
+    expect(r.svc.log.some((l) => /\/revoke$/.test(l.path))).toBe(true);
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'signed-out', lastError: null });
+  });
+
+  it('still succeeds locally when the service is down', async () => {
+    const r = rig(await service());
+    await signIn(r);
+    await r.svc.close();
+    const res = await r.ctx.call('logout');
+    expect(res.error).toBeUndefined();
+    expect(r.ctx.records.size).toBe(0);
+    expect(r.host.state.state).toBe('signed-out');
+  });
+
+  it('while a sign-in is pending withdraws it, and the login call ends with a failure', async () => {
+    const r = rig(await service());
+    const login = await startLogin(r);
+    expect((await r.ctx.call('logout')).error).toBeUndefined();
+    const end = await login.ended;
+    expect(end.error).toBeDefined();
+    expect(r.host.state.state).toBe('signed-out');
+  });
+});
+
+describe('status', () => {
+  it('answers each state with the names the client prints, and never a token, a user code or an id', async () => {
+    const r = rig(await service());
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'signed-out', account: null, device: null, signin: null, lastError: null });
+    const login = await startLogin(r);
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'signing-in', account: null, device: null, signin: { url: login.url }, lastError: null });
+    r.svc.approve(login.userCode);
+    await login.ended;
+    const view = (await r.ctx.call('status')).result;
+    expect(view).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41' }, signin: null, lastError: null });
+    const rec = r.ctx.records.get(CREDENTIAL_KEY) as { payload: any };
+    expect(JSON.stringify(view)).not.toContain(rec.payload.sessionToken);
+    expect(JSON.stringify(view)).not.toContain(r.svc.accountId);
+  });
+});
+
+describe('API keys are never read', () => {
+  it('only the account session record is touched, with other records in the store, through sign-in, status and sign-out', async () => {
+    const r = rig(await service());
+    r.ctx.records.set('llm-pi-ai/openai', { kind: 'api-key', key: 'sk-never-read' });
+    await signIn(r);
+    await r.ctx.call('status');
+    await r.ctx.call('logout');
+    expect([...r.ctx.touched]).toEqual([CREDENTIAL_KEY]);
+    expect(r.ctx.records.get('llm-pi-ai/openai')).toEqual({ kind: 'api-key', key: 'sk-never-read' });
+    // Nor does any request to the service carry it.
+    expect(JSON.stringify(r.svc.log)).not.toContain('sk-never-read');
+  });
+
+  it('no source file of the plugin resolves a credential reference or reads an api-key record', () => {
+    const dir = path.join(import.meta.dirname, '..', 'src');
+    for (const file of fs.readdirSync(dir)) {
+      const text = fs.readFileSync(path.join(dir, file), 'utf8');
+      expect(text, file).not.toMatch(/resolveCredentialRef|credentialRef\(|\.resolve\(ref|listRecords|describeRecord\(/);
+      if (file !== 'seams.ts') expect(text, file).not.toContain("'api-key'");
+    }
+  });
+});
+
+describe('configuration', () => {
+  it('a bad row config leaves the host in the error state with host-misconfigured, and login refuses', async () => {
+    const r = rig(await service(), { serviceUrl: 'not a url' });
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'error', lastError: { code: 'host-misconfigured' } });
+    expect((await r.ctx.call('login')).error).toMatchObject({ message: 'host-misconfigured' });
+    expect(r.ctx.flows.size).toBe(0);
+    expect(r.svc.log).toEqual([]);
+  });
+
+  it('the settings file at the home root overrides the service address, and a broken one is a misconfiguration', async () => {
+    const svc = await service();
+    const home = tmpHome();
+    fs.writeFileSync(path.join(home, SETTINGS_FILE), JSON.stringify({ serviceUrl: `${svc.url}/` }));
+    const a = rig(svc, { serviceUrl: 'http://127.0.0.1:9' }, { home });
+    expect(a.host.opts.config.serviceUrl).toBe(svc.url);
+    fs.writeFileSync(path.join(home, SETTINGS_FILE), '{"registryUrl": 1}');
+    const b = rig(svc, {}, { home });
+    expect((await b.ctx.call('status')).result).toMatchObject({ state: 'error', lastError: { code: 'host-misconfigured' } });
+  });
+
+  it('the home is the core home: AGENCY_HOME when the context has no profile and no agencyHome is configured', async () => {
+    const svc = await service();
+    const home = tmpHome();
+    fs.writeFileSync(path.join(home, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url }));
+    vi.stubEnv('AGENCY_HOME', home);
+    const ctx = fakeCtx({ home: '/nonexistent' });
+    (ctx as { get: FakeCtx['get'] }).get = () => undefined;
+    let host!: AccountHost;
+    createPlugin({ onHost: (h) => (host = h) })(ctx, { serviceUrl: 'http://127.0.0.1:9', heartbeatMs: 0 });
+    expect(host.opts.config.serviceUrl).toBe(svc.url);
+    await ctx.dispose();
+  });
+
+  it('Config, the schema the Loader reads, has the same fields and defaults as the zod config the plugin parses with', () => {
+    const fromSchema = Config({});
+    expect(fromSchema).toEqual({ serviceUrl: 'http://127.0.0.1:4800', clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000 });
+    expect(HostPluginConfig.parse(fromSchema)).toEqual(HostPluginConfig.parse({}));
+  });
+});
