@@ -1,0 +1,4 @@
+# Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/hmr/tests/package-reload.spec.ts (addon(): one inserted row).
+- insert:
+    - id: chain-provider
+      name: chain-provider

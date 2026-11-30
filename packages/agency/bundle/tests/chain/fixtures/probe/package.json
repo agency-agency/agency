@@ -1,0 +1,9 @@
+{
+  "//": "Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/hmr/tests/package-reload.spec.ts (the addon fixture's package.json) and the 30 Nov harness plugin devplug (peer on the Cordis the launcher runs).",
+  "name": "chain-probe",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.mjs",
+  "peerDependencies": { "@deepseek-ai/cordis": "*", "@deepseek-ai/schemastery": "*" },
+  "agency": { "bundle": { "patch": "./cordis.patch.yml" } }
+}
