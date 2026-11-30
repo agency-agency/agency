@@ -210,7 +210,6 @@ describe('parseDshArgs', () => {
   })
 
   it.each([
-    ['--dump-config-schema'],
     ['desktop', '--dump-config-schema'],
     ['--profile', 'Desktop', '--dump-config-schema'],
     ['web', '--dump-config-schema', 'task'],
@@ -223,15 +222,22 @@ describe('parseDshArgs', () => {
     expect(exitCode(argv)).toBe(1)
   })
 
+  it('boots the default profile when no profile and no app argument are given', () => {
+    expect(parse([])).toEqual({ mode: 'profile', profile: 'default', patches: [], args: [] })
+    expect(parse(['--patch', 'a.yml'])).toEqual({ mode: 'profile', profile: 'default', patches: ['a.yml'], args: [] })
+    expect(parse(['--dump-config-schema'])).toEqual({ mode: 'dump-config-schema', profile: 'default', patches: [] })
+    expect(parse(['--dump-config'])).toEqual({ mode: 'dump-config', profile: 'default', defaultOnly: false, patches: [] })
+    // App arguments still need a profile to go to.
+    expect(exitCode(['--resume', 'abc'])).toBe(1)
+  })
+
   it('rejects missing profile, removed flags, and contradictory inputs', () => {
-    expect(exitCode([])).toBe(1)
     expect(exitCode(['--config', 'c.yml'])).toBe(1) // removed
     expect(exitCode(['-p', 'task'])).toBe(1) // removed
     expect(exitCode(['--profile', ''])).toBe(1)
     expect(exitCode(['--profile', 'x', '--from-default-profile='])).toBe(1)
     expect(exitCode(['--profile', 'x', '--from-default-profile'])).toBe(1)
     expect(exitCode(['--profile', 'x', '--patch='])).toBe(1)
-    expect(exitCode(['--dump-config'])).toBe(1)
     expect(exitCode(['--profile', 'x', '--dump-config', '--dump-default-config'])).toBe(1)
     expect(exitCode(['--profile', 'x', '--dump-default-config', '--patch', 'p.yml'])).toBe(1)
     expect(exitCode(['--profile', 'x', '--dump-config', 'task'])).toBe(1)
