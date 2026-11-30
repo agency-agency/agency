@@ -4,14 +4,14 @@
 // (RULES Done line 1), `agency tree` (line 2), the protected rows (line 5), and the second core, the unknown verb, the
 // stopped core and the two stop signals of the command map. The socket path is rpc's rule under XDG_RUNTIME_DIR.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, onTestFinished, describe, expect, it } from 'vitest'
 
 const bin = fileURLToPath(new URL('../../../../apps/cli/lib/bin.js', import.meta.url))
-const scratch = mkdtempSync(join(tmpdir(), 'agency-core-e2e-'))
+// Directly under /tmp, as tests/chain's helper does: the socket path below it must fit sun_path, and TMPDIR can be deep (nix develop nests it).
+const scratch = mkdtempSync(join(realpathSync('/tmp'), 'agency-core-e2e-'))
 const runtime = join(scratch, 'run')
 const socket = join(runtime, 'agency-core', 'default.sock')
 const env: NodeJS.ProcessEnv = { ...process.env }

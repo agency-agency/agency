@@ -5,8 +5,7 @@
 // Here the row is the one agency's bundle mounts in the default profile, and the verbs go through the launcher's
 // client mode: `agency status`, `agency login`, `agency logout`, printed as tailscale prints them.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, onTestFinished, expect, it } from 'vitest'
@@ -14,7 +13,8 @@ import { SETTINGS_FILE } from '../src/index.ts'
 import { fakeService, type FakeService } from './helpers.ts'
 
 const bin = fileURLToPath(new URL('../../../../apps/cli/lib/bin.js', import.meta.url))
-const scratch = mkdtempSync(join(tmpdir(), 'agency-account-e2e-'))
+// Directly under /tmp, as tests/chain's helper does: the socket path below it must fit sun_path, and TMPDIR can be deep (nix develop nests it).
+const scratch = mkdtempSync(join(realpathSync('/tmp'), 'agency-account-e2e-'))
 const runtime = join(scratch, 'run')
 const socket = join(runtime, 'agency-core', 'default.sock')
 const env: NodeJS.ProcessEnv = { ...process.env }
