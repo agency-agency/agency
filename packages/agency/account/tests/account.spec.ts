@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts: "unsigned use makes no outbound request" (259-283), the device-code cases (285-403: the whole flow with a measured report, interval and slow_down, a denied request, cancel, a revoked record, an outage, a record found at start, a declared darwin device) and sign-out in mode keep (561-603: revoke at the service, delete the record, the service down).
-// Changed: the request helper is a command call (`ctx.call('login')` and the other verbs; helpers.ts); `signin.start` is `login`, `/account-state/v1` and the host page are `status`; `signin.cancel` is `logout` while the sign-in is pending (the call ending only stops the wait, as tailscale's Ctrl-C does); the case of a settings file inside the profile tree (236-247) asks `status`; the cases for the web routes, admission, the seam document and its JSON schema, the host page's text, restore and sign-out mode `remove` are not carried (cut). New: the verbs' own answers (login's notification and end, the already-signed-in refusal, status in each state, logout silent), a service that is down at login, a misconfigured host, the Config schema's defaults, and that no record but the account's own is touched.
+// Changed: the request helper is a command call (`ctx.call('login')` and the other verbs; helpers.ts); `signin.start` is `login`, `/account-state/v1` and the host page are `status`; `signin.cancel` is `logout` while the sign-in is pending (the call ending only stops the wait, as tailscale's Ctrl-C does), and an approval after it is checked to sign nothing in; the case of a settings file inside the profile tree (236-247) asks `status`; the cases for the web routes, admission, the seam document and its JSON schema, the host page's text, restore and sign-out mode `remove` are not carried (cut). New: the verbs' own answers (login's notification and end, the already-signed-in refusal, status in each state, logout silent), a service that is down at login, a misconfigured host, the Config schema's defaults, and that no record but the account's own is touched.
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -190,11 +190,16 @@ describe('device-code sign-in as an authorization flow', () => {
   it('logout while a sign-in is pending withdraws it: signed out, no error, nothing committed (the donor\'s signin.cancel)', async () => {
     const r = rig(await service());
     const abort = new AbortController();
-    await startLogin(r, abort.signal);
+    const login = await startLogin(r, abort.signal);
     abort.abort();
     await r.ctx.call('logout');
     await until(() => r.host.state.state === 'signed-out');
     expect(r.host.state.lastError).toBeNull();
+    expect(r.ctx.records.size).toBe(0);
+    // Withdrawn, not only hidden: an approval that comes after it signs nothing in.
+    r.svc.approve(login.userCode);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(r.host.state.state).toBe('signed-out');
     expect(r.ctx.records.size).toBe(0);
   });
 
