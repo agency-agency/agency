@@ -286,7 +286,7 @@ describe('runCli, a change that did not apply', () => {
     ['an update that stopped at the check', { from: '1', to: '2', step: 'check', result: { application: 'applied' } }, 1],
     ['a list', [{ application: 'failed' }], 0],
     ['a string', 'failed', 0],
-  ])('%s exits %i after printing it', async (_label, value, code) => {
+  ])('%s: printed, then the exit code the rule gives', async (_label, value, code) => {
     const path = await core([answer(value)])
     const { io, out, err } = mockIo()
     expect(await runCli(['--socket', path, 'change'], io)).toBe(code)

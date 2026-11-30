@@ -1,6 +1,6 @@
 // SHIM, for this lane's own typecheck only. Remove it, with vitest.config.ts beside it, when the root tsconfig.base.json
 // has the paths below and packages/sdk/protocol is a package (@agency-agency/sdk-protocol).
-// `paths` replaces the base's list rather than merging, so the entries the three packages reach are repeated here.
+// `paths` replaces the base list rather than merging, so the whole base list is repeated here with the packages of packages/agency.
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
