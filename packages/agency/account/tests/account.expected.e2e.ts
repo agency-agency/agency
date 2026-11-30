@@ -44,11 +44,13 @@ let core: ChildProcess
 beforeAll(async () => {
   svc = await fakeService()
   writeFileSync(join(env.AGENCY_HOME!, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url }))
-  core = spawn(process.execPath, ['--expose-internals', bin], { env, stdio: 'ignore' })
+  core = spawn(process.execPath, ['--expose-internals', bin], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+  let said = ''
+  core.stderr!.on('data', (chunk: Buffer) => { said += chunk.toString('utf8') })
   let exited = false
   core.once('exit', () => { exited = true })
   while (!existsSync(socket)) {
-    if (exited) throw new Error('the core exited before listening')
+    if (exited) throw new Error(`the core exited before listening:\n${said}`)
     await new Promise(resolve => setTimeout(resolve, 100))
   }
 })
