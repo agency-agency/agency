@@ -1,0 +1,12 @@
+{
+  // Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/sdk/protocol/tsconfig.json:
+  // its references (cosmokit, cordis, llm, session, subagent, user-questions, commands) served src/types.ts, which is not lifted.
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types"
+  },
+  "include": [
+    "src"
+  ]
+}
