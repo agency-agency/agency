@@ -28,10 +28,14 @@ import * as gitTransport from '../src/git-transport.ts'
 import { parse, parseDocument } from 'yaml'
 import { isolateGitCommandLineConfig } from './git-environment.ts'
 
-// agency ships no optional bundle; the optional-bundle case keeps the first entry of dsh's list at 841f76d3.
+// agency ships no optional bundle and no on-demand catalog; these keep the first entry of dsh's lists at 841f76d3.
 vi.mock('@agency-agency/official-bundles', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@agency-agency/official-bundles')>()
-  return { ...actual, OPTIONAL_BUNDLES: ['@deepseek-ai/dsh-cua-bundle'] }
+  return {
+    ...actual,
+    OPTIONAL_BUNDLES: ['@deepseek-ai/dsh-cua-bundle'],
+    OFFICIAL_ON_DEMAND_CATALOG: [{ packageName: '@deepseek-ai/dsh-subagent-claude-code', meta: { title: { en: 'Claude Code' }, description: { en: 'Claude Code' }, icon: '' } }],
+  }
 })
 
 // These cases install through real Git and pnpm, so the host's command-line configuration group must not reach their children.
@@ -404,6 +408,11 @@ it.each(['live', 'startup'] as const)('removes a bundle skipped at startup in a 
   onTestFinished(() => { remove.mockRestore() })
   expect(await manager.removeBundle('extra')).toMatchObject({ changed: true, application: mode === 'live' ? 'applied' : 'restart-required' })
   expect((await manager.listBundles()).some(row => row.name === 'extra')).toBe(false)
+})
+
+it('lists no on-demand catalog entry the profile and installation do not name', async () => {
+  const { manager } = await fixture()
+  expect((await manager.listBundles()).some(row => row.name === '@deepseek-ai/dsh-subagent-claude-code')).toBe(false)
 })
 
 it('recomposes the remaining layers while another bundle is broken and mounts it after repair', async () => {
