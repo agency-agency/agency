@@ -53,6 +53,7 @@ jobs:
       - name: Unit check
         run: ./check
       - name: Proof chain against the built output
+        if: ${{ !cancelled() }}
         run: |
           S="$(mktemp -d /tmp/agency-home.XXXXXX)"
           mkdir -p "$S/home" "$S/config" "$S/data" "$S/state" "$S/cache"
