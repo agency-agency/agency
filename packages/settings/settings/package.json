@@ -1,4 +1,5 @@
 {
+  "//": "Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/package.json: dsh's manifest under agency's name table, less the @deepseek-ai/dsh-session peer and the @deepseek-ai/dsh-agent-default-model devDependency, which no file taken here imports. See VENDORED.md.",
   "name": "@agency-agency/settings",
   "description": "Abstract user-settings seam (ctx.settings) for the DeepSeek Harness",
   "version": "0.2.3-alpha.3",
@@ -39,18 +40,15 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@agency-agency/brand": "workspace:*",
-    "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@agency-agency/brand": "workspace:*",
-    "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "@deepseek-ai/cordis-plugin-timer": "workspace:~",
     "@agency-agency/app-boot": "workspace:*",
     "@agency-agency/hmr": "workspace:*",
-    "@deepseek-ai/dsh-agent-default-model": "workspace:*",
     "yaml": "^2.8.1"
   },
   "dependencies": {

@@ -1,4 +1,5 @@
 {
+  // Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/tsconfig.json; its vendor/ references are dropped as B3 drops them.
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",

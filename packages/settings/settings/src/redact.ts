@@ -1,10 +1,11 @@
+// Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/src/redact.ts: dsh's file under agency's name table. See VENDORED.md.
 /**
  * Structural secret redaction for settings values. `role('secret')` fields are
  * removed from a value before it crosses a wire boundary; a sidecar records
  * each schema-declared secret position and whether it currently holds a value,
  * so a configuration surface can render a write-only input without ever
  * receiving the secret itself.
- * @module @deepseek-ai/dsh-settings/redact
+ * @module @agency-agency/settings/redact
  */
 
 import type z from '@deepseek-ai/schemastery'

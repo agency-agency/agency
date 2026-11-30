@@ -1,3 +1,4 @@
+// Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/tests/schema.spec.ts: dsh's file under agency's name table. See VENDORED.md.
 /** Form projection preserves live containers and removes secret defaults. */
 import { expect, it } from 'vitest'
 import z from '@deepseek-ai/schemastery'

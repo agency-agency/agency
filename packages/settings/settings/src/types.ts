@@ -1,3 +1,4 @@
+// Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/src/types.ts: dsh's file under agency's name table. See VENDORED.md.
 /** Client-safe configuration form views and change notifications. */
 
 import type { Branded } from '@agency-agency/brand'

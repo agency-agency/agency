@@ -1,3 +1,4 @@
+// Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/src/schema.ts: dsh's file under agency's name table. See VENDORED.md.
 /** Derive editable forms and plain values from plugin Config schemas. */
 import { redactSecrets } from './redact.ts'
 import z from '@deepseek-ai/schemastery'

@@ -1,3 +1,4 @@
+// Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/src/index.ts: dsh's file under agency's name table. See VENDORED.md.
 /** Config-schema projection and form edits over Cordis profile patches. */
 import { existsSync } from 'node:fs'
 import { readFile, rename } from 'node:fs/promises'

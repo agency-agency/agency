@@ -1,3 +1,4 @@
+// Stand-in for deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/tests/redact.spec.ts: dsh's file under agency's name table. See VENDORED.md.
 import { describe, expect, it } from 'vitest'
 import z from '@deepseek-ai/schemastery'
 import { redactSecrets } from '../src/index.ts'
