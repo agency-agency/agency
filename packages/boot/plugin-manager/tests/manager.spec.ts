@@ -15,7 +15,7 @@ import {
   reconcileProfilePatches, PluginPackages, readPluginMeta, getDshRuntimeVersion,
   type ProfileContext, type RuntimeResolution,
 } from '@agency-agency/app-boot'
-import { OPTIONAL_BUNDLES } from '@agency-agency/official-bundles'
+import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG } from '@agency-agency/official-bundles'
 import PluginManager, { type Config, type PluginChange, type PluginInstallLogChunk, type PluginInstallProgress, type PluginInstallRequestId } from '../src/index.ts'
 import type { PluginEntryId, PluginOperation } from '../src/types.ts'
 import Hmr from '@agency-agency/hmr'
@@ -1837,7 +1837,7 @@ it.each([false, true])('rechecks installed bundle peers before accepting a disab
 
 it('restores dependency and selection after an exact version is unavailable', async () => {
   const { manager, dir, bundle, profile } = await fixture()
-  const name = '@deepseek-ai/dsh-subagent-claude-code'
+  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
   bundle(name, [], profile.home)
   const manifest = readProfileManifest('test', dir)
   manifest.dependencies = { ...manifest.dependencies, [name]: '1.0.0' }
@@ -1855,7 +1855,7 @@ it('restores dependency and selection after an exact version is unavailable', as
 
 it('retains a successful installation and saved selection when Official activation fails', async () => {
   const { manager, dir, bundle, profile } = await fixture()
-  const name = '@deepseek-ai/dsh-subagent-claude-code'
+  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
   const pnpm = vi.spyOn(operations, 'runProfilePnpm').mockImplementation(async () => {
     bundle(name, [{ id: 'official-probe', name: './plugin.mjs', config: { fail: true } }], profile.home)
     const manifest = readProfileManifest('test', dir)
