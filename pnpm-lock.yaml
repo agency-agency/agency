@@ -188,6 +188,9 @@ importers:
       '@agency-agency/plugin-commands':
         specifier: workspace:*
         version: link:../plugin-commands
+      '@agency-agency/store-verbs':
+        specifier: workspace:*
+        version: link:../store-verbs
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~
@@ -299,6 +302,25 @@ importers:
       '@agency-agency/error':
         specifier: workspace:*
         version: link:../../util/error
+
+  packages/agency/store-verbs:
+    dependencies:
+      '@agency-agency/commands':
+        specifier: workspace:*
+        version: link:../commands
+    devDependencies:
+      '@agency-agency/cli':
+        specifier: workspace:*
+        version: link:../cli
+      '@agency-agency/commands-socket':
+        specifier: workspace:*
+        version: link:../commands-socket
+      '@agency-agency/plugin-market':
+        specifier: workspace:*
+        version: link:../../boot/plugin-market
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
 
   packages/boot/app-boot:
     dependencies:

@@ -1,0 +1,13 @@
+Donor: DSH's `plugin_market` tool (`packages/boot/plugin-market/src/tools.ts` at `841f76d3`: the three action names, their parameters and the page defaults) and the plugin market's own public methods. See the first lines of `src/index.ts`.
+
+# @agency-agency/store-verbs
+
+The store verbs of the agency command, registered on the command table of a running core by a plugin that injects `commands` and `pluginMarket` (the verbs leave the table while the store row is off).
+
+| Command | Calls |
+|---|---|
+| `plugin_market.list_indexes` | `listIndexes()` |
+| `plugin_market.list_plugins <target> [--query] [--offset] [--limit]` | `search(target, { text, sort, offset, limit })` |
+| `plugin_market.list_versions <target> <name>` | `entry(target, name)` |
+
+The list of indexes is changed with `agency settings.update plugin-market --patch '{"indexes":["<url>"]}'`. A listed version carries `install: { spec, registry? }`; the install is `agency install_bundle <spec> [--registry <registry>] --expected '{"name":"<name>","version":"<version>"}'`, and a package that is not the one expected is undone and refused.

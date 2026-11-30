@@ -1,0 +1,225 @@
+// Donors: deepseek-ai/deepseek-harness@841f76d3 apps/cli/tests/plugin-compatibility.expected.e2e.ts (a launcher started as a
+// child process with a scratch AGENCY_HOME, its exit code and output asserted); agency-agency/agency@0c1631b (nov-spike)
+// scripts/lib/ (the proof's scratch root). The start-and-stop helper is the one core.expected.e2e.ts used, moved here
+// unchanged in behaviour and extended: the binary under test comes from AGENCY_BIN, one scratch root holds HOME, the XDG
+// folders and TMPDIR so every write can be listed, and a core leaves nothing running when its test ends.
+import { spawn, type ChildProcess } from 'node:child_process'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { join, relative, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { onTestFinished } from 'vitest'
+
+/** The repository root, for the default binary and the fixtures. */
+const root = fileURLToPath(new URL('../../../../', import.meta.url))
+
+/** Fixtures the chain suites copy into a scratch checkout. */
+export const fixtures = fileURLToPath(new URL('./chain/fixtures/', import.meta.url))
+
+/**
+ * The binary under test: `AGENCY_BIN` (a path to an `agency` executable, such as a Nix store path's `bin/agency`), else the
+ * built launcher run as `node --expose-internals apps/cli/lib/bin.js`.
+ * @returns the command and the arguments that come before the command line a person types.
+ */
+export function binary(): { command: string; args: string[] } {
+  const given = process.env.AGENCY_BIN
+  if (given !== undefined && given !== '') return { command: given, args: [] }
+  return { command: process.execPath, args: ['--expose-internals', join(root, 'apps', 'cli', 'lib', 'bin.js')] }
+}
+
+/** A scratch root: one folder that holds the home, the XDG folders, TMPDIR and the checkouts a suite makes. */
+export interface Sandbox {
+  root: string
+  /** $HOME. */
+  home: string
+  /** $AGENCY_HOME, the core's home. */
+  agencyHome: string
+  /** $XDG_RUNTIME_DIR. */
+  run: string
+  /** TMPDIR. */
+  tmp: string
+  /** Plugin checkouts and other inputs the suite writes itself; the core is never asked to write here. */
+  work: string
+  socket: string
+  env: NodeJS.ProcessEnv
+}
+
+/**
+ * A fresh scratch root with its own home, runtime folder and TMPDIR. It sits directly under /tmp so that the socket path
+ * stays under the length limit on Linux and macOS.
+ * @param extra - environment added to the child processes'.
+ * @returns the sandbox; `destroy` is called by the suite's `afterAll`.
+ */
+export function sandbox(extra: NodeJS.ProcessEnv = {}): Sandbox & { destroy(): void } {
+  const base = mkdtempSync(join(realpathSync('/tmp'), 'agp-'))
+  const box: Sandbox = {
+    root: base, home: join(base, 'home'), agencyHome: join(base, 'home', '.agency', 'core'), run: join(base, 'run'),
+    tmp: join(base, 'tmp'), work: join(base, 'work'), socket: join(base, 'run', 'agency-core', 'default.sock'), env: {},
+  }
+  for (const dir of [box.home, box.run, box.tmp, box.work, join(base, 'config'), join(base, 'data'), join(base, 'state'), join(base, 'cache')]) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+  }
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  delete env.DSH_HOME
+  delete env.AGENCY_CORE_SOCKET
+  delete env.AGENCY_HOME
+  Object.assign(env, {
+    HOME: box.home, XDG_RUNTIME_DIR: box.run, XDG_CONFIG_HOME: join(base, 'config'), XDG_DATA_HOME: join(base, 'data'),
+    XDG_STATE_HOME: join(base, 'state'), XDG_CACHE_HOME: join(base, 'cache'), TMPDIR: box.tmp,
+  }, extra)
+  // The core's home is the default one, $HOME/.agency/core: no AGENCY_HOME is set, so the default rule is what is proved.
+  box.env = env
+  return Object.assign(box, { destroy: () => { rmSync(base, { recursive: true, force: true }) } })
+}
+
+export interface Result { stdout: string; stderr: string; status: number | null }
+
+/**
+ * `agency …` from a second process. It is killed when the test ends, so a hang fails the test at the configuration's timeout.
+ * @param box - the sandbox whose environment the call has.
+ * @param args - what a person types after `agency`.
+ * @returns what it printed and its exit code.
+ */
+export function agency(box: Sandbox, ...args: string[]): Promise<Result> {
+  const bin = binary()
+  const child = spawn(bin.command, [...bin.args, ...args], { env: box.env, stdio: ['ignore', 'pipe', 'pipe'] })
+  // Inside a test the call is killed when the test ends; in a hook it ends on its own.
+  try { onTestFinished(() => { child.kill('SIGKILL') }) } catch { /* called from a hook */ }
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
+  return new Promise(resolve => child.once('close', status => { resolve({ stdout, stderr, status }) }))
+}
+
+/** `agency <verb> …` whose answer is JSON; the exit code is returned beside it. */
+export async function ask(box: Sandbox, ...args: string[]): Promise<{ json: unknown; result: Result }> {
+  const result = await agency(box, ...args)
+  let json: unknown
+  try { json = JSON.parse(result.stdout) } catch { json = undefined }
+  return { json, result }
+}
+
+export interface Core { child: ChildProcess; exit: Promise<number | null>; stderr: () => string; pid: number }
+
+/**
+ * Bare `agency` in the background, in its own process group; resolves once its socket exists.
+ * @param box - the sandbox.
+ * @param args - launcher arguments (none for a bare start).
+ * @returns the core. It is stopped by `stopCore`, and killed with its children when the process ends if a suite forgot.
+ */
+export async function startCore(box: Sandbox, ...args: string[]): Promise<Core> {
+  const bin = binary()
+  const child = spawn(bin.command, [...bin.args, ...args], { env: box.env, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
+  let stderr = ''
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
+  const exit = new Promise<number | null>(resolve => child.once('exit', code => { resolve(code) }))
+  let exited = false
+  void exit.then(() => { exited = true })
+  while (!existsSync(box.socket)) {
+    if (exited) throw new Error(`the core exited before listening:\n${stderr}`)
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  return { child, exit, stderr: () => stderr, pid: child.pid! }
+}
+
+/**
+ * Stop a core with `signal` and wait for it; whatever of its process group is left (a pnpm it was running) is killed.
+ * @returns the exit code.
+ */
+export async function stopCore(core: Core | undefined, signal: NodeJS.Signals = 'SIGINT'): Promise<number | null> {
+  if (core === undefined) return null
+  core.child.kill(signal)
+  const code = await core.exit
+  try { process.kill(-core.pid, 'SIGKILL') } catch { /* nothing of the group is left */ }
+  return code
+}
+
+/** Whether a process with this id is alive. */
+export function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true } catch { return false }
+}
+
+/** Poll `read` until `done` accepts its answer; the suite's own timeout ends a wait that never finishes. */
+export async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, pause = 100): Promise<T> {
+  for (;;) {
+    const value = await read()
+    if (done(value)) return value
+    await new Promise(resolve => setTimeout(resolve, pause))
+  }
+}
+
+/** A fixture plugin copied into the sandbox's work folder; returns its absolute path. */
+export function checkout(box: Sandbox, fixture: string, as = fixture): string {
+  const target = join(box.work, as)
+  cpSync(join(fixtures, fixture), target, { recursive: true })
+  return target
+}
+
+/**
+ * Every file and folder below `dir`, as paths relative to it, with the size of each file. Used before and after a run to
+ * say what the run wrote.
+ * @returns a map from path (with `/` separators) to size, or -1 for a folder, a socket or a link.
+ */
+export function snapshot(dir: string): Map<string, number> {
+  const found = new Map<string, number>()
+  const walk = (folder: string): void => {
+    for (const name of readdirSync(folder)) {
+      const full = join(folder, name)
+      const info = lstatSync(full)
+      found.set(relative(dir, full).split(sep).join('/'), info.isFile() ? info.size : -1)
+      if (info.isDirectory()) walk(full)
+    }
+  }
+  walk(dir)
+  return found
+}
+
+/** Paths in `after` that are not in `before`, or whose size differs. */
+export function written(before: Map<string, number>, after: Map<string, number>): string[] {
+  return [...after].filter(([path, size]) => before.get(path) !== size).map(([path]) => path).sort()
+}
+
+/** `agency <verb> …` whose answer is JSON: the parsed answer when the call succeeded, else undefined. */
+export async function verb(box: Sandbox, ...args: string[]): Promise<Record<string, unknown> | undefined> {
+  const { json, result } = await ask(box, ...args)
+  return result.status === 0 ? json as Record<string, unknown> : undefined
+}
+
+export interface TreeRow { entryId: string; moduleName: string; enabled: string; fiberPhase: string; diagnostic: string }
+
+/**
+ * The rows `agency tree` prints, read by the column starts of its header line (a phase such as "failed to import" has spaces).
+ * @param stdout - what `agency tree` printed.
+ * @returns one object per row, by entry id.
+ */
+export function treeRows(stdout: string): Map<string, TreeRow> {
+  const [header = '', ...lines] = stdout.split('\n')
+  const names = ['entryId', 'moduleName', 'enabled', 'fiberPhase', 'diagnostic'] as const
+  const starts = names.map(name => header.indexOf(name))
+  const rows = new Map<string, TreeRow>()
+  for (const line of lines) {
+    if (line.trim() === '') continue
+    const cells = starts.map((start, i) => line.slice(start, starts[i + 1] ?? line.length).trim())
+    const [entryId = '', moduleName = '', enabled = '', fiberPhase = '', diagnostic = ''] = cells
+    rows.set(entryId, { entryId, moduleName, enabled, fiberPhase, diagnostic })
+  }
+  return rows
+}
+
+/** The rows of `agency tree` now. */
+export async function tree(box: Sandbox): Promise<Map<string, TreeRow>> {
+  const result = await agency(box, 'tree')
+  if (result.status !== 0) throw new Error(`agency tree exited ${String(result.status)}: ${result.stderr}`)
+  return treeRows(result.stdout)
+}
+
+/** How long a suite waits to be sure that nothing happens (a source edit that must not reload); the product has no such number. */
+export const QUIET = 3000
+
+/** Wait `ms` milliseconds. */
+export const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+
+/** The hand-edited overlay at the root of the core's home. */
+export function overlayPath(box: Sandbox): string {
+  return join(box.agencyHome, 'cordis.patch.yml')
+}

@@ -4,7 +4,8 @@
 # them a private /run/user tree and PID/IPC namespaces. The runtime specs are the suites DSH runs as
 # `test:expected` (vitest.expected.config.ts: *.expected.e2e.ts), which start the built launcher, so
 # the workspace is built first. HOME, AGENCY_HOME and the XDG folders point into a fresh scratch
-# folder under ${TMPDIR:-/tmp}. Without the wrapper nothing runs: runtime specs never touch the live
+# folder under ${TMPDIR:-/tmp}. The proof chain (packages/agency/bundle/tests/chain, one suite per Done line)
+# is among the expected suites and runs here; scripts/prove runs the same suites against any binary. Without the wrapper nothing runs: runtime specs never touch the live
 # session.
 set -euo pipefail
 root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"

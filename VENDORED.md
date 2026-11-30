@@ -139,8 +139,9 @@ These are agency's own, written for the build around the lift. Each names its do
 | `cli` | the prototype's `packages/agency/cli`; dsh's `JsonRpcLineTransport`; tailscale's CLI for the sentences and exit codes |
 | `inventory` | the prototype's `packages/agency/inventory`; dsh's `readPluginInventory` |
 | `plugin-commands` | dsh's plugin-manager and plugin-market tool names and parameters |
+| `store-verbs` | dsh's `plugin_market` tool (`packages/boot/plugin-market/src/tools.ts`): its action names, parameters and page defaults, over the market's `listIndexes`, `search` and `entry` |
 | `account` | `cordis-accounts@8072e55` `packages/host-plugin` |
-| `bundle` | dsh's `packages/bundle/base` and `packages/experimental/plugin-market-bundle`: agency's own rows (`commands`, `commands-socket`, off without a profile in dsh's `!!js` form, `inventory`, `plugin-commands`, `cordis-accounts`) as a bundle the default template names (P5) |
+| `bundle` | dsh's `packages/bundle/base` and `packages/experimental/plugin-market-bundle`: agency's own rows (`commands`, `commands-socket`, off without a profile in dsh's `!!js` form, `inventory`, `plugin-commands`, `store-verbs`, `cordis-accounts`) as a bundle the default template names (P5; the store verbs' row is switched on and is not among the protected rows) |
 
 ## Local modifications
 
