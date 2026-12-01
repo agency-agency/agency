@@ -523,6 +523,21 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     expect(manager.updateBundle).not.toHaveBeenCalled()
   })
 
+  it('a --spec in another repository than the one the plugin came from is refused before anything is asked or installed', async () => {
+    const { fixture, commit } = addon()
+    const other = repository()
+    other.write({ 'package.json': manifest('1.1.0'), 'cordis.patch.yml': PATCH })
+    other.commit()
+    routeAddresses({ [ORIGIN]: fixture, 'https://git.example.invalid/other/addon': other }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    manager.listBundles.mockResolvedValue(installed(commit))
+    expect(await run(ctx, 'update_bundle', { target: 'acme-addon', spec: 'https://git.example.invalid/other/addon#main' })).toMatchObject({
+      from: '1.0.0', to: '1.1.0', step: 'check',
+      result: { error: { code: 'invalid-spec', diagnostic: `https://git.example.invalid/other/addon#main is not in the repository acme-addon is installed from, ${ORIGIN.replace('https://', 'git+https://')}.git. Nothing was written.` } },
+    })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+  })
+
   it('a --spec of a version that is not newer goes to the plugin manager as given, which refuses it; nothing is asked of the person', async () => {
     const { fixture, commit } = addon()
     routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
