@@ -1,7 +1,7 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
 // Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an update with hot reload written once (the account never loses the plugin), an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, a removal the list as last read already lacks while another server put the plugin back, an update made as the core starts (not read half done), a removal made while the start's merge installs (sent, not undone), the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here or does not start, the replace at sign-in when the account's copy does not start or this server's does not come back, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
 import os from 'node:os';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
 import type { PluginEntry } from '../src/contracts-plugins.ts';
 import type { SettingsSeam } from '../src/keys.ts';
@@ -177,7 +177,7 @@ describe('the merge', () => {
         entry('b-plugin'),
       ],
     });
-    expect(r.host.state.plugins).toMatchObject({ revision: 4, pending: [], failed: [], notListed: [], unchecked: [] });
+    expect(r.host.state.plugins).toMatchObject({ revision: 4, pending: [], failed: [], notListed: [] });
   });
 
   it('at start: installs what the account lists and this server lacks, keeps this server\'s on/off state for a plugin on both sides, and adds this server\'s own', async () => {
@@ -896,7 +896,7 @@ describe('what a Git entry of the account declares', () => {
     await signIn(r);
     expect(pm.installs).toEqual([{ spec: `${REPO}#${SHA}`, options: { enabled: true, expected: { name: 'g-plugin', version: '2.3.4' } } }]);
     expect(repo.reads).toEqual([`${REPO}#${SHA}`]);
-    expect(r.host.state.plugins).toMatchObject({ failed: [], unchecked: [] });
+    expect(r.host.state.plugins).toMatchObject({ failed: [] });
     expect(r.host.state.plugins?.thirdParty).toContain('g-plugin');
   });
 
@@ -912,7 +912,62 @@ describe('what a Git entry of the account declares', () => {
     expect(pm.installs).toEqual([{ spec: `${REPO}#${SHA}`, options: { enabled: true } }]);
   });
 
-  it('a repository that cannot be read installs as before, and status says it was not checked and why', async () => {
+  it('a package name that came from a commit is printed as one line: an escape sequence in it is not passed to the terminal', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [gitEntry('x-plugin')] };
+    const pm = fakePluginManager();
+    const repo = fakeRepo(pm);
+    repo.manifests.set(`${REPO}#${SHA}`, { ok: true, name: '\u001b[2Jother-plugin', version: '1.0.0' });
+    const r = rig(svc, pm, { repo });
+    await signIn(r);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'x-plugin', reason: 'did not install: the commit declares the package ?[2Jother-plugin, not x-plugin' }]);
+  });
+
+  it('a registry entry with an exact version is installed expecting that package at that version, and one with a range is not', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('exact-plugin', '1.2.3'), entry('range-plugin', '^1.0.0')] };
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(pm.installs.map((install) => [install.spec, install.options])).toEqual([
+      ['exact-plugin@1.2.3', { enabled: true, expected: { name: 'exact-plugin', version: '1.2.3' } }],
+      ['range-plugin@^1.0.0', { enabled: true }],
+    ]);
+  });
+
+  it('an entry whose commit declares only dsh.bundle is skipped before the plugin manager is asked, with a line that says it is a DSH plugin, and the server keeps what it has', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [gitEntry('d-plugin')] };
+    const pm = fakePluginManager();
+    pm.gitNames.set(REPO, 'd-plugin');
+    const repo = fakeRepo(pm);
+    repo.manifests.set(`${REPO}#${SHA}`, { ok: true, name: 'd-plugin', version: '0.2.0', dsh: true });
+    const r = rig(svc, pm, { repo });
+    await signIn(r);
+    expect(pm.installs).toEqual([]);
+    expect(r.host.state.state).toBe('device-registered');
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'd-plugin', reason: 'did not install: the commit declares a DSH plugin (dsh.bundle and no agency.bundle), which agency does not install' }]);
+    expect(svc.plugins.plugins.map((entry) => entry.name)).toEqual(['d-plugin']);
+  });
+
+  it('an entry whose repository cannot be read does not replace the package its commit declares: the check is not a way round for a host that does not answer the reader', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [gitEntry('x-plugin')] };
+    const pm = fakePluginManager();
+    pm.hmr = false;
+    pm.gitNames.set(REPO, 'agency-example-plugin');
+    pm.add({ name: 'agency-example-plugin', source: `${REPO}#${OTHER}` });
+    const repo = fakeRepo(pm);
+    repo.manifests.set(`${REPO}#${SHA}`, { ok: false, why: 'the repository did not answer within 60 s' });
+    const r = rig(svc, pm, { repo });
+    await signIn(r);
+    expect(pm.installs).toEqual([]);
+    expect(pm.calls.filter((call) => call.startsWith('removeBundle'))).toEqual([]);
+    expect(pm.bundles.get('agency-example-plugin')?.source).toBe(`${REPO}#${OTHER}`);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'x-plugin', reason: 'did not install: the package.json at that commit could not be read (the repository did not answer within 60 s)' }]);
+  });
+
+  it('a repository that cannot be read is skipped, nothing is installed or removed, status says why in one line, the account keeps the entry and the server stays signed in', async () => {
     const svc = await service();
     svc.plugins = { revision: 1, plugins: [gitEntry('g-plugin')] };
     const pm = fakePluginManager();
@@ -921,10 +976,11 @@ describe('what a Git entry of the account declares', () => {
     repo.manifests.set(`${REPO}#${SHA}`, { ok: false, why: 'git fetch failed: no route' });
     const r = rig(svc, pm, { repo });
     await signIn(r);
-    expect(pm.installs).toEqual([{ spec: `${REPO}#${SHA}`, options: { enabled: true } }]);
-    expect(pm.bundles.has('g-plugin')).toBe(true);
-    expect(r.host.state.plugins?.unchecked).toEqual([{ name: 'g-plugin', reason: 'installed without reading its package.json first (git fetch failed: no route)' }]);
-    expect(r.host.state.plugins?.failed).toEqual([]);
+    expect(pm.installs).toEqual([]);
+    expect(pm.bundles.has('g-plugin')).toBe(false);
+    expect(r.host.state.state).toBe('device-registered');
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'g-plugin', reason: 'did not install: the package.json at that commit could not be read (git fetch failed: no route)' }]);
+    expect(svc.plugins.plugins.map((entry) => entry.name)).toEqual(['g-plugin']);
   });
 });
 
@@ -986,5 +1042,121 @@ describe('where this server\'s plugins stand', () => {
     first.host.sync.begin('start');
     await settled(first);
     expect(repo.indexReads).toBe(2);
+  });
+});
+
+describe('what is read of a repository, and how often', () => {
+  it('a repository is read once for a sign-in whatever the install does with it: a replace that installs twice does not read twice', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [gitEntry('x-plugin', SHA)] };
+    const pm = fakePluginManager();
+    pm.gitNames.set(REPO, 'x-plugin');
+    pm.add({ name: 'x-plugin', source: `${REPO}#${OTHER}` });
+    const repo = fakeRepo(pm);
+    const r = rig(svc, pm, { repo });
+    await signIn(r);
+    // With hot reload the installed copy is taken out first, so the entry is installed twice.
+    expect(pm.installs.filter((install) => install.spec === `${REPO}#${SHA}`)).toHaveLength(2);
+    expect(repo.reads).toEqual([`${REPO}#${SHA}`]);
+  });
+
+  it('a repository that cannot be read is not read again by the heartbeat, only at the next sign-in or start, where the entry installs once it can be read', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [gitEntry('g-plugin')] };
+    const pm = fakePluginManager();
+    pm.gitNames.set(REPO, 'g-plugin');
+    const repo = fakeRepo(pm);
+    repo.manifests.set(`${REPO}#${SHA}`, { ok: false, why: 'git fetch failed: no route' });
+    const r = rig(svc, pm, { repo });
+    await signIn(r);
+    for (let beat = 0; beat < 3; beat++) {
+      r.host.sync.retry();
+      await settled(r);
+    }
+    expect(repo.reads).toEqual([`${REPO}#${SHA}`]);
+    repo.manifests.delete(`${REPO}#${SHA}`);
+    r.host.sync.begin('start');
+    await settled(r);
+    expect(repo.reads).toHaveLength(2);
+    expect(pm.bundles.has('g-plugin')).toBe(true);
+    expect(r.host.state.plugins?.failed).toEqual([]);
+  });
+
+  it('a read that throws is a repository that cannot be read: the entry is skipped and status says why', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [gitEntry('g-plugin')] };
+    const pm = fakePluginManager();
+    pm.gitNames.set(REPO, 'g-plugin');
+    const repo = fakeRepo(pm);
+    repo.manifestAt = async () => { throw new Error('the reader broke'); };
+    const r = rig(svc, pm, { repo });
+    await signIn(r);
+    expect(pm.installs).toEqual([]);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'g-plugin', reason: 'did not install: the package.json at that commit could not be read (the reader broke)' }]);
+  });
+});
+
+describe('how long agency\'s index as read is kept', () => {
+  const sooner = (minutes: number): void => { vi.setSystemTime(Date.now() + minutes * 60_000); };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('a heartbeat asks for it again once an hour has passed, so a plugin listed after it was installed stops being third-party in a core that stays up', async () => {
+    const index = await serveJson(indexDocument([]));
+    closers.push(index.close);
+    const svc = await service();
+    const pm = fakePluginManager();
+    pm.gitNames.set(REPO, 'g-plugin');
+    pm.add({ name: 'g-plugin', source: `${REPO}#${SHA}` });
+    const repo = fakeRepo(pm);
+    repo.indexUrl = index.url;
+    const r = rig(svc, pm, { repo });
+    await signIn(r);
+    await until(() => r.host.state.plugins?.thirdParty.includes('g-plugin') === true);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    sooner(59);
+    r.host.sync.retry();
+    await settled(r);
+    expect(repo.indexReads).toBe(1);
+    // The index now lists the commit.
+    const listed = await serveJson(indexDocument([{ name: 'g-plugin', url: 'https://example.com/o/g', commit: SHA }]));
+    closers.push(listed.close);
+    repo.indexUrl = listed.url;
+    sooner(2);
+    r.host.sync.retry();
+    await until(() => r.host.state.plugins?.thirdParty.length === 0);
+    expect(repo.indexReads).toBe(2);
+  });
+
+  it('a read that failed is tried again by a heartbeat after five minutes, not before, and said once; a refresh that fails keeps the index already read', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    pm.add({ name: 'b-plugin', source: 'b-plugin@^1.0.0' });
+    const repo = fakeRepo(pm);
+    const r = rig(svc, pm, { repo });
+    await signIn(r);
+    await until(() => r.host.state.plugins?.index !== null && r.host.state.plugins?.index !== undefined);
+    expect(repo.indexReads).toBe(1);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    sooner(4);
+    r.host.sync.retry();
+    await settled(r);
+    expect(repo.indexReads).toBe(1);
+    const index = await serveJson(indexDocument([]));
+    closers.push(index.close);
+    repo.indexUrl = index.url;
+    sooner(2);
+    r.host.sync.retry();
+    await until(() => r.host.state.plugins?.index === null);
+    expect(repo.indexReads).toBe(2);
+    expect(r.host.state.plugins?.thirdParty).toEqual(['b-plugin']);
+    // The address stops answering: an hour later the refresh fails, and the index read before stays.
+    repo.indexUrl = null;
+    sooner(61);
+    r.host.sync.retry();
+    await until(() => repo.indexReads === 3);
+    await settled(r);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(r.host.state.plugins?.index).toBeNull();
+    expect(r.ctx.logs.filter((line) => line.includes('agency\'s index could not be read'))).toHaveLength(1);
   });
 });

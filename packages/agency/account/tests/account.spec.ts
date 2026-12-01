@@ -10,7 +10,7 @@ import { CREDENTIAL_KEY, SETTINGS_FILE, contractsVersion, createPlugin, Config, 
 import { fakeCtx, fakeService, removeHomes, tmpHome, until, type Called, type FakeCtx, type FakeService } from './helpers.ts';
 
 /** The plugin list while signed in with no plugin manager in the context: never read, nothing waiting. */
-const NO_LIST = { revision: null, pending: [], failed: [], notListed: [], thirdParty: [], unchecked: [], index: null };
+const NO_LIST = { revision: null, pending: [], failed: [], notListed: [], thirdParty: [], index: null };
 
 const fastSleep = (sleeps: number[]) => (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
