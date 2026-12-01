@@ -116,7 +116,8 @@ for (const dir of packages()) {
       for (const re of SPECIFIERS) {
         for (const m of line.matchAll(re)) {
           const why = banned(m[1])
-          if (why && FIXTURE_NAMES.get(relative(root, file)) === (DSH_PACKAGE.exec(m[1]) ?? [])[1]) continue
+          const fixture = FIXTURE_NAMES.get(relative(root, file))
+          if (why && fixture !== undefined && fixture === DSH_PACKAGE.exec(m[1])?.[1]) continue
           if (why) problems.push(`${relative(root, file)}:${n + 1}: ${m[1]} (${why})`)
         }
       }
