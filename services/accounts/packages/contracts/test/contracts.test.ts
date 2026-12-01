@@ -152,7 +152,7 @@ describe('fixtures and ids', () => {
     expect(id).toMatch(/^acct_[a-z2-7]{22}$/);
     expect(newId('acct')).not.toBe(id);
   });
-  it('CONTRACTS_VERSION is frozen', () => expect(CONTRACTS_VERSION).toBe('2026-11-04.1'));
+  it('CONTRACTS_VERSION is frozen', () => expect(CONTRACTS_VERSION).toBe('2026-12-01.1'));
 });
 
 describe('emitted artifacts are committed and current', () => {

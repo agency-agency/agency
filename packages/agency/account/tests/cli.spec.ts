@@ -33,6 +33,18 @@ const loginText = (url: string) => `\nTo authenticate, visit:\n\n\t${url}\n\n`
 const selfLines = (svc: FakeService): string => `Signed in as ada@github.\nService: ${svc.url}\nThis server: quiet-otter-41 (${process.platform})\nPlugins: not read from the account yet.\n`
 const unreachable = 'The account service did not answer. This host keeps working without it.'
 
+describe('logout from a second terminal while login waits', () => {
+  it('prints nothing and exits 0; the waiting login prints that the sign-in was withdrawn and exits 1', async () => {
+    const svc = await service()
+    const core = await startCore({ serviceUrl: svc.url })
+    const pending = core.run(['login'])
+    await until(() => core.host.state.signin !== null)
+    expect(await core.run(['logout'])).toEqual({ code: 0, out: '', err: '' })
+    expect(await pending).toMatchObject({ code: 1, out: '', err: expect.stringMatching(/\n\nThe sign-in was withdrawn\.\n$/) })
+    expect(await core.run(['status'])).toEqual({ code: 1, out: 'Logged out.\n', err: '' })
+  })
+})
+
 describe('with no core running', () => {
   it.each(['login', 'logout', 'status'])('%s prints the not-running sentence, exit 1', async (verb) => {
     const core = await startCore({ serviceUrl: 'http://127.0.0.1:9' })

@@ -241,7 +241,7 @@ async function scenario(seed: number): Promise<{ failures: string[]; trace: stri
     };
     s.core = core;
     trace.push(`${s.label}: the core starts (record ${damage}${trap ? `, stops ${trap}` : ''})`);
-    createPlugin({ sleep: fastSleep, fetch: through, onHost: (h) => (host = h) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0, hostVersion: '0.1.0', requestTimeoutMs: TIMEOUT_MS });
+    createPlugin({ sleep: fastSleep, fetch: through, onHost: (h) => (host = h), serviceUrl: svc.url })(ctx, { heartbeatMs: 0, hostVersion: '0.1.0', requestTimeoutMs: TIMEOUT_MS });
     core.host = host;
     if (record !== undefined) return;
     // No record: signed out. The person signs in again, while the service answers.

@@ -1,6 +1,6 @@
 # Contracts
 
-Generated from `packages/contracts` (CONTRACTS_VERSION `2026-11-04.1`) by `pnpm --filter @cordis-accounts/contracts emit`. Do not edit by hand.
+Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-01.1`) by `pnpm --filter @cordis-accounts/contracts emit`. Do not edit by hand.
 
 ## Schemas
 

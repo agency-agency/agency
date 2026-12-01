@@ -78,10 +78,12 @@ prints the error on the core's output; the next good edit reloads again.
 
 ### An account
 
-Everything works without one. An agency account adds one thing, as a signed-in browser profile does over a guest one:
-the account knows which plugins are tied to it. A server that is signed in writes its plugin list to the account after
-every install, removal, update or on/off switch, and reads it at sign-in and at start, so a server that signs in with the
-same account gets the same plugins installed, with no command and no restart.
+Everything works without one: every command, install and plugin works signed out, and the core sends nothing to the
+account service until `agency login`. An agency account adds one thing, as a signed-in browser profile does over a guest
+one: the plugin list follows the account. A server that is signed in writes its plugin list to the account after every
+install, removal, update or on/off switch, and reads it at sign-in and at start, so a server that signs in with the same
+account gets the same plugins installed, with no command and no restart. Nothing else follows the account: no config,
+no keys, no files.
 
 ```sh
 agency login     # prints "To authenticate, visit:" and an address to open in any browser, waits, then prints "Success."
@@ -93,6 +95,20 @@ agency logout    # removes this server from the account and forgets its credenti
 
 The keys `status` names are the secret fields a plugin declares in its settings that hold no value on this machine; only
 plugins that are running are asked.
+
+The account holds the GitHub or Google sign-in (the provider's id for you, your GitHub login, display name and avatar;
+no e-mail address and no GitHub or Google token), the plugin list (each plugin's name, version or commit, where it comes
+from, and whether it is on; a plugin installed from a folder is never listed, and an address with a token in it is never
+sent), the servers signed in (a generated name, the platform, when each was registered and last seen) and your browser
+sessions on the account page. While a sign-in waits for approval, the service also keeps the host name the server sent,
+the address it called from and a rough location of that address, so that the approval page can show which machine is asking; they go when the sign-in
+completes. On the server, the sign-in is one record, `cordis-accounts/session`, in `<home>/.credentials.yaml` (mode
+0600), which `agency logout` deletes. The privacy page, <https://account.agency.agency/privacy>, says all of this, and
+Delete account on the account page removes it.
+
+The account service is `https://account.agency.agency`. To use another one, a self-hosted service or a test's, write
+its address into `cordis-accounts.settings.json` at the root of the home: `{"serviceUrl": "https://accounts.example.org"}`.
+Nothing else sets it: not a plugin's config, not the service's answers.
 
 The hosted service is in `services/accounts`, beside the core and not part of it (VENDORED.md, "The account service").
 
@@ -147,7 +163,9 @@ VENDORED.md; it compares against the branch `upstream/dsh`), `scripts/check-boun
 web or gateway package is named or imported), the typecheck and the unit specs. `./check-runtime` builds the workspace
 and runs the specs that start the built launcher, inside the isolation wrapper the script names, with a scratch home.
 `scripts/prove` runs the proof suites against one binary and prints `line N: Done` or `line N: Not done: …` for each
-line below.
+line below. It needs the workspace installed and built and the `upstream/dsh` branch (line 12); the account service of
+`services/accounts`, which line 10 starts, has its own lockfile, and `scripts/prove` installs it first, as
+`./check-runtime` does.
 Line 10 runs against the self-hosted account service on SQLite. To run it against the Cloudflare variant instead (the
 Worker under workerd, as `wrangler dev --local` runs it, on a local D1 made by its migration; nothing is deployed and no
 Cloudflare account is used):
@@ -170,8 +188,9 @@ Each line has a suite in `packages/agency/bundle/tests/chain/` named after it, o
    switched off or removed.
 6. A config change made through the plugin manager or the settings verb applies while running; the hand-edited overlay
    at the root of the core's home is honoured; a fresh home holds no prepared config.
-7. Everything the core writes is inside its home, `~/.agency/core` by default; nothing is written elsewhere in
-   `~/.agency` or into the checkouts.
+7. Everything the core writes is inside its home, `~/.agency/core` by default, but for its socket and the socket's lock
+   in the runtime folder, and pnpm's own store, cache and state; nothing is written elsewhere in `~/.agency` or into the
+   checkouts.
 8. Nothing agentic and no web host is in the core: `scripts/check-boundary` fails if such an import appears.
 9. The store client lists and installs from an index in dsh's index format, signed out and signed in; a package that is
    not the one expected is refused.

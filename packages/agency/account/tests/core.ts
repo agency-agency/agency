@@ -42,8 +42,10 @@ export interface Core {
   run(words: string[], signal?: AbortSignal, onErr?: (text: string) => void): Promise<{ code: number; out: string; err: string }>
 }
 
-/** A running core: the command table, the real credentials provider and authorization service over a scratch home, this plugin, the socket. */
+/** A running core: the command table, the real credentials provider and authorization service over a scratch home, this plugin, the socket. `config` is the row's, but for `serviceUrl`, which goes to `createPlugin`. */
 export async function startCore(config: Record<string, unknown>, overrides: ApplyOverrides = {}, home?: string): Promise<Core> {
+  // The service address is not a field of the row (config.ts): it is passed to the plugin, as a test does.
+  const { serviceUrl, ...row } = config as { serviceUrl?: string }
   const directory = mkdtempSync('/tmp/agency-account-')
   directories.push(directory)
   const scratch = home ?? join(directory, 'home')
@@ -58,8 +60,8 @@ export async function startCore(config: Record<string, unknown>, overrides: Appl
     name: Account.name,
     inject: Account.inject,
     Config: Account.Config,
-    apply: createPlugin({ sleep: fastSleep, ...overrides, onHost: (h) => { host = h; overrides.onHost?.(h) } }),
-  }, { heartbeatMs: 0, hostVersion: '0.1.0', agencyHome: scratch, ...config })
+    apply: createPlugin({ sleep: fastSleep, ...overrides, agencyHome: scratch, ...(serviceUrl === undefined ? {} : { serviceUrl }), onHost: (h) => { host = h; overrides.onHost?.(h) } }),
+  }, { heartbeatMs: 0, hostVersion: '0.1.0', ...row })
   await ctx.plugin(CommandsSocket, { path: socket })
   const run: Core['run'] = async (words, signal, onErr) => {
     const out: string[] = []
