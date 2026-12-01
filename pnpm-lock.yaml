@@ -164,6 +164,9 @@ importers:
       '@agency-agency/home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
+      '@agency-agency/repo-facts':
+        specifier: workspace:*
+        version: link:../repo-facts
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -308,9 +311,18 @@ importers:
       '@agency-agency/commands':
         specifier: workspace:*
         version: link:../commands
+      '@agency-agency/repo-facts':
+        specifier: workspace:*
+        version: link:../repo-facts
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      semver:
+        specifier: ^7.8.5
+        version: 7.8.6
     devDependencies:
       '@agency-agency/cli':
         specifier: workspace:*
@@ -321,9 +333,15 @@ importers:
       '@agency-agency/plugin-manager':
         specifier: workspace:*
         version: link:../../boot/plugin-manager
+      '@agency-agency/plugin-market-index':
+        specifier: workspace:*
+        version: link:../../util/plugin-market-index
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@types/semver':
+        specifier: ^7.8.0
+        version: 7.8.0
 
   packages/agency/repo-facts:
     dependencies:
@@ -358,6 +376,12 @@ importers:
       '@agency-agency/plugin-market-index':
         specifier: workspace:*
         version: link:../../util/plugin-market-index
+      '@agency-agency/repo-facts':
+        specifier: workspace:*
+        version: link:../repo-facts
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
     devDependencies:
       '@agency-agency/cli':
         specifier: workspace:*
