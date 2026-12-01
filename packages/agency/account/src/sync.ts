@@ -1,5 +1,5 @@
 // Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts (work started for one sign-in is dropped once the session changes; a service that does not answer is the host's error state and a refused credential signs it out; the start reconcile runs once the record is adopted) and packages/host-plugin/scripts/service-fixture.ts `publishSnapshot` (a write that names the revision it read in If-Match); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/index.ts (`listBundles` with `installed`, `official`, `availability`, `enabled` and `source`; `installBundle` with `registry`, `enabled` and `expected`, `setBundleEnabled`, `removeBundle`; `registries`, whose configured registry and fallbacks an install asks when no registry is named; `updateRefusal` for the saved specs that install the same package again, a registry spec under the package's own name or a Git spec pinned to a full commit; the registry a package was installed from, kept for this process only, as its `installedFrom`; the `plugin-manager/changed` and `plugin-manager/install-log` events) and src/install-spec.ts (`parseInstallSpec`, `pinnedGitOrigin`).
-// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it, and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in.
+// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it (listed here or not, as the start counts it), and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in.
 import { parseInstallSpec, pinnedGitOrigin } from '@agency-agency/plugin-manager';
 import { normalizeRegistry } from '@agency-agency/plugin-manager/registry';
 import type { BundleInfo, ChangeResult, InstallBundleOptions, ParsedInstallSpec, PluginInstallLogChunk, Registry } from '@agency-agency/plugin-manager';
@@ -116,19 +116,21 @@ export function sameList(a: readonly PluginEntry[], b: readonly PluginEntry[]): 
 /**
  * What changed on this server between two reads: an entry that is new or differs, or null for a plugin that is gone. A name that
  * left the entries but is still here (now installed from a branch, a tag or an address with a token, or not a plugin) is
- * unchanged: the account keeps its entry.
+ * unchanged: the account keeps its entry. A name this server had but did not list (such a plugin, or one from a folder) is gone
+ * too once the plugin manager no longer has it, as the start counts it.
  * @param before - the entries at the earlier read.
  * @param after - the entries now.
  * @param present - every name this server has, listed or not.
+ * @param had - other names this server had at the earlier read, listed or not.
  * @returns the changes by name.
  */
-export function localChanges(before: ReadonlyMap<string, PluginEntry>, after: ReadonlyMap<string, PluginEntry>, present: ReadonlySet<string>): Map<string, PluginEntry | null> {
+export function localChanges(before: ReadonlyMap<string, PluginEntry>, after: ReadonlyMap<string, PluginEntry>, present: ReadonlySet<string>, had: Iterable<string> = []): Map<string, PluginEntry | null> {
   const changes = new Map<string, PluginEntry | null>();
   for (const [name, entry] of after) {
     const was = before.get(name);
     if (was === undefined || !sameEntry(was, entry)) changes.set(name, entry);
   }
-  for (const name of before.keys()) if (!after.has(name) && !present.has(name)) changes.set(name, null);
+  for (const name of [...before.keys(), ...had]) if (!present.has(name)) changes.set(name, null);
   return changes;
 }
 
@@ -456,7 +458,9 @@ export class PluginSync {
       this.basePresent = local.present;
       return;
     }
-    const changes = localChanges(this.base, local.entries, local.present);
+    // A name this server had without listing it is a removal to send only when the account lists it.
+    const had = [...this.basePresent].filter((name) => this.list === null || this.list.plugins.some((entry) => entry.name === name));
+    const changes = localChanges(this.base, local.entries, local.present, had);
     for (const [name, change] of changes) {
       this.pending.set(name, change);
       this.refused.delete(name);

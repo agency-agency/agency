@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
-// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, a plugin of the account that does not install here, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
@@ -409,6 +409,32 @@ describe('an entry of the account is taken off only by a removal', () => {
     expect(names(svc.plugins)).toEqual(['e-plugin']);
     expect(r.host.state.plugins).toMatchObject({ pending: [], notListed: [{ name: 'e-plugin', reason: 'git-not-pinned' }] });
     expect(svc.puts.length).toBe(1);
+  });
+
+  it('a plugin on the account that this server no longer lists (re-pinned to a branch) and then removes is taken off the account, and not installed again at the next start', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const first = rig(svc, pm);
+    await signIn(first);
+    await pm.installBundle('e-plugin@^1.2.0');
+    await settled(first);
+    pm.bundles.set('e-plugin', { ...pm.bundles.get('e-plugin')!, source: 'github:o/e#main' });
+    await pm.setBundleEnabled('e-plugin', true);
+    await settled(first);
+    expect(names(svc.plugins)).toEqual(['e-plugin']);
+    await pm.removeBundle('e-plugin');
+    await settled(first);
+    expect(names(svc.plugins)).toEqual([]);
+    await pm.installBundle('x-plugin@^1.0.0');
+    await settled(first);
+    const record = first.ctx.records.get(CREDENTIAL_KEY)!;
+    await first.ctx.dispose();
+    rigs.splice(rigs.indexOf(first), 1);
+    const again = rig(svc, pm, { record });
+    await until(() => again.host.state.plugins?.revision !== null && again.host.state.plugins?.revision !== undefined);
+    await settled(again);
+    expect(pm.bundles.has('e-plugin')).toBe(false);
+    expect(names(svc.plugins)).toEqual(['x-plugin']);
   });
 
   it('keeps the names this server holds in its session record, and drops one once the removal reached the account', async () => {
