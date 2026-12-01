@@ -1,5 +1,5 @@
-// Donors: none for a test of the verbs from the command line: DSH has the verbs only as a model tool (cut). The words are the ones the command map (T0 4.1) gives.
-// Changed: new. The client (runCli) and the socket plugin are the real ones, the plugin manager is the stand-in of verbs.spec.ts: it checks that each line of words reaches the manager as the arguments the map names, and the exit code.
+// Donors: none for a test of the verbs from the command line: DSH has the verbs only as a model tool (cut). The words are DSH's own action and parameter names, as src/index.ts registers them.
+// Changed: new. The client (runCli) and the socket plugin are the real ones, the plugin manager is the stand-in of verbs.spec.ts: it checks that each line of words reaches the manager as the arguments src/index.ts passes, and the exit code.
 import { chmodSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'

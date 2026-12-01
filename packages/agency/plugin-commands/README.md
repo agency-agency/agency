@@ -7,8 +7,8 @@ Donor: DSH's `plugin_manager` tool (action and parameter names), the plugin mana
 | Command | Calls |
 |---|---|
 | `list_plugins`, `list_bundles` | `listPlugins()`, `listBundles()` |
-| `set_plugin <target> --enabled/--no-enabled` | `setPluginEnabled(id, enabled)` |
-| `set_bundle <target> --enabled/--no-enabled` | `setBundleEnabled(name, enabled)` |
+| `set_plugin <entry id> --enabled/--no-enabled` (the entry id `tree` prints, such as `include:store-verbs`) | `setPluginEnabled(id, enabled)` |
+| `set_bundle <package name> --enabled/--no-enabled` (the name `list_bundles` prints) | `setBundleEnabled(name, enabled)` |
 | `install_bundle <target> [--enabled/--no-enabled] [--registry] [--approvedBuilds] [--expected '{"name":..,"version":..}']` | `installBundle(spec, options)` |
 | `remove_bundle <target>` | `removeBundle(name)` |
 | `update_bundle <target> [--version] [--registry] [--spec] [--approvedBuilds]` | `listVersions(name)` then `updateBundle(name, version, options)` |

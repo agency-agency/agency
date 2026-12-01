@@ -104,6 +104,13 @@ describe('plugin verbs', () => {
     expect(manager.setBundleEnabled).toHaveBeenLastCalledWith('@scope/bundle', false)
   })
 
+  it('set_plugin and set_bundle say what they take: the entry id tree prints, the package name list_bundles prints', async () => {
+    const { ctx } = await core()
+    const summary = (name: string) => ctx.commands.list().find(descriptor => descriptor.name === name)?.summary
+    expect(summary('set_plugin')).toContain('by its entry id, as `tree` prints it')
+    expect(summary('set_bundle')).toContain('by its package name, as `list_bundles` prints it')
+  })
+
   it('set_plugin and set_bundle need the switch', async () => {
     const { ctx, manager } = await core()
     await expect(run(ctx, 'set_plugin', { target: 'row-1' })).rejects.toThrow(/enabled/)
