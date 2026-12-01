@@ -559,6 +559,26 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     expect(t.seen).toEqual(['GET /api/auth/get-session', 'POST /api/auth/sign-out', 'POST /api/auth/device/token']);
   });
 
+  it("a server's credential presented as the session cookie is held to the same paths", async () => {
+    const t = authSetup();
+    const a = await signedIn(t);
+    for (const path of ['/api/auth/link-social', '/api/auth/oauth2/link', '/api/auth/device/approve', '/api/auth/device/deny', '/api/auth/update-user', '/api/auth/list-accounts', '/api/auth/unlink-account']) {
+      const r = await t.routes.request(path, t.browser(a.dev, post({ provider: 'github', userCode: USER_CODE })));
+      expect(r.status, path).toBe(403);
+      expect(await r.json(), path).toEqual({ error: 'browser_session_required' });
+    }
+    const lookup = await t.routes.request(`/api/auth/device?user_code=${USER_CODE}`, t.browser(a.dev));
+    expect(lookup.status).toBe(403);
+    expect(t.seen).toEqual([]);
+    expect((await t.routes.request('/api/auth/get-session', t.browser(a.dev))).status).toBe(200);
+    expect((await t.routes.request('/api/auth/sign-out', t.browser(a.dev, post({})))).status).toBe(200);
+    // A browser's cookie, a cookie that names no session, and no cookie at all go on to Better Auth.
+    expect((await t.routes.request('/api/auth/list-accounts', t.browser(a.web))).status).toBe(200);
+    expect((await t.routes.request('/api/auth/list-accounts', t.browser('nope'))).status).toBe(200);
+    expect((await t.routes.request('/api/auth/ok')).status).toBe(200);
+    expect(t.seen).toEqual(['GET /api/auth/get-session', 'POST /api/auth/sign-out', 'GET /api/auth/list-accounts', 'GET /api/auth/list-accounts', 'GET /api/auth/ok']);
+  });
+
   it('device code: keeps the host name, address, location and time; the approver sees them on lookup', async () => {
     const t = authSetup();
     const a = await signedIn(t);

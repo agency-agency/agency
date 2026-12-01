@@ -412,8 +412,13 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono {
   });
 
   app.use('/api/auth/*', async (c, next) => {
-    if (/^Bearer\s/i.test(c.req.header('authorization') ?? '') && !BEARER_AUTH_PATHS.has(c.req.path)) {
-      return withHeaders(c.json({ error: 'browser_session_required' }, 403), SECURITY_HEADERS);
+    if (!BEARER_AUTH_PATHS.has(c.req.path)) {
+      // A server's credential is held to those paths however it arrives: as a bearer, or as the session cookie Better
+      // Auth hands back with a renewal (the bearer plugin answers a renewed session with a signed cookie).
+      const serverCredential =
+        /^Bearer\s/i.test(c.req.header('authorization') ?? '') ||
+        (c.req.header('cookie') !== undefined && (await deps.sessions.resolve(c.req.raw).catch(() => null))?.kind === 'device');
+      if (serverCredential) return withHeaders(c.json({ error: 'browser_session_required' }, 403), SECURITY_HEADERS);
     }
     await next();
     c.res = withHeaders(c.res, SECURITY_HEADERS);
