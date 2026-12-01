@@ -1,5 +1,5 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/tests/manager.spec.ts (the manager's own results are what the verbs return: its `ChangeResult` and `PluginUpdateResult` shapes) and agency-agency/agency@0c1631b (nov-spike) packages/agency/commands/test/commands.spec.ts (registering on a Context with `Commands` and dispatching with a call).
-// Changed: no donor tests the verbs; the plugin manager is a stand-in with its method signatures (`Pick<PluginManager, ...>`, type-level import of the real types), because the real manager needs a profile and pnpm, and `settings` is a stand-in with DSH's `update(ns, patch)`: every case asserts the arguments the service receives and that its result comes back unchanged.
+// Changed: no donor tests the verbs; the plugin manager is a stand-in with its method signatures (`Pick<PluginManager, ...>`, type-level import of the real types), because the real manager needs a profile and pnpm, and `settings` is a stand-in with DSH's `update(ns, patch)`: every case asserts the arguments the service receives and that its result comes back unchanged. A registry package is third-party, so its install is asked twice, the second time with the token the first answer gave (tests/stand-in.ts), and the profile's `pnpm view` is a stand-in.
 import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
 import type { ChangeResult, PluginUpdateResult, PluginVersionList } from '@agency-agency/plugin-manager/types'
+import { AGENCY_INDEX_URL } from '@agency-agency/repo-facts'
 import * as PluginCommands from '../src/index.ts'
+import { approved, approvalIn, profileWithView } from './stand-in.ts'
 
 const contexts: Context[] = []
 
@@ -37,8 +39,12 @@ function standIn() {
       meta: { title: { en: 'B' } }, update: 'registry', listedByDefault: true, overrides: [],
       rows: [{ rowId: 'r', moduleName: 'm', meta: { title: { en: 'R' } } }],
     }]),
+    inspect: vi.fn(async () => ({ status: 'accepted' as const, kind: 'registry' as const, name: 'pkg', version: '1.0.0', bundle: true, registry: 'https://registry.example/' })),
   }
 }
+
+/** The profile's `pnpm view` answering for the stand-in manager's registry package. */
+const viewed = () => profileWithView(tmpdir(), { 'pkg@1.0.0': { name: 'pkg', version: '1.0.0', agency: { bundle: { patch: './cordis.patch.yml' } } } })
 
 async function core(manager = standIn(), settings?: unknown, services: Record<string, unknown> = {}) {
   const ctx = new Context()
@@ -72,13 +78,19 @@ describe('plugin verbs', () => {
   })
 
   it('install_bundle hands the spec and only the options given to installBundle, and returns its result', async () => {
-    const { ctx, manager } = await core()
+    const { ctx, manager } = await core(standIn(), undefined, { profileContext: viewed() })
     expect(await run(ctx, 'install_bundle', { target: '/abs/checkout' })).toEqual(applied('/abs/checkout'))
     expect(manager.installBundle).toHaveBeenLastCalledWith('/abs/checkout', {})
-    await run(ctx, 'install_bundle', {
+    const { first } = await approved(ctx, 'install_bundle', {
       target: 'pkg@1', enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'],
       expected: { name: 'pkg', version: '1.0.0' },
     })
+    // The second command carries the same options, as words.
+    expect(first.approval.next).toEqual([
+      'install_bundle', 'pkg@1', '--no-enabled', '--registry', 'https://registry.example/', '--approvedBuilds', 'esbuild', '--approvedBuilds', 'sharp',
+      '--expected', '{"name":"pkg","version":"1.0.0"}', '--approve', first.approval.token,
+    ])
+    expect(manager.installBundle).toHaveBeenCalledTimes(2)
     expect(manager.installBundle).toHaveBeenLastCalledWith('pkg@1', {
       enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'], expected: { name: 'pkg', version: '1.0.0' },
     })
@@ -92,10 +104,22 @@ describe('plugin verbs', () => {
   })
 
   it('a failed result comes back as the manager gave it', async () => {
-    const { ctx, manager } = await core()
+    const { ctx, manager } = await core(standIn(), undefined, { profileContext: viewed() })
     const failed: ChangeResult = { changed: false, application: 'failed', stage: 'install', target: 'pkg', error: { code: 'unexpected-package', message: 'no' } as never }
     manager.installBundle.mockResolvedValueOnce(failed)
-    expect(await run(ctx, 'install_bundle', { target: 'pkg' })).toBe(failed)
+    expect((await approved(ctx, 'install_bundle', { target: 'pkg' })).answer).toBe(failed)
+  })
+
+  it('a registry package is installed only on the second call, with the token the first answer gave', async () => {
+    const { ctx, manager } = await core(standIn(), undefined, { profileContext: viewed() })
+    const first = approvalIn(await run(ctx, 'install_bundle', { target: 'pkg' }))
+    expect(first).toMatchObject({ code: 'approval-required', approval: { kind: 'registry', name: 'pkg', version: '1.0.0', registry: 'https://registry.example/' } })
+    expect(manager.inspect).toHaveBeenCalledWith('pkg', {}, expect.any(AbortSignal))
+    expect(manager.installBundle).not.toHaveBeenCalled()
+    expect(approvalIn(await run(ctx, 'install_bundle', { target: 'pkg', approve: 'ap1-00000000000000000000000000000000' })).code).toBe('stale-approval')
+    expect(manager.installBundle).not.toHaveBeenCalled()
+    await run(ctx, 'install_bundle', { target: 'pkg', approve: first.approval.token })
+    expect(manager.installBundle).toHaveBeenCalledWith('pkg', { expected: { name: 'pkg', version: '1.0.0' } })
   })
 
   it('set_plugin and set_bundle pass the target and the switch', async () => {
@@ -220,8 +244,8 @@ describe('a folder install is also watched by hot reload', () => {
     const folder = scratch()
     const editor = editorStandIn()
     const manager = standIn()
-    const { ctx } = await core(manager, undefined, { configEditor: editor })
-    await run(ctx, 'install_bundle', { target: 'pkg@1' })
+    const { ctx } = await core(manager, undefined, { configEditor: editor, profileContext: viewed() })
+    await approved(ctx, 'install_bundle', { target: 'pkg@1' })
     await run(ctx, 'install_bundle', { target: join(folder, 'missing') })
     manager.installBundle.mockResolvedValueOnce({ changed: false, application: 'failed', stage: 'install', target: folder })
     await run(ctx, 'install_bundle', { target: folder })
@@ -271,8 +295,9 @@ describe('a folder install is also watched by hot reload', () => {
 })
 
 describe('Config', () => {
-  it('is a Schemastery object that takes an empty row config', () => {
-    expect(PluginCommands.Config({})).toEqual({})
+  it('is a Schemastery object whose one field, the index address, defaults to agency\'s own index', () => {
+    expect(PluginCommands.Config({})).toEqual({ index: AGENCY_INDEX_URL })
+    expect(PluginCommands.Config({ index: 'http://127.0.0.1:9/index.json' })).toEqual({ index: 'http://127.0.0.1:9/index.json' })
     expect(() => PluginCommands.Config('x' as never)).toThrow()
   })
 })

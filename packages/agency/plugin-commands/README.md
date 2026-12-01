@@ -2,14 +2,25 @@
 
 The plugin verbs of the agency command, registered on the command table of a running core by a plugin that injects `commands` and `pluginManager` (the verbs leave the table while the plugin manager is switched off).
 
-Donor: DSH's `plugin_manager` tool (action and parameter names), the plugin manager's own methods, its plugin page's update flow, and the `settings` service's `update`, at `841f76d3`. See the first lines of `src/index.ts`.
+Donor: DSH's `plugin_manager` tool (action and parameter names), the plugin manager's own methods, its plugin page's update flow, and the `settings` service's `update`, at `841f76d3`; Orca's two steps for a plugin not in its catalog. See the first lines of `src/index.ts`.
 
 | Command | Calls |
 |---|---|
 | `list_plugins`, `list_bundles` | `listPlugins()`, `listBundles()` |
 | `set_plugin <entry id> --enabled/--no-enabled` (the entry id `tree` prints, such as `include:store-verbs`) | `setPluginEnabled(id, enabled)` |
 | `set_bundle <package name> --enabled/--no-enabled` (the name `list_bundles` prints) | `setBundleEnabled(name, enabled)` |
-| `install_bundle <target> [--enabled/--no-enabled] [--registry] [--approvedBuilds] [--expected '{"name":..,"version":..}']` | `installBundle(spec, options)`; for an absolute folder, then `configEditor.edit` adds the folder to the hot reload row's `root` |
+| `install_bundle <target> [--enabled/--no-enabled] [--registry] [--approvedBuilds] [--expected '{"name":..,"version":..}'] [--approve <token>]` | for an absolute folder, `installBundle(spec, options)`, then `configEditor.edit` adds the folder to the hot reload row's `root`; for anything else, first see below |
 | `remove_bundle <target>` | `removeBundle(name)`; for a bundle installed from a folder, then `configEditor.edit` takes the folder out of `root` and the link under the profile's `node_modules` is removed |
-| `update_bundle <target> [--version] [--registry] [--spec] [--approvedBuilds]` | `listVersions(name)` then `updateBundle(name, version, options)` |
+| `update_bundle <target> [--version] [--registry] [--spec] [--approvedBuilds] [--approve <token>]` | `listVersions(name)` then `updateBundle(name, version, options)`; for a bundle installed from a Git commit, see below |
 | `settings.update <ns> --patch '{...}'` | `settings.update(ns, patch)` (DSH's `settings` service, read with `get`) |
+
+## Before an install
+
+A target that is not a folder is read before the plugin manager is called, and nothing is written until it is installed:
+
+- A repository, spelled `owner/repo`, `owner/repo@ref`, `owner/repo#ref`, `github:owner/repo[#ref]`, `https://host/owner/repo[#ref]`, `git+https://…` or `git+ssh://…`, is resolved to a commit (no ref: the newest version tag, else the default branch) through `@agency-agency/repo-facts`, and its `package.json` and patch files are read at that commit. It is installed pinned to the commit, with `expected` set to the name and version its `package.json` declares unless `--expected` was given. Other Git spellings are refused (`invalid-spec`).
+- A registry package is read through the plugin manager's `inspect` and the profile's `pnpm view`; a tarball is known by its file name until pnpm installs it.
+- A package that declares `dsh.bundle` and no `agency.bundle` is refused as a DSH plugin (`not-bundle`, with `dsh`: each DSH package it names and the name agency has it under by the name table, or none).
+- A repository and commit that agency's index lists (the row's `index`, default `AGENCY_INDEX_URL`) installs at once. Anything else is third-party: the first call answers `approval-required` with the facts, DSH's sentence "Plugins run on this machine with your permissions. Make sure you trust where this one comes from." and the exact second command, which carries `--approve <token>`; a token that is not the one for what is read now answers `stale-approval` with the new facts. When the index cannot be read, every repository is third-party and the answer says so.
+
+`update_bundle <name>` of a bundle installed from a Git commit, with no `--version`: a listed one moves to the newest version agency's index lists from the same repository, at once; any other to the newest version tag whose `package.json` declares a higher version, through the same two steps; else it answers `up-to-date`. With `--spec`, the target is read the same way, and a newer third-party version is approved first.

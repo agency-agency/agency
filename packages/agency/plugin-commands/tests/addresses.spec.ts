@@ -1,0 +1,345 @@
+// Donors: packages/agency/repo-facts/tests/support.ts (a Git repository built in a scratch folder, addresses routed to it with `insteadOf` in a private home, a loopback server) and packages/agency/store-verbs/tests/stand-in.ts (`indexDocument`, `listing`: an index in DSH's format with Git sources); Orca skill-guides/orca-cli/references/plugins.md:158-180 for what the two steps of a third-party install answer (`approval_required` with the facts and the exact command, `--approve`, `approval_stale` with the new facts) and its update rule (the newest version tag; pushes without a new tag change nothing).
+// Changed: new. The plugin manager is the stand-in of verbs.spec.ts, so what is asserted is what the verbs read and decide before it is called, and what they call it with: the repository is read for real, from a scratch repository, and agency's index is a stand-in on loopback.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import Commands, { type CommandCall } from '@agency-agency/commands'
+import type { ChangeResult, PluginUpdateResult } from '@agency-agency/plugin-manager/types'
+import { repository, routeAddresses, serve, type Fixture } from '../../repo-facts/tests/support.ts'
+import { indexDocument, listing } from '../../store-verbs/tests/stand-in.ts'
+import { INSTALL_TRUST } from '../src/approval.ts'
+import * as PluginCommands from '../src/index.ts'
+import { approvalIn, profileWithView } from './stand-in.ts'
+
+const contexts: Context[] = []
+
+afterEach(async () => {
+  for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
+})
+
+/** Git reads the scratch repositories over file://, which repo-facts allows only when the private home's configuration does. */
+const FILE_ROUTES = '[protocol "file"]\n\tallow = always\n'
+const ORIGIN = 'https://git.example.invalid/acme/addon'
+const pinned = (commit: string) => `git+${ORIGIN}.git#${commit}`
+
+const applied = (target: string): ChangeResult => ({ changed: true, application: 'applied', stage: 'install', target })
+
+function manifest(version: string, more: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    name: 'acme-addon', version, description: 'An addon for tests.', license: 'MIT', type: 'module', main: 'index.mjs',
+    peerDependencies: { '@deepseek-ai/cordis': '*' }, scripts: { postinstall: 'node setup.mjs', test: 'vitest' },
+    agency: { bundle: { patch: './cordis.patch.yml' } }, ...more,
+  }, null, 2)
+}
+
+const PATCH = '- insert:\n    - id: acme-addon\n      name: acme-addon\n'
+
+/** A repository holding the addon at `version`, committed on main. */
+function addon(version = '1.0.0'): { fixture: Fixture; commit: string } {
+  const fixture = repository()
+  fixture.write({ 'package.json': manifest(version), 'cordis.patch.yml': PATCH, 'index.mjs': 'export function apply() {}\n' })
+  return { fixture, commit: fixture.commit() }
+}
+
+/** A stand-in of agency's index on loopback; `document.value` can be changed, and `status` set to fail every request. */
+async function agencyIndex(plugins: unknown[]) {
+  const state = { document: indexDocument(plugins), status: 200 }
+  const served = await serve((_request, response) => {
+    if (state.status !== 200) { response.writeHead(state.status).end(); return }
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state.document))
+  })
+  return { url: `${served.url}/index.json`, requests: served.requests, state }
+}
+
+function standIn() {
+  return {
+    installBundle: vi.fn(async (spec: string) => applied(spec)),
+    setPluginEnabled: vi.fn(), setBundleEnabled: vi.fn(), removeBundle: vi.fn(), listVersions: vi.fn(), listPlugins: vi.fn(async () => []),
+    updateBundle: vi.fn(async (_name: string, version: string): Promise<PluginUpdateResult> => ({ from: '1.0.0', to: version, step: 'install', result: applied('x') })),
+    listBundles: vi.fn(async (): Promise<unknown[]> => []),
+    inspect: vi.fn(),
+  }
+}
+
+async function core(index: string, services: Record<string, unknown> = {}) {
+  const manager = standIn()
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(Commands)
+  ctx.provide('pluginManager', manager as never)
+  for (const [key, service] of Object.entries(services)) ctx.provide(key as never, service as never)
+  await ctx.plugin(PluginCommands, { index })
+  return { ctx, manager }
+}
+
+const call = (): CommandCall => ({ signal: AbortSignal.timeout(30000), notify: () => false })
+const run = (ctx: Context, name: string, params: Record<string, unknown>) => ctx.commands.dispatch(name, params, call())
+
+describe('install_bundle of a repository', () => {
+  it('a repository and commit agency\'s index lists installs at once, pinned to the commit, expecting what its package.json declares', async () => {
+    const { fixture, commit } = addon()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const index = await agencyIndex([listing('acme-addon', '1.0.0', ORIGIN, commit)])
+    const { ctx, manager } = await core(index.url)
+    for (const spelling of [ORIGIN, `${ORIGIN}#main`, `git+${ORIGIN}.git#main`, `${ORIGIN}#${commit}`, `${ORIGIN}.git`]) {
+      expect(await run(ctx, 'install_bundle', { target: spelling }), spelling).toEqual(applied(pinned(commit)))
+      expect(manager.installBundle).toHaveBeenLastCalledWith(pinned(commit), { expected: { name: 'acme-addon', version: '1.0.0' } })
+    }
+    expect(manager.installBundle).toHaveBeenCalledTimes(5)
+    // The caller's own expected wins over what was read.
+    await run(ctx, 'install_bundle', { target: ORIGIN, expected: { name: 'other', version: '9.9.9' }, enabled: false })
+    expect(manager.installBundle).toHaveBeenLastCalledWith(pinned(commit), { enabled: false, expected: { name: 'other', version: '9.9.9' } })
+  })
+
+  it('owner/repo and its other spellings point at GitHub: no ref is the newest version tag, @ref and #ref a branch or tag, each pinned as github:owner/repo#commit', async () => {
+    const { fixture, commit: tagged } = addon()
+    fixture.git(['tag', 'v1.0.0'])
+    fixture.write({ 'package.json': manifest('1.1.0-dev') })
+    const head = fixture.commit()
+    routeAddresses({ 'https://github.com/acme/addon': fixture }, FILE_ROUTES)
+    const index = await agencyIndex([{
+      name: 'acme-addon', title: 'acme-addon', description: 'listed twice',
+      versions: [tagged, head].map((commit, at) => ({ version: at === 0 ? '1.0.0' : '1.1.0-dev', publishTimestamp: 1, source: { type: 'git', url: 'https://github.com/acme/addon', commit } })),
+    }])
+    const { ctx, manager } = await core(index.url)
+    const cases: [string, string][] = [
+      ['acme/addon', tagged], ['acme/addon@v1.0.0', tagged], ['acme/addon@main', head], ['acme/addon#main', head],
+      ['github:acme/addon', tagged], ['github:acme/addon#main', head], ['https://github.com/acme/addon', tagged], ['git+https://github.com/acme/addon.git#v1.0.0', tagged],
+    ]
+    for (const [spelling, commit] of cases) {
+      const answer = await run(ctx, 'install_bundle', { target: spelling }) as ChangeResult
+      expect(answer.error, spelling).toBeUndefined()
+      expect(manager.installBundle, spelling).toHaveBeenLastCalledWith(`github:acme/addon#${commit}`, expect.anything())
+    }
+  })
+
+  it('a third-party repository answers approval-required with the facts, the trust sentence and the exact second command, and writes nothing; the command installs', async () => {
+    const { fixture, commit } = addon()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const index = await agencyIndex([])
+    const { ctx, manager } = await core(index.url)
+    const first = await run(ctx, 'install_bundle', { target: ORIGIN, enabled: false }) as ChangeResult
+    expect(first).toMatchObject({ changed: false, application: 'failed', stage: 'install', target: ORIGIN })
+    const { code, diagnostic, approval } = approvalIn(first)
+    expect(code).toBe('approval-required')
+    expect(approval).toMatchObject({
+      standing: 'third-party', kind: 'git', spec: pinned(commit), name: 'acme-addon', version: '1.0.0', description: 'An addon for tests.',
+      repository: ORIGIN, publisher: 'acme', commit, ref: 'main', refKind: 'head', bundle: true, license: 'MIT',
+      rows: [{ id: 'acme-addon', name: 'acme-addon' }], overrides: [], peers: { '@deepseek-ai/cordis': '*' }, scripts: { postinstall: 'node setup.mjs' },
+      trust: INSTALL_TRUST, index: { url: index.url },
+    })
+    expect(approval.token).toMatch(/^ap1-[0-9a-f]{32}$/)
+    expect(approval.next).toEqual(['install_bundle', pinned(commit), '--no-enabled', '--approve', approval.token])
+    expect(approval.command).toBe(`agency install_bundle ${pinned(commit)} --no-enabled --approve ${approval.token}`)
+    const lines = diagnostic.split('\n')
+    expect(lines[0]).toBe('acme-addon@1.0.0 is third-party: agency\'s index does not list it, so it is installed only once you approve it. Nothing was written.')
+    expect(lines).toContain(`Source: ${ORIGIN} (default branch main) at commit ${commit}.`)
+    expect(lines).toContain('Publisher: acme.')
+    expect(lines).toContain('Rows its patch adds: acme-addon (acme-addon).')
+    expect(lines).toContain('Scripts pnpm could ask to run: postinstall: node setup.mjs.')
+    expect(lines).toContain('Plugins run on this machine with your permissions. Make sure you trust where this one comes from.')
+    expect(lines.at(-1)).toBe(`To go ahead, run: ${approval.command}`)
+    expect(manager.installBundle).not.toHaveBeenCalled()
+
+    expect(await run(ctx, 'install_bundle', { target: pinned(commit), enabled: false, approve: approval.token })).toEqual(applied(pinned(commit)))
+    expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(pinned(commit), { enabled: false, expected: { name: 'acme-addon', version: '1.0.0' } })
+  })
+
+  it('a token that is not the one for the repository as it reads now answers stale-approval with the new facts, and installs nothing', async () => {
+    const { fixture, commit } = addon()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    const { approval } = approvalIn(await run(ctx, 'install_bundle', { target: ORIGIN }))
+    fixture.write({ 'package.json': manifest('1.0.1') })
+    const moved = fixture.commit()
+    const stale = approvalIn(await run(ctx, 'install_bundle', { target: ORIGIN, approve: approval.token }))
+    expect(stale.code).toBe('stale-approval')
+    expect(stale.diagnostic.split('\n')[0]).toBe(`The approval ${approval.token} is stale: it is not the one for acme-addon@1.0.1 as it reads now. Nothing was written.`)
+    expect(stale.approval).toMatchObject({ commit: moved, version: '1.0.1', spec: pinned(moved) })
+    expect(stale.approval.token).not.toBe(approval.token)
+    expect(approvalIn(await run(ctx, 'install_bundle', { target: ORIGIN, approve: 'ap1-0123' })).code).toBe('stale-approval')
+    expect(manager.installBundle).not.toHaveBeenCalled()
+    // The pinned spec the first answer named still reads as it did, so its token still installs that commit.
+    await run(ctx, 'install_bundle', { target: pinned(commit), approve: approval.token })
+    expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(pinned(commit), { expected: { name: 'acme-addon', version: '1.0.0' } })
+  })
+
+  it('when agency\'s index cannot be read, a repository it would list is third-party, and the answer says the index could not be read', async () => {
+    const { fixture, commit } = addon()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const index = await agencyIndex([listing('acme-addon', '1.0.0', ORIGIN, commit)])
+    index.state.status = 503
+    const { ctx, manager } = await core(index.url)
+    const { code, diagnostic, approval } = approvalIn(await run(ctx, 'install_bundle', { target: ORIGIN }))
+    expect(code).toBe('approval-required')
+    expect(approval.index).toMatchObject({ url: index.url, error: expect.stringContaining('503') })
+    expect(diagnostic).toMatch(/^agency's index could not be read \(.*503.*\), so this is treated as third-party\.$/m)
+    expect(manager.installBundle).not.toHaveBeenCalled()
+    index.state.status = 200
+    await run(ctx, 'install_bundle', { target: ORIGIN })
+    expect(manager.installBundle).toHaveBeenCalledOnce()
+  })
+
+  it('a DSH plugin is refused before anything is installed or the index is asked, naming the DSH packages it uses and what agency has', async () => {
+    const fixture = repository()
+    fixture.write({
+      'package.json': JSON.stringify({
+        name: 'dsh-thing', version: '0.2.0', peerDependencies: { '@deepseek-ai/dsh-plugin-manager': '^0.2.0', '@deepseek-ai/cordis': '*' },
+        dependencies: { '@deepseek-ai/dsh-settings': '^0.2.0' }, dsh: { bundle: { patch: ['./dsh.patch.yml'] } },
+      }),
+      'dsh.patch.yml': "- insert:\n    - id: thing\n      name: '@deepseek-ai/dsh-agent/tools'\n",
+    })
+    fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const index = await agencyIndex([])
+    const { ctx, manager } = await core(index.url)
+    const answer = await run(ctx, 'install_bundle', { target: ORIGIN }) as ChangeResult & { error: { diagnostic: string; dsh: unknown } }
+    expect(answer).toMatchObject({ changed: false, application: 'failed', error: { code: 'not-bundle' } })
+    expect(answer.error.dsh).toEqual([
+      { name: '@deepseek-ai/dsh-agent', agency: null },
+      { name: '@deepseek-ai/dsh-plugin-manager', agency: '@agency-agency/plugin-manager' },
+      { name: '@deepseek-ai/dsh-settings', agency: '@agency-agency/settings' },
+    ])
+    expect(answer.error.diagnostic).toBe([
+      'dsh-thing@0.2.0 is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.',
+      'The DSH packages it names: @deepseek-ai/dsh-agent (agency has no such package), @deepseek-ai/dsh-plugin-manager (agency has it as @agency-agency/plugin-manager), @deepseek-ai/dsh-settings (agency has it as @agency-agency/settings).',
+    ].join('\n'))
+    expect(index.requests).toEqual([])
+    expect(manager.installBundle).not.toHaveBeenCalled()
+  })
+
+  it('refuses, before the plugin manager is called, a repository without a bundle, one that cannot be reached, a ref it does not have and a Git spelling agency cannot read', async () => {
+    const fixture = repository()
+    fixture.write({ 'package.json': JSON.stringify({ name: 'plain', version: '1.0.0' }) })
+    fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    const code = async (target: string) => ((await run(ctx, 'install_bundle', { target }) as ChangeResult).error as { code: string }).code
+    expect(await code(ORIGIN)).toBe('not-bundle')
+    expect(await run(ctx, 'install_bundle', { target: 'https://git.example.invalid/acme/missing' })).toMatchObject({ failedAt: 'spec-host', error: { code: 'operation-error' } })
+    expect(await code(`${ORIGIN}#no-such-ref`)).toBe('invalid-spec')
+    expect(await code(`${ORIGIN}#abc1234`)).toBe('invalid-spec')
+    expect(await code('git://git.example.invalid/acme/addon.git')).toBe('invalid-spec')
+    expect(await code('https://user:secret@git.example.invalid/acme/addon')).toBe('invalid-spec')
+    expect(manager.installBundle).not.toHaveBeenCalled()
+  })
+})
+
+describe('install_bundle of a registry package or a tarball', () => {
+  it('a DSH plugin from a registry is refused from what pnpm view says, before pnpm installs anything', async () => {
+    const view = profileWithView(process.cwd(), {
+      'dsh-ace-music': { name: 'dsh-ace-music', version: '0.2.0', dsh: { bundle: { patch: './cordis.patch.yml' } }, engines: { dsh: '>=0.2.0-rc.1 <0.3.0-0' } },
+      'left-pad': { name: 'left-pad', version: '1.3.0' },
+    })
+    const { ctx, manager } = await core('http://127.0.0.1:9/index.json', { profileContext: view })
+    manager.inspect.mockResolvedValue({ status: 'refused', problem: 'not-a-bundle', reason: 'dsh-ace-music declares no agency.bundle', registries: [null] })
+    const answer = await run(ctx, 'install_bundle', { target: 'dsh-ace-music' }) as ChangeResult & { error: { diagnostic: string } }
+    expect(answer.error).toMatchObject({ code: 'not-bundle', dsh: [] })
+    expect(answer.error.diagnostic).toBe('dsh-ace-music@0.2.0 is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.\nIt names no DSH package.')
+    // A package that declares neither keeps the plugin manager's own refusal, and so does one pnpm view cannot read.
+    manager.inspect.mockResolvedValue({ status: 'refused', problem: 'not-a-bundle', reason: 'left-pad declares no agency.bundle', registries: [null] })
+    expect(await run(ctx, 'install_bundle', { target: 'left-pad' })).toMatchObject({ error: { code: 'not-bundle', diagnostic: 'left-pad declares no agency.bundle', registries: [null] } })
+    expect(await run(ctx, 'install_bundle', { target: 'dsh-ace-music@9' })).toMatchObject({ error: { code: 'not-bundle', diagnostic: 'left-pad declares no agency.bundle' } })
+    expect(manager.installBundle).not.toHaveBeenCalled()
+  })
+
+  it('a registry package\'s facts come from pnpm view on the registry that answered; the second command keeps the spec as typed', async () => {
+    const view = profileWithView(process.cwd(), {
+      'acme-addon@1.2.0': {
+        name: 'acme-addon', version: '1.2.0', description: 'From a registry.', agency: { bundle: { patch: './p.yml' } }, license: 'ISC',
+        repository: { type: 'git', url: 'git+https://git.example.invalid/acme/addon.git' }, scripts: { install: 'node-gyp rebuild', prepare: 'tsc' },
+      },
+    })
+    const { ctx, manager } = await core('http://127.0.0.1:9/index.json', { profileContext: view })
+    manager.inspect.mockResolvedValue({ status: 'accepted', kind: 'registry', name: 'acme-addon', version: '1.2.0', bundle: true, registry: 'https://registry.example/' })
+    const { code, diagnostic, approval } = approvalIn(await run(ctx, 'install_bundle', { target: 'acme-addon@^1', registry: 'https://registry.example/' }))
+    expect(code).toBe('approval-required')
+    expect(approval).toMatchObject({
+      kind: 'registry', spec: 'acme-addon@^1', name: 'acme-addon', version: '1.2.0', registry: 'https://registry.example/', bundle: true,
+      repository: 'git+https://git.example.invalid/acme/addon.git', scripts: { install: 'node-gyp rebuild' },
+    })
+    expect(diagnostic).toContain('Source: the registry https://registry.example/.')
+    expect(diagnostic).toContain('Repository, as the package declares it: git+https://git.example.invalid/acme/addon.git.')
+    expect(approval.command).toBe(`agency install_bundle acme-addon@^1 --registry https://registry.example/ --approve ${approval.token}`)
+    await run(ctx, 'install_bundle', { target: 'acme-addon@^1', registry: 'https://registry.example/', approve: approval.token })
+    expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith('acme-addon@^1', { registry: 'https://registry.example/', expected: { name: 'acme-addon', version: '1.2.0' } })
+  })
+
+  it('a tarball is approved by its file name and installed as given', async () => {
+    const { ctx, manager } = await core('http://127.0.0.1:9/index.json')
+    manager.inspect.mockResolvedValue({ status: 'accepted', kind: 'tarball', bundle: null, registry: null, host: 'files.example.invalid' })
+    const tarball = 'https://files.example.invalid/acme-addon-1.0.0.tgz'
+    const { approval, diagnostic } = approvalIn(await run(ctx, 'install_bundle', { target: tarball }))
+    expect(approval).toMatchObject({ kind: 'tarball', file: 'acme-addon-1.0.0.tgz', bundle: null })
+    expect(diagnostic).toContain(`Source: the tarball ${tarball}.`)
+    expect(diagnostic).toContain('Whether it declares agency.bundle is read when pnpm installs it.')
+    await run(ctx, 'install_bundle', { target: tarball, approve: approval.token })
+    expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(tarball, {})
+  })
+})
+
+describe('update_bundle of a plugin installed from a Git commit, with no version', () => {
+  const installed = (commit: string) => [{ name: 'acme-addon', installed: true, source: pinned(commit), version: '1.0.0', update: 'git' }]
+
+  it('a listed plugin moves to the newest version agency\'s index lists, at once', async () => {
+    const { fixture, commit } = addon()
+    fixture.write({ 'package.json': manifest('1.1.0') })
+    const newer = fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const index = await agencyIndex([{
+      name: 'acme-addon', title: 'acme-addon', description: 'listed twice',
+      versions: [['1.0.0', commit], ['1.1.0', newer]].map(([version, at]) => ({ version, publishTimestamp: 1, source: { type: 'git', url: ORIGIN, commit: at } })),
+    }])
+    const { ctx, manager } = await core(index.url)
+    manager.listBundles.mockResolvedValue(installed(commit))
+    expect(await run(ctx, 'update_bundle', { target: 'acme-addon' })).toMatchObject({ to: '1.1.0', step: 'install' })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.1.0', { spec: pinned(newer) })
+    // Listed at its newest already: up to date.
+    manager.listBundles.mockResolvedValue([{ ...installed(newer)[0], version: '1.1.0' }])
+    await expect(run(ctx, 'update_bundle', { target: 'acme-addon' })).rejects.toMatchObject({ code: 'up-to-date', message: 'no version of acme-addon is newer than 1.1.0 in agency\'s index' })
+  })
+
+  it('a third-party plugin moves to the newest version tag that declares a higher version, through the two steps', async () => {
+    const { fixture, commit } = addon()
+    fixture.git(['tag', 'v1.0.0'])
+    fixture.write({ 'package.json': manifest('1.1.0') })
+    const newer = fixture.commit()
+    fixture.git(['tag', 'v1.1.0'])
+    // A push without a tag is not a version.
+    fixture.write({ 'package.json': manifest('1.2.0') })
+    fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    manager.listBundles.mockResolvedValue(installed(commit))
+    const first = await run(ctx, 'update_bundle', { target: 'acme-addon' }) as PluginUpdateResult
+    expect(first).toMatchObject({ from: '1.0.0', to: '1.1.0', step: 'check', result: { changed: false, application: 'failed' } })
+    const { code, approval } = approvalIn(first)
+    expect(code).toBe('approval-required')
+    expect(approval).toMatchObject({ commit: newer, ref: 'v1.1.0', refKind: 'tag', version: '1.1.0', spec: pinned(newer) })
+    expect(approval.command).toBe(`agency update_bundle acme-addon --version 1.1.0 --spec ${pinned(newer)} --approve ${approval.token}`)
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    await run(ctx, 'update_bundle', { target: 'acme-addon', version: '1.1.0', spec: pinned(newer), approve: approval.token })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.1.0', { spec: pinned(newer) })
+  })
+
+  it('a third-party plugin whose newest version tag declares no higher version, or that has no tag, is up to date', async () => {
+    const { fixture, commit } = addon()
+    fixture.write({ 'package.json': manifest('1.0.0', { description: 'pushed again' }) })
+    fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    manager.listBundles.mockResolvedValue(installed(commit))
+    await expect(run(ctx, 'update_bundle', { target: 'acme-addon' })).rejects.toMatchObject({ code: 'up-to-date', message: `no version of acme-addon is newer than 1.0.0: ${ORIGIN}.git has no version tag` })
+    fixture.git(['tag', 'v1.0.0'])
+    await expect(run(ctx, 'update_bundle', { target: 'acme-addon' })).rejects.toMatchObject({ code: 'up-to-date', message: `no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v1.0.0, declares 1.0.0` })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+  })
+
+  it('a --spec of a version that is not newer goes to the plugin manager as given, which refuses it; nothing is asked of the person', async () => {
+    const { fixture, commit } = addon()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    manager.listBundles.mockResolvedValue(installed(commit))
+    await run(ctx, 'update_bundle', { target: 'acme-addon', version: '1.0.0', spec: `${ORIGIN}#main` })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.0.0', { spec: pinned(commit) })
+  })
+})

@@ -25,7 +25,13 @@
       "path": "../../boot/plugin-manager"
     },
     {
+      "path": "../../util/plugin-market-index"
+    },
+    {
       "path": "../commands"
+    },
+    {
+      "path": "../repo-facts"
     }
   ]
 }
