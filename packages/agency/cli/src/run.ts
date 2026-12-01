@@ -1,12 +1,12 @@
 // Donors: agency-agency/agency@0c1631b (nov-spike) packages/agency/cli/src/run.ts (CliIo and processIo, the flow of runCli: path, connect, commands.schema, findCommand, argvToParams, call, render, an error to stderr with an exit code; the help text, the `no command` and usage-error lines; the global flags --json, --socket and --profile pulled from anywhere before a `--`); deepseek-ai/deepseek-harness@841f76d3 packages/sdk/protocol/src/transport.ts (`JsonRpcLineTransport` over the connected socket: `request`, `onNotification`) and packages/experimental/cua-macos/src/shared-native.ts:262 (ENOENT, ECONNREFUSED, ECONNRESET: no server) and packages/agency/rpc/src/env.ts (`checkSocketPath`, the length rule every socket path gets); tailscale v1.98.10 cmd/tailscale/cli/diag.go:47-63 (the sentence when the daemon is not running), cmd/tailscale/tailscale.go:22-24 (every error is printed to stderr and exits 1) and cmd/tailscale/cli/up.go:595-611, 738-750, 803-811 (the watch starts before the action, notices go to stderr as they arrive, the reply ends the call with exit 0, Ctrl-C cancels it and exits 1, no timeout).
-// Changed: the three account verbs (`login`, `logout`, `status`) print as tailscale prints for them, through account.ts: their answers, their failures (the message alone), words after them that are not flags, and an interrupted `login`; DSH's transport replaces the prototype's ControlClient; no hello, worker, timeouts, `stream` flag, `watch()` (reply first, then items until the connection closes), `--version`, `plugin new` or per-kind exit codes: every error exits 1, and one the core answered is printed `<bin>: <message>` (the wire carries no kind); the help names no floor or version; the core is never started; with no core the sentence is tailscale's with the name changed and no systemd hint; a reply that carries an `application` other than `applied` (a plugin manager's ChangeResult, or the `result` of an update) exits 1, since the change it asked for did not take effect, and is said in words on stderr, its error's `diagnostic` (else its code), as Orca prints `approval_required` (src/shared/plugins/approval/plugin-cli-approval.ts) and keeps the answer itself for `--json`; text from the core printed as words has its control characters written out; `<command> --help` prints that command's arguments and flags, as `tailscale <command> --help` does; a notification a handler sends is printed to stderr as it arrives; an abort of `io.signal` (Ctrl-C) closes the connection, which aborts the handler's signal, and exits 1; there is no default profile of its own: the launcher gives `defaultProfile`; a `--socket` path gets the same length check as every other; a dotted word must be a command name to its end; a core that ends the connection during a call is one sentence of the client's own, not the transport's; a connect error that does not mean "no core" is printed after the program name, as every other error is; ENOTSOCK, which macOS answers where Linux answers ECONNREFUSED for a file that is not a socket, also means no core; the usage line puts the command first, because the launcher hands a line to the client only when its first word is not a flag.
+// Changed: the three account verbs (`login`, `logout`, `status`) print as tailscale prints for them, through account.ts: their answers, their failures (the message alone), words after them that are not flags, and an interrupted `login`; DSH's transport replaces the prototype's ControlClient; no hello, worker, timeouts, `stream` flag, `watch()` (reply first, then items until the connection closes), `--version`, `plugin new` or per-kind exit codes: every error exits 1, and one the core answered is printed `<bin>: <message>` (the wire carries no kind); the help names no floor or version; the core is never started; with no core the sentence is tailscale's with the name changed and no systemd hint; a reply that carries an `application` other than `applied` (a plugin manager's ChangeResult, or the `result` of an update) exits 1, since the change it asked for did not take effect, and is said in words on stderr, its error's `diagnostic` (else its code), as Orca prints `approval_required` (src/shared/plugins/approval/plugin-cli-approval.ts) and keeps the answer itself for `--json`; everything printed that came from the core (an answer, a refusal's words, an error, a notification, an account verb's lines) has its control, format and separator characters but the newline and the tab written out as `\uXXXX` (render.ts); `<command> --help` prints that command's arguments and flags, as `tailscale <command> --help` does; a notification a handler sends is printed to stderr as it arrives; an abort of `io.signal` (Ctrl-C) closes the connection, which aborts the handler's signal, and exits 1; there is no default profile of its own: the launcher gives `defaultProfile`; a `--socket` path gets the same length check as every other; a dotted word must be a command name to its end; a core that ends the connection during a call is one sentence of the client's own, not the transport's; a connect error that does not mean "no core" is printed after the program name, as every other error is; ENOTSOCK, which macOS answers where Linux answers ECONNREFUSED for a file that is not a socket, also means no core; the usage line puts the command first, because the launcher hands a line to the client only when its first word is not a flag.
 import { createConnection, type Socket } from 'node:net'
 import type { CommandDescriptor } from '@agency-agency/commands'
 import { checkSocketPath, controlSocketPath } from '@agency-agency/rpc'
 import { JsonRpcLineTransport } from '@agency-agency/sdk-protocol'
 import { findCommand, argvToParams, UsageError } from './args.ts'
 import { ACCOUNT_VERBS, accountFailure, accountInterrupt, accountOutcome, accountUsage, loginNotice } from './account.ts'
-import { isRecord, render } from './render.ts'
+import { isRecord, render, terminalText } from './render.ts'
 
 /** Everything a command touches outside the core, so a spec can run the client in-process. */
 export interface CliIo {
@@ -99,14 +99,6 @@ function connect(path: string): Promise<Socket> {
     })
     socket.once('error', reject)
   })
-}
-
-/**
- * Text from the core, written out so it cannot act on the terminal: every control or format character but the newline and the
- * tab (an escape sequence, a bidi override, a line separator) becomes its `\uXXXX` form, as JSON writes it.
- */
-export function terminalText(text: string): string {
-  return text.replace(/(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, found => `\\u${found.charCodeAt(0).toString(16).padStart(4, '0')}`)
 }
 
 /**
@@ -206,7 +198,7 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
   transport.onNotification((_method, params) => {
     const notice = verb === 'login' ? loginNotice(params) : null
     if (notice !== null) printedNotice = true
-    io.err(notice ?? `${JSON.stringify(params)}\n`)
+    io.err(terminalText(notice ?? `${JSON.stringify(params)}\n`))
   })
   transport.start()
   try {
@@ -247,8 +239,8 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
     const result = await transport.request(descriptor.name, params, io.signal)
     if (ACCOUNT_VERBS.has(descriptor.name)) {
       const outcome = accountOutcome(descriptor.name, result, printedNotice, json)
-      if (outcome.out !== undefined) io.out(outcome.out)
-      if (outcome.err !== undefined) io.err(outcome.err)
+      if (outcome.out !== undefined) io.out(terminalText(outcome.out))
+      if (outcome.err !== undefined) io.err(terminalText(outcome.err))
       return outcome.code
     }
     // A change that did not apply is said in words, on stderr as every failure is; `--json` prints the whole answer instead.
@@ -272,7 +264,7 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
     // The transport's own words for a connection that ended before the reply are replaced by one plain sentence.
     const message = rawMessage === 'JSON-RPC input closed' ? CORE_WENT_AWAY : rawMessage
     // The prototype printed `<kind>: <message>`; DSH's transport carries the message only. An account verb's failure is printed alone, as tailscale prints an error.
-    io.err(account ? accountFailure(message) : `${binName}: ${terminalText(message)}\n`)
+    io.err(terminalText(account ? accountFailure(message) : `${binName}: ${message}\n`))
     return 1
   } finally {
     transport.close()
