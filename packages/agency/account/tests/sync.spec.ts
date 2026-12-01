@@ -1,0 +1,369 @@
+// Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, an entry carrying credentials never sent, a plugin of the account that does not install here, the service unreachable or failing, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, and the host name sent with the device-code request.
+import os from 'node:os';
+import { afterEach, describe, expect, it } from 'vitest';
+import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
+import type { PluginEntry } from '../src/contracts-plugins.ts';
+import type { CredentialRecord } from '../src/seams.ts';
+import { carriesCredentials, entryOf, localList } from '../src/sync.ts';
+import { fakeCtx, fakePluginManager, fakeService, removeHomes, tmpHome, until, type FakeCtx, type FakePluginManager, type FakeService } from './helpers.ts';
+
+const SHA = '0123456789abcdef0123456789abcdef01234567';
+const REPO = 'git+https://example.com/o/g.git';
+
+const entry = (name: string, spec = '^1.0.0', enabled = true, location: string | null = null): PluginEntry => ({ name, spec, source: 'registry', location, enabled });
+const names = (list: { plugins: PluginEntry[] }) => list.plugins.map((p) => p.name);
+
+interface Rig {
+  ctx: FakeCtx;
+  svc: FakeService;
+  pm: FakePluginManager;
+  host: AccountHost;
+}
+
+const rigs: Rig[] = [];
+const closers: (() => Promise<void>)[] = [];
+
+afterEach(async () => {
+  for (const r of rigs.splice(0)) await r.ctx.dispose();
+  removeHomes();
+  for (const close of closers.splice(0)) await close();
+});
+
+async function service(): Promise<FakeService> {
+  const svc = await fakeService();
+  closers.push(() => svc.close());
+  return svc;
+}
+
+const fastSleep = (_ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const t = setTimeout(resolve, 5);
+    signal.addEventListener('abort', () => (clearTimeout(t), reject(signal.reason)), { once: true });
+  });
+
+function rig(svc: FakeService, pm: FakePluginManager, opts: { record?: CredentialRecord; hostname?: string } = {}): Rig {
+  const ctx = fakeCtx({ home: tmpHome(), pluginManager: pm });
+  if (opts.record) ctx.records.set(CREDENTIAL_KEY, opts.record);
+  let host!: AccountHost;
+  createPlugin({ sleep: fastSleep, onHost: (h) => (host = h), ...(opts.hostname ? { hostname: opts.hostname } : {}) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0, hostVersion: '0.1.0' });
+  const r = { ctx, svc, pm, host };
+  rigs.push(r);
+  return r;
+}
+
+/** Every queued step of the sync done, after what the call that started them left in flight. */
+async function settled(r: Rig): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await r.host.sync.settled();
+}
+
+async function signIn(r: Rig): Promise<void> {
+  const ended = r.ctx.call('login');
+  await until(() => r.host.state.signin !== null);
+  r.svc.approve(r.host.state.signin!.userCode);
+  expect((await ended).error).toBeUndefined();
+  await settled(r);
+}
+
+/** A record of a signed-in server, made by signing in once against the service with an empty plugin manager. */
+async function signedRecord(svc: FakeService): Promise<CredentialRecord> {
+  const first = rig(svc, fakePluginManager());
+  await signIn(first);
+  const record = first.ctx.records.get(CREDENTIAL_KEY)!;
+  await first.ctx.dispose();
+  rigs.splice(rigs.indexOf(first), 1);
+  return record;
+}
+
+describe('the local list', () => {
+  it('lists registry installs and Git installs pinned to a commit, never a built-in bundle, an official one or a folder, and says why it leaves the others off', () => {
+    const local = localList(
+      [
+        { name: 'agency-base', installed: false, enabled: true, official: false, availability: 'installation' },
+        { name: 'official-one', installed: true, enabled: true, official: true, availability: 'profile', source: 'official-one@^1.0.0' },
+        { name: 'folder-one', installed: true, enabled: true, official: false, availability: 'profile', source: 'link:/srv/folder-one' },
+        { name: '@x/reg', installed: true, enabled: false, official: false, availability: 'profile', source: '@x/reg@^1.2.0' },
+        { name: 'other-reg', installed: true, enabled: true, official: false, availability: 'profile', source: 'other-reg@2.0.0' },
+        { name: 'gitty', installed: true, enabled: true, official: false, availability: 'profile', source: `${REPO}#${SHA}` },
+        { name: 'branchy', installed: true, enabled: true, official: false, availability: 'profile', source: 'github:o/branchy#main' },
+        { name: 'pathy', installed: true, enabled: true, official: false, availability: 'profile', source: `${REPO}#${SHA}&path:/packages/pathy` },
+        { name: 'aliased', installed: true, enabled: true, official: false, availability: 'profile', source: 'aliased@npm:real@1.0.0' },
+        { name: 'tarred', installed: true, enabled: true, official: false, availability: 'profile', source: 'https://example.com/tarred-1.0.0.tgz' },
+      ],
+      (name) => (name === 'other-reg' ? 'https://npm.example.com/' : undefined),
+    );
+    expect([...local.entries.values()]).toEqual([
+      { name: '@x/reg', spec: '^1.2.0', source: 'registry', location: null, enabled: false },
+      { name: 'other-reg', spec: '2.0.0', source: 'registry', location: 'https://npm.example.com/', enabled: true },
+      { name: 'gitty', spec: SHA, source: 'git', location: REPO, enabled: true },
+    ]);
+    expect(Object.fromEntries(local.notListed)).toEqual({ branchy: 'git-not-pinned', pathy: 'git-path', aliased: 'alias', tarred: 'tarball' });
+    expect([...local.present].sort()).toEqual(['@x/reg', 'agency-base', 'aliased', 'branchy', 'folder-one', 'gitty', 'official-one', 'other-reg', 'pathy', 'tarred']);
+  });
+});
+
+describe('credentials never leave this server', () => {
+  it('a location or spec with a password, an http(s) user or a query string carries credentials; an ssh user alone does not', () => {
+    expect(carriesCredentials('git+https://user:secret@example.com/o/r.git')).toBe(true);
+    expect(carriesCredentials('https://token@example.com/o/r.git')).toBe(true);
+    expect(carriesCredentials('git+https://example.com/o/r.git?access_token=abc')).toBe(true);
+    expect(carriesCredentials('https://npm.example.com/?_authToken=abc')).toBe(true);
+    expect(carriesCredentials('user:secret@example.com:o/r.git')).toBe(true);
+    expect(carriesCredentials('git+ssh://git@example.com/o/r.git')).toBe(false);
+    expect(carriesCredentials('git@example.com:o/r.git')).toBe(false);
+    expect(carriesCredentials('https://npm.example.com/')).toBe(false);
+    expect(entryOf('gitty', `git+https://example.com/o/r.git?access_token=abc#${SHA}`, true, undefined)).toBe('credentials');
+    expect(entryOf('reg', 'reg@^1.0.0', true, 'https://user:secret@npm.example.com/')).toBe('credentials');
+  });
+
+  it('a plugin installed from an address with a token is never sent, and status says it is not listed and why', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    pm.add({ name: 'tokened', source: `git+https://example.com/o/t.git?access_token=abc#${SHA}` });
+    pm.add({ name: 'plain', source: 'plain@^1.0.0' });
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(svc.puts.length).toBe(1);
+    expect(JSON.stringify(svc.puts)).not.toContain('access_token');
+    expect(names(svc.plugins)).toEqual(['plain']);
+    expect(r.host.state.plugins?.notListed).toEqual([{ name: 'tokened', reason: 'credentials' }]);
+  });
+});
+
+describe('the merge', () => {
+  it('at sign-in: installs what the account lists and this server lacks with its on/off state, takes the account\'s on/off state and spec for a plugin on both sides, adds this server\'s own, and writes the list once with If-Match', async () => {
+    const svc = await service();
+    svc.plugins = {
+      revision: 3,
+      plugins: [
+        entry('a-plugin', '^1.0.0', false),
+        { name: 'g-plugin', spec: SHA, source: 'git', location: REPO, enabled: true },
+        entry('c-plugin', '^1.0.0', true),
+        entry('d-plugin', '^2.0.0', true),
+        entry('f-plugin'),
+      ],
+    };
+    const pm = fakePluginManager();
+    pm.gitNames.set(REPO, 'g-plugin');
+    pm.add({ name: 'agency-base', availability: 'installation' });
+    pm.add({ name: 'b-plugin', source: 'b-plugin@^1.0.0' });
+    pm.add({ name: 'c-plugin', source: 'c-plugin@^1.0.0', enabled: false });
+    pm.add({ name: 'd-plugin', source: 'd-plugin@^1.0.0' });
+    pm.add({ name: 'f-plugin', source: 'link:/srv/f-plugin' });
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(pm.installs.map((i) => [i.spec, i.options])).toEqual([
+      ['a-plugin@^1.0.0', { enabled: false }],
+      [`${REPO}#${SHA}`, { enabled: true }],
+      ['d-plugin@^2.0.0', { enabled: true }],
+      ['d-plugin@^2.0.0', { enabled: true }],
+    ]);
+    expect(pm.calls).toContain('setBundleEnabled c-plugin true');
+    expect(pm.calls).toContain('removeBundle d-plugin');
+    expect(pm.calls.some((c) => c.includes('f-plugin'))).toBe(false);
+    expect(pm.bundles.get('a-plugin')?.enabled).toBe(false);
+    expect(svc.puts.map((p) => [p.ifMatch, p.status])).toEqual([['"3"', 200]]);
+    expect(svc.plugins).toEqual({
+      revision: 4,
+      plugins: [
+        entry('a-plugin', '^1.0.0', false),
+        { name: 'g-plugin', spec: SHA, source: 'git', location: REPO, enabled: true },
+        entry('c-plugin', '^1.0.0', true),
+        entry('d-plugin', '^2.0.0', true),
+        entry('f-plugin'),
+        entry('b-plugin'),
+      ],
+    });
+    expect(r.host.state.plugins).toEqual({ revision: 4, pending: [], failed: [], notListed: [] });
+  });
+
+  it('at start: installs what the account lists and this server lacks, keeps this server\'s on/off state for a plugin on both sides, and adds this server\'s own', async () => {
+    const svc = await service();
+    const record = await signedRecord(svc);
+    svc.plugins = { revision: 5, plugins: [entry('a-plugin'), entry('c-plugin', '^1.0.0', true)] };
+    const pm = fakePluginManager();
+    pm.add({ name: 'c-plugin', source: 'c-plugin@^1.0.0', enabled: false });
+    pm.add({ name: 'b-plugin', source: 'b-plugin@^1.0.0' });
+    const r = rig(svc, pm, { record });
+    await until(() => r.host.state.plugins?.revision === 6);
+    expect(pm.calls).toEqual(['installBundle a-plugin@^1.0.0']);
+    expect(svc.plugins.plugins).toEqual([entry('a-plugin'), entry('c-plugin', '^1.0.0', false), entry('b-plugin')]);
+  });
+});
+
+describe('a change while signed in', () => {
+  it('each install, switch and removal writes the list with If-Match on the last revision; the registry is the one installed from, null for the default', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    pm.configured = { registry: 'https://registry.npmjs.org/', fallbackRegistries: ['https://registry.npmmirror.com/'] };
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(svc.puts).toEqual([]);
+    await pm.installBundle('e-plugin@^1.2.0', { registry: 'https://npm.example.com/' });
+    await settled(r);
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(r);
+    await pm.setBundleEnabled('e-plugin', false);
+    await settled(r);
+    await pm.removeBundle('h-plugin');
+    await settled(r);
+    expect(svc.puts.map((p) => [p.ifMatch, p.status])).toEqual([['"0"', 200], ['"1"', 200], ['"2"', 200], ['"3"', 200]]);
+    expect(svc.puts[1]!.body).toEqual({ plugins: [entry('e-plugin', '^1.2.0', true, 'https://npm.example.com/'), entry('h-plugin')] });
+    expect(svc.plugins).toEqual({ revision: 4, plugins: [entry('e-plugin', '^1.2.0', false, 'https://npm.example.com/')] });
+  });
+
+  it('a 412 answers the current list: this server\'s change is written onto it and sent again, never over it', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    svc.beforePut = () => (svc.plugins = { revision: svc.plugins.revision + 1, plugins: [entry('z-plugin')] });
+    await pm.installBundle('e-plugin@^1.2.0');
+    await settled(r);
+    expect(svc.puts.map((p) => [p.ifMatch, p.status])).toEqual([['"0"', 412], ['"1"', 200]]);
+    expect(svc.plugins).toEqual({ revision: 2, plugins: [entry('z-plugin'), entry('e-plugin', '^1.2.0')] });
+    expect(r.host.state.plugins).toMatchObject({ revision: 2, pending: [] });
+  });
+
+  it('an entry the service refuses (422) stays off the list, status says so, and the next change is sent without it', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    svc.refuse.add('e-plugin');
+    await pm.installBundle('e-plugin@^1.2.0');
+    await settled(r);
+    expect(r.host.state.plugins?.notListed).toEqual([{ name: 'e-plugin', reason: 'refused: refused-by-test' }]);
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(r);
+    expect(svc.puts.map((p) => p.status)).toEqual([422, 200]);
+    expect(svc.plugins.plugins).toEqual([entry('h-plugin')]);
+  });
+});
+
+describe('failures', () => {
+  it('a plugin of the account that does not install is reported in status and the log, does not stop the others, and stays on the account', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('x-plugin'), entry('y-plugin')] };
+    const pm = fakePluginManager();
+    pm.failInstall.add('x-plugin');
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(pm.bundles.has('y-plugin')).toBe(true);
+    expect(pm.bundles.has('x-plugin')).toBe(false);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'x-plugin', reason: 'did not install: network' }]);
+    expect(r.ctx.logs.some((line) => line.includes('x-plugin') && line.includes('network'))).toBe(true);
+    expect(names(svc.plugins)).toEqual(['x-plugin', 'y-plugin']);
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(r);
+    expect(names(svc.plugins)).toEqual(['x-plugin', 'y-plugin', 'h-plugin']);
+  });
+
+  it('with the service unreachable the core works as signed out: the change waits, and the heartbeat sends it once the service answers', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    svc.pluginsDown = true;
+    await pm.installBundle('e-plugin@^1.2.0');
+    await settled(r);
+    expect(pm.bundles.has('e-plugin')).toBe(true);
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'error', account: { displayName: 'Ada Fixture' }, lastError: { code: 'service-unreachable' }, plugins: { pending: ['e-plugin'] } });
+    svc.pluginsDown = false;
+    await r.host.beat();
+    await settled(r);
+    expect(svc.plugins.plugins).toEqual([entry('e-plugin', '^1.2.0')]);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null, plugins: { pending: [] } });
+  });
+
+  it('a 5xx is the service unreachable too, and the merge at sign-in waits for the heartbeat', async () => {
+    const svc = await service();
+    svc.pluginsStatus = 503;
+    svc.plugins = { revision: 1, plugins: [entry('a-plugin')] };
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(r.host.state).toMatchObject({ state: 'error', lastError: { code: 'service-unreachable' }, plugins: { revision: null } });
+    expect(pm.installs).toEqual([]);
+    svc.pluginsStatus = null;
+    await r.host.beat();
+    await settled(r);
+    expect(pm.bundles.has('a-plugin')).toBe(true);
+    expect(r.host.state.plugins?.revision).toBe(1);
+  });
+
+  it('signed out, nothing syncs: a change asks the service for nothing', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await pm.installBundle('e-plugin@^1.2.0');
+    await settled(r);
+    expect(svc.log).toEqual([]);
+    expect(r.host.state.plugins).toBeNull();
+  });
+});
+
+describe('sign-out and a refused credential', () => {
+  it('logout tells the service to remove this server, then forgets the credential; the plugins stay installed and nothing syncs after', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    await pm.installBundle('e-plugin@^1.2.0');
+    await settled(r);
+    // What the service had been asked each time the credential was deleted.
+    const deletes: string[][] = [];
+    const deleteRecord = r.ctx.credentials.deleteRecord.bind(r.ctx.credentials);
+    r.ctx.credentials.deleteRecord = async (key) => {
+      deletes.push(svc.log.map((l) => l.path));
+      return deleteRecord(key);
+    };
+    expect((await r.ctx.call('logout')).error).toBeUndefined();
+    expect(deletes.length).toBe(1);
+    expect(deletes[0]!.some((path) => path.endsWith('/revoke'))).toBe(true);
+    expect(deletes[0]).toContain('/api/auth/sign-out');
+    expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
+    expect(pm.bundles.has('e-plugin')).toBe(true);
+    expect(pm.calls.filter((c) => c.startsWith('removeBundle'))).toEqual([]);
+    const asked = svc.log.length;
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(r);
+    expect(svc.log.length).toBe(asked);
+  });
+
+  it('a credential the service refuses as removed signs this server out cleanly with lastError revoked; the plugins stay', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    svc.revokeAll();
+    await pm.installBundle('e-plugin@^1.2.0');
+    await settled(r);
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'signed-out', account: null, device: null, signin: null, lastError: { code: 'revoked', message: 'This server was removed from the account. Log in again to add it back.' }, plugins: null });
+    expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
+    expect(pm.bundles.has('e-plugin')).toBe(true);
+  });
+
+  it('a credential that lapsed signs this server out cleanly, with the message that says to log in again', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    svc.lapseAll();
+    await pm.installBundle('e-plugin@^1.2.0');
+    await settled(r);
+    expect(r.host.state).toMatchObject({ state: 'signed-out', lastError: { code: 'revoked', message: 'The account service no longer accepts this server\'s sign-in. Log in again.' }, plugins: null });
+    expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
+  });
+});
+
+describe('the service client', () => {
+  it('sends this machine\'s host name with the device-code request', async () => {
+    const svc = await service();
+    await signIn(rig(svc, fakePluginManager()));
+    await signIn(rig(svc, fakePluginManager(), { hostname: 'test-host' }));
+    expect(svc.hostnames).toEqual([os.hostname(), 'test-host']);
+  });
+});

@@ -1,5 +1,5 @@
 // Donors: tailscale v1.98.10 cmd/tailscale/cli/up.go (777: `"\nTo authenticate, visit:\n\n\t%s\n\n"` to Stderr; 738-744: `Success.` to Stderr, only when that message was printed earlier; 505: `too many non-flag arguments: %q`; 595-605 and 805-811 with main.go:23: Ctrl-C cancels the watch and its error `context canceled` is printed; no browser is opened), cmd/tailscale/cli/status.go (78: `unexpected non-flag arguments to 'tailscale status'`; 88-101: `--json` prints the state indented by two spaces with no newline after it, and exits 0; 138-154: health lines `# Health check:` and `#     - <message>`, printed before the description when the state is not a running one; 262-271: `Logged out.` and `Log in at: <url>` printed with outln, to Stdout, then exit 1; 157-240: a running node's row is tab-terminated cells through tabwriter with padding 2, hostname then owner then OS; 246-249: health lines after the rows), cmd/tailscale/cli/logout.go (38-43: `too many non-flag arguments: %q`; nothing is printed on success) and cmd/tailscale/main.go (an error is printed alone on stderr, exit 1).
-// Changed: new file. It prints what the three account verbs of packages/agency/account answer, as tailscale prints for `up`, `status` and `logout`. A signed-in `status` prints one row: the device's alias, the account's display name and the platform, in tailscale's hostname, owner and OS columns (there is no address and no connection status to print); the error state, which tailscale has no name for, prints tailscale's health lines with the state's message: after the row when there is an account, before `Logged out.` when there is none. It exits 0 when there is an account, as tailscale's status of a running node with health lines does (status.go:246-249), and 1 when there is none (decision: the account verbs follow tailscale, exit codes included). `login --json` prints the same text as `login`: tailscale's JSON for `up` names its own backend states, which the account has no counterpart to. `login` while signed in prints `Already signed in as <name>.` (or `Already signed in.`) on stderr and exits 0, whatever `--json` says, as `login` ignores it; `logout --mode remove` prints one line on stderr when the device's own profile was put back; the value of `--mode` is not counted as an extra word.
+// Changed: new file. It prints what the three account verbs of packages/agency/account answer, as tailscale prints for `up`, `status` and `logout`. A signed-in `status` prints one row: the device's alias, the account's display name and the platform, in tailscale's hostname, owner and OS columns (there is no address and no connection status to print); the error state, which tailscale has no name for, prints tailscale's health lines with the state's message: after the row when there is an account, before `Logged out.` when there is none. It exits 0 when there is an account, as tailscale's status of a running node with health lines does (status.go:246-249), and 1 when there is none (decision: the account verbs follow tailscale, exit codes included). `login --json` prints the same text as `login`: tailscale's JSON for `up` names its own backend states, which the account has no counterpart to. `login` while signed in prints `Already signed in as <name>.` (or `Already signed in.`) on stderr and exits 0, whatever `--json` says, as `login` ignores it.
 import { isRecord } from './render.ts'
 
 /** The verbs this file prints for. */
@@ -28,7 +28,7 @@ export interface AccountOutcome {
  * @param json Print the answer as JSON instead of text (status only).
  */
 export function accountOutcome(verb: string, result: unknown, printedNotice: boolean, json: boolean): AccountOutcome {
-  if (verb === 'logout') return isRecord(result) && result.profileReset === true ? { err: 'Signed out; this device\'s own profile is back. Restart agency to load it.\n', code: 0 } : { code: 0 }
+  if (verb === 'logout') return { code: 0 }
   if (verb === 'login') {
     // Already signed in: one line saying who, exit 0, as tailscale up, gh auth login and every other login do. No browser flow, no refusal.
     if (isRecord(result) && result.alreadySignedIn === true) {
@@ -55,8 +55,7 @@ export function accountInterrupt(verb: string): string | undefined {
  * @returns The line to print on stderr, or undefined when there are none.
  */
 export function accountUsage(binName: string, verb: string, words: readonly string[]): string | undefined {
-  // `logout --mode remove`: the value of the one flag the verb takes is not an extra word.
-  const extra = words.filter((word, at) => !word.startsWith('-') && !(verb === 'logout' && words[at - 1] === '--mode'))
+  const extra = words.filter(word => !word.startsWith('-'))
   if (extra.length === 0) return undefined
   if (verb === 'status') return `unexpected non-flag arguments to '${binName} status'\n`
   return `too many non-flag arguments: [${extra.map(word => JSON.stringify(word)).join(' ')}]\n`

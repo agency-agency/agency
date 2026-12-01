@@ -149,6 +149,9 @@ importers:
       '@agency-agency/credentials-local':
         specifier: workspace:*
         version: link:../../credentials/credentials-local
+      '@agency-agency/plugin-manager':
+        specifier: workspace:*
+        version: link:../../boot/plugin-manager
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis

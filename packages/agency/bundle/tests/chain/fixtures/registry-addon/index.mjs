@@ -5,7 +5,7 @@ export const inject = ['commands']
 export function apply(ctx) {
   ctx.commands.register({
     name: 'chain.greeter',
-    summary: 'What the registry plugin the account restore brings says, and the process it runs in.',
+    summary: 'What a registry plugin the account\'s plugin list brings says, and the process it runs in.',
     handler: () => ({ greeting: 'hello from the account', pid: process.pid }),
   })
 }

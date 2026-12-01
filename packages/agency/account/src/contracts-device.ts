@@ -1,8 +1,8 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/contracts/src/device.ts.
-// Changed: the `Session` schema left out (it describes the web page's list of sessions); imports renamed to the files beside this one; the rest is as written.
+// Changed: the `Session` schema left out (it describes the web page's list of sessions); imports renamed to the files beside this one; `Device` loses `lastSnapshotApplied` (the profile snapshots are gone) and is `.loose()` where the donor has `.strict()`, so a field the service adds to its answer (it is changing with the plugin list) does not refuse the registration: the plugin reads only `id`, `accountId` and `alias`; the rest is as written.
 import { z } from 'zod';
 import { Capability, Platform } from './contracts-capabilities.ts';
-import { AccountId, DeviceId, IsoDateTime, SnapshotId } from './contracts-ids.ts';
+import { AccountId, DeviceId, IsoDateTime } from './contracts-ids.ts';
 
 export const DeviceCapabilityReport = z
   .object({
@@ -32,9 +32,8 @@ export const Device = z
     report: DeviceCapabilityReport,
     registeredAt: IsoDateTime,
     lastContactAt: IsoDateTime,
-    lastSnapshotApplied: SnapshotId.optional(),
     revokedAt: IsoDateTime.optional(),
   })
-  .strict();
+  .loose();
 export type Device = z.infer<typeof Device>;
 

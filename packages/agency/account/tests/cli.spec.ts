@@ -1,11 +1,10 @@
 // Donors: tailscale v1.98.10 cmd/tailscale/cli/up.go (505, 738-744, 777, 805-811), status.go (78, 88-101, 138-154, 157-249, 262-271), logout.go (38-43) and main.go (23) for what each verb prints, to which stream, and how it ends; packages/agency/cli/tests/run.spec.ts for the way a client is run against a throwaway core; cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/helpers.ts `fakeService` for the service.
 // Changed: new file. `login`, `logout` and `status` are run through the real client (runCli) and the real socket plugin against a core with the real credentials provider and authorization service in a scratch home, and the fake account service of helpers.ts.
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { NOT_RUNNING, accountOutcome } from '@agency-agency/cli'
 import { CREDENTIAL_KEY } from '../src/index.ts'
-import { fixtureSnapshot } from './core-index.ts'
 import { fakeService, until, type FakeService } from './helpers.ts'
 import { startCore, stopCores } from './core.ts'
 
@@ -71,7 +70,7 @@ describe('status', () => {
     const svc = await service()
     const core = await startCore({ serviceUrl: svc.url })
     const out = await core.run(['status', '--json'])
-    expect(out).toEqual({ code: 0, out: JSON.stringify({ state: 'signed-out', account: null, device: null, signin: null, lastError: null, restartRequired: false, pendingRestore: false, lastSnapshotApplied: null }, null, 2), err: '' })
+    expect(out).toEqual({ code: 0, out: JSON.stringify({ state: 'signed-out', account: null, device: null, signin: null, lastError: null, plugins: null }, null, 2), err: '' })
     await core.run(['login'], undefined, approver(svc))
     const signed = await core.run(['--json', 'status'])
     expect(signed.code).toBe(0)
@@ -138,11 +137,9 @@ describe('login', () => {
     expect(accountOutcome('login', registered, false, false)).toEqual({ code: 0 })
   })
 
-  it('opens no browser: neither the client nor the plugin starts a process, but the restore engine\'s frozen install', () => {
+  it('opens no browser: neither the client nor the plugin starts a process', () => {
     for (const dir of [join(import.meta.dirname, '..', 'src'), join(import.meta.dirname, '..', '..', 'cli', 'src')]) {
       for (const file of readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.ts'))) {
-        // restore.ts runs `agency plugin install --frozen-lockfile`, the restore's one process; it is not a browser.
-        if (file === 'restore.ts') continue
         expect(readFileSync(join(dir, file), 'utf8'), file).not.toMatch(/child_process|xdg-open|\bspawn\(|\bexecFile\(/)
       }
     }
@@ -245,68 +242,5 @@ describe('a core that starts with a record and the service down', () => {
     const again = await startCore({ serviceUrl: svc.url }, {}, first.home)
     await until(() => again.host.state.state === 'error')
     expect(await again.run(['status'])).toEqual({ code: 0, out: `${selfRow}\n# Health check:\n#     - ${unreachable}\n`, err: '' })
-  })
-})
-
-describe('logout --mode', () => {
-  it('the value of --mode is not an extra word, a word beside it still is, and a bad value is refused by the core', async () => {
-    const svc = await service()
-    const core = await startCore({ serviceUrl: svc.url })
-    await core.run(['login'], undefined, approver(svc))
-    expect(await core.run(['logout', '--mode', 'remove', 'x'])).toEqual({ code: 1, out: '', err: 'too many non-flag arguments: ["x"]\n' })
-    expect(await core.run(['logout', '--mode', 'both'])).toEqual({ code: 1, out: '', err: 'mode is keep or remove\n' })
-    expect(await core.run(['logout', '--mode', 'remove'])).toEqual({ code: 0, out: '', err: '' })
-    expect((await core.run(['status'])).out).toBe('Logged out.\n')
-  })
-})
-
-describe('restore and capture, through the client', () => {
-  /** A core whose profile `web` holds the clean fixture's files and whose install is a fake that always succeeds. */
-  async function restoring(svc: FakeService) {
-    const installs: string[][] = []
-    const core = await startCore({ serviceUrl: svc.url, profile: 'web', agencyCommand: 'agency' }, { runInstall: async (inv) => { installs.push(inv.args); return 0 } })
-    mkdirSync(join(core.home, 'profiles', 'web'), { recursive: true })
-    writeFileSync(join(core.home, 'profiles', 'web', 'package.json'), '{"name":"cordis-profile-web","private":true,"dependencies":{}}\n')
-    return { core, installs }
-  }
-
-  it('signed out, each verb prints the donor\'s word alone and exits 1, as `restore check` and as `restore.check`', async () => {
-    const { core } = await restoring(await service())
-    expect(await core.run(['restore', 'check'])).toEqual({ code: 1, out: '', err: 'agency: not-signed-in\n' })
-    expect(await core.run(['restore.apply'])).toEqual({ code: 1, out: '', err: 'agency: not-signed-in\n' })
-    expect(await core.run(['restore', 'rollback'])).toEqual({ code: 1, out: '', err: 'agency: not-signed-in\n' })
-    expect(await core.run(['profile', 'capture'])).toEqual({ code: 1, out: '', err: 'agency: not-signed-in\n' })
-  })
-
-  it('signed in, check, apply and rollback print their answers as JSON and apply says a restart is needed', async () => {
-    const svc = await service()
-    const { core, installs } = await restoring(svc)
-    await core.run(['login'], undefined, approver(svc))
-    const snap = fixtureSnapshot('clean', { accountId: svc.accountId })
-    svc.snapshots.set(snap.id, { ...snap, accountId: svc.accountId })
-    svc.head = snap.id
-    const check = await core.run(['--json', 'restore', 'check'])
-    expect([check.code, check.err]).toEqual([0, ''])
-    expect(JSON.parse(check.out)).toMatchObject({ ok: true, snapshotId: snap.id })
-    const apply = await core.run(['--json', 'restore', 'apply', snap.id])
-    expect(apply.code).toBe(0)
-    expect(JSON.parse(apply.out)).toMatchObject({ ok: true, snapshotId: snap.id, restartRequired: true })
-    expect(installs).toEqual([['plugin', '--profile', 'web', 'install', '--frozen-lockfile']])
-    expect((JSON.parse((await core.run(['--json', 'status'])).out) as { state: string }).state).toBe('device-registered')
-    // `logout --mode remove` puts the profile back and says so on stderr, in one line.
-    expect(await core.run(['logout', '--mode', 'remove'])).toEqual({ code: 0, out: '', err: 'Signed out; this device\'s own profile is back. Restart agency to load it.\n' })
-  })
-
-  it('profile capture saves the profile and prints the new snapshot\'s id', async () => {
-    const svc = await service()
-    const { core } = await restoring(svc)
-    await core.run(['login'], undefined, approver(svc))
-    for (const [rel, bytes] of (await import('./core-index.ts')).cleanFiles()) {
-      mkdirSync(join(core.home, rel, '..'), { recursive: true })
-      writeFileSync(join(core.home, rel), bytes)
-    }
-    const out = await core.run(['--json', 'profile', 'capture'])
-    expect([out.code, out.err]).toEqual([0, ''])
-    expect(JSON.parse(out.out)).toMatchObject({ ok: true, snapshotId: svc.head })
   })
 })

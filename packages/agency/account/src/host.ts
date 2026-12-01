@@ -1,19 +1,15 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts.
-// Changed: `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the donor's two kinds, but `broadcast` sends the host state, not the account-state projection; the restore engine, `restoreEvents`, the restore and start-reconcile parts, `discardStaged` and `removeLocal` at sign-out, `signOut(mode)`, `refreshPending`, `recordApplied`, `requireSession` and the restore state are as written, with `dshHome` as `agencyHome`, the `dsh` option as `agency` and the `InjectionPoint` import from `./core/generations.ts`; new: `captureProfile` (the donor's runner step 9, `packages/demo/src/journey.ts` 457-466, moved into the host so a verb can call it: it reads the four following files with `createSnapshot` and sends them with `ServiceClient.putSnapshot`); two comments name the verb where the donor named the host page; `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written.
+// Changed: `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the donor's `state` kind only (its `restore` kind went with the restore), and `broadcast` sends the host state, not the account-state projection; the restore engine and everything only it used left out (`restoreEvents`, the start reconcile of the restored snapshot, `discardStaged` and `removeLocal` at sign-out, the `mode` of `signOut`, `refreshPending`, `restoreCheck`, `restoreApply`, `restoreRollback`, `recordApplied`, `requireSession`, the snapshot the heartbeat reports, and the restore state), with the capture the earlier agency file added (`captureTree`, `captureProfile`, `DSH_PIN`); `dshHome` is `agencyHome`. New: `sync`, the plugin list of the account (sync.ts), begun once a sign-in has registered this server and at a start that finds a record, tried again after each heartbeat the service answers, and ended at sign-out; `signOut` tells the service first (the device revoke and the sign-out, as written) and forgets the record after, whether or not the service answered, where the donor forgot it first; a 401 that is not `device_revoked` (a sign-in that lapsed) signs out with the `revoked` code and its own message (`lapsedMessage`); a 5xx is `service-unreachable`, as a service that does not answer is; the device-code request carries this machine's host name (`hostname`, default `os.hostname()`). `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written.
 // AccountHost: the plugin's state machine. Owns the credential record, the device-code flow,
 // the heartbeat and the state fan-out. The verbs call into it; it never reads
 // HOME, and it makes no outbound request unless a credential record exists or a person starts
 // "Sign in on this device".
 import type { DeviceCapabilityReport } from './contracts-device.ts';
-import type { RestoreEvent } from './contracts-restore-events.ts';
 import type { Platform } from './contracts-capabilities.ts';
 import type { HostPluginConfig } from './config.ts';
+import os from 'node:os';
 import { declareCapabilities, toPlatform } from './platform-capabilities.ts';
-import type { InjectionPoint } from './core/generations.ts';
-import path from 'node:path';
-import { createSnapshot } from './core/snapshot.ts';
 import { measureCapabilitiesFromProcess } from './platform-process.ts';
-import { RestoreEngine, type InstallRunner } from './restore.ts';
 import type { AuthorizationSeam, AuthorizationSession, CredentialsSeam } from './seams.ts';
 import { type FetchLike, ServiceClient, ServiceError } from './service-client.ts';
 import {
@@ -22,33 +18,32 @@ import {
   SessionPayload,
   initialState,
   isoSeconds,
+  lapsedMessage,
   safeDisplayName,
   stateError,
 } from './state.ts';
-
-/** The deepseek-harness commit agency is lifted from (VENDORED.md): the `dsh.commit` of every manifest this host captures. The repository is fixed by the manifest schema. */
-const DSH_PIN = '841f76d3c51966375ebed9b25512ebce4ac02079';
+import { PluginSync } from './sync.ts';
 
 export interface AccountHostOptions {
   config: HostPluginConfig;
   credentials: CredentialsSeam;
   authorization: AuthorizationSeam;
   agencyHome: string;
-  profile: string;
   hostVersion: string;
-  /** How to run agency for the frozen install. */
-  agency: { command: string; args: string[] };
   /** Set when the plugin cannot run (bad settings, unsupported platform): every state answer is 503. */
   misconfigured?: string | null;
   fetch?: FetchLike;
-  runInstall?: InstallRunner;
   now?: () => Date;
+  /** This machine's host name, sent with the device-code request; default `os.hostname()`. */
+  hostname?: string;
+  /** One line for the core's log (the plugin list sync's failures). */
+  log?: (message: string) => void;
   /** Capability report source (tests inject; default measures this process or declares `config.declarePlatform`). */
   capabilityReport?: () => DeviceCapabilityReport;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
-export type HostEvent = { kind: 'restore'; event: RestoreEvent } | { kind: 'state'; state: HostState };
+export type HostEvent = { kind: 'state'; state: HostState };
 type SigninStartResult = { ok: true; userCode: string; verificationUri: string; verificationUriComplete: string; expiresIn: number } | { ok: false; error: string };
 
 const defaultSleep = (ms: number, signal: AbortSignal) =>
@@ -69,9 +64,8 @@ export class AccountHost {
   readonly opts: AccountHostOptions;
   readonly service: ServiceClient;
   readonly platform: Platform;
-  readonly restore: RestoreEngine;
-  /** Bounded history of this run's restore events. */
-  readonly restoreEvents: RestoreEvent[] = [];
+  /** The plugin list of the account, kept in step with this server's plugin manager while signed in. */
+  readonly sync: PluginSync;
   private s: HostState;
   private session: SessionPayload | null = null;
   private report: DeviceCapabilityReport | null = null;
@@ -83,7 +77,7 @@ export class AccountHost {
   private sessionEpoch = 0;
   private sessionReset: Promise<void> | null = null;
   private signingOut = false;
-  private signoutTask: Promise<{ ok: true; serviceRevoked: boolean; profileReset: boolean }> | null = null;
+  private signoutTask: Promise<{ ok: true; serviceRevoked: boolean }> | null = null;
   private credentialWrite: Promise<unknown> = Promise.resolve();
   private startingSignIn: Promise<SigninStartResult> | null = null;
 
@@ -92,28 +86,31 @@ export class AccountHost {
     const now = opts.now ?? (() => new Date());
     this.s = initialState(now());
     this.platform = opts.config.declarePlatform ?? safePlatform();
-    this.restore = new RestoreEngine({
-      agencyHome: opts.agencyHome,
-      profile: opts.profile,
-      agencyCommand: opts.agency.command,
-      agencyArgs: opts.agency.args,
-      registryUrl: opts.config.registryUrl,
-      registryScope: opts.config.registryScope,
-      runInstall: opts.runInstall,
-      onEvent: (e) => {
-        this.restoreEvents.push(e);
-        if (this.restoreEvents.length > 100) this.restoreEvents.shift();
-        this.broadcast({ kind: 'restore', event: e });
-      },
-      now: opts.now,
-    });
     this.service = new ServiceClient({
       baseUrl: opts.config.serviceUrl,
       // Resolved per call so a spy installed on globalThis.fetch sees every request.
       fetch: opts.fetch ?? ((input, init) => globalThis.fetch(input, init)),
       timeoutMs: opts.config.requestTimeoutMs,
       clientId: opts.config.clientId,
+      hostname: opts.hostname ?? safeHostname(),
     });
+    this.sync = new PluginSync(
+      {
+        session: () => (this.session && this.syncable() ? { token: this.session.sessionToken, epoch: this.sessionEpoch } : null),
+        current: (epoch) => this.session !== null && this.syncable() && this.sessionEpoch === epoch,
+        serviceError: (e) => this.onServiceError(e),
+        publish: (plugins) => {
+          if (this.session) this.set({ plugins });
+        },
+        log: (message) => this.opts.log?.(message),
+      },
+      this.service,
+    );
+  }
+
+  /** Not signing out, not disposed: the plugin list may be read and written. */
+  private syncable(): boolean {
+    return !this.disposed && !this.signingOut && !this.sessionReset;
   }
 
   private now(): Date {
@@ -157,36 +154,18 @@ export class AccountHost {
 
   // ------------------------------------------------------------------ start / stop
 
-  /** Activation: read the record (no network if absent), recover an interrupted restore. */
+  /** Activation: read the record (no network if absent); signed in, merge the account's plugin list. */
   async start(): Promise<void> {
     if (this.opts.misconfigured) return;
     const epoch = this.sessionEpoch;
     const current = () => !this.disposed && !this.signingOut && !this.sessionReset && this.sessionEpoch === epoch;
-    await this.restore.recoverOnStart();
-    if (!current()) return;
     const rec = await this.opts.credentials.readRecord(CREDENTIAL_KEY).catch(() => undefined);
     if (!current()) return;
     const parsed = rec && rec.kind === 'grant' ? SessionPayload.safeParse(rec.payload) : null;
     if (!parsed || !parsed.success) return; // unsigned: nothing else happens, nothing goes out
-    let payload = parsed.data;
-    const snapshotId = await this.restore.activeSnapshotId(payload.accountId);
-    if (!current()) return;
-    if (snapshotId && snapshotId !== payload.lastSnapshotApplied) {
-      const next = { ...payload, lastSnapshotApplied: snapshotId };
-      let committed = false;
-      // A crash can commit the profile before recordApplied(). Persist its durable marker
-      // before publishing state or sending a heartbeat, without resurrecting a removed grant.
-      this.credentialWrite = this.opts.credentials.modifyRecord(CREDENTIAL_KEY, async (record) => {
-        const saved = record?.kind === 'grant' ? SessionPayload.safeParse(record.payload) : null;
-        if (!current() || !saved?.success || saved.data.sessionToken !== payload.sessionToken || saved.data.accountId !== payload.accountId) return undefined;
-        committed = true;
-        return { kind: 'grant', payload: next };
-      });
-      await this.credentialWrite;
-      if (!current() || !committed) return;
-      payload = next;
-    }
+    const payload = parsed.data;
     this.adopt(payload);
+    this.sync.begin('start');
     if (!payload.deviceId) await this.registerDevice().catch(() => undefined);
     else await this.beat();
     this.startHeartbeat();
@@ -195,6 +174,7 @@ export class AccountHost {
   dispose(): void {
     this.disposed = true;
     this.stopHeartbeat();
+    this.sync.end();
     this.signinAbort?.abort(new Error('disposed'));
     this.listeners.clear();
   }
@@ -208,7 +188,7 @@ export class AccountHost {
       device: p.deviceId && p.alias ? { id: p.deviceId, label: p.alias, platform: p.platform } : null,
       lastError: null,
       signin: null,
-      lastSnapshotApplied: p.lastSnapshotApplied,
+      plugins: this.sync.view(),
     });
   }
 
@@ -224,14 +204,16 @@ export class AccountHost {
     this.heartbeatTimer = null;
   }
 
-  /** One heartbeat. 401 device_revoked signs this host out with lastError revoked. */
+  /** One heartbeat. 401 device_revoked signs this host out with lastError revoked; once the service answers, the plugin list sends what waits. */
   async beat(): Promise<void> {
     const p = this.session;
     if (!p || !p.deviceId) return;
     const epoch = this.sessionEpoch;
     try {
-      await this.service.heartbeat(p.sessionToken, p.deviceId, p.lastSnapshotApplied);
-      if (this.isCurrentSession(p, epoch) && this.s.state === 'error') this.adopt(p);
+      await this.service.heartbeat(p.sessionToken, p.deviceId);
+      if (!this.isCurrentSession(p, epoch)) return;
+      if (this.s.state === 'error') this.adopt(p);
+      this.sync.retry();
     } catch (e) {
       if (this.isCurrentSession(p, epoch)) await this.onServiceError(e);
     }
@@ -240,10 +222,11 @@ export class AccountHost {
   private async onServiceError(e: unknown): Promise<void> {
     if (e instanceof ServiceError && (e.revoked || e.status === 401)) {
       await this.localSignOut();
-      this.set({ lastError: stateError('revoked') });
+      this.set({ lastError: e.revoked ? stateError('revoked') : stateError('revoked', lapsedMessage) });
       return;
     }
-    if (this.session) this.set({ state: 'error', lastError: stateError(e instanceof ServiceError && e.kind === 'unreachable' ? 'service-unreachable' : 'unknown') });
+    const unreachable = e instanceof ServiceError && (e.kind === 'unreachable' || e.status >= 500);
+    if (this.session) this.set({ state: 'error', lastError: stateError(unreachable ? 'service-unreachable' : 'unknown') });
   }
 
   // ------------------------------------------------------------------ sign-in (authorization flow)
@@ -294,7 +277,6 @@ export class AccountHost {
         deviceId: null,
         alias: null,
         platform: this.platform,
-        lastSnapshotApplied: null,
         since: isoSeconds(this.now()),
       });
       // The flow commits through ctx.credentials before resolving (NOT_COMMITTED otherwise).
@@ -303,8 +285,10 @@ export class AccountHost {
       all.throwIfAborted();
       if (this.sessionEpoch !== epoch) throw new Error('session changed during sign-in');
       this.adopt(payload);
+      const signedIn = this.sessionEpoch;
       await this.registerDevice();
       this.startHeartbeat();
+      if (this.isCurrentSession(payload, signedIn)) this.sync.begin('signin');
     } catch (e) {
       this.signinReady?.reject(e);
       if (!this.session) {
@@ -395,17 +379,12 @@ export class AccountHost {
     this.stopHeartbeat();
     this.sessionEpoch++;
     this.session = null;
-    this.restoreEvents.length = 0;
-    this.set({ state: 'signed-out', account: null, device: null, lastError: null, signin: null, pendingRestore: false });
-    // Invalidation is synchronous, and reset does not finish while an install/commit or a
-    // credential write from the old sign-in can still complete. Kept local setup is untouched.
-    const discarded = this.restore.discardStaged();
+    this.sync.end();
+    this.set({ state: 'signed-out', account: null, device: null, lastError: null, signin: null, plugins: null });
+    // Reset does not finish while a credential write from the old sign-in can still complete. The plugins stay installed.
     const reset = (async () => {
-      await discarded;
       await this.credentialWrite.catch(() => undefined);
       await this.opts.credentials.deleteRecord(CREDENTIAL_KEY);
-      this.restoreEvents.length = 0;
-      this.set({ lastSnapshotApplied: null });
     })();
     this.sessionReset = reset;
     void reset.finally(() => { if (this.sessionReset === reset) this.sessionReset = null; }).catch(() => undefined);
@@ -413,17 +392,18 @@ export class AccountHost {
   }
 
   /**
-   * keep: revoke this device (and its session) at the service, delete the record, leave the profile.
-   * remove: also take account-owned setup off this machine (RestoreEngine.removeLocal).
-   * Upstream "nothing revokes", so the service call is ours; a service failure never blocks local sign-out.
+   * Tell the service to remove this server (the device revoke, which ends its session, then the sign-out), then delete the
+   * record. The plugins stay installed. Upstream "nothing revokes", so the service call is ours; a service failure never
+   * blocks the local sign-out.
    */
-  async signOut(mode: 'keep' | 'remove' = 'keep'): Promise<{ ok: true; serviceRevoked: boolean; profileReset: boolean }> {
+  async signOut(): Promise<{ ok: true; serviceRevoked: boolean }> {
     if (this.signoutTask) return this.signoutTask;
     const p = this.session;
     this.signingOut = true;
     this.cancelSignIn();
+    this.stopHeartbeat();
+    this.sync.end();
     const task = (async () => {
-      await this.localSignOut();
       let serviceRevoked = false;
       if (p) {
         try {
@@ -436,10 +416,8 @@ export class AccountHost {
           serviceRevoked = false;
         }
       }
-      let profileReset = false;
-      if (mode === 'remove') profileReset = (await this.restore.removeLocal()).profileReset;
-      if (mode === 'remove') this.set({ restartRequired: profileReset || this.s.restartRequired });
-      return { ok: true as const, serviceRevoked, profileReset };
+      await this.localSignOut();
+      return { ok: true as const, serviceRevoked };
     })();
     this.signoutTask = task;
     try {
@@ -447,139 +425,6 @@ export class AccountHost {
     } finally {
       this.signingOut = false;
       this.signoutTask = null;
-    }
-  }
-
-  // ------------------------------------------------------------------ restore
-
-  private requireSession(): SessionPayload | { error: string } {
-    if (!this.session || !this.session.deviceId || this.signingOut || this.sessionReset) return { error: 'not-signed-in' };
-    return this.session;
-  }
-
-
-  async refreshPending(): Promise<void> {
-    const p = this.session;
-    if (!p) return;
-    const epoch = this.sessionEpoch;
-    try {
-      const head = await this.service.head(p.sessionToken);
-      if (this.isCurrentSession(p, epoch)) this.set({ pendingRestore: head !== null && head !== p.lastSnapshotApplied });
-    } catch (e) {
-      if (this.isCurrentSession(p, epoch)) await this.onServiceError(e);
-    }
-  }
-
-  async restoreCheck(snapshotId?: string) {
-    const p = this.requireSession();
-    if ('error' in p) return { ok: false as const, error: p.error };
-    const epoch = this.sessionEpoch;
-    let id = snapshotId ?? null;
-    let snapshot;
-    try {
-      if (!id) id = await this.service.head(p.sessionToken);
-      if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-      if (!id) return { ok: false as const, error: 'no-snapshot' };
-      snapshot = await this.service.snapshot(p.sessionToken, id);
-    } catch (e) {
-      if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-      await this.onServiceError(e);
-      return { ok: false as const, error: e instanceof ServiceError ? e.code : 'service-error' };
-    }
-    if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-    const r = await this.restore.check(snapshot, p.accountId);
-    if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-    if (!r.ok) return { ok: false as const, error: 'refused', rule: r.rule, ...(r.path ? { path: r.path } : {}) };
-    this.set({ pendingRestore: true });
-    return { ok: true as const, snapshotId: r.staged.snapshotId, generationId: r.staged.generationId, diff: r.staged.diff };
-  }
-
-  async restoreApply(opts: { snapshotId?: string; injectFailure?: string } = {}) {
-    const p = this.requireSession();
-    if ('error' in p) return { ok: false as const, error: p.error };
-    const epoch = this.sessionEpoch;
-    if (opts.injectFailure !== undefined && !this.opts.config.allowTestHooks) return { ok: false as const, error: 'test-hooks-disabled' };
-    if (!this.restore.staged || (opts.snapshotId && this.restore.staged.snapshotId !== opts.snapshotId)) {
-      const c = await this.restoreCheck(opts.snapshotId);
-      if (!c.ok) return c;
-    }
-    if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-    const r = await this.restore.apply({ expectedAccountId: p.accountId, injectFailure: opts.injectFailure as InjectionPoint | undefined });
-    if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-    if (!r.ok) return { ok: false as const, error: 'apply-failed', rule: r.rule, rolledBack: r.rolledBack };
-    if (!await this.recordApplied(r.snapshotId, p, epoch)) return { ok: false as const, error: 'session-changed' };
-    this.set({ restartRequired: true, pendingRestore: false });
-    return { ok: true as const, generationId: r.generationId, previousGenerationId: r.previousGenerationId, snapshotId: r.snapshotId, restartRequired: true };
-  }
-
-  async restoreRollback() {
-    const p = this.requireSession();
-    if ('error' in p) return { ok: false as const, error: p.error };
-    const epoch = this.sessionEpoch;
-    const r = await this.restore.rollback(p.accountId);
-    if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-    if (!r.ok) return { ok: false as const, error: 'rollback-failed', rule: r.rule };
-    if (!await this.recordApplied(r.snapshotId, p, epoch)) return { ok: false as const, error: 'session-changed' };
-    this.set({ restartRequired: true });
-    return { ok: true as const, generationId: r.generationId, snapshotId: r.snapshotId, restartRequired: true };
-  }
-
-  private async recordApplied(snapshotId: string, p: SessionPayload, epoch: number): Promise<boolean> {
-    if (!this.isCurrentSession(p, epoch)) return false;
-    const next = { ...p, lastSnapshotApplied: snapshotId };
-    this.credentialWrite = this.opts.credentials.modifyRecord(CREDENTIAL_KEY, async () => this.isCurrentSession(p, epoch) ? { kind: 'grant', payload: next } : undefined);
-    await this.credentialWrite;
-    if (!this.isCurrentSession(p, epoch)) return false;
-    this.session = next;
-    this.set({ lastSnapshotApplied: snapshotId });
-    await this.beat();
-    return this.isCurrentSession(p, epoch);
-  }
-
-  // ------------------------------------------------------------------ capture
-
-  /** Where `profiles/<p>` really lives: the agency home, or the adopted generation's tree once a restore was applied (there `profiles/<p>` is a symlink, which a capture would skip). */
-  private async captureTree(): Promise<string> {
-    return (await this.restore.isAdopted()) ? path.join(this.restore.paths.genHome, 'active', 'tree') : path.resolve(this.opts.agencyHome);
-  }
-
-  /**
-   * Save the profile's four following files as the account's newest snapshot (the donor's runner step 9: `createSnapshot`,
-   * then PUT with `If-Match: "<head>"`). Does not record `lastSnapshotApplied`: a capture applies nothing. A profile with a
-   * plugin installed from a folder (`link:`, `file:`) is refused locally by the check `createSnapshot` runs, as the donor refuses it.
-   */
-  async captureProfile() {
-    const p = this.requireSession();
-    if ('error' in p) return { ok: false as const, error: p.error };
-    const epoch = this.sessionEpoch;
-    let head: string | null;
-    try {
-      head = await this.service.head(p.sessionToken);
-    } catch (e) {
-      if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-      await this.onServiceError(e);
-      return { ok: false as const, error: e instanceof ServiceError ? e.code : 'service-error' };
-    }
-    if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-    const made = await createSnapshot(await this.captureTree(), {
-      accountId: p.accountId,
-      createdByDeviceId: p.deviceId!,
-      parentId: head,
-      dsh: { commit: DSH_PIN, version: this.opts.hostVersion },
-      profiles: [this.opts.profile],
-      now: this.opts.now,
-    });
-    if (!made.ok) return { ok: false as const, error: 'refused', rule: made.issues[0]?.rule ?? 'capture.failed', ...(made.issues[0]?.path ? { path: made.issues[0].path } : {}) };
-    if (!made.tree.files.has(`profiles/${this.opts.profile}/package.json`)) return { ok: false as const, error: 'refused', rule: 'capture.profile-missing' };
-    try {
-      const saved = await this.service.putSnapshot(p.sessionToken, made.upload, head);
-      if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-      return { ok: true as const, snapshotId: saved.id, parentId: head, files: [...made.tree.files.keys()].sort() };
-    } catch (e) {
-      if (!this.isCurrentSession(p, epoch)) return { ok: false as const, error: 'session-changed' };
-      if (e instanceof ServiceError && e.status === 412) return { ok: false as const, error: 'stale-head' };
-      await this.onServiceError(e);
-      return { ok: false as const, error: e instanceof ServiceError ? e.code : 'service-error' };
     }
   }
 
@@ -602,6 +447,14 @@ function absolute(u: string, base: string): string {
     return /^https?:$/.test(url.protocol) ? url.toString() : base;
   } catch {
     return base;
+  }
+}
+
+function safeHostname(): string | undefined {
+  try {
+    return os.hostname() || undefined;
+  } catch {
+    return undefined;
   }
 }
 

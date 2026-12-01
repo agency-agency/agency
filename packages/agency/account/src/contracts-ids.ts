@@ -1,9 +1,9 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/contracts/src/ids.ts.
-// Changed: LinkId and its prefix `link` left out (links belong to the web page, which is cut); `gen` and GenerationId are back with restore; the rest is as written.
+// Changed: LinkId and its prefix `link` left out (links belong to the web page, which is cut); `snap` and SnapshotId left out with the profile snapshots (the plugin list replaces them); the rest is as written.
 // Opaque identifiers. Never derived from an email, a provider subject, a hostname or an OS user.
 import { z } from 'zod';
 
-export const ID_PREFIXES = ['acct', 'dev', 'snap', 'gen'] as const;
+export const ID_PREFIXES = ['acct', 'dev'] as const;
 export type IdPrefix = (typeof ID_PREFIXES)[number];
 
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
@@ -23,7 +23,5 @@ export const idPattern = (prefix: IdPrefix) => new RegExp(`^${prefix}_[A-Za-z0-9
 
 export const AccountId = z.string().regex(idPattern('acct'));
 export const DeviceId = z.string().regex(idPattern('dev'));
-export const SnapshotId = z.string().regex(idPattern('snap'));
-export const GenerationId = z.string().regex(idPattern('gen'));
 
 export const IsoDateTime = z.iso.datetime({ offset: true });

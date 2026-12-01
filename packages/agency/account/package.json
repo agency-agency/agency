@@ -1,7 +1,7 @@
 {
   "//": "Donor: the package manifests of deepseek-ai/deepseek-harness@841f76d3 (for example packages/util/error/package.json): the same fields in the same order, without publishConfig and repository, version 0.1.0.",
   "name": "@agency-agency/account",
-  "description": "The agency account plugin: log in from the command line the way tailscale does, log out, and show the account state of this device",
+  "description": "The agency account plugin: log in from the command line the way tailscale does, log out, show the account state of this device, and keep the account's plugin list in step with this server",
   "version": "0.1.0",
   "type": "module",
   "main": "lib/index.js",
@@ -32,6 +32,7 @@
   "peerDependencies": {
     "@agency-agency/authorization": "workspace:*",
     "@agency-agency/credentials": "workspace:*",
+    "@agency-agency/plugin-manager": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
   },
   "devDependencies": {
@@ -40,6 +41,7 @@
     "@agency-agency/commands-socket": "workspace:*",
     "@agency-agency/credentials": "workspace:*",
     "@agency-agency/credentials-local": "workspace:*",
+    "@agency-agency/plugin-manager": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/cordis-plugin-loader": "workspace:~"
   }
