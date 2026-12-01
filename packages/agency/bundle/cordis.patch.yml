@@ -1,12 +1,25 @@
 # Donors: deepseek-ai/deepseek-harness@841f76d3 packages/bundle/base/cordis.patch.yml and
 # packages/experimental/plugin-market-bundle/cordis.patch.yml (one insert of rows; the
-# `disabled` expression of a row that needs the launcher's profile).
+# `disabled` expression of a row that needs the launcher's profile), and
+# packages/session/session-telemetry-otel/tests/fixtures/telemetry.patch.yml:26-32 (the
+# console logger row, as written there).
 #
-# agency's own rows, layered after the base and store bundles: the command table, the
-# socket it is served on, the tree, the plugin verbs, the store verbs and the account. The socket needs a
-# profile to name its path, so it is off without one, as dsh's profile rows are.
+# agency's own rows, layered after the base and store bundles: the console logger, the
+# command table, the socket it is served on, the tree, the plugin verbs, the store verbs and
+# the account. The console logger prints what the core's plugins log, a failed hot reload
+# among them, on the core's standard output; dsh shows its logs in its own surfaces, which
+# agency does not have. The socket needs a profile to name its path, so it is off without
+# one, as dsh's profile rows are.
 
 - insert:
+    - id: logger-console
+      name: '@deepseek-ai/cordis-plugin-logger-console'
+      config:
+        colors: false
+        levels:
+          default: 3
+        showTime: ''
+
     - id: commands
       name: '@agency-agency/commands'
 

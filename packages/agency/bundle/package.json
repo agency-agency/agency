@@ -1,7 +1,7 @@
 {
   "//": "Donors: deepseek-ai/deepseek-harness@841f76d3 packages/bundle/base/package.json and packages/experimental/plugin-market-bundle/package.json (a bundle package: its substance is cordis.patch.yml, named by the manifest's bundle.patch field, with the mounted packages as dependencies), without publishConfig and repository, version 0.1.0.",
   "name": "@agency-agency/bundle",
-  "description": "agency's own rows as a profile bundle: the command table, its socket, the tree, the plugin verbs, the store verbs and the account",
+  "description": "agency's own rows as a profile bundle: the console logger, the command table, its socket, the tree, the plugin verbs, the store verbs and the account",
   "version": "0.1.0",
   "type": "module",
   "main": "lib/index.js",
@@ -35,7 +35,8 @@
     "@agency-agency/commands-socket": "workspace:*",
     "@agency-agency/inventory": "workspace:*",
     "@agency-agency/plugin-commands": "workspace:*",
-    "@agency-agency/store-verbs": "workspace:*"
+    "@agency-agency/store-verbs": "workspace:*",
+    "@deepseek-ai/cordis-plugin-logger-console": "workspace:~"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
