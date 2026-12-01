@@ -1,9 +1,10 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/service-client.ts.
-// Changed: the import of `@cordis-accounts/contracts` points at the contracts file beside this one; `head` and `snapshot` (the profile snapshots) left out, and the heartbeat sends no `lastSnapshotApplied`; `deviceCode` also sends the host name of this machine (`hostname`, from the `hostname` option), which the service shows on its approval page; added `getPlugins` and `putPlugins`, the plugin list of the account: `GET /v1/plugins` and `PUT /v1/plugins` with `If-Match: "<revision>"`, where a 412 answers the current list (`stale`) and a 422 names the entry the service refused and why (`refused`), after the If-Match the donor's `PUT /v1/profile/snapshots` takes (packages/host-plugin/scripts/service-fixture.ts `publishSnapshot`, 93-96); the rest is as written.
+// Changed: the import of `@cordis-accounts/contracts` points at the contracts file beside this one; `head` and `snapshot` (the profile snapshots) left out, and the heartbeat sends no `lastSnapshotApplied`; `deviceCode` also sends the host name of this machine (`hostname`, from the `hostname` option), which the service shows on its approval page; added `getPlugins` and `putPlugins`, the plugin list of the account: `GET /v1/plugins` and `PUT /v1/plugins` with `If-Match: "<revision>"`, where a 412 answers the current list (`stale`) and a 422 names the entry the service refused and why (`refused`), after the If-Match the donor's `PUT /v1/profile/snapshots` takes (packages/host-plugin/scripts/service-fixture.ts `publishSnapshot`, 93-96); the rest is as written. `me` also reads the linked sign-ins (`links`, loose) and answers `identity` (`<login>@github`, state.ts `identityOf`).
 // The host's only outbound path: calls to the account service (PLAN §3 HTTP table). Every call
 // goes through the injected `fetch`, so the unsigned no-network guarantee is testable with a spy.
 import { Device, type DeviceCapabilityReport } from './contracts-device.ts';
 import { PluginList } from './contracts-plugins.ts';
+import { identityOf } from './state.ts';
 import { z } from 'zod';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -39,7 +40,11 @@ export type TokenPoll =
   | { status: 'token'; sessionToken: string }
   | { status: 'authorization_pending' | 'slow_down' | 'access_denied' | 'expired_token' };
 
-const MeResponse = z.object({ id: z.string(), displayName: z.string() }).loose();
+const MeResponse = z.object({
+  id: z.string(),
+  displayName: z.string(),
+  links: z.array(z.object({ provider: z.string(), providerLogin: z.string().optional() }).loose()).optional(),
+}).loose();
 
 /** What `PUT /v1/plugins` answered: the list saved at the next revision, the current list when the revision was stale (412), or the entry the service refused and the check it failed (422). */
 export type PluginsPut =
@@ -127,10 +132,11 @@ export class ServiceClient {
     throw new ServiceError('http', r.status, code);
   }
 
-  async me(token: string, signal?: AbortSignal): Promise<{ id: string; displayName: string }> {
+  async me(token: string, signal?: AbortSignal): Promise<{ id: string; displayName: string; identity?: string }> {
     const p = MeResponse.safeParse(this.ok(await this.call('GET', '/v1/me', { token, signal })));
     if (!p.success) throw new ServiceError('invalid', 200, 'me.invalid');
-    return { id: p.data.id, displayName: p.data.displayName };
+    const identity = identityOf(p.data);
+    return { id: p.data.id, displayName: p.data.displayName, ...(identity ? { identity } : {}) };
   }
 
   async registerDevice(token: string, report: DeviceCapabilityReport, signal?: AbortSignal): Promise<Device> {

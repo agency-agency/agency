@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/helpers.ts.
-// Changed: `fakeService` and `until` are as written, but for the profile endpoints (`/v1/profile/head`, `/v1/profile/snapshots/:id`), which the service no longer has and the plugin no longer asks, and the heartbeat's `lastSnapshotApplied`; `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web); `snapshotDir` is not carried (nothing restores). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`. New: `fakeService` keeps the account's plugin list as the wire contract says (`GET /v1/plugins` with its revision and ETag; `PUT /v1/plugins` with If-Match: 428 without it, 412 with the current list when it is stale, 422 naming the entry and the check it fails, the revision counted up), records each write and the host name each device-code request carries, and can be made to drop (`pluginsDown`) or fail (`pluginsStatus`) the plugin list calls, or to take another server's write just before the next one (`beforePut`), and `lapseAll` makes every sign-in lapse without revoking a device; `fakePluginManager` is the plugin manager's methods the sync calls, over a map of bundles, emitting `plugin-manager/changed` and the last `plugin-manager/install-log` chunk of an install as the plugin manager does; `fakeCtx` takes one and hands it to `inject(['pluginManager'], ...)`, and collects what `ctx.logger.warn` is given.
+// Changed: `fakeService` and `until` are as written, but for the profile endpoints (`/v1/profile/head`, `/v1/profile/snapshots/:id`), which the service no longer has and the plugin no longer asks, and the heartbeat's `lastSnapshotApplied`; `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web); `snapshotDir` is not carried (nothing restores). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`. New: `fakeService` keeps the account's plugin list as the wire contract says (`GET /v1/plugins` with its revision and ETag; `PUT /v1/plugins` with If-Match: 428 without it, 412 with the current list when it is stale, 422 naming the entry and the check it fails, the revision counted up), records each write and the host name each device-code request carries, and can be made to drop (`pluginsDown`) or fail (`pluginsStatus`) the plugin list calls, or to take another server's write just before the next one (`beforePut`), and `lapseAll` makes every sign-in lapse without revoking a device; `fakePluginManager` is the plugin manager's methods the sync calls, over a map of bundles, emitting `plugin-manager/changed` and the last `plugin-manager/install-log` chunk of an install as the plugin manager does; `fakeCtx` takes one and hands it to `inject(['pluginManager'], ...)`, and collects what `ctx.logger.warn` is given. The fake service's `/v1/me` carries the account's GitHub link (`githubLogin`, default `ada`; null for none). `fakeCtx` takes a settings service (`settings`) for `ctx.get('settings')`, and a fake bundle can name its rows (`rows`).
 // Fake Cordis ctx and a small fake account service, both on 127.0.0.1 port 0.
 // The fake ctx models the contracts of the DSH seams it stands for (credentials records, authorization flows
 // with NOT_COMMITTED) and the command table; it is not DSH.
@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { CommandCall, CommandSpec } from '@agency-agency/commands';
 import type { BundleInfo, ChangeResult, InstallBundleOptions, PluginInstallLogChunk } from '@agency-agency/plugin-manager';
 import { newId } from '../src/contracts-ids.ts';
+import type { SettingsSeam } from '../src/keys.ts';
 import type { DeviceCapabilityReport } from '../src/contracts-device.ts';
 import type { PluginEntry } from '../src/contracts-plugins.ts';
 import type { AuthorizationFlow, AuthorizationInteraction, CredentialRecord, HostContext, PluginManagerContext, PluginManagerEvents, PluginManagerSeam } from '../src/seams.ts';
@@ -37,7 +38,7 @@ export interface FakeCtx extends HostContext {
   dispose(): Promise<void>;
 }
 
-export function fakeCtx(opts: { home: string; pluginManager?: FakePluginManager }): FakeCtx {
+export function fakeCtx(opts: { home: string; pluginManager?: FakePluginManager; settings?: SettingsSeam }): FakeCtx {
   const records = new Map<string, CredentialRecord>();
   const flows = new Map<string, AuthorizationFlow>();
   const commandTable = new Map<string, CommandSpec>();
@@ -136,6 +137,7 @@ export function fakeCtx(opts: { home: string; pluginManager?: FakePluginManager 
       return undefined;
     },
     get(name) {
+      if (name === 'settings') return opts.settings;
       return name === 'profileContext' ? { name: 'default', home: opts.home, dir: path.join(opts.home, 'profiles', 'default') } : undefined;
     },
     async call(name, params = {}, signal = new AbortController().signal) {
@@ -177,6 +179,8 @@ export interface FakeService {
   log: { method: string; path: string; auth: string | null }[];
   accountId: string;
   displayName: string;
+  /** The GitHub login the account's link carries in `/v1/me`; null for an account with no GitHub sign-in. */
+  githubLogin: string | null;
   devices: Map<string, { id: string; accountId: string; alias: string; token: string; report: DeviceCapabilityReport; revoked: boolean }>;
   /** The host name each device-code request carried (undefined when it carried none). */
   hostnames: (string | undefined)[];
@@ -201,7 +205,7 @@ export interface FakeService {
   close(): Promise<void>;
 }
 
-export async function fakeService(opts: { displayName?: string } = {}): Promise<FakeService> {
+export async function fakeService(opts: { displayName?: string; githubLogin?: string | null } = {}): Promise<FakeService> {
   const accountId = newId('acct');
   const codes = new Map<string, { userCode: string; status: 'pending' | 'approved' | 'denied'; token?: string; polls: number }>();
   const tokens = new Set<string>();
@@ -211,6 +215,7 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
     log: [],
     accountId,
     displayName: opts.displayName ?? 'Ada Fixture',
+    githubLogin: opts.githubLogin === undefined ? 'ada' : opts.githubLogin,
     devices: new Map(),
     hostnames: [],
     plugins: { revision: 0, plugins: [] },
@@ -276,7 +281,7 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
     }
     if (p === '/v1/me' && req.method === 'GET') {
       if (!authed) return send(401, { error: 'unauthorized' });
-      return send(200, { id: accountId, createdAt: '2026-11-04T22:00:00Z', displayName: svc.displayName, links: [], e2eKeySlot: null });
+      return send(200, { id: accountId, createdAt: '2026-11-04T22:00:00Z', displayName: svc.displayName, links: svc.githubLogin === null ? [] : [{ id: 'link_fixture0000000000', provider: 'github', providerLogin: svc.githubLogin, linkedAt: '2026-11-04T22:00:00Z' }], e2eKeySlot: null });
     }
     if (p === '/v1/devices/register' && req.method === 'POST') {
       if (!authed) return send(401, { error: 'unauthorized' });
@@ -375,6 +380,8 @@ export interface FakeBundle {
   official?: boolean;
   availability?: BundleInfo['availability'];
   installed?: boolean;
+  /** The ids of the rows the bundle's patch declares (the settings service names a plugin's section by its row id). */
+  rows?: string[];
 }
 
 export interface FakePluginManager extends PluginManagerSeam {
@@ -407,7 +414,7 @@ function bundleInfo(b: FakeBundle): BundleInfo {
     ...(b.source !== undefined ? { source: b.source } : {}),
     optional: false,
     removable: installed,
-    rows: [],
+    rows: (b.rows ?? []).map((rowId) => ({ rowId, moduleName: b.name })),
     overrides: [],
   };
 }

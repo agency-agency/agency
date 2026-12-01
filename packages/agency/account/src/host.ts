@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts.
-// Changed: `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the donor's `state` kind only (its `restore` kind went with the restore), and `broadcast` sends the host state, not the account-state projection; the restore engine and everything only it used left out (`restoreEvents`, the start reconcile of the restored snapshot, `discardStaged` and `removeLocal` at sign-out, the `mode` of `signOut`, `refreshPending`, `restoreCheck`, `restoreApply`, `restoreRollback`, `recordApplied`, `requireSession`, the snapshot the heartbeat reports, and the restore state), with the capture the earlier agency file added (`captureTree`, `captureProfile`, `DSH_PIN`); `dshHome` is `agencyHome`. New: `sync`, the plugin list of the account (sync.ts), begun once a sign-in has registered this server and at a start that finds a record, tried again after each heartbeat the service answers, and ended at sign-out; `signOut` tells the service first (the device revoke and the sign-out, as written) and forgets the record after, whether or not the service answered, where the donor forgot it first; a 401 that is not `device_revoked` (a sign-in that lapsed) signs out with the `revoked` code and its own message (`lapsedMessage`); a 5xx is `service-unreachable`, as a service that does not answer is; the device-code request carries this machine's host name (`hostname`, default `os.hostname()`). `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written.
+// Changed: `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the donor's `state` kind only (its `restore` kind went with the restore), and `broadcast` sends the host state, not the account-state projection; the restore engine and everything only it used left out (`restoreEvents`, the start reconcile of the restored snapshot, `discardStaged` and `removeLocal` at sign-out, the `mode` of `signOut`, `refreshPending`, `restoreCheck`, `restoreApply`, `restoreRollback`, `recordApplied`, `requireSession`, the snapshot the heartbeat reports, and the restore state), with the capture the earlier agency file added (`captureTree`, `captureProfile`, `DSH_PIN`); `dshHome` is `agencyHome`. New: `sync`, the plugin list of the account (sync.ts), begun once a sign-in has registered this server and at a start that finds a record, tried again after each heartbeat the service answers, and ended at sign-out; `signOut` tells the service first (the device revoke and the sign-out, as written) and forgets the record after, whether or not the service answered, where the donor forgot it first; a 401 that is not `device_revoked` (a sign-in that lapsed) signs out with the `revoked` code and its own message (`lapsedMessage`); a 5xx is `service-unreachable`, as a service that does not answer is; the device-code request carries this machine's host name (`hostname`, default `os.hostname()`). `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written. The session record and the state account carry `identity` (`<login>@github`, read at sign-in), which `status` and `login` print. `missingKeys` (keys.ts) names the keys the account's plugins expect.
 // AccountHost: the plugin's state machine. Owns the credential record, the device-code flow,
 // the heartbeat and the state fan-out. The verbs call into it; it never reads
 // HOME, and it makes no outbound request unless a credential record exists or a person starts
@@ -23,6 +23,7 @@ import {
   stateError,
 } from './state.ts';
 import { PluginSync } from './sync.ts';
+import { type MissingKey, type SettingsSeam, missingKeys } from './keys.ts';
 
 export interface AccountHostOptions {
   config: HostPluginConfig;
@@ -36,6 +37,8 @@ export interface AccountHostOptions {
   now?: () => Date;
   /** This machine's host name, sent with the device-code request; default `os.hostname()`. */
   hostname?: string;
+  /** The settings service, read at each `status` (it comes and goes with the core); undefined while there is none. */
+  settings?: () => SettingsSeam | undefined;
   /** One line for the core's log (the plugin list sync's failures). */
   log?: (message: string) => void;
   /** Capability report source (tests inject; default measures this process or declares `config.declarePlatform`). */
@@ -106,6 +109,22 @@ export class AccountHost {
       },
       this.service,
     );
+  }
+
+  /**
+   * The keys the account's plugins expect that this machine does not have (keys.ts). Empty while signed out, before the
+   * list has been read, or without a plugin manager or settings service; never throws.
+   */
+  async missingKeys(): Promise<MissingKey[]> {
+    const manager = this.sync.manager();
+    const settings = this.opts.settings?.();
+    if (!this.session || !manager || !settings) return [];
+    try {
+      return await missingKeys(manager, settings, this.sync.listedNames());
+    } catch (e) {
+      this.opts.log?.(`could not read which keys the plugins expect: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    }
   }
 
   /** Not signing out, not disposed: the plugin list may be read and written. */
@@ -184,7 +203,7 @@ export class AccountHost {
     this.session = p;
     this.set({
       state: p.deviceId ? 'device-registered' : 'signed-in',
-      account: { id: p.accountId, displayName: p.displayName },
+      account: { id: p.accountId, displayName: p.displayName, ...(p.identity ? { identity: p.identity } : {}) },
       device: p.deviceId && p.alias ? { id: p.deviceId, label: p.alias, platform: p.platform } : null,
       lastError: null,
       signin: null,
@@ -274,6 +293,7 @@ export class AccountHost {
         sessionToken: token,
         accountId: me.id,
         displayName: safeDisplayName(me.displayName, me.id),
+        ...(me.identity ? { identity: me.identity } : {}),
         deviceId: null,
         alias: null,
         platform: this.platform,

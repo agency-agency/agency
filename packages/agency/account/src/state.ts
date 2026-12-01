@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/state.ts.
-// Changed: everything from `sections` on (`toAccountState`, `unavailableState`, `etagOf`: the account-state/v1 projection of the browser-extension seam) and its imports left out; the "only on the admitted host page" remark left out; the imports of `@cordis-accounts/contracts` point at the contracts files beside this one; the comment on `SessionPayload` names the agency home. The restore parts left out with the restore: `SessionPayload` has no `lastSnapshotApplied` and is not strict, so a record the donor wrote (with that field) still reads and loses the field at its next write; the state has no `restartRequired`, `pendingRestore` or `lastSnapshotApplied`. Added: the state's `plugins`, what the plugin list sync shows (`PluginSyncView`). The `revoked` message names this server and the account, where the donor's named another device; `lapsedMessage` is the same error said of a sign-in the service no longer accepts (lapsed, or signed out elsewhere), where the server was not removed. The session record's schema, `CREDENTIAL_KEY`, the other messages and `safeDisplayName` are as written.
+// Changed: everything from `sections` on (`toAccountState`, `unavailableState`, `etagOf`: the account-state/v1 projection of the browser-extension seam) and its imports left out; the "only on the admitted host page" remark left out; the imports of `@cordis-accounts/contracts` point at the contracts files beside this one; the comment on `SessionPayload` names the agency home. The restore parts left out with the restore: `SessionPayload` has no `lastSnapshotApplied` and is not strict, so a record the donor wrote (with that field) still reads and loses the field at its next write; the state has no `restartRequired`, `pendingRestore` or `lastSnapshotApplied`. Added: the state's `plugins`, what the plugin list sync shows (`PluginSyncView`); the session record's and the state account's `identity` (`<login>@github`, for `status` and `login`), and `identityOf`, which reads it off the service's `/v1/me`. The `revoked` message names this server and the account, where the donor's named another device; `lapsedMessage` is the same error said of a sign-in the service no longer accepts (lapsed, or signed out elsewhere), where the server was not removed. The session record's schema, `CREDENTIAL_KEY`, the other messages and `safeDisplayName` are as written.
 // Host account state.
 import { type AccountStateErrorCode, type AccountStateName } from './contracts-account-state.ts';
 import { type Platform } from './contracts-capabilities.ts';
@@ -14,6 +14,8 @@ export const SessionPayload = z
     sessionToken: z.string().min(1),
     accountId: z.string().regex(/^acct_[A-Za-z0-9]{16,40}$/),
     displayName: z.string().min(1).max(80),
+    /** How `status` names the person: `<login>@github`, or the display name when the account has no GitHub login. Absent in a record written before. */
+    identity: z.string().min(1).max(120).optional(),
     deviceId: z.string().regex(/^dev_[A-Za-z0-9]{16,40}$/).nullable(),
     alias: z.string().max(80).nullable(),
     platform: z.enum(['linux', 'darwin']),
@@ -47,7 +49,7 @@ export interface PluginSyncView {
 
 export interface HostState {
   state: AccountStateName;
-  account: { id: string; displayName: string } | null;
+  account: { id: string; displayName: string; identity?: string } | null;
   device: { id: string; label: string; platform: Platform } | null;
   lastError: HostStateError | null;
   updatedAt: string;
@@ -93,4 +95,17 @@ export const lapsedMessage = 'The account service no longer accepts this server\
 
 export function stateError(code: AccountStateErrorCode, message?: string): HostStateError {
   return { code, message: (message ?? MESSAGES[code]).slice(0, 200) };
+}
+
+/** A GitHub login as GitHub allows it: letters, digits and hyphens. Anything else is not trusted to print. */
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+/**
+ * How `status` names the person: `<login>@github` when the account has a GitHub sign-in with a login, else the account's
+ * display name (which is the Google name for an account that began with Google).
+ * @param me What `/v1/me` answered: the display name and the linked sign-ins.
+ */
+export function identityOf(me: { displayName: string; links?: ReadonlyArray<{ provider: string; providerLogin?: string | undefined }> }): string | undefined {
+  const github = me.links?.find((l) => l.provider === 'github' && l.providerLogin !== undefined && GITHUB_LOGIN.test(l.providerLogin));
+  return github ? `${github.providerLogin}@github` : undefined;
 }

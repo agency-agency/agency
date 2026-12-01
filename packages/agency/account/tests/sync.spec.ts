@@ -4,6 +4,7 @@ import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
 import type { PluginEntry } from '../src/contracts-plugins.ts';
+import type { SettingsSeam } from '../src/keys.ts';
 import type { CredentialRecord } from '../src/seams.ts';
 import { carriesCredentials, entryOf, localList } from '../src/sync.ts';
 import { fakeCtx, fakePluginManager, fakeService, removeHomes, tmpHome, until, type FakeCtx, type FakePluginManager, type FakeService } from './helpers.ts';
@@ -43,8 +44,8 @@ const fastSleep = (_ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', () => (clearTimeout(t), reject(signal.reason)), { once: true });
   });
 
-function rig(svc: FakeService, pm: FakePluginManager, opts: { record?: CredentialRecord; hostname?: string } = {}): Rig {
-  const ctx = fakeCtx({ home: tmpHome(), pluginManager: pm });
+function rig(svc: FakeService, pm: FakePluginManager, opts: { record?: CredentialRecord; hostname?: string; settings?: SettingsSeam } = {}): Rig {
+  const ctx = fakeCtx({ home: tmpHome(), pluginManager: pm, ...(opts.settings ? { settings: opts.settings } : {}) });
   if (opts.record) ctx.records.set(CREDENTIAL_KEY, opts.record);
   let host!: AccountHost;
   createPlugin({ sleep: fastSleep, onHost: (h) => (host = h), ...(opts.hostname ? { hostname: opts.hostname } : {}) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0, hostVersion: '0.1.0' });
@@ -341,7 +342,7 @@ describe('sign-out and a refused credential', () => {
     svc.revokeAll();
     await pm.installBundle('e-plugin@^1.2.0');
     await settled(r);
-    expect((await r.ctx.call('status')).result).toEqual({ state: 'signed-out', account: null, device: null, signin: null, lastError: { code: 'revoked', message: 'This server was removed from the account. Log in again to add it back.' }, plugins: null });
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'signed-out', account: null, service: svc.url, device: null, signin: null, lastError: { code: 'revoked', message: 'This server was removed from the account. Log in again to add it back.' }, plugins: null, missingKeys: [] });
     expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
     expect(pm.bundles.has('e-plugin')).toBe(true);
   });
@@ -365,5 +366,49 @@ describe('the service client', () => {
     await signIn(rig(svc, fakePluginManager()));
     await signIn(rig(svc, fakePluginManager(), { hostname: 'test-host' }));
     expect(svc.hostnames).toEqual([os.hostname(), 'test-host']);
+  });
+});
+
+describe('the keys the account\'s plugins expect', () => {
+  const secrets = (rows: Record<string, Array<[string, boolean]>>): SettingsSeam => ({
+    describe: () => Object.entries(rows).map(([ns, list]) => ({ ns, secrets: list.map(([path, set]) => ({ path: path.split('.'), set })) })),
+  });
+
+  it('status names each secret field a plugin of the account declares and this machine holds no value for, and nothing else', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('a-plugin'), entry('b-plugin'), entry('off-plugin')] };
+    const pm = fakePluginManager();
+    pm.add({ name: 'a-plugin', source: 'a-plugin@^1.0.0', rows: ['a-row'] });
+    pm.add({ name: 'b-plugin', source: 'b-plugin@^1.0.0', rows: ['b-row'] });
+    pm.add({ name: 'c-plugin', source: 'link:/srv/c-plugin', rows: ['c-row'] });
+    const r = rig(svc, pm, {
+      settings: secrets({
+        'a-row': [['apiKey', false], ['auth.token', true]],
+        'b-row': [['key', true]],
+        // A plugin from a folder is never on the account, so it is not asked of.
+        'c-row': [['key', false]],
+      }),
+    });
+    await signIn(r);
+    const view = (await r.ctx.call('status')).result as { missingKeys: unknown };
+    expect(view.missingKeys).toEqual([{ plugin: 'a-plugin', key: 'apiKey' }]);
+  });
+
+  it('is empty without a settings service, signed out, and when the settings service fails', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('a-plugin')] };
+    const pm = fakePluginManager();
+    pm.add({ name: 'a-plugin', source: 'a-plugin@^1.0.0', rows: ['a-row'] });
+    const without = rig(svc, pm);
+    await signIn(without);
+    expect(((await without.ctx.call('status')).result as { missingKeys: unknown }).missingKeys).toEqual([]);
+
+    const broken = rig(svc, pm, { settings: { describe: () => { throw new Error('settings are not ready'); } } });
+    await signIn(broken);
+    expect(((await broken.ctx.call('status')).result as { missingKeys: unknown }).missingKeys).toEqual([]);
+    expect(broken.ctx.logs.some((l) => l.includes('settings are not ready'))).toBe(true);
+
+    const out = rig(svc, pm, { settings: secrets({ 'a-row': [['apiKey', false]] }) });
+    expect(((await out.ctx.call('status')).result as { missingKeys: unknown }).missingKeys).toEqual([]);
   });
 });

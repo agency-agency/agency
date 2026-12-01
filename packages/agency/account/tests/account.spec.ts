@@ -113,7 +113,7 @@ describe('device-code sign-in as an authorization flow', () => {
     expect(end.error).toBeUndefined();
     // One notification, before the end, with the address and nothing else: not the token, not the code on its own.
     expect(end.notices).toEqual([{ state: 'signing-in', url: login.url }]);
-    expect(end.result).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null, plugins: NO_LIST });
+    expect(end.result).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture', identity: 'ada@github' }, service: r.svc.url, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null, plugins: NO_LIST, missingKeys: [] });
     const rec = r.ctx.records.get(CREDENTIAL_KEY) as { kind: string; payload: any };
     expect(rec.kind).toBe('grant');
     expect(rec.payload).toMatchObject({ schema: 'cordis-accounts/session/1', accountId: r.svc.accountId, alias: 'quiet-otter-41', deviceId: expect.stringMatching(/^dev_/) });
@@ -138,9 +138,23 @@ describe('device-code sign-in as an authorization flow', () => {
     const asked = r.svc.log.length;
     const again = await r.ctx.call('login');
     expect(again.error).toBeUndefined();
-    expect(again.result).toEqual({ alreadySignedIn: true, state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null, plugins: NO_LIST });
+    expect(again.result).toEqual({ alreadySignedIn: true, state: 'device-registered', account: { displayName: 'Ada Fixture', identity: 'ada@github' }, service: r.svc.url, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null, plugins: NO_LIST, missingKeys: [] });
     expect(again.notices).toEqual([]);
     expect(r.svc.log.length).toBe(asked);
+  });
+
+  it('names the person login@github when the account has a GitHub sign-in, and by the display name when it has none or the login is not one GitHub allows', async () => {
+    for (const [githubLogin, identity] of [['ada', 'ada@github'], [null, undefined], ['ada@evil.example', undefined], ['a b', undefined]] as const) {
+      const svc = await fakeService({ githubLogin });
+      closers.push(() => svc.close());
+      const r = rig(svc);
+      await signIn(r);
+      const view = (await r.ctx.call('status')).result as { account: Record<string, unknown> };
+      expect(view.account).toEqual({ displayName: 'Ada Fixture', ...(identity ? { identity } : {}) });
+      // The record keeps it, so a restart still names the person without asking the service.
+      const rec = r.ctx.records.get(CREDENTIAL_KEY) as { payload: { identity?: string } };
+      expect(rec.payload.identity).toBe(identity);
+    }
   });
 
   it('honours interval and slow_down while polling', async () => {
@@ -255,7 +269,7 @@ describe('device-code sign-in as an authorization flow', () => {
     expect(dev.report).toMatchObject({ provenance: 'declared', platform: 'darwin', unavailableOnPlatform: [] });
   });
 
-  it('the device report holds plugins.install and device-code.signin and none of chat, web-gui, desktop.* or the restore\'s, on either platform, measured or declared', async () => {
+  it('the device report holds plugins.install and device-code.signin and none of chat, web-gui, desktop.*, on either platform, measured or declared', async () => {
     for (const config of [{}, { declarePlatform: 'linux' }, { declarePlatform: 'darwin' }]) {
       const r = rig(await service(), config);
       await signIn(r);
@@ -268,14 +282,14 @@ describe('device-code sign-in as an authorization flow', () => {
 });
 
 describe('service unreachable', () => {
-  it('the core starts, status answers, and login fails with service-unreachable', async () => {
+  it('the core starts, status answers, and login fails with one plain sentence', async () => {
     const svc = await service();
     const url = svc.url;
     await svc.close();
     const r = rig(svc, { serviceUrl: url });
     expect((await r.ctx.call('status')).result).toMatchObject({ state: 'signed-out' });
     const end = await r.ctx.call('login');
-    expect(end.error).toMatchObject({ message: 'service-unreachable' });
+    expect(end.error).toMatchObject({ message: 'The account service did not answer. This host keeps working without it.' });
     expect(r.host.state).toMatchObject({ state: 'error', lastError: { code: 'service-unreachable' } });
   });
 
@@ -315,8 +329,18 @@ describe('logout', () => {
     await r.svc.close();
     const res = await r.ctx.call('logout');
     expect(res.error).toBeUndefined();
+    // The credential is forgotten all the same, and the answer says the service did not hear of it.
+    expect(res.result).toEqual({ serviceRevoked: false });
     expect(r.ctx.records.size).toBe(0);
     expect(r.host.state.state).toBe('signed-out');
+  });
+
+  it('signed out already answers alreadySignedOut and asks the service for nothing', async () => {
+    const svc = await service();
+    const r = rig(svc);
+    const res = await r.ctx.call('logout');
+    expect(res).toMatchObject({ result: { alreadySignedOut: true }, error: undefined });
+    expect(svc.log).toEqual([]);
   });
 
   it('while a sign-in is pending withdraws it, and the login call ends with a failure', async () => {
@@ -332,13 +356,13 @@ describe('logout', () => {
 describe('status', () => {
   it('answers each state with the names the client prints, and never a token, a user code or an id', async () => {
     const r = rig(await service());
-    expect((await r.ctx.call('status')).result).toEqual({ state: 'signed-out', account: null, device: null, signin: null, lastError: null, plugins: null });
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'signed-out', account: null, service: r.svc.url, device: null, signin: null, lastError: null, plugins: null, missingKeys: [] });
     const login = await startLogin(r);
-    expect((await r.ctx.call('status')).result).toEqual({ state: 'signing-in', account: null, device: null, signin: { url: login.url }, lastError: null, plugins: null });
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'signing-in', account: null, service: r.svc.url, device: null, signin: { url: login.url }, lastError: null, plugins: null, missingKeys: [] });
     r.svc.approve(login.userCode);
     await login.ended;
     const view = (await r.ctx.call('status')).result;
-    expect(view).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null, plugins: NO_LIST });
+    expect(view).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture', identity: 'ada@github' }, service: r.svc.url, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null, plugins: NO_LIST, missingKeys: [] });
     const rec = r.ctx.records.get(CREDENTIAL_KEY) as { payload: any };
     expect(JSON.stringify(view)).not.toContain(rec.payload.sessionToken);
     expect(JSON.stringify(view)).not.toContain(r.svc.accountId);
@@ -371,8 +395,8 @@ describe('API keys are never read', () => {
 describe('configuration', () => {
   it('a bad row config leaves the host in the error state with host-misconfigured, and login refuses', async () => {
     const r = rig(await service(), { serviceUrl: 'not a url' });
-    expect((await r.ctx.call('status')).result).toEqual({ state: 'error', account: null, device: null, signin: null, lastError: { code: 'host-misconfigured', message: 'The accounts plugin is misconfigured on this host.' }, plugins: null });
-    expect((await r.ctx.call('login')).error).toMatchObject({ message: 'host-misconfigured' });
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'error', account: null, service: 'https://account.agency.agency', device: null, signin: null, lastError: { code: 'host-misconfigured', message: 'The accounts plugin is misconfigured on this host.' }, plugins: null, missingKeys: [] });
+    expect((await r.ctx.call('login')).error).toMatchObject({ message: 'The accounts plugin is misconfigured on this host.' });
     expect(r.ctx.flows.size).toBe(0);
     expect(r.svc.log).toEqual([]);
   });

@@ -245,6 +245,16 @@ export class PluginSync {
     this.service = service;
   }
 
+  /** The package names on the account's list as last read or written. */
+  listedNames(): string[] {
+    return this.list?.plugins.map((entry) => entry.name) ?? [];
+  }
+
+  /** The plugin manager while it is there. */
+  manager(): PluginManagerSeam | null {
+    return this.pm;
+  }
+
   /** What `status` shows of the list. */
   view(): PluginSyncView {
     return {
