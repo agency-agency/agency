@@ -1,10 +1,10 @@
-// The Worker as wrangler.toml builds it (main = src/worker.ts), called through SELF inside workerd:
+// The Worker as wrangler.toml builds it (main = src/dev-worker.ts), called through SELF inside workerd:
 // /v1/health, Better Auth on D1, and the Durable Object device-code polling limit.
 import { SELF, createExecutionContext, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
 import { DevicePollLimiter } from '../../src/poll-limiter.ts';
-import worker from '../../src/worker.ts';
+import worker from '../../src/dev-worker.ts';
 import { freshDb, testEnv } from './helpers.ts';
 
 const BASE = 'http://127.0.0.1:8787';
@@ -79,6 +79,37 @@ describe('rate limits, headers and the daily clean-up', () => {
     expect(lookup.status).not.toBe(429);
   });
 
+  it('every limited route answers 429 after 20 requests a minute from one address; lookups, approvals and denials share one count', async () => {
+    const post = (path: string, body: unknown) => (ip: string) =>
+      SELF.fetch(`${BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, 'cf-connecting-ip': ip }, body: JSON.stringify(body) });
+    const routes: [string, (ip: string) => Promise<Response>][] = [
+      ['device code', post('/api/auth/device/code', { client_id: 'cordis-host' })],
+      ['code lookup', (ip) => SELF.fetch(`${BASE}/api/auth/device?user_code=ABCDEFGH`, { headers: { 'cf-connecting-ip': ip } })],
+      ['approval', post('/api/auth/device/approve', { userCode: 'ABCDEFGH' })],
+      ['denial', post('/api/auth/device/deny', { userCode: 'ABCDEFGH' })],
+      ['sign-in', post('/api/auth/sign-in/social', { provider: 'github', callbackURL: '/' })],
+      ['generic sign-in', post('/api/auth/sign-in/oauth2', { providerId: 'github', callbackURL: '/' })],
+      ['link', post('/api/auth/link-social', { provider: 'google', callbackURL: '/' })],
+      ['generic link', post('/api/auth/oauth2/link', { providerId: 'google', callbackURL: '/' })],
+    ];
+    let n = 10;
+    for (const [name, send] of routes) {
+      const ip = `192.0.2.${n++}`;
+      for (let i = 0; i < 20; i++) expect((await send(ip)).status, `${name} ${i}`).not.toBe(429);
+      const refused = await send(ip);
+      expect(refused.status, name).toBe(429);
+      expect(refused.headers.get('retry-after'), name).toBe('60');
+      expect(refused.headers.get('strict-transport-security'), name).toBe('max-age=31536000; includeSubDomains');
+      expect(await refused.json(), name).toEqual({ error: 'too_many_requests' });
+    }
+    const shared = '192.0.2.99';
+    for (let i = 0; i < 10; i++) expect((await routes[1][1](shared)).status).not.toBe(429);
+    for (let i = 0; i < 10; i++) expect((await routes[2][1](shared)).status).not.toBe(429);
+    expect((await routes[3][1](shared)).status).toBe(429);
+    expect((await routes[0][1](shared)).status).not.toBe(429);
+    expect((await routes[4][1](shared)).status).not.toBe(429);
+  });
+
   it('pages, API and auth responses carry HSTS and nosniff', async () => {
     for (const path of ['/signin', '/v1/health', '/api/auth/ok', '/v1/me']) {
       const res = await SELF.fetch(`${BASE}${path}`);
@@ -127,6 +158,21 @@ describe('device-code polling limit (Durable Object)', () => {
     await runInDurableObject(a, async (inst: DevicePollLimiter) => expect((await inst.poll(t)).allowed).toBe(true));
     await runInDurableObject(b, async (inst: DevicePollLimiter) => expect((await inst.poll(t + 10)).allowed).toBe(true));
     await runInDurableObject(a, async (inst: DevicePollLimiter) => expect((await inst.poll(t + 20)).allowed).toBe(false));
+  });
+
+  it('two polls at once for one device code: one reaches Better Auth, the other is slow_down; a third at once widens the interval again', async () => {
+    const code = await SELF.fetch(`${BASE}/api/auth/device/code`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: 'cordis-host' }) });
+    const { device_code } = (await code.json()) as { device_code: string };
+    const poll = async () => {
+      const res = await SELF.fetch(`${BASE}/api/auth/device/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code, client_id: 'cordis-host' }) });
+      return (await res.json()) as { error: string; interval?: number };
+    };
+    const both = await Promise.all([poll(), poll()]);
+    expect(both.map((b) => b.error).sort()).toEqual(['authorization_pending', 'slow_down']);
+    expect(both.find((b) => b.error === 'slow_down')?.interval).toBe(10);
+    const three = await Promise.all([poll(), poll(), poll()]);
+    expect(three.map((b) => b.error)).toEqual(['slow_down', 'slow_down', 'slow_down']);
+    expect(three.map((b) => b.interval).sort()).toEqual([15, 20, 25]);
   });
 
   it('POST /api/auth/device/token: the second rapid poll for one device_code is answered slow_down by the limiter', async () => {

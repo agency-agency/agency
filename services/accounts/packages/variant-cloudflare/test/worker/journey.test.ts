@@ -229,6 +229,16 @@ describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)'
     expect(sessions.map((s) => s.kind).sort()).toEqual(['browser', 'browser', 'browser', 'device']);
   });
 
+  it('a device code asked with no Cloudflare metadata and no client address: the approver is told nothing of where it came from', async () => {
+    const code = await json<{ user_code: string }>(
+      await call('/api/auth/device/code', { method: 'POST', body: JSON.stringify({ client_id: 'cordis-host', hostname: 'quiet-box' }), headers: { 'cf-connecting-ip': '' }, cf: {} } as RequestInit),
+      200,
+    );
+    const shown = await json<{ request: { hostname: string; ip: unknown; location: unknown } }>(await call(`/api/auth/device?user_code=${encodeURIComponent(code.user_code)}`, { jar: ada }), 200);
+    expect(shown.request).toMatchObject({ hostname: 'quiet-box', ip: null, location: null });
+    expect((await call('/api/auth/device/deny', { method: 'POST', jar: ada, origin: true, body: JSON.stringify({ userCode: code.user_code }) })).status).toBe(200);
+  });
+
   it("the server's credential cannot approve another device, link a sign-in, delete the account or end other sessions", async () => {
     const other = await json<{ user_code: string }>(await call('/api/auth/device/code', { method: 'POST', body: JSON.stringify({ client_id: 'cordis-host' }) }), 200);
     const tries: Array<[string, string, unknown?]> = [

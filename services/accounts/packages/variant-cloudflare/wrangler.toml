@@ -1,9 +1,10 @@
 # agency-accounts, cloudflare variant. Local only: `wrangler dev --local` on 127.0.0.1,
-# vitest in workerd, and `wrangler deploy --dry-run` as a bundle check. Every id below is a
+# vitest in workerd, and `wrangler deploy --dry-run` as a bundle check, all of the local entry
+# (src/dev-worker.ts, which also has the mock providers). Every id below is a
 # placeholder; the live description is wrangler.live.toml. CA_AUTH_SECRET (and the CA_* live provider
 # credentials) would be wrangler secrets; locally they come from .dev.vars (gitignored).
 name = "agency-accounts"
-main = "src/worker.ts"
+main = "src/dev-worker.ts"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false

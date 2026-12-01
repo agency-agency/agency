@@ -20,7 +20,7 @@ import {
   type SessionResolver,
   type Verifications,
 } from '@cordis-accounts/app';
-import { PendingIdentities, SESSION_EXPIRES_IN, createAuthOptions, liveProviders, mockProviders, type AuthProviders } from '@cordis-accounts/auth';
+import { PendingIdentities, SESSION_EXPIRES_IN, createAuthOptions, type AuthProviders } from '@cordis-accounts/auth';
 import { Provider } from '@cordis-accounts/contracts';
 import { AccountDomain, DomainError } from '@cordis-accounts/domain';
 import { D1Dialect, runBatch } from './d1-dialect.ts';
@@ -72,15 +72,13 @@ export function cloudflareClient(c: Context): ClientInfo {
   return { ip: ip && ip.length <= 64 ? ip : null, location: Object.keys(known).length ? known : null };
 }
 
-function providersFor(env: Env): AuthProviders {
-  const mode = env.CA_PROVIDERS ?? env.CA_MODE ?? 'mock';
-  if (mode === 'live') return liveProviders(env as unknown as Record<string, unknown>);
-  if (mode !== 'mock') throw new Error('CA_PROVIDERS must be mock or live');
-  if (!env.MOCK_GOOGLE_ISSUER || !env.MOCK_GITHUB_URL) throw new Error('mock mode needs MOCK_GOOGLE_ISSUER and MOCK_GITHUB_URL');
-  return mockProviders({ googleIssuer: env.MOCK_GOOGLE_ISSUER, githubUrl: env.MOCK_GITHUB_URL });
-}
+/**
+ * The sign-in providers a Worker uses, read from its bindings. Each entry point brings its own: the live one (worker.ts) the
+ * live GitHub and Google only, the local one (dev-worker.ts) also the mock ones, so the live bundle holds no mock provider.
+ */
+export type ProvidersOf = (env: Env) => AuthProviders;
 
-export function createService(env: Env) {
+export function createService(env: Env, providers: AuthProviders) {
   const store = new D1AccountStore(env.DB);
   const authDb = new Kysely<AuthTables>({ dialect: new D1Dialect({ database: env.DB }) });
 
@@ -186,7 +184,6 @@ export function createService(env: Env) {
     else await domain.signIn(identity);
   }
 
-  const providers = providersFor(env);
   const trustedOrigins = [new URL(env.CA_BASE_URL).origin, ...(env.CA_TRUSTED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean)];
 
   /** Better Auth's verification rows, for the records the service keeps briefly. */
