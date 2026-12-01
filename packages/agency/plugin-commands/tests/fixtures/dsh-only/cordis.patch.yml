@@ -1,0 +1,4 @@
+# Donors: dsh-ace-music@0.2.0 cordis.patch.yml on npm (one inserted row: the plugin, under its package name).
+- insert:
+    - id: dsh-only-plugin
+      name: dsh-only-plugin

@@ -1,0 +1,11 @@
+{
+  "//": "Donors: agency-agency/example-plugin@9437b7ea94b0330167e37bca0ae2f855606e00cf package.json (the smallest agency plugin, as published), without its repository field: the suite serves this copy from a scratch repository.",
+  "name": "agency-example-plugin",
+  "version": "1.0.0",
+  "description": "The smallest agency plugin: one row that registers one command.",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.mjs",
+  "peerDependencies": { "@deepseek-ai/cordis": "*" },
+  "agency": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

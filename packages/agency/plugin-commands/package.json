@@ -24,7 +24,10 @@
   "license": "MIT",
   "dependencies": {
     "@agency-agency/commands": "workspace:*",
-    "@deepseek-ai/schemastery": "workspace:~"
+    "@agency-agency/repo-facts": "workspace:*",
+    "@deepseek-ai/cordis-plugin-include": "workspace:~",
+    "@deepseek-ai/schemastery": "workspace:~",
+    "semver": "^7.8.5"
   },
   "peerDependencies": {
     "@agency-agency/plugin-manager": "workspace:*",
@@ -34,6 +37,8 @@
     "@agency-agency/cli": "workspace:*",
     "@agency-agency/commands-socket": "workspace:*",
     "@agency-agency/plugin-manager": "workspace:*",
-    "@deepseek-ai/cordis": "workspace:~"
+    "@agency-agency/plugin-market-index": "workspace:*",
+    "@deepseek-ai/cordis": "workspace:~",
+    "@types/semver": "^7.8.0"
   }
 }

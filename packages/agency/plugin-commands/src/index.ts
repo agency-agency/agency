@@ -1,23 +1,42 @@
-// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, the options install passes (only those given), the target cast to `PluginEntryId`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `listPlugins` 490, `listBundles` 516) and src/types.ts (`InstallBundleOptions` with its `expected`, `UpdateBundleOptions`) for what each verb calls; packages/client/ui-plugin-manager/src/client/manager-store.ts (975, 1008: `listVersions(name, {})`, then `updateBundle(name, to, { registry })` with the registry that answered); packages/settings/settings/src/index.ts `update(ns, patch)` (348) for `settings.update`; packages/sdk/server/src/index.ts for the function-plugin shape.
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root).
+// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, the options install passes (only those given), the target cast to `PluginEntryId`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `listPlugins` 490, `listBundles` 516, `inspect` 538) and src/types.ts (`InstallBundleOptions` with its `expected`, `UpdateBundleOptions`) for what each verb calls; packages/client/ui-plugin-manager/src/client/manager-store.ts (975, 1008: `listVersions(name, {})`, then `updateBundle(name, to, { registry })` with the registry that answered); packages/settings/settings/src/index.ts `update(ns, patch)` (348) for `settings.update`; packages/sdk/server/src/index.ts for the function-plugin shape. Orca src/cli/specs/plugin-install.ts and skill-guides/orca-cli/references/plugins.md for pointing at a repository (`owner/repo[@ref]`, a Git URL), the two steps of a third-party install (`approval_required` with the facts and the exact command, `--approve <fingerprint>`, `approval_stale`) and its update rule ("Git installs from a version tag move to the newest version tag"; "Pushes without a new tag change nothing"); lazy.nvim's `"owner/repo"` with an optional branch, tag or commit; packages/agency/repo-facts for reading a repository and deciding standing.
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root). For the plugin store, before the manager is called and with nothing written: a repository address is resolved to a commit and installed pinned to it, its package.json is read at that commit and gives `expected` when the caller gave none, a registry package is read through the manager's `inspect` and `pnpm view`, a package that declares `dsh.bundle` and no `agency.bundle` is refused as a DSH plugin, and anything that is not a folder and is not listed in agency's index (read from the row's `index`, default repo-facts' `AGENCY_INDEX_URL`) installs only on a second call that carries `--approve` with the token the first answer gave; `update_bundle` of a plugin installed from a Git commit, with no version, moves a listed plugin to the newest version agency's index lists, and any other to the newest version tag whose package.json declares a higher version, through the same two steps.
 import { lstat, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
+import semver from 'semver'
+import type { Context, Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { CommandError, type CommandSpec } from '@agency-agency/commands'
-import type { ChangeResult, InstallBundleOptions, PluginEntryId, PluginManager, UpdateBundleOptions } from '@agency-agency/plugin-manager'
+import {
+  InvalidInstallSpecError, parseInstallSpec,
+  type ChangeResult, type InstallBundleOptions, type PluginEntryId, type PluginManager, type PluginUpdateResult, type Registry, type UpdateBundleOptions,
+} from '@agency-agency/plugin-manager'
+import { viewProfilePackage } from '@agency-agency/plugin-manager/operations'
+import type { MarketIndex } from '@agency-agency/plugin-market-index'
+import { AGENCY_INDEX_URL, fetchAgencyIndex, parseAddress, RepoFactsError, standingOf } from '@agency-agency/repo-facts'
+import { approvalError, approvalOf, type IndexRead } from './approval.ts'
+import { gitFacts, packageFacts, Refusal, refusalOf, type Facts, type View } from './facts.ts'
 
 export const name = 'plugin-commands'
 export const inject = ['commands', 'pluginManager']
 
-export interface Config {}
+export interface Config {
+  /** The address of agency's own index, against which a Git install's standing is decided; read at each call, so `settings.update` changes it while running. */
+  index: Volatile<string>
+}
 
-export const Config: Schema<Config> = Schema.object({})
+/** The row's config as the profile writes it. */
+export interface ConfigInput {
+  index?: string
+}
+
+export const Config: Schema<ConfigInput, Config> = Schema.object({
+  index: Schema.string().default(AGENCY_INDEX_URL).volatile().description('The address of agency\'s own index: a Git install whose repository and commit it lists installs at once; any other that is not a folder asks for approval first.'),
+})
 
 /** The plugin manager methods the verbs call, as the manager declares them. */
 export type PluginManagerMethods = Pick<PluginManager,
   'installBundle' | 'setPluginEnabled' | 'setBundleEnabled' | 'removeBundle' | 'listVersions' | 'updateBundle'
-  | 'listPlugins' | 'listBundles'>
+  | 'listPlugins' | 'listBundles' | 'inspect'>
 
 /** What `settings.update` calls: DSH's `settings` service (`SettingsForms.update`), which merges the patch into the row's config. */
 interface SettingsUpdate {
@@ -40,6 +59,18 @@ const target = { type: 'string', description: 'Plugin entry id, bundle package n
 const enabled = { type: 'boolean', description: 'Switch on (--enabled) or off (--no-enabled).' } as const
 const registry = { type: 'string', description: 'The npm registry URL asked first; absent, the configured one.' } as const
 const approvedBuilds = { type: 'string', many: true, description: 'Names from pendingBuilds whose install scripts are allowed for this profile.' } as const
+const approve = { type: 'string', description: 'For a third-party plugin: the token the first answer gave (approval-required); one that no longer matches what is read now answers stale-approval with the new facts.' } as const
+
+/** DSH's `inspectTimeoutMs` default, the bound on one `pnpm view` (packages/boot/plugin-manager/src/index.ts, `Config`). */
+const VIEW_TIMEOUT_MS = 20000
+/** What `askRegistries` removes from `pnpm view`'s output before reading it as JSON. */
+const ANSI_SEQUENCE = /\x1b\[[0-9;]*m/g
+
+/** What the verbs read of the profile: its directory and the pnpm it runs, as DSH's `profileContext` service gives them. */
+interface ProfileFacts {
+  dir: string
+  packageManager?: { command: string; args: readonly string[]; env: Readonly<Record<string, string>> }
+}
 
 function text(value: unknown): string {
   return String(value)
@@ -108,6 +139,125 @@ async function removeLink(ctx: Context, name: string): Promise<void> {
   }
 }
 
+/**
+ * `pnpm view` in the profile, as the plugin manager runs it for an inspection (`viewProfilePackage`, the profile's own pnpm,
+ * one registry, no retries).
+ */
+function profileView(ctx: Context): View {
+  return async (spec, fields, registry, signal) => {
+    const profile = ctx.get('profileContext') as ProfileFacts | undefined
+    if (profile === undefined) throw new Error('the profile is not running')
+    const view = await viewProfilePackage(profile.dir, spec, {
+      ...profile.packageManager ?? { command: 'pnpm' }, fields, timeoutMs: VIEW_TIMEOUT_MS, registry, ...signal === undefined ? {} : { signal },
+    })
+    const printed = view.stdout.replace(ANSI_SEQUENCE, '').trim()
+    if (view.exitCode !== 0 || view.cause !== undefined || view.timedOut) {
+      throw new Error(view.timedOut ? `pnpm view timed out after ${String(VIEW_TIMEOUT_MS)}ms` : view.stderr.trim() || printed || `pnpm view exited with ${String(view.exitCode)}`)
+    }
+    const answer: unknown = JSON.parse(printed || 'null')
+    // pnpm prints a range's highest match as one object; npm's array of every match is read by its last entry.
+    const latest: unknown = Array.isArray(answer) ? answer.at(-1) : answer
+    if (typeof latest !== 'object' || latest === null) throw new Error('pnpm view answered no package')
+    return latest as Record<string, unknown>
+  }
+}
+
+/** A failure before the plugin manager was called, as the manager's own `ChangeResult` of an installation that did not start. */
+function notInstalled(target: string, error: Record<string, unknown>, failedAt?: 'registry' | 'spec-host'): ChangeResult {
+  return { changed: false, application: 'failed', stage: 'install', target, error: error as never, ...failedAt === undefined ? {} : { failedAt } }
+}
+
+/** A failure before the plugin manager was called, as the manager's own `PluginUpdateResult` of an update refused at its check. */
+function notUpdated(name: string, from: string, to: string, error: Record<string, unknown>, failedAt?: 'registry' | 'spec-host'): PluginUpdateResult {
+  return { from, to, step: 'check', result: notInstalled(name, error, failedAt) }
+}
+
+/** The refusal of a package that declares `dsh.bundle` and no `agency.bundle`: it says so and names each DSH package it mentions, with what agency has. */
+function dshRefusal(facts: Facts): Record<string, unknown> {
+  const named = `${facts.name ?? facts.spec}${facts.version === undefined ? '' : `@${facts.version}`}`
+  const packages = facts.dsh ?? []
+  const listed = packages.map(found => `${found.name} (${found.agency === null ? 'agency has no such package' : `agency has it as ${found.agency}`})`)
+  return {
+    code: 'not-bundle',
+    diagnostic: [
+      `${named} is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.`,
+      packages.length === 0 ? 'It names no DSH package.' : `The DSH packages it names: ${listed.join(', ')}.`,
+    ].join('\n'),
+    dsh: packages,
+  }
+}
+
+/** The refusal of a package that declares neither bundle key, read before pnpm runs. */
+function notBundle(facts: Facts): Record<string, unknown> {
+  return { code: 'not-bundle', diagnostic: `${facts.name ?? facts.spec} declares no agency.bundle. Nothing was written.` }
+}
+
+/** How agency's index was read, and the parsed index when it could be. */
+async function readIndex(url: string): Promise<{ read: IndexRead; index: MarketIndex | undefined }> {
+  const result = await fetchAgencyIndex(url)
+  return result.ok ? { read: { url: result.url }, index: result.index } : { read: { url: result.url, error: result.error }, index: undefined }
+}
+
+/**
+ * Read what an install spec that is not a folder names, before anything is installed.
+ * @returns the facts, or undefined for a folder or a path the plugin manager handles as today.
+ * @throws {Refusal} for a spec that cannot be read or is not one the store installs.
+ */
+async function factsOf(manager: PluginManagerMethods, view: View, spec: string, registry: Registry | undefined, signal: AbortSignal): Promise<Facts | undefined> {
+  let address
+  try { address = parseAddress(spec) } catch (error) {
+    if (error instanceof RepoFactsError) throw refusalOf(error)
+    throw error
+  }
+  if (address !== undefined) return gitFacts(spec)
+  let parsed
+  try { parsed = parseInstallSpec(spec) } catch (error) {
+    if (error instanceof InvalidInstallSpecError) throw new Refusal({ code: 'invalid-spec', diagnostic: error.reason })
+    throw error
+  }
+  if (parsed.kind === 'path') return undefined
+  if (parsed.kind === 'git') {
+    throw new Refusal({
+      code: 'invalid-spec',
+      diagnostic: `${spec}: point at the repository as owner/repo[@ref], github:owner/repo[#ref], https://host/owner/repo[#ref], git+https://… or git+ssh://…, so that agency can read it before it is installed`,
+    })
+  }
+  return packageFacts(manager, view, spec, registry, signal)
+}
+
+/** The flags of an install call, as a person types them, so the second command is the same install. */
+function installFlags(params: Record<string, unknown>): string[] {
+  return [
+    ...params.enabled === undefined ? [] : [params.enabled === true ? '--enabled' : '--no-enabled'],
+    ...params.registry === undefined ? [] : ['--registry', text(params.registry)],
+    ...((params.approvedBuilds ?? []) as unknown[]).flatMap(name => ['--approvedBuilds', text(name)]),
+    ...params.expected === undefined ? [] : ['--expected', JSON.stringify(params.expected)],
+  ]
+}
+
+/** The flags of an update call that the second command carries over. */
+function updateFlags(params: Record<string, unknown>): string[] {
+  return [
+    ...params.registry === undefined ? [] : ['--registry', text(params.registry)],
+    ...((params.approvedBuilds ?? []) as unknown[]).flatMap(name => ['--approvedBuilds', text(name)]),
+  ]
+}
+
+/**
+ * The newest version agency's index lists from a repository, as the spec that pins it there.
+ * @param index - agency's index.
+ * @param repository - the repository part of an installed bundle's saved spec, before its `#`.
+ */
+function newestListed(index: MarketIndex, repository: string): { version: string; spec: string } | undefined {
+  const listed = index.plugins.flatMap(plugin => plugin.versions.flatMap((version) => {
+    if (version.source.type !== 'git' || semver.valid(version.version) === null) return []
+    const spec = `${repository}#${version.source.commit}`
+    // The same comparison of repository and commit that decides standing, on this one version.
+    return standingOf(spec, { ...index, plugins: [{ ...plugin, versions: [version] }] }) === 'third-party' ? [] : [{ version: version.version, spec }]
+  }))
+  return listed.sort((left, right) => semver.rcompare(left.version, right.version))[0]
+}
+
 /** Run a step after a change that already happened; its failure is a warning on the change's result, not a failure of the change. */
 async function afterChange(result: ChangeResult, step: () => Promise<void>, what: string): Promise<ChangeResult> {
   try { await step() } catch (error) {
@@ -121,9 +271,64 @@ async function afterChange(result: ChangeResult, step: () => Promise<void>, what
  * switched off and on again is the one called.
  * @param ctx The plugin's Context.
  * @param manager The plugin manager (or a stand-in with its method signatures).
+ * @param config The row's config: the address of agency's index.
+ * @param view `pnpm view` in the profile (or a stand-in), for a registry package's facts.
  * @returns The specs to register.
  */
-export function pluginCommands(ctx: Context, manager: () => PluginManagerMethods = () => ctx.pluginManager): CommandSpec[] {
+export function pluginCommands(
+  ctx: Context, manager: () => PluginManagerMethods = () => ctx.pluginManager, config?: Config, view: View = profileView(ctx),
+): CommandSpec[] {
+  const indexUrl = (): string => config?.index.get() ?? AGENCY_INDEX_URL
+
+  /**
+   * `update_bundle` of a bundle installed from a Git commit: a listed one moves to the newest version agency's index lists,
+   * at once; any other to the newest version tag whose package.json declares a higher version, or to `--spec`, once approved.
+   */
+  const gitUpdate = async (name: string, source: string, installed: string, params: Record<string, unknown>): Promise<PluginUpdateResult> => {
+    const options: UpdateBundleOptions = {
+      ...params.registry === undefined ? {} : { registry: text(params.registry) },
+      ...params.approvedBuilds === undefined ? {} : { approvedBuilds: (params.approvedBuilds as unknown[]).map(text) },
+    }
+    const asked = params.version === undefined ? undefined : text(params.version)
+    const { read, index } = await readIndex(indexUrl())
+    const unread = read.error === undefined ? '' : `; agency's index could not be read (${read.error})`
+    // The repository part of the saved spec, so the target keeps the form and the origin the plugin manager compares.
+    const repository = source.slice(0, source.lastIndexOf('#'))
+    let facts: Facts
+    try {
+      if (params.spec === undefined && index !== undefined && standingOf(source, index) !== 'third-party') {
+        const newest = newestListed(index, repository)
+        if (newest === undefined || !semver.gt(newest.version, installed)) {
+          throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed} in agency's index`)
+        }
+        return await manager().updateBundle(name, newest.version, { ...options, spec: newest.spec })
+      }
+      facts = await gitFacts(params.spec === undefined ? repository : text(params.spec))
+    } catch (error) {
+      if (error instanceof Refusal) return notUpdated(name, installed, asked ?? '', error.error, error.failedAt)
+      throw error
+    }
+    const version = asked ?? facts.version
+    if (params.spec === undefined) {
+      // A newer commit with the same version is not an update; only a version tag that declares a higher version is.
+      if (facts.refKind !== 'tag') throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: ${facts.repository ?? repository} has no version tag${unread}`)
+      if (version === undefined || semver.valid(version) === null || !semver.gt(version, installed)) {
+        throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: the newest version tag of ${facts.repository ?? repository}, ${facts.ref ?? ''}, declares ${version ?? 'no version'}${unread}`)
+      }
+    } else if (version === undefined || semver.valid(version) === null || !semver.gt(version, installed)) {
+      // The plugin manager refuses a version that is not newer before anything changes: there is nothing to approve.
+      return manager().updateBundle(name, version ?? '', { ...options, spec: facts.spec })
+    }
+    if (facts.dsh !== undefined) return notUpdated(name, installed, version, dshRefusal(facts))
+    if (facts.bundle === false) return notUpdated(name, installed, version, notBundle(facts))
+    if (standingOf(facts.spec, index) === 'third-party') {
+      const approval = approvalOf(facts, read, ['update_bundle', name, '--version', version, '--spec', facts.spec, ...updateFlags(params)])
+      const given = params.approve === undefined ? undefined : text(params.approve)
+      if (given !== approval.token) return notUpdated(name, installed, version, approvalError(approval, given))
+    }
+    return manager().updateBundle(name, version, { ...options, spec: facts.spec })
+  }
+
   return [
     {
       name: 'list_plugins',
@@ -151,20 +356,46 @@ export function pluginCommands(ctx: Context, manager: () => PluginManagerMethods
     },
     {
       name: 'install_bundle',
-      summary: 'Install a bundle from a package spec; it loads without a restart.',
+      summary: 'Install a bundle from a package spec or a repository address; it loads without a restart. A plugin agency\'s index does not list, unless it is a folder, needs a second call with --approve.',
       params: {
-        target: { ...target, description: 'An installation spec: a registry package, an absolute path, a Git or tarball spec.' },
+        target: { ...target, description: 'An installation spec: a repository (owner/repo, owner/repo@ref, owner/repo#ref, github:owner/repo[#ref], https://host/owner/repo[#ref], git+https://… or git+ssh://…), a registry package, an absolute folder, or a tarball.' },
         enabled,
         registry,
         approvedBuilds,
-        expected: { type: 'json', description: 'The package and version the spec must install, as {"name": ..., "version": ...}; anything else is undone and refused.' },
+        expected: { type: 'json', description: 'The package and version the spec must install, as {"name": ..., "version": ...}; anything else is undone and refused. Absent, what was read before installing.' },
+        approve,
       },
-      handler: async (params) => {
+      handler: async (params, call) => {
         const spec = text(params.target)
-        const result = await manager().installBundle(spec, givenInstall(params))
-        // A folder is also left watched by hot reload, so an edit to it reloads the plugin, now and after a restart.
-        if (!result.changed || result.error !== undefined || result.application === 'failed' || !await isFolder(spec)) return result
-        return afterChange(result, () => watchFolder(ctx, spec), `${spec} is installed but not watched for edits`)
+        const options = givenInstall(params)
+        let facts: Facts | undefined
+        try {
+          facts = await isFolder(spec) ? undefined : await factsOf(manager(), view, spec, options.registry, call.signal)
+        } catch (error) {
+          if (error instanceof Refusal) return notInstalled(spec, error.error, error.failedAt)
+          throw error
+        }
+        if (facts === undefined) {
+          const result = await manager().installBundle(spec, options)
+          // A folder is also left watched by hot reload, so an edit to it reloads the plugin, now and after a restart.
+          if (!result.changed || result.error !== undefined || result.application === 'failed' || !await isFolder(spec)) return result
+          return afterChange(result, () => watchFolder(ctx, spec), `${spec} is installed but not watched for edits`)
+        }
+        if (facts.dsh !== undefined) return notInstalled(spec, dshRefusal(facts))
+        if (facts.bundle === false) return notInstalled(spec, notBundle(facts))
+        const install: InstallBundleOptions = {
+          ...options,
+          ...options.expected !== undefined || facts.name === undefined || facts.version === undefined ? {} : { expected: { name: facts.name, version: facts.version } },
+        }
+        // Standing comes from agency's own index, read here, never from the list of indexes a person configured; only a Git commit can be listed.
+        const { read, index } = facts.kind === 'git' ? await readIndex(indexUrl()) : { read: undefined, index: undefined }
+        const standing = facts.kind === 'git' ? standingOf(facts.spec, index) : 'third-party'
+        if (standing === 'third-party') {
+          const approval = approvalOf(facts, read, ['install_bundle', facts.spec, ...installFlags(params)])
+          const given = params.approve === undefined ? undefined : text(params.approve)
+          if (given !== approval.token) return notInstalled(spec, approvalError(approval, given))
+        }
+        return manager().installBundle(facts.spec, install)
       },
     },
     {
@@ -183,16 +414,24 @@ export function pluginCommands(ctx: Context, manager: () => PluginManagerMethods
     },
     {
       name: 'update_bundle',
-      summary: 'Update an installed bundle to a version, or to the newest the registry lists.',
+      summary: 'Update an installed bundle to a version, or to the newest the registry lists; one installed from a Git commit, to the newest version agency\'s index lists, or else to the newest version tag that declares a higher version.',
       params: {
         target: { ...target, description: 'Bundle package name.' },
-        version: { type: 'string', description: 'The version to install; absent, the newest the registry lists.' },
+        version: { type: 'string', description: 'The version to install; absent, the newest the registry lists, or for a Git install the newest listed or tagged.' },
         registry,
-        spec: { type: 'string', description: 'For a bundle installed from Git: the spec pinning a full commit of the target version.' },
+        spec: { type: 'string', description: 'For a bundle installed from Git: the spec of the target, in its repository, at a tag, a branch or a full commit.' },
         approvedBuilds,
+        approve,
       },
       handler: async (params, call) => {
         const name = text(params.target)
+        const bundle = (await manager().listBundles()).find(item => item.name === name)
+        // A bundle installed from a Git commit, with no version or with a spec: its target is read first, and a third-party target is approved.
+        // A copy from a directory of its repository (`&path:`) keeps the plugin manager's own update, which takes a spec and a version.
+        const source = bundle?.update === 'git' && !/#[^#]*&/.test(bundle.source ?? '&') ? bundle.source : undefined
+        if (source !== undefined && bundle?.version !== undefined && (params.spec !== undefined || params.version === undefined)) {
+          return gitUpdate(name, source, bundle.version, params)
+        }
         let version = params.version === undefined ? undefined : text(params.version)
         let asked: UpdateBundleOptions['registry'] = params.registry === undefined ? undefined : text(params.registry)
         if (version === undefined) {
@@ -233,6 +472,6 @@ export function pluginCommands(ctx: Context, manager: () => PluginManagerMethods
 }
 
 /** Register the verbs. They leave the command table with this plugin, which is off while the plugin manager is. */
-export function apply(ctx: Context): void {
-  for (const spec of pluginCommands(ctx)) ctx.commands.register(spec)
+export function apply(ctx: Context, config?: Config): void {
+  for (const spec of pluginCommands(ctx, undefined, config)) ctx.commands.register(spec)
 }

@@ -1,0 +1,4 @@
+# Donors: agency-agency/example-plugin@9437b7ea94b0330167e37bca0ae2f855606e00cf cordis.patch.yml (one inserted row: the plugin, under its package name).
+- insert:
+    - id: agency-example-plugin
+      name: agency-example-plugin

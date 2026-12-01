@@ -4,12 +4,13 @@
 // AGENCY_ACCOUNTS_VARIANT=cloudflare, the Worker under workerd on a local D1; with the mock GitHub and Google either way) and the plugins come from its mock npm registry, all on loopback and started by this suite
 // (`startStack` of ../service.ts); the person's browser is `Browser` of ../service.ts. Every call a server makes goes through the real `agency` launcher in a scratch home.
 // The account and the service answer to each other as the wire contract says: the plugin list with its revision, the device code with the host name, the server's credential and the browser's session.
+// A plugin from the mock registry is third-party, so a person's install of it is asked twice (`approved` of ../helper.ts); the account installs the plugins it holds by itself.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SETTINGS_FILE } from '@agency-agency/account'
-import { checkout, fixtures, login, overlayPath, sandbox, startCore, stopCore, agency, ask, tree, until, verb, type Core, type Sandbox } from '../helper.ts'
+import { approved, checkout, fixtures, login, overlayPath, sandbox, startCore, stopCore, agency, ask, tree, until, verb, type Core, type Sandbox } from '../helper.ts'
 import { Browser, httpDevice, startStack, type Stack } from '../service.ts'
 
 const GREETER = '@cordis-accounts/chain-greeter'
@@ -70,7 +71,7 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
   })
 
   it('signed out, home A installs a plugin from the registry: it loads, and status says Logged out.', async () => {
-    const { json, result } = await ask(a, 'install_bundle', GREETER, '--registry', stack.registry)
+    const { json, result } = await approved(a, 'install_bundle', GREETER, '--registry', stack.registry)
     expect(result.status, result.stderr).toBe(0)
     expect(json).toMatchObject({ bundle: GREETER, version: '1.0.0', changed: true, application: 'applied' })
     expect(await verb(a, 'chain.greeter')).toMatchObject({ greeting: 'hello from the account' })
@@ -78,7 +79,7 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
   })
 
   it('signed out, home B installs another plugin of its own', async () => {
-    const { result } = await ask(b, 'install_bundle', EXTRA, '--registry', stack.registry)
+    const { result } = await approved(b, 'install_bundle', EXTRA, '--registry', stack.registry)
     expect(result.status, result.stderr).toBe(0)
     expect(await verb(b, 'chain.extra')).toMatchObject({ greeting: 'hello from the extra' })
   })
@@ -116,7 +117,7 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
     expect((await ask(a, 'remove_bundle', GREETER)).result.status).toBe(0)
     const gone = await listed(ada, l => l.plugins.length === 0)
     expect(gone.revision).toBeGreaterThan(on.revision)
-    const { result } = await ask(a, 'install_bundle', GREETER, '--registry', stack.registry)
+    const { result } = await approved(a, 'install_bundle', GREETER, '--registry', stack.registry)
     expect(result.status, result.stderr).toBe(0)
     expect(names(await listed(ada, l => l.plugins.length === 1))).toEqual([GREETER])
   })
@@ -256,7 +257,7 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
     })
 
     it('logout removes this server from the account and forgets the credential; the plugins stay installed', async () => {
-      const { result } = await ask(e, 'install_bundle', GREETER, '--registry', stack.registry)
+      const { result } = await approved(e, 'install_bundle', GREETER, '--registry', stack.registry)
       expect(result.status, result.stderr).toBe(0)
       expect(names(await listed(person, l => l.plugins.length === 1))).toEqual([GREETER])
       const token = credential(e)

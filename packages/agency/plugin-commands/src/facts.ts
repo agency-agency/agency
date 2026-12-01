@@ -1,0 +1,181 @@
+// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/presentation.ts (`sourceFacts`, 92-105: `package` and `registry` for npm; `repository`, `commit` and `directory` for Git) and packages/boot/plugin-manager/src/index.ts (`inspect`, 538-587: what a spec names, read before installing, from the registry for a name and only the form for a Git spec or a tarball; `askRegistries`, the `pnpm view` of a spec in the profile, with ANSI codes removed and an array read by its last entry); packages/agency/repo-facts (`resolveRef`, `readAt`, `manifestFacts`) for a Git spec; Orca src/cli/specs/plugin-install.ts ("Plugins not from Orca's official catalog also show their publisher (the repository owner) and source repository"; the publisher is never the manifest's text).
+// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and reads a registry package's manifest fields through `pnpm view` after the plugin manager's own inspection. A tarball is known only by its file name until pnpm installs it.
+import { basename } from 'node:path'
+import { manifestFacts, readAt, RepoFactsError, resolveRef, type ManifestFacts, type RefKind, type ScriptFacts } from '@agency-agency/repo-facts'
+import { pinnedGitOrigin, type ManagementError, type PluginManager, type Registry } from '@agency-agency/plugin-manager'
+import { dshPackages, patchFacts, patchFiles, type DshPackage, type PatchRow } from './dsh.ts'
+
+/** What is known of the package an install or update would bring, read without running any of its code. */
+export interface Facts {
+  /** How the package is fetched. */
+  readonly kind: 'git' | 'registry' | 'tarball'
+  /** The spec the plugin manager is given: a Git spec pinned to the commit, the registry spec as typed, or the tarball. */
+  readonly spec: string
+  readonly name?: string
+  readonly version?: string
+  readonly description?: string
+  /** Git: the address Git reads the repository from. Registry: the repository the package's manifest declares. */
+  readonly repository?: string
+  /** Git: the owner of the repository, derived from its address, never read from the manifest. */
+  readonly publisher?: string
+  /** Git: the full commit. */
+  readonly commit?: string
+  /** Git: the tag or branch the commit was read from, or the commit itself. */
+  readonly ref?: string
+  readonly refKind?: RefKind
+  /** Registry: the registry that answered; null for the one pnpm's own configuration names. */
+  readonly registry?: Registry
+  /** Tarball: its file name. */
+  readonly file?: string
+  /** Whether the package declares `agency.bundle`; null for a tarball, whose manifest is read only when pnpm installs it. */
+  readonly bundle: boolean | null
+  /** The rows its patch inserts. */
+  readonly rows?: PatchRow[]
+  /** The ids of the rows its patch changes without inserting them. */
+  readonly overrides?: string[]
+  readonly engines?: Readonly<Record<string, string>>
+  readonly peers?: Readonly<Record<string, string>>
+  /** The scripts pnpm could ask to run: `preinstall`, `install` and `postinstall`, and `prepare` of a Git package. */
+  readonly scripts?: ScriptFacts
+  readonly license?: string
+  readonly author?: string
+  /** Present for a package that declares `dsh.bundle` and no `agency.bundle`: the DSH packages it names. */
+  readonly dsh?: DshPackage[]
+}
+
+/** A refusal made before the plugin manager is called, with the manager's own error codes. */
+export class Refusal extends Error {
+  constructor(readonly error: ManagementError & Record<string, unknown>, readonly failedAt?: 'registry' | 'spec-host') {
+    super(error.diagnostic ?? error.code)
+    this.name = 'Refusal'
+  }
+}
+
+/** A failed read of a repository, as the refusal the plugin manager would give for it. */
+export function refusalOf(error: RepoFactsError): Refusal {
+  return error.code === 'git-failed'
+    ? new Refusal({ code: 'operation-error', diagnostic: error.message }, 'spec-host')
+    : new Refusal({ code: 'invalid-spec', diagnostic: error.message })
+}
+
+const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
+
+/** The facts of a manifest that every kind reports. */
+function common(facts: ManifestFacts): Pick<Facts, 'name' | 'version' | 'description' | 'engines' | 'peers' | 'license' | 'author'> {
+  return {
+    ...facts.name === undefined ? {} : { name: facts.name },
+    ...facts.version === undefined ? {} : { version: facts.version },
+    ...facts.description === undefined ? {} : { description: facts.description },
+    engines: facts.engines, peers: facts.peers,
+    ...facts.license === undefined ? {} : { license: facts.license },
+    ...facts.author === undefined ? {} : { author: facts.author },
+  }
+}
+
+/** The DSH packages a DSH plugin names: its peers, its dependencies and the rows of its patch. */
+function dshOf(facts: ManifestFacts, rows: readonly PatchRow[]): DshPackage[] | undefined {
+  if (!facts.dshBundle || facts.agencyBundle) return undefined
+  return dshPackages([...Object.keys(facts.peers), ...Object.keys(facts.dependencies), ...rows.map(row => row.name)])
+}
+
+/**
+ * Read a repository at the commit an address names, without running any of its code.
+ * @param address - a repository address, as `parseAddress` of repo-facts reads it.
+ * @param ref - a tag, branch or full commit that wins over the address's own; absent, the address's, else the newest version tag, else the default branch.
+ * @returns the facts, with `spec` pinned to the commit.
+ * @throws {Refusal} when the ref cannot be resolved, the repository cannot be read, or the commit holds no package.json.
+ */
+export async function gitFacts(address: string, ref?: string): Promise<Facts> {
+  try {
+    const resolved = await resolveRef(address, ref)
+    const first = await readAt(resolved.spec, resolved.commit, ['package.json', 'cordis.patch.yml'])
+    const bytes = first.get('package.json')
+    if (bytes === undefined) throw new Refusal({ code: 'invalid-spec', diagnostic: `${resolved.url} has no package.json at ${resolved.commit}` })
+    const facts = manifestFacts(bytes)
+    const raw = JSON.parse(decode(bytes)) as Record<string, { bundle?: unknown } | undefined>
+    const files = patchFiles(facts.agencyBundle ? raw.agency?.bundle : facts.dshBundle ? raw.dsh?.bundle : undefined)
+    const missing = files.filter(file => !first.has(file))
+    const more = missing.length === 0 ? new Map<string, Uint8Array | undefined>() : await readAt(resolved.spec, resolved.commit, missing)
+    const patch = patchFacts(files.flatMap((file) => {
+      const text = first.get(file) ?? more.get(file)
+      return text === undefined ? [] : [decode(text)]
+    }))
+    // The origin is `host/owner/repo#directory`; the publisher is the owner, as Orca derives it.
+    const publisher = pinnedGitOrigin(resolved.spec)?.split('/')[1]
+    const dsh = dshOf(facts, patch.rows)
+    return {
+      kind: 'git', spec: resolved.spec, ...common(facts), repository: resolved.url,
+      ...publisher === undefined ? {} : { publisher }, commit: resolved.commit, ref: resolved.ref, refKind: resolved.kind,
+      bundle: facts.agencyBundle, rows: patch.rows, overrides: patch.overrides, scripts: facts.scripts, ...dsh === undefined ? {} : { dsh },
+    }
+  } catch (error) {
+    if (error instanceof RepoFactsError) throw refusalOf(error)
+    throw error
+  }
+}
+
+/** `pnpm view <spec> <fields> --json` on one registry: the manifest object it printed. */
+export type View = (spec: string, fields: readonly string[], registry: Registry, signal?: AbortSignal) => Promise<Record<string, unknown>>
+
+/** The manifest fields read for a registry package's facts; `dsh` says whether it is a DSH plugin. */
+export const VIEW_FIELDS = ['name', 'version', 'description', 'agency', 'dsh', 'engines', 'peerDependencies', 'dependencies', 'scripts', 'license', 'repository', 'author'] as const
+
+/** The registry package's manifest fields as `manifestFacts` reads a package.json. */
+function viewedFacts(viewed: Record<string, unknown>): ManifestFacts {
+  return manifestFacts(new TextEncoder().encode(JSON.stringify(viewed)))
+}
+
+/** What an inspection refusal is as a plugin manager error code. */
+function inspectionError(problem: string, reason: string): ManagementError {
+  if (problem === 'invalid-spec' || problem === 'already-installed') return { code: problem, diagnostic: reason }
+  if (problem === 'not-a-bundle') return { code: 'not-bundle', diagnostic: reason }
+  return { code: 'operation-error', diagnostic: reason }
+}
+
+/**
+ * Read a registry package or a tarball before installing it: the plugin manager's inspection, then for a registry
+ * package its manifest fields through `pnpm view`, from the registry that answered.
+ * @param manager - the plugin manager.
+ * @param view - `pnpm view` in the profile.
+ * @param spec - a registry spec or a tarball.
+ * @param registry - the registry asked first, as the caller gave it.
+ * @param signal - ends a registry lookup early.
+ * @returns the facts; for a registry package that declares `dsh.bundle` and no `agency.bundle`, facts with `dsh`.
+ * @throws {Refusal} what the inspection refused, or a failed view.
+ */
+export async function packageFacts(
+  manager: Pick<PluginManager, 'inspect'>, view: View, spec: string, registry: Registry | undefined, signal?: AbortSignal,
+): Promise<Facts> {
+  const inspection = await manager.inspect(spec, registry === undefined ? {} : { registry }, signal)
+  const read = async (target: string, from: Registry): Promise<ManifestFacts> => {
+    try { return viewedFacts(await view(target, VIEW_FIELDS, from, signal)) } catch (error) {
+      throw new Refusal({ code: 'operation-error', diagnostic: (error as Error).message })
+    }
+  }
+  if (inspection.status === 'refused') {
+    const registries = inspection.registries === undefined ? {} : { registries: inspection.registries }
+    if (inspection.problem === 'not-a-bundle') {
+      // A DSH plugin is said to be one: the view of its bundle key, peers and dependencies, from the registry that answered.
+      // A view that fails leaves the inspection's own refusal.
+      const answered = inspection.registries?.at(-1) ?? null
+      const facts = await read(spec.trim(), answered).catch(() => undefined)
+      const dsh = facts === undefined ? undefined : dshOf(facts, [])
+      if (facts !== undefined && dsh !== undefined) return { kind: 'registry', spec, ...common(facts), registry: answered, bundle: false, dsh }
+    }
+    throw new Refusal({ ...inspectionError(inspection.problem, inspection.reason), ...registries })
+  }
+  if (inspection.kind === 'tarball') {
+    const file = basename(spec.trim().replace(/^(?:file|link):/, '').replace(/[?#].*$/, ''))
+    return { kind: 'tarball', spec, repository: spec.trim(), file, bundle: null }
+  }
+  const exact = inspection.name === undefined || inspection.version === undefined ? spec.trim() : `${inspection.name}@${inspection.version}`
+  const facts = await read(exact, inspection.registry)
+  const { prepare: _prepare, ...scripts } = facts.scripts
+  return {
+    kind: 'registry', spec, ...common(facts),
+    ...inspection.name === undefined ? {} : { name: inspection.name },
+    ...inspection.version === undefined ? {} : { version: inspection.version },
+    ...facts.repository === undefined ? {} : { repository: facts.repository },
+    registry: inspection.registry, bundle: inspection.bundle, scripts,
+  }
+}

@@ -19,10 +19,19 @@
       "path": "../../../vendor/schemastery"
     },
     {
+      "path": "../../../vendor/include"
+    },
+    {
       "path": "../../boot/plugin-manager"
     },
     {
+      "path": "../../util/plugin-market-index"
+    },
+    {
       "path": "../commands"
+    },
+    {
+      "path": "../repo-facts"
     }
   ]
 }

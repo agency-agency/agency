@@ -1,0 +1,10 @@
+{
+  "//": "Donors: dsh-ace-music@0.2.0 package.json on npm (a DSH plugin: `dsh.bundle` with a patch and no `agency.bundle`, `engines.dsh`), with two DSH packages among its peers so that what agency has of each is said: one lifted, one not.",
+  "name": "dsh-only-plugin",
+  "version": "0.2.0",
+  "type": "module",
+  "main": "index.mjs",
+  "engines": { "dsh": ">=0.2.0-rc.1 <0.3.0-0", "node": ">=20" },
+  "peerDependencies": { "@deepseek-ai/cordis": "*", "@deepseek-ai/dsh-plugin-manager": "^0.2.0", "@deepseek-ai/dsh-agent": "^0.2.0" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}
