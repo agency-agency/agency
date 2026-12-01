@@ -161,7 +161,7 @@ describe('plugin verbs', () => {
 
   it('a refusal the manager gives as a bare code is given words: already installed, not installed, shipped, needed', async () => {
     const { ctx, manager } = await core(standIn(), undefined, { profileContext: viewed() })
-    const refused = (stage: ChangeResult['stage'], target: string, code: string): ChangeResult => ({ changed: false, application: 'failed', stage, target, error: { code } as never })
+    const refused = <S extends ChangeResult['stage']>(stage: S, target: string, code: string): ChangeResult & { stage: S } => ({ changed: false, application: 'failed', stage, target, error: { code } as never })
     const said = async (name: string, params: Record<string, unknown>) => ((await run(ctx, name, params)) as ChangeResult).error?.diagnostic
     manager.installBundle.mockResolvedValueOnce(refused('install', 'pkg', 'already-installed'))
     expect(((await approved(ctx, 'install_bundle', { target: 'pkg' })).answer as ChangeResult).error?.diagnostic).toBe('pkg is already installed in this profile: update_bundle changes its version, remove_bundle removes it.')
@@ -174,7 +174,7 @@ describe('plugin verbs', () => {
     manager.setBundleEnabled.mockResolvedValueOnce(refused('enable', '@agency-agency/bundle', 'management-required'))
     expect(await said('set_bundle', { target: '@agency-agency/bundle', enabled: false })).toBe('@agency-agency/bundle cannot be switched off or removed: agency needs it to manage its plugins.')
     // Words the manager gave, and a code with no words here, stay as they were.
-    const own: ChangeResult = { ...refused('remove', 'b', 'not-removable'), error: { code: 'not-removable', diagnostic: 'its own words' } }
+    const own = { ...refused('remove', 'b', 'not-removable'), error: { code: 'not-removable' as const, diagnostic: 'its own words' } }
     manager.removeBundle.mockResolvedValueOnce(own)
     expect(await run(ctx, 'remove_bundle', { target: 'b' })).toEqual(own)
     manager.removeBundle.mockResolvedValueOnce(refused('remove', 'b', 'stop-profile'))
