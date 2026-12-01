@@ -1,4 +1,4 @@
-<!-- Replaces the README.md of agency-agency/agency at 0c1631b (nov-spike); written for the build on DeepSeek Harness. -->
+<!-- Donor: the README.md of agency-agency/agency at 0c1631b, rewritten for this workspace. -->
 # agency
 
 agency is a command-line program that runs one [Cordis](https://github.com/cordiverse/cordis) application, the core,
@@ -9,3 +9,153 @@ The boot, profiles, plugin manager, hot reload and launcher are lifted from
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and kept as close to it as agency allows;
 [VENDORED.md](VENDORED.md) records what was taken and every change made to it. agency carries no agent runtime, model
 code or web server. It is MIT-licensed; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+## Build from a checkout
+
+`scripts/with-node` runs a command with the Node and pnpm agency is built with: in the flake's dev shell when `nix` is
+present, else on the `PATH`'s own (Node 24.22.3 or newer, or 26.13.1 or newer, and pnpm 11).
+
+```sh
+git clone https://github.com/agency-agency/agency.git
+cd agency
+scripts/with-node pnpm install --frozen-lockfile
+scripts/with-node pnpm run build
+```
+
+The launcher is then `apps/cli/lib/bin.js`. It runs with `--expose-internals`: the lifted profile resolver and hot
+reload reach Node's internals through that flag (VENDORED.md, P2 and P7), which is why Node prints one
+`internal/test/binding` warning at start. In a shell:
+
+```sh
+alias agency="node --expose-internals $PWD/apps/cli/lib/bin.js"
+```
+
+## Run
+
+```sh
+agency
+```
+
+starts a core on the profile `default`; the first start creates `~/.agency/core` with that profile. Set `AGENCY_HOME`
+to use another home. The core prints what its plugins log on its standard output (one line, `[I] hmr watching []`, on a
+normal start) and stops on Ctrl-C or SIGTERM. A second `agency` call with a command reaches the running core:
+
+```sh
+agency tree
+agency list_bundles
+agency status
+```
+
+`agency tree` lists every plugin entry with its phase and, for one that failed, its error. An unknown command prints
+the commands the running core has; `agency <command> --help` prints one command's parameters. With no core running,
+every command exits 1 with `failed to connect to local agency core; it doesn't appear to be running`.
+
+### Plugins from a checkout
+
+A folder with a `package.json` that names a Cordis patch (`agency.bundle.patch`) is a bundle. Install it by its
+absolute path, then switch it off and on, or remove it, by the package name `agency list_bundles` prints:
+
+```sh
+agency install_bundle /absolute/path/to/my-plugin
+agency set_bundle my-plugin --no-enabled
+agency set_bundle my-plugin --enabled
+agency remove_bundle my-plugin
+```
+
+`agency set_plugin <entry id> --no-enabled` does the same for one row, by the entry id `agency tree` prints.
+
+### Hot reload of a checkout
+
+A checkout reloads on edit once a hot reload root covers it. The roots are set in the hand-edited overlay at the root of
+the core's home, `~/.agency/core/cordis.patch.yml`, which the core applies while it runs:
+
+```sh
+cat > ~/.agency/core/cordis.patch.yml <<'EOF'
+- id: hmr
+  config:
+    root:
+      - /absolute/path/to/my-checkouts
+EOF
+```
+
+An edit under a root then replaces the plugin in place. An edit whose code throws leaves the previous code running and
+prints the error on the core's output; the next good edit reloads again.
+
+## Install with Nix
+
+The flake has one package, `agency`, for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` (nixpkgs no longer
+builds for Intel Macs; there, build from a checkout). It pins its own nixpkgs: do not make its `nixpkgs` input follow
+yours, because the package's pnpm dependency hash is fixed against that pnpm.
+
+```sh
+nix build github:agency-agency/agency/<rev>#agency
+./result/bin/agency
+```
+
+In a flake, as an input pinned by revision, with the package in Home Manager's `home.packages`:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/<rev>";
+    home-manager.url = "github:nix-community/home-manager/<rev>";
+    home-manager.inputs.nixpkgs.follows = "nixpkgs";
+    agency.url = "github:agency-agency/agency/<rev>";
+  };
+  outputs = { nixpkgs, home-manager, agency, ... }: {
+    homeConfigurations.me = home-manager.lib.homeManagerConfiguration {
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      modules = [
+        ({ pkgs, ... }: {
+          home.packages = [ agency.packages.${pkgs.stdenv.hostPlatform.system}.agency ];
+          home.username = "me";
+          home.homeDirectory = "/home/me";
+          home.stateVersion = "25.11";
+        })
+      ];
+    };
+  };
+}
+```
+
+## Checks
+
+```sh
+git fetch origin upstream/dsh:upstream/dsh
+./check
+./check-runtime
+scripts/with-node node scripts/prove --bin ./result/bin/agency
+```
+
+`./check` runs `scripts/lineage-check` (every lifted file equals dsh's at the pin but for the recorded edits in
+VENDORED.md; it compares against the branch `upstream/dsh`), `scripts/check-boundary` (no agent, model, tool, sandbox,
+web or gateway package is named or imported), the typecheck and the unit specs. `./check-runtime` builds the workspace
+and runs the specs that start the built launcher, inside the isolation wrapper the script names, with a scratch home.
+`scripts/prove` runs the proof suites against one binary and prints `line N: Done` or `line N: Not done: …` for each
+line below.
+
+## What is proved
+
+Each line has a suite in `packages/agency/bundle/tests/chain/` named after it, or a check script.
+
+1. `agency` starts a core, and a second `agency` call reaches it over the socket.
+2. `agency tree` shows what is loaded. A plugin that fails to load is shown as failed with its cause, and the core
+   keeps running.
+3. A plugin in a checkout is installed with one `agency` verb and loads without a restart, on the launcher's one Cordis.
+4. An edit to the plugin's source reloads it in place. An edit that throws leaves the core running, the failure shows
+   in the core's output, and the fix recovers it.
+5. The plugin is switched off, switched on, updated and removed, each without a restart; the protected rows cannot be
+   switched off or removed.
+6. A config change made through the plugin manager or the settings verb applies while running; the hand-edited overlay
+   at the root of the core's home is honoured; a fresh home holds no prepared config.
+7. Everything the core writes is inside its home, `~/.agency/core` by default; nothing is written elsewhere in
+   `~/.agency` or into the checkouts.
+8. Nothing agentic and no web host is in the core: `scripts/check-boundary` fails if such an import appears.
+9. The store client lists and installs from an index in dsh's index format, signed out and signed in; a package that is
+   not the one expected is refused.
+10. Sign-in from the command line the way `tailscale login` works, sign-out, and status; the core works signed out and
+    with the account service unreachable.
+11. The unit check and lines 1 to 10 and 12 pass on macOS, with plain Node and through Nix
+    (`.github/workflows/macos.yml`).
+12. The lifted code differs from dsh only by the recorded edits (`scripts/lineage-check`), and a plugin that uses a
+    service another plugin provides survives install, reload of the provider, off, on and remove.

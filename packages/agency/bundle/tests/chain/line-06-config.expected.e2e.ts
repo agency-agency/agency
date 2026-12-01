@@ -42,7 +42,7 @@ describe('line 6: a fresh home holds no prepared config', () => {
 
   it('the rows the core runs come from the shipped bundles only: no row of any other name is in the tree', async () => {
     const rows = [...(await tree(box)).keys()]
-    expect(rows).toEqual(['include', ...['plugin-manager', 'timer', 'hmr', 'config-editor', 'settings', 'authorization', 'credentials', 'plugin-market',
+    expect(rows).toEqual(['include', ...['plugin-manager', 'timer', 'hmr', 'config-editor', 'settings', 'authorization', 'credentials', 'plugin-market', 'logger-console',
       'commands', 'commands-socket', 'inventory', 'plugin-commands', 'store-verbs', 'cordis-accounts'].map(id => `include:${id}`)])
   })
 })
