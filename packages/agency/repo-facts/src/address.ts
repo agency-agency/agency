@@ -1,5 +1,5 @@
 // Donors: Orca src/cli/specs/plugin-install.ts (the spellings `owner/repo[@ref]`, a Git URL; "Without a version Orca installs the newest version tag, else the default branch"); lazy.nvim's `"owner/repo"`; packages/boot/plugin-manager/src/install-spec.ts of deepseek-ai/deepseek-harness@841f76d3 (the spellings pnpm accepts: `github:owner/repo#ref`, `git+https://`, `git+ssh://`, and the pinned forms `pinnedGitOrigin` reads).
-// Changed: no donor splits an address into a Git address and a ref; this does, for the spellings of the store's scope, and refuses the rest of what pnpm would take (a `semver:` range, a `path:` directory, credentials, plain http); Git reads an https repository at the address its pin installs from (`.git` added, as a forge such as GitLab serves it without a redirect).
+// Changed: no donor splits an address into a Git address and a ref; this does, for the spellings of the store's scope, and refuses the rest of what pnpm would take (a `semver:` range, a `path:` directory, credentials, plain http); Git reads an https repository at the address its pin installs from (`.git` added, as a forge such as GitLab serves it without a redirect), and a `github:` owner and repository take only the characters `owner/repo` does.
 import { RepoFactsError } from './error.ts'
 
 /** A repository the person pointed at: where Git reads it, the ref they named, and how a commit of it is spelled to install. */
@@ -14,6 +14,9 @@ export interface RepositoryAddress {
 
 const GITHUB = /^github:([^/\s#]+)\/([^/\s#]+?)(?:\.git)?(?:#(.+))?$/i
 const SHORT = /^([A-Za-z0-9][A-Za-z0-9-]*)\/([A-Za-z0-9._-]+?)(?:\.git)?(?:[@#](.+))?$/
+/** A GitHub owner and a repository name, as `owner/repo` takes them. */
+const OWNER = /^[A-Za-z0-9][A-Za-z0-9-]*$/
+const REPOSITORY = /^[A-Za-z0-9._-]+$/
 
 function fail(text: string, why: string): never {
   throw new RepoFactsError('invalid-address', `${text}: ${why}`)
@@ -43,7 +46,10 @@ function github(owner: string, repo: string, ref: string | undefined): Repositor
 export function parseAddress(text: string): RepositoryAddress | undefined {
   const trimmed = text.trim()
   const hosted = GITHUB.exec(trimmed)
-  if (hosted !== null) return github(hosted[1] as string, hosted[2] as string, refOf(trimmed, hosted[3]))
+  if (hosted !== null) {
+    if (!OWNER.test(hosted[1] as string) || !REPOSITORY.test(hosted[2] as string)) fail(trimmed, 'not a GitHub owner/repo')
+    return github(hosted[1] as string, hosted[2] as string, refOf(trimmed, hosted[3]))
+  }
   const bare = SHORT.exec(trimmed)
   if (bare !== null && !/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return github(bare[1] as string, bare[2] as string, refOf(trimmed, bare[3]))
   const scheme = /^(?:git\+)?(https|ssh):\/\//i.exec(trimmed)

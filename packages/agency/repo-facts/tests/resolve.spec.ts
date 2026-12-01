@@ -137,7 +137,10 @@ it('leaves registry names, tarballs and folders alone, and refuses the addresses
   for (const text of ['left-pad', '@scope/pkg', '@scope/pkg@1.0.0', './local/dir', '/abs/dir', 'https://x.example/a.tgz', 'https://x.example/dist/a.tar.gz', 'https://host.example/onlyone', 'link:/abs', 'http://example.com/o/r', 'file:///x']) {
     expect(parseAddress(text), text).toBeUndefined()
   }
-  for (const text of ['github:o/r#semver:^1.0.0', 'o/r#a&path:/x', 'https://user:pw@host.example/o/r', 'https://host.example/o/r?x=1']) {
+  for (const text of [
+    'github:o/r#semver:^1.0.0', 'o/r#a&path:/x', 'https://user:pw@host.example/o/r', 'https://host.example/o/r?x=1',
+    'github:o/r::x', 'github:../r', 'github:o@other.example/r', 'github:o/r?x', 'github:-o/r',
+  ]) {
     expect(() => parseAddress(text), text).toThrow(RepoFactsError)
   }
 })
