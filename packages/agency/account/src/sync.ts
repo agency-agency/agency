@@ -1,14 +1,18 @@
 // Donors: packages/agency/repo-facts and the q-sync notes (D8) for the name check; cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts (work started for one sign-in is dropped once the session changes; a service that does not answer is the host's error state and a refused credential signs it out; the start reconcile runs once the record is adopted) and packages/host-plugin/scripts/service-fixture.ts `publishSnapshot` (a write that names the revision it read in If-Match); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/index.ts (`listBundles` with `installed`, `official`, `availability`, `enabled` and `source`; `installBundle` with `registry`, `enabled` and `expected`, `setBundleEnabled`, `removeBundle`; `registries`, whose configured registry and fallbacks an install asks when no registry is named; `updateRefusal` for the saved specs that install the same package again, a registry spec under the package's own name or a Git spec pinned to a full commit; the registry a package was installed from, kept for this process only, as its `installedFrom`; the `plugin-manager/changed`, `plugin-manager/install-log` and `plugin-manager/operation` events; `updateBundle`, which with hot reload removes the installed version and then installs the new one, each step its own operation) and src/install-spec.ts (`parseInstallSpec`, `pinnedGitOrigin`).
-// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, read once none of its operations is under way (with hot reload an update removes the installed version and then installs the new one: one change, not a removal and an install), this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it (listed here or not, as the start counts it), and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. At sign-in, the account's copy that replaced this server's and installed but did not start goes before this server's comes back, as in the plugin manager's update, and a copy that does not come back is said in `status`; an account plugin that installs and does not start is said as such. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in. A change the list as last read already shows is taken as sent only once the account's list, read again, shows it too: another server may have written since. Every read of this server's list, the start's and the merge's too, waits until no operation of the plugin manager is under way. A plugin removed here while the merge runs (it held it at the read before, and the merge did not take it out itself) is this server's removal, sent with the merge. Before a Git entry of the account is installed, the package.json at its commit is read (packages/agency/repo-facts, through `RepoReader`, repository.ts): an entry whose commit declares another package name than the entry's is skipped, the package of that other name is left alone, and the mismatch is said in `status` and the core's log (the account's owner approved that commit once, so nothing is asked; the sync does not sign the server out); otherwise the declared name and version go to the plugin manager as `expected`; a repository that cannot be read installs as before and `status` says it was not checked (`unchecked`). `status` names this server's third-party plugins (`thirdParty`) once agency's index has been read, off the sync's queue and once (a failed read is tried again at the next sign-in or start, and said once).
+// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, read once none of its operations is under way (with hot reload an update removes the installed version and then installs the new one: one change, not a removal and an install), this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it (listed here or not, as the start counts it), and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. At sign-in, the account's copy that replaced this server's and installed but did not start goes before this server's comes back, as in the plugin manager's update, and a copy that does not come back is said in `status`; an account plugin that installs and does not start is said as such. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in. A change the list as last read already shows is taken as sent only once the account's list, read again, shows it too: another server may have written since. Every read of this server's list, the start's and the merge's too, waits until no operation of the plugin manager is under way. A plugin removed here while the merge runs (it held it at the read before, and the merge did not take it out itself) is this server's removal, sent with the merge. Before a Git entry of the account is installed, the package.json at its commit is read (packages/agency/repo-facts, through `RepoReader`, repository.ts): an entry whose commit declares another package name than the entry's is skipped, the package of that other name is left alone, and the mismatch is said in `status` and the core's log (the account's owner approved that commit once, so nothing is asked; the sync does not sign the server out); a commit that declares only `dsh.bundle` is skipped too, before pnpm runs, with a line that says it is a DSH plugin; otherwise the declared name and version go to the plugin manager as `expected`; a repository that cannot be read is skipped the same way, with the reason in `status`, and read again at the next sign-in or start. `status` names this server's third-party plugins (`thirdParty`) once agency's index has been read, off the sync's queue (a failed read is tried again at the next sign-in or start, and by a heartbeat once five minutes have passed, and said once; one that worked is asked for again by a heartbeat after an hour, and a refresh that fails keeps the index already read). A repository and commit are read once between one sign-in or start and the next (`manifests`),.
 import { parseInstallSpec, pinnedGitOrigin } from '@agency-agency/plugin-manager';
 import { normalizeRegistry } from '@agency-agency/plugin-manager/registry';
 import type { BundleInfo, ChangeResult, InstallBundleOptions, ParsedInstallSpec, PluginInstallLogChunk, PluginOperation, Registry } from '@agency-agency/plugin-manager';
 import type { PluginEntry, PluginList } from './contracts-plugins.ts';
 import { standingOf } from '@agency-agency/repo-facts';
-import { type RepoReader, repoReader } from './repository.ts';
+import { type ManifestRead, type RepoReader, printable, repoReader } from './repository.ts';
 import type { PluginManagerSeam } from './seams.ts';
 import type { PluginsPut, ServiceClient } from './service-client.ts';
 import type { PluginSyncView } from './state.ts';
+
+/** How long agency's index as read is kept before a heartbeat asks for it again, and how long after a read that failed. */
+const INDEX_FRESH_MS = 60 * 60 * 1000;
+const INDEX_RETRY_MS = 5 * 60 * 1000;
 
 /** How many times one write is made again onto the list a 412 answered before it waits for the next change or heartbeat. */
 export const STALE_WRITES = 5;
@@ -277,8 +281,11 @@ export class PluginSync {
   private index: Awaited<ReturnType<RepoReader['index']>> | null = null;
   /** This server's plugins that are not a folder, with the spec that says where each came from (none for one the list leaves out). */
   private candidates = new Map<string, string | undefined>();
-  /** Git entries installed without reading their package.json first, with why. */
-  private readonly unchecked = new Map<string, string>();
+  /** What each repository read this session answered (a commit never changes): a read that failed or hung is not made again until the next sign-in or start. */
+  private readonly manifests = new Map<string, Promise<ManifestRead>>();
+  /** When agency's index was last asked for and whether that ask has ended. */
+  private indexAt = 0;
+  private indexSettled = false;
 
   constructor(host: PluginSyncHost, service: ServiceClient, repo: RepoReader = repoReader()) {
     this.host = host;
@@ -304,7 +311,6 @@ export class PluginSync {
       failed: [...this.failed].map(([name, reason]) => ({ name, reason })),
       notListed: [...[...this.notListed].map(([name, reason]) => ({ name, reason })), ...[...this.refused].map(([name, check]) => ({ name, reason: `refused: ${check}` }))],
       thirdParty: this.index === null ? [] : [...this.candidates].filter(([, source]) => source === undefined || standingOf(source, this.index?.ok ? this.index.index : undefined) === 'third-party').map(([name]) => name),
-      unchecked: [...this.unchecked].map(([name, reason]) => ({ name, reason })),
       index: this.index === null || this.index.ok ? null : this.index.error,
     };
   }
@@ -400,6 +406,7 @@ export class PluginSync {
 
   /** The heartbeat (or the plugin manager arriving): merge if that has not happened since sign-in or start, else send what waits. */
   retry(): void {
+    this.refreshIndex();
     this.enqueue(async (s) => {
       if (!this.reconciled) await this.reconcile(s);
       else if (this.pending.size > 0) await this.push(s);
@@ -428,7 +435,7 @@ export class PluginSync {
     this.tooLarge.clear();
     this.notListed = new Map();
     this.tried.clear();
-    this.unchecked.clear();
+    this.manifests.clear();
     this.candidates = new Map();
     if (this.index?.ok === false) {
       this.index = null;
@@ -494,14 +501,36 @@ export class PluginSync {
    */
   private readIndex(): void {
     if (this.indexRead !== null) return;
+    this.indexSettled = false;
     this.indexRead = this.repo.index().then(
       (read) => {
-        this.index = read;
-        if (!read.ok) this.host.log(`plugin list: agency's index could not be read (${read.error}); the plugins are shown as third-party`);
+        this.indexAt = Date.now();
+        this.indexSettled = true;
+        // A refresh that fails keeps the index already read: standing does not turn to "every plugin is third-party" for a passing outage.
+        if (read.ok || this.index?.ok !== true) {
+          if (!read.ok && this.index?.ok !== false) this.host.log(`plugin list: agency's index could not be read (${read.error}); the plugins are shown as third-party`);
+          this.index = read;
+        }
         this.publish();
       },
-      () => undefined,
+      () => {
+        this.indexAt = Date.now();
+        this.indexSettled = true;
+      },
     );
+  }
+
+  /**
+   * At a heartbeat: ask for agency's index again once what was read has aged (an hour; five minutes after a read that failed), so a
+   * core that stays up learns that a plugin has been listed since it was installed, and one that started before the network did
+   * stops showing every plugin as third-party. One request each time, from this server alone.
+   */
+  private refreshIndex(): void {
+    if (this.indexRead === null || !this.indexSettled) return;
+    const age = Date.now() - this.indexAt;
+    if (age < (this.index?.ok === true ? INDEX_FRESH_MS : INDEX_RETRY_MS)) return;
+    this.indexRead = null;
+    this.readIndex();
   }
 
   /** Learn where the account's registry plugins come from, for packages this process did not install itself. */
@@ -822,17 +851,28 @@ export class PluginSync {
 
   /**
    * What the commit of a Git entry declares: the package the plugin manager must find (when the commit gives a version), or why
-   * the entry is skipped. A repository that cannot be read is installed as before, and `status` says it was not checked.
+   * the entry is skipped. A repository that cannot be read is skipped too: a name that was not read is not a name that was checked, and
+   * the install of a commit that declares another package replaces that package (an address the reader cannot take, or a host that
+   * answers it slowly, would otherwise be a way round the check). It is read again at the next sign-in or start.
    */
   private async declared(entry: PluginEntry): Promise<{ expected?: { name: string; version: string } } | { why: string }> {
-    const read = entry.location === null ? { ok: false as const, why: 'the entry names no repository' } : await this.repo.manifestAt(entry.location, entry.spec);
-    if (!read.ok) {
-      this.unchecked.set(entry.name, `installed without reading its package.json first (${read.why})`);
-      return {};
-    }
-    this.unchecked.delete(entry.name);
-    if (read.name !== entry.name) return { why: `the commit declares ${read.name === undefined ? 'no package name' : `the package ${read.name}`}, not ${entry.name}` };
+    const read = entry.location === null ? { ok: false as const, why: 'the entry names no repository' } : await this.manifestOf(entry.location, entry.spec);
+    if (!read.ok) return { why: `the package.json at that commit could not be read (${printable(read.why)})` };
+    if (read.name !== entry.name) return { why: `the commit declares ${read.name === undefined ? 'no package name' : `the package ${printable(read.name)}`}, not ${entry.name}` };
+    // The command layer refuses a DSH plugin before pnpm runs; so does the account's install, instead of leaving it to the plugin manager's `not-bundle`.
+    if (read.dsh === true) return { why: 'the commit declares a DSH plugin (dsh.bundle and no agency.bundle), which agency does not install' };
     return read.version === undefined ? {} : { expected: { name: entry.name, version: read.version } };
+  }
+
+  /** What the commit declares, read once for each repository and commit between one sign-in or start and the next. */
+  private manifestOf(location: string, commit: string): Promise<ManifestRead> {
+    const key = `${location}#${commit}`;
+    let read = this.manifests.get(key);
+    if (read === undefined) {
+      read = this.repo.manifestAt(location, commit).catch((error: unknown): ManifestRead => ({ ok: false, why: messageOf(error) }));
+      this.manifests.set(key, read);
+    }
+    return read;
   }
 
   /** Install one entry of the account's list; a failure is kept and logged, and the entry stays on the account. */

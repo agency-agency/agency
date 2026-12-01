@@ -89,12 +89,10 @@ function syncLines(plugins: unknown): string {
   if (revision === null && pending.length === 0 && failed.length === 0) return 'Plugins: not read from the account yet.\n'
   const at = revision === null ? '' : ` at revision ${String(revision)}`
   const third = strings(plugins.thirdParty)
-  const unchecked = problems(plugins.unchecked)
   const index = typeof plugins.index === 'string' ? plugins.index : undefined
   const detail = [
     ...failed.map(item => `  ${item.name}: ${item.reason}\n`),
     ...left.map(item => `  ${item.name}: left off the account (${item.reason})\n`),
-    ...unchecked.map(item => `  ${item.name}: ${item.reason}\n`),
     ...third.map(name => `  ${name}: third-party\n`),
     ...index !== undefined && third.length > 0 ? [`  agency's index could not be read (${index}): every plugin that is not a folder shows as third-party\n`] : [],
   ].join('')
