@@ -99,9 +99,9 @@ export function agency(box: Sandbox, ...args: string[]): Promise<Result> {
   return new Promise(resolve => child.once('close', status => { resolve({ stdout, stderr, status }) }))
 }
 
-/** `agency <verb> …` whose answer is JSON; the exit code is returned beside it. */
+/** `agency <verb> … --json`: the whole answer as JSON, a refusal's too (without `--json` a refusal is said in words); the exit code is returned beside it. */
 export async function ask(box: Sandbox, ...args: string[]): Promise<{ json: unknown; result: Result }> {
-  const result = await agency(box, ...args)
+  const result = await agency(box, ...args, '--json')
   let json: unknown
   try { json = JSON.parse(result.stdout) } catch { json = undefined }
   return { json, result }

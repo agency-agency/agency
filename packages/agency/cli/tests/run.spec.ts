@@ -121,6 +121,29 @@ describe('runCli, a call', () => {
     }
   })
 
+  it('<command> --help prints that command\'s usage, summary, arguments and flags, exit 0; an unknown command\'s, the list', async () => {
+    const install: CommandSpec = {
+      name: 'install_bundle', summary: 'Install a bundle.', handler: () => undefined,
+      params: {
+        target: { type: 'string', description: 'What to install.', required: true, positional: true },
+        enabled: { type: 'boolean', description: 'On or off.' },
+        approve: { type: 'string', description: 'The token the first answer gave.' },
+        expected: { type: 'json', description: 'The package it must be.' },
+      },
+    }
+    const path = await core([echo, install])
+    const { io, out } = mockIo()
+    expect(await runCli(['--socket', path, 'install_bundle', '--help'], io)).toBe(0)
+    expect(out.join('')).toBe([
+      'Usage: agency install_bundle <target> [--enabled / --no-enabled] [--approve <value>] [--expected <json>] [--json]', '', 'Install a bundle.', '',
+      'Arguments and flags:', '  <target> (required)    What to install.', '  --enabled / --no-enabled    On or off.', '  --approve <value>    The token the first answer gave.',
+      '  --expected <json>    The package it must be.', '',
+    ].join('\n'))
+    const other = mockIo()
+    expect(await runCli(['--socket', path, 'nothing', '--help'], other.io)).toBe(0)
+    expect(other.out.join('')).toMatch(/Commands:\n[\s\S]*echo +Echo the text\./)
+  })
+
   it('the usage line puts the command first, as the launcher hands a line to the client only when its first word is not a flag', async () => {
     const path = await core([echo])
     const { io, out } = mockIo()
@@ -292,17 +315,40 @@ describe('runCli, a change that did not apply', () => {
   it.each([
     ['applied', { changed: true, application: 'applied', stage: 'install', target: 't' }, 0],
     ['restart-required', { changed: true, application: 'restart-required', stage: 'install', target: 't' }, 1],
-    ['failed', { changed: false, application: 'failed', stage: 'enable', target: 't', error: { code: 'management-required' } }, 1],
     ['an update that installed', { from: '1', to: '2', step: 'install', result: { application: 'applied' } }, 0],
     ['an update that failed to install', { from: '1', to: '2', step: 'install', result: { application: 'failed' } }, 1],
     ['an update that stopped at the check', { from: '1', to: '2', step: 'check', result: { application: 'applied' } }, 1],
     ['a list', [{ application: 'failed' }], 0],
     ['a string', 'failed', 0],
-  ])('%s: printed, then the exit code the rule gives', async (_label, value, code) => {
+  ])('%s, with no error: printed, then the exit code the rule gives', async (_label, value, code) => {
     const path = await core([answer(value)])
     const { io, out, err } = mockIo()
     expect(await runCli(['--socket', path, 'change'], io)).toBe(code)
     expect(JSON.parse(out.join(''))).toEqual(value)
+    expect(err).toEqual([])
+  })
+
+  const asked = { changed: false, application: 'failed', stage: 'install', target: 'acme/addon', error: { code: 'approval-required', diagnostic: 'acme-addon@1.0.0 is third-party.\nTo go ahead, run: agency install_bundle x --approve ap1-0', approval: { token: 'ap1-0' } } }
+
+  it.each([
+    ['a refusal with its words', asked, 'agency: acme-addon@1.0.0 is third-party.\nTo go ahead, run: agency install_bundle x --approve ap1-0\n'],
+    ['a refusal with a code only', { changed: false, application: 'failed', stage: 'enable', target: 't', error: { code: 'management-required' } }, 'agency: t: management-required\n'],
+    ['an update refused at its check', { from: '1', to: '2', step: 'check', result: { changed: false, application: 'failed', stage: 'install', target: 'p', error: { code: 'stale-approval', diagnostic: 'The approval is stale.' } } }, 'agency: The approval is stale.\n'],
+    ['words that already name the program', { changed: true, application: 'failed', stage: 'enable', target: 'p', error: { code: 'operation-error', diagnostic: 'agency: warning: 1 entry did not activate\np: it throws' } }, 'agency: warning: 1 entry did not activate\np: it throws\n'],
+    ['words with a terminal escape and a bidi override', { changed: false, application: 'failed', stage: 'install', target: 'p', error: { code: 'x', diagnostic: 'a\u001b[2Jb\u202ec\td' } }, 'agency: a\\u001b[2Jb\\u202ec\td\n'],
+  ])('%s: said in words on stderr, exit 1, nothing on stdout', async (_label, value, said) => {
+    const path = await core([answer(value)])
+    const { io, out, err } = mockIo()
+    expect(await runCli(['--socket', path, 'change'], io)).toBe(1)
+    expect(out).toEqual([])
+    expect(err.join('')).toBe(said)
+  })
+
+  it('--json prints the whole answer of a refusal instead, the approval\'s data with it, exit 1', async () => {
+    const path = await core([answer(asked)])
+    const { io, out, err } = mockIo()
+    expect(await runCli(['--socket', path, 'change', '--json'], io)).toBe(1)
+    expect(JSON.parse(out.join(''))).toEqual(asked)
     expect(err).toEqual([])
   })
 

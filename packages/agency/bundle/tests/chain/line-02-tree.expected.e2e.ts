@@ -24,7 +24,9 @@ describe('line 2: agency tree shows what is loaded and what failed, with its cau
 
   it('a plugin that throws in apply is shown as failed with its message', async () => {
     const installed = await agency(box, 'install_bundle', checkout(box, 'throws'))
-    expect(installed.stdout).toContain('chain-throws')
+    // The install did not apply, so it is said in words on stderr.
+    expect(installed).toMatchObject({ status: 1, stdout: '' })
+    expect(installed.stderr).toContain('chain-throws: this plugin fails in apply')
     const row = (await tree(box)).get('include:chain-throws')
     expect(row).toMatchObject({ enabled: 'true', fiberPhase: 'failed' })
     expect(row?.diagnostic).toContain('chain-throws: this plugin fails in apply')
