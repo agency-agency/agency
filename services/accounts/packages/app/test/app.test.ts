@@ -711,17 +711,29 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     expect(t.seen).toEqual(['POST /api/auth/link-social']);
   });
 
-  it('auth responses carry HSTS and nosniff; unlink-account is answered by the /v1 app', async () => {
+  it('auth responses carry HSTS and nosniff and are never cached; unlink-account is answered by the /v1 app', async () => {
     const t = authSetup();
     const a = await signedIn(t);
-    for (const r of [await t.routes.request('/api/auth/ok'), await t.routes.request('/api/auth/link-social', t.bearer(a.dev, post({})))]) {
-      expect(r.headers.get('strict-transport-security')).toBe('max-age=31536000; includeSubDomains');
-      expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+    await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host', hostname: 'build-box' }));
+    t.seen.length = 0;
+    const answers = {
+      forwarded: await t.routes.request('/api/auth/ok'),
+      'server credential refused': await t.routes.request('/api/auth/link-social', t.bearer(a.dev, post({}))),
+      'lookup with the asking machine': await t.routes.request(`/api/auth/device?user_code=${USER_CODE}`, t.browser(a.web)),
+      'domain error': await t.routes.request('/api/auth/device/approve', t.browser(a.web, post({}))),
+      'sign-in start': await t.routes.request('/api/auth/sign-in/social', post({ provider: 'github' })),
+    };
+    for (const [what, r] of Object.entries(answers)) {
+      expect(r.headers.get('strict-transport-security'), what).toBe('max-age=31536000; includeSubDomains');
+      expect(r.headers.get('x-content-type-options'), what).toBe('nosniff');
+      expect(r.headers.get('cache-control'), what).toBe('no-store');
     }
+    expect(t.seen).toEqual(['GET /api/auth/ok', 'GET /api/auth/device', 'POST /api/auth/sign-in/social']);
+    t.seen.length = 0;
     const [google] = await t.domain.listLinks(a.account.id);
     const last = await t.routes.request('/api/auth/unlink-account', t.browser(a.web, post({ accountId: google.id })));
     expect([last.status, await last.json()]).toEqual([409, { error: 'last_link' }]);
-    expect(t.seen).toEqual(['GET /api/auth/ok']);
+    expect(t.seen).toEqual([]);
   });
 });
 

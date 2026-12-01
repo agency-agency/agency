@@ -401,6 +401,9 @@ async function bodyFields(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
+/** On every /api/auth response: the security headers, and never cached (sessions, a code's asking machine, sign-in starts). */
+const AUTH_HEADERS: Readonly<Record<string, string>> = Object.freeze({ ...SECURITY_HEADERS, 'cache-control': 'no-store' });
+
 export function createAuthRoutes(deps: AuthRoutesDeps): Hono {
   const app = new Hono();
   const forward = (c: Context) => deps.handler(c.req.raw);
@@ -425,10 +428,10 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono {
       const serverCredential =
         /^Bearer\s/i.test(c.req.header('authorization') ?? '') ||
         (c.req.header('cookie') !== undefined && (await deps.sessions.resolve(c.req.raw).catch(() => null))?.kind === 'device');
-      if (serverCredential) return withHeaders(c.json({ error: 'browser_session_required' }, 403), SECURITY_HEADERS);
+      if (serverCredential) return withHeaders(c.json({ error: 'browser_session_required' }, 403), AUTH_HEADERS);
     }
     await next();
-    c.res = withHeaders(c.res, SECURITY_HEADERS);
+    c.res = withHeaders(c.res, AUTH_HEADERS);
   });
 
   // The device asks for a code: keep the host name it sends, where it asked from and when, for the approval page.
