@@ -2,7 +2,8 @@
 # packages/experimental/plugin-market-bundle/cordis.patch.yml (one insert of rows; the
 # `disabled` expression of a row that needs the launcher's profile), and
 # packages/session/session-telemetry-otel/tests/fixtures/telemetry.patch.yml:26-32 (the
-# console logger row, as written there).
+# console logger row, as written there), and packages/boot/plugin-market/src/index.ts:113-126 (the market's
+# `indexes` config, which the last patch sets).
 #
 # agency's own rows, layered after the base and store bundles: the console logger, the
 # command table, the socket it is served on, the tree, the plugin verbs, the store verbs and
@@ -10,6 +11,12 @@
 # among them, on the core's standard output; dsh shows its logs in its own surfaces, which
 # agency does not have. The socket needs a profile to name its path, so it is off without
 # one, as dsh's profile rows are.
+#
+# The last patch is not an insert: it sets the config of the store's own row (`plugin-market`, mounted by the
+# store bundle before this one), so a fresh home lists agency's curated index with no setup. A patch config
+# replaces the row's whole config (packages/boot/app-boot/src/config-schema/document.ts), so this names the
+# one index and nothing else. The address is the constant AGENCY_INDEX_URL of @agency-agency/repo-facts; a
+# spec of this package asserts the two are equal.
 
 - insert:
     - id: logger-console
@@ -38,3 +45,8 @@
 
     - id: cordis-accounts
       name: '@agency-agency/account'
+
+- id: plugin-market
+  config:
+    indexes:
+      - 'https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json'

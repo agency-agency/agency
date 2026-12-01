@@ -1,0 +1,2 @@
+# agency's curated store: one repository address per line. Tom edits this list; scripts/store-index makes index.json from it.
+https://github.com/agency-agency/example-plugin

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Donor: scripts/check-private and ./check (this repository): a bash entry that puts Node and pnpm on the PATH, then runs the tool.
+# scripts/store-index [--check]: make store/index.json from store/sources.txt, or check the committed file with no network.
+# The work is in scripts/store-index.ts.
+set -euo pipefail
+root="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+cd "$root"
+if ! command -v node >/dev/null 2>&1 || ! command -v pnpm >/dev/null 2>&1; then
+  exec scripts/with-node "$root/scripts/store-index" "$@"
+fi
+exec pnpm -s exec tsx --tsconfig "$root/tsconfig.base.json" scripts/store-index.ts "$@"
