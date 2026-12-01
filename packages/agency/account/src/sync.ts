@@ -1,5 +1,5 @@
 // Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts (work started for one sign-in is dropped once the session changes; a service that does not answer is the host's error state and a refused credential signs it out; the start reconcile runs once the record is adopted) and packages/host-plugin/scripts/service-fixture.ts `publishSnapshot` (a write that names the revision it read in If-Match); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/index.ts (`listBundles` with `installed`, `official`, `availability`, `enabled` and `source`; `installBundle` with `registry`, `enabled` and `expected`, `setBundleEnabled`, `removeBundle`; `registries`, whose configured registry and fallbacks an install asks when no registry is named; `updateRefusal` for the saved specs that install the same package again, a registry spec under the package's own name or a Git spec pinned to a full commit; the registry a package was installed from, kept for this process only, as its `installedFrom`; the `plugin-manager/changed` and `plugin-manager/install-log` events) and src/install-spec.ts (`parseInstallSpec`, `pinnedGitOrigin`).
-// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it (listed here or not, as the start counts it), and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in.
+// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it (listed here or not, as the start counts it), and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. At sign-in, the account's copy that replaced this server's and installed but did not start goes before this server's comes back, as in the plugin manager's update, and a copy that does not come back is said in `status`; an account plugin that installs and does not start is said as such. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in.
 import { parseInstallSpec, pinnedGitOrigin } from '@agency-agency/plugin-manager';
 import { normalizeRegistry } from '@agency-agency/plugin-manager/registry';
 import type { BundleInfo, ChangeResult, InstallBundleOptions, ParsedInstallSpec, PluginInstallLogChunk, Registry } from '@agency-agency/plugin-manager';
@@ -665,8 +665,12 @@ export class PluginSync {
     this.host.log(`plugin list: ${name} from the account ${reason}${log === undefined ? '' : ` (${log})`}`);
   }
 
-  /** One install through the plugin manager: undefined when it took, else the plugin manager's word for why not and the run's log. */
-  private async installRun(pm: PluginManagerSeam, entry: PluginEntry): Promise<{ why: string; log?: string } | undefined> {
+  /**
+   * One install through the plugin manager: undefined when it took, else the plugin manager's word for why not, the run's log,
+   * and whether the package stayed installed (it installed and did not start: the `enable` stage, as the plugin manager's own
+   * update reads it).
+   */
+  private async installRun(pm: PluginManagerSeam, entry: PluginEntry): Promise<{ why: string; log?: string; installed?: true } | undefined> {
     let result: ChangeResult;
     try {
       result = await pm.installBundle(installSpec(entry), optionsFor(entry));
@@ -674,7 +678,7 @@ export class PluginSync {
       return { why: messageOf(error) };
     }
     const why = failure(result);
-    if (why !== undefined) return { why, log: result.packageResult?.logPath };
+    if (why !== undefined) return { why, log: result.packageResult?.logPath, ...(result.stage === 'enable' ? { installed: true as const } : {}) };
     // A Git repository names its own package: one that is not the listed name is not what the list asked for.
     if (result.bundle !== undefined && result.bundle !== entry.name) {
       await pm.removeBundle(result.bundle).catch(() => undefined);
@@ -687,13 +691,14 @@ export class PluginSync {
   private async install(pm: PluginManagerSeam, entry: PluginEntry): Promise<void> {
     const failed = await this.installRun(pm, entry);
     if (failed === undefined) this.failed.delete(entry.name);
-    else this.fail(entry.name, `did not install: ${failed.why}`, failed.log);
+    else this.fail(entry.name, `${failed.installed ? 'did not start' : 'did not install'}: ${failed.why}`, failed.log);
   }
 
   /**
    * At sign-in: this server's copy of a plugin is replaced by the account's. Without hot reload the plugin manager installs
    * over the running copy (it takes effect at the next start); with it, an installed package is refused, so this server's
-   * copy goes first, and comes back when the account's does not install.
+   * copy goes first, and comes back when the account's does not install, or installs and does not start (then it goes first,
+   * as in the plugin manager's update).
    */
   private async replace(pm: PluginManagerSeam, from: PluginEntry, to: PluginEntry): Promise<void> {
     const first = await this.installRun(pm, to);
@@ -716,8 +721,10 @@ export class PluginSync {
       this.failed.delete(to.name);
       return;
     }
-    this.fail(to.name, `did not replace this server's copy: ${second.why}`, second.log);
-    await this.installRun(pm, from);
+    if (second.installed) await pm.removeBundle(to.name).catch(() => undefined);
+    const back = await this.installRun(pm, from);
+    const lost = back === undefined ? '' : `; this server's copy did not come back: ${back.why}`;
+    this.fail(to.name, `did not replace this server's copy: ${second.why}${lost}`, second.log);
   }
 }
 

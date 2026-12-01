@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
-// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here or does not start, the replace at sign-in when the account's copy does not start or this server's does not come back, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
@@ -317,6 +317,48 @@ describe('failures', () => {
     await pm.installBundle('h-plugin@^1.0.0');
     await settled(r);
     expect(names(svc.plugins)).toEqual(['x-plugin', 'y-plugin', 'h-plugin']);
+  });
+
+  it('at sign-in, the account\'s copy that installs but does not start is taken out again and this server\'s own copy comes back, as the plugin manager\'s update does', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('d-plugin', '^2.0.0')] };
+    const pm = fakePluginManager();
+    pm.add({ name: 'd-plugin', source: 'd-plugin@^1.0.0' });
+    pm.failStart.add('d-plugin@^2.0.0');
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(pm.bundles.get('d-plugin')).toMatchObject({ installed: true, source: 'd-plugin@^1.0.0' });
+    expect(pm.calls).toEqual(['installBundle d-plugin@^2.0.0', 'removeBundle d-plugin', 'installBundle d-plugin@^2.0.0', 'removeBundle d-plugin', 'installBundle d-plugin@^1.0.0']);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'd-plugin', reason: 'did not replace this server\'s copy: operation-error' }]);
+    expect(svc.plugins.plugins).toEqual([entry('d-plugin', '^2.0.0')]);
+  });
+
+  it('at sign-in, when neither the account\'s copy nor this server\'s comes back, status says both, and the account keeps its entry', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('d-plugin', '^2.0.0')] };
+    const pm = fakePluginManager();
+    pm.add({ name: 'd-plugin', source: 'd-plugin@^1.0.0' });
+    pm.failInstall.add('d-plugin@^2.0.0');
+    pm.failInstall.add('d-plugin@^1.0.0');
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'd-plugin', reason: 'did not replace this server\'s copy: network; this server\'s copy did not come back: network' }]);
+    expect(svc.plugins.plugins).toEqual([entry('d-plugin', '^2.0.0')]);
+  });
+
+  it('a plugin of the account that installs but does not start is said so; it stays installed, as a person\'s own install would, and on the account', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('s-plugin')] };
+    const pm = fakePluginManager();
+    pm.failStart.add('s-plugin');
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 's-plugin', reason: 'did not start: operation-error' }]);
+    expect(pm.bundles.has('s-plugin')).toBe(true);
+    await r.host.beat();
+    await settled(r);
+    expect(pm.calls).toEqual(['installBundle s-plugin@^1.0.0']);
+    expect(svc.plugins.plugins).toEqual([entry('s-plugin')]);
   });
 
   it('with the service unreachable the core works as signed out: the change waits, and the heartbeat sends it once the service answers', async () => {
