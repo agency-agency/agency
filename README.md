@@ -95,7 +95,10 @@ agency install_bundle https://host/owner/repo#v1.2.0   # an address takes its re
 Before the plugin manager runs, agency resolves the ref to a full commit and reads `package.json` at that commit
 without running any of the repository's code. The profile then holds the spec pinned to that commit
 (`github:owner/repo#<commit>`, or `git+https://host/owner/repo.git#<commit>`), which an account can carry. A package
-that declares `dsh.bundle` and no `agency.bundle` is a DSH plugin and is refused before anything is installed.
+that declares `dsh.bundle` and no `agency.bundle` is a DSH plugin: from a repository, a registry or a folder it is
+refused before anything is installed; a tarball's package.json is read only when pnpm installs it, and the plugin
+manager then refuses it as declaring no `agency.bundle`. A folder with no `package.json` or no `agency.bundle`, or a path with nothing there, is refused
+the same way, before pnpm links anything.
 
 agency ships the address of one curated index, agency's index (`store/index.json` in this repository). Where a plugin
 stands is decided against that index alone, by repository and commit, never from the plugin's own text:
