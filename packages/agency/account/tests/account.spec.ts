@@ -247,6 +247,19 @@ describe('device-code sign-in as an authorization flow', () => {
     expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
   });
 
+  it('the reason of a sign-out the service decides is in the same state change as the sign-out: no signed-out state without it', async () => {
+    const r = rig(await service());
+    await signIn(r);
+    const seen: { state: string; lastError: unknown }[] = [];
+    const stop = r.host.subscribe((event) => { seen.push({ state: event.state.state, lastError: event.state.lastError }); });
+    r.svc.revokeAll();
+    await r.host.beat();
+    stop();
+    const signedOut = seen.filter((state) => state.state === 'signed-out');
+    expect(signedOut.length).toBeGreaterThan(0);
+    for (const state of signedOut) expect(state.lastError).toMatchObject({ code: 'revoked' });
+  });
+
   it('a service outage is state error with service-unreachable; the account stays shown', async () => {
     const r = rig(await service());
     await signIn(r);
