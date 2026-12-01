@@ -70,8 +70,9 @@ describe('line 4: an edit to the plugin\'s source reloads it in place; an edit t
     expect(alive(core.pid)).toBe(true)
   })
 
-  it('an edit that throws leaves the core running and the previous code answering; the tree still shows the row active', async () => {
+  it('an edit that throws leaves the core running and the previous code answering, and its error shows in the core\'s output; the tree still shows the row active', async () => {
     rewrite(source, text => text.replace("'v2'", "'v3'").replace('export function apply(ctx, config) {', "export function apply(ctx, config) {\n  throw new Error('chain edit throws')"))
+    expect(await until(async () => core.stdout(), out => out.includes('chain edit throws'))).toMatch(/^\[E\] chain-probe Error: chain edit throws$/m)
     await pause(QUIET)
     expect(alive(core.pid)).toBe(true)
     expect(await version()).toBe('v2')
