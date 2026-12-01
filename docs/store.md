@@ -193,4 +193,16 @@ A plugin that is not in the list is not blocked. It installs as third-party, by 
 
 ## Where the index is
 
-agency ships one address, `https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json`. It is the constant `AGENCY_INDEX_URL` in `packages/agency/repo-facts` and, in the same form, a row of agency's bundle patch that sets the plugin market's indexes. A test asserts the two are equal. A change to the index reaches every agency without a release. A person may add other indexes with `agency settings.update plugin-market --patch '{"indexes":[...]}'`, and may remove agency's; standing is still decided against agency's.
+agency ships one address, `https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json`. It is the constant `AGENCY_INDEX_URL` in `packages/agency/repo-facts/src/agency-index.ts` and, in the same form, the line of agency's bundle patch (`packages/agency/bundle/cordis.patch.yml`) that sets the plugin market's indexes. A test asserts the two are equal. A change to the index reaches every agency without a release.
+
+A fork that serves its own index changes those two lines, the constant and the patch line, to the new address.
+
+The `AGENCY_INDEX_URL` environment variable points one core at another index: set it where the core is started (`AGENCY_INDEX_URL=https://… agency`). The core reads it when it starts, so a change needs a restart. It is the address standing is decided against, the index the store verbs read when none is named, and the one `agency status` reads; it must be `https` (plain `http` only for a loopback address, as a test's stand-in is). There is no setting for it in the profile. It does not change the plugin market's list of indexes, which is the person's own.
+
+That list starts as agency's index alone. `agency settings.update plugin-market --patch '{"indexes":[...]}'` replaces the whole list, so to add an index, name agency's address in the list as well:
+
+```sh
+agency settings.update plugin-market --patch '{"indexes":["https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json","https://example.com/other/index.json"]}'
+```
+
+A person may leave agency's address out. Standing is still decided against agency's index, which agency fetches itself; but the store verbs read only indexes in the list, so with no index named they answer `not_found` with the `settings.update` line that puts agency's address back, and `--index <url>` (or the first argument of `list_plugins` and `list_versions`) reads another index of the list.
