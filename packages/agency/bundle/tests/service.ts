@@ -1,5 +1,5 @@
 // Donors: cordis-accounts@bf7414f packages/variant-self-hosted/src/dev.ts (the self-hosted service with the mock providers, started as a child process on loopback port 0, which prints one JSON line with its address) and packages/mock-providers/src/cli.ts (the mock npm registry serving package tarballs); packages/demo/src/flows.ts `social` and `approveDevice` (the person's half of the device sign-in over HTTP with a cookie jar and no browser); packages/agency/bundle/tests/helper.ts for the sandbox and the way a child is killed when the suite ends.
-// Changed: new file. It starts the real account service of services/accounts (not the fake of packages/agency/account/tests/helpers.ts) and the mock registry, in a scratch folder, and gives a suite what a person does in a browser: sign in with the mock GitHub or the mock Google (as a fixture person such as `ada`), approve a device code, link the other provider, take over an empty account, remove a server, delete the account. Used by the line 10 sync suite. Nothing is deployed and no real provider is contacted. The variant is one switch, `AGENCY_ACCOUNTS_VARIANT`: `self-hosted` (the default) or `cloudflare`, the Worker under `wrangler dev --local` (services/accounts/packages/variant-cloudflare/scripts/dev.ts) with a local D1 made by its migration, the Durable Object, the rate-limit binding and a file of Cloudflare's request metadata; the approval page's Deny (`deny`).
+// Changed: new file. It starts the real account service of services/accounts (not the fake of packages/agency/account/tests/helpers.ts) and the mock registry, in a scratch folder, and gives a suite what a person does in a browser: sign in with the mock GitHub or the mock Google (as a fixture person such as `ada`), approve a device code, link the other provider, take over an empty account, remove a server, delete the account. Used by the line 10 sync suite. Nothing is deployed and no real provider is contacted. The variant is one switch, `AGENCY_ACCOUNTS_VARIANT`: `self-hosted` (the default) or `cloudflare`, the Worker under `wrangler dev --local` (services/accounts/packages/variant-cloudflare/scripts/dev.ts) with a local D1 made by its migration, the Durable Object, the rate-limit binding and a file of Cloudflare's request metadata; the approval page's Deny (`deny`). `lapse` ends a server's sign-in as six months unused would, in the service's own database (SQLite, or the local D1 through the package's wrangler).
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -39,6 +39,12 @@ export interface Stack {
   /** The mock npm registry's address; it serves one tarball of each fixture handed to `startStack`. */
   registry: string
   scratch: string
+  /**
+   * Ends a server's sign-in as six months without use would: the expiry the auth layer keeps and the account's view of it both
+   * pass, nothing else changes. It writes the service's database, as a person running the service could.
+   * @param token - the server's credential, as its credentials file holds it.
+   */
+  lapse(token: string): Promise<void>
   stop(): Promise<void>
 }
 
@@ -118,11 +124,41 @@ export async function startStack(...fixtures: string[]): Promise<Stack> {
         })
     children.push(dev)
     const url = (await firstJson(dev, 'the account service')).url as string
-    return { variant: which, url, location: which === 'cloudflare' ? LOCAL_LOCATION : null, registry, scratch, stop }
+    const lapse = async (token: string): Promise<void> => {
+      const quoted = (value: string): string => `'${value.replace(/'/g, "''")}'`
+      // The bearer is the auth layer's session token, signed after a dot.
+      const session = `(select id from session where token = ${quoted(token.split('.')[0]!)})`
+      const past = quoted(new Date(Date.now() - 60_000).toISOString())
+      const view = which === 'cloudflare'
+        ? `update ca_sessions set data = json_set(data, '$.expiresAt', ${past}) where id = ${session}`
+        : `update ca_session set expires_at = ${past} where id = ${session}`
+      for (const statement of [view, `update session set "expiresAt" = ${past} where id = ${session}`]) await database(which, run, statement)
+    }
+    return { variant: which, url, location: which === 'cloudflare' ? LOCAL_LOCATION : null, registry, scratch, lapse, stop }
   } catch (error) {
     await stop()
     throw error
   }
+}
+
+/** Runs one statement on the database of the service `startStack` started (its run folder is `run`). */
+async function database(which: Variant, run: string, statement: string): Promise<void> {
+  if (which === 'self-hosted') {
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(join(run, 'accounts.sqlite'))
+    try {
+      db.exec('PRAGMA busy_timeout = 5000;')
+      db.prepare(statement).run()
+    } finally {
+      db.close()
+    }
+    return
+  }
+  // The local D1 database `wrangler dev` serves, through the package's own wrangler; no Cloudflare account is used.
+  const cloudflare = join(service, 'packages', 'variant-cloudflare')
+  const env: NodeJS.ProcessEnv = { ...process.env, WRANGLER_SEND_METRICS: 'false' }
+  for (const key of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'CF_API_TOKEN', 'CF_ACCOUNT_ID']) delete env[key]
+  execFileSync(process.execPath, [join(cloudflare, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), 'd1', 'execute', 'DB', '--local', '--persist-to', join(run, 'bindings'), '--config', join(run, 'runtime', 'wrangler.toml'), '--command', statement], { cwd: cloudflare, env, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']

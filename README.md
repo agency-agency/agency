@@ -197,7 +197,8 @@ Each line has a suite in `packages/agency/bundle/tests/chain/` named after it, o
 10. Sign-in from the command line the way `tailscale login` works, sign-out, and status; the core works signed out and
     with the account service unreachable. An account knows which plugins are tied to it: a second device that signs in
     with the same account gets them installed by itself, against the real account service of `services/accounts` run
-    locally.
+    locally. A server is signed out exactly when that service says its credential is gone (the server removed, its
+    sign-in lapsed, the account deleted) and says which; any other 401 keeps it signed in.
 11. The unit check and lines 1 to 10 and 12 pass on macOS, with plain Node and through Nix
     (`.github/workflows/macos.yml`, run by hand).
 12. The lifted code differs from dsh only by the recorded edits (`scripts/lineage-check`), and a plugin that uses a
