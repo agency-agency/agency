@@ -10,7 +10,9 @@
 # (scripts/store-index), run from a checkout, and nothing the launcher loads imports it. The development dependencies stay: the plugin packages list @deepseek-ai/cordis as a peer and a
 # devDependency, so a production-only install links no cordis and the core does not start (measured). Nothing writes into it at run time: the core's
 # files are under AGENCY_HOME, pnpm's own store and cache stay where pnpm puts them. The wrapper sets no home and
-# writes no config.
+# writes no config. It turns pnpm's update notice off unless the caller sets it (pnpm_config_update_notifier, and
+# npm_config_update_notifier as older pnpm reads it): the notice ends up in an install's answer, and its advice, to
+# run pnpm's own installer, is wrong for the pnpm pinned here.
 #
 # --expose-internals is a literal argv flag: Node refuses it in NODE_OPTIONS. The recorded hot reload edit
 # (VENDORED.md, packages/boot/hmr/src/package-manifest.ts) reads Node's binding under that flag, because the native
@@ -112,7 +114,9 @@ stdenv.mkDerivation (finalAttrs: {
     makeWrapper ${node}/bin/node $out/bin/agency \
       --add-flags "--expose-internals --disable-warning=internal/test/binding" \
       --add-flags "$lib/apps/cli/lib/bin.js" \
-      --prefix PATH : ${lib.makeBinPath [ pnpm node ]}
+      --prefix PATH : ${lib.makeBinPath [ pnpm node ]} \
+      --set-default pnpm_config_update_notifier false \
+      --set-default npm_config_update_notifier false
     runHook postInstall
   '';
 
@@ -142,6 +146,8 @@ stdenv.mkDerivation (finalAttrs: {
     fi
     cat $scratch/tree.txt
     grep -q plugin-manager $scratch/tree.txt
+    # pnpm's update notice is off unless the caller turns it on.
+    grep -q '^export pnpm_config_update_notifier=.*false' $out/bin/agency
     runHook postInstallCheck
   '';
 
