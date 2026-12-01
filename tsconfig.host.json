@@ -10,6 +10,7 @@
   },
   "include": [
     "apps/cli/tests/**/*.ts",
+    "apps/plugin-market-generator/tests/**/*.ts",
     "packages/*/*/tests/**/*.ts",
     "scripts/**/*.ts"
   ],
@@ -52,6 +53,7 @@
     { "path": "./vendor/timer" },
     { "path": "./vendor/logger-console" },
     { "path": "./apps/cli" },
+    { "path": "./apps/plugin-market-generator" },
     { "path": "./packages/agency/account" },
     { "path": "./packages/agency/bundle" },
     { "path": "./packages/agency/cli" },
