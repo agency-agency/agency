@@ -582,6 +582,26 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     expect([...t.verifications.rows.keys()]).toEqual([]);
   });
 
+  it('approving needs the request details: without them the approval is refused and never reaches Better Auth', async () => {
+    const t = authSetup();
+    const a = await signedIn(t);
+    expect((await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host', hostname: 'build-box' }))).status).toBe(200);
+    t.seen.length = 0;
+    // With the details kept, in any spelling of the code Better Auth accepts: passed on.
+    expect((await t.routes.request('/api/auth/device/approve', t.browser(a.web, post({ userCode: 'abcd-efgh' })))).status).toBe(200);
+    expect(t.seen).toEqual(['POST /api/auth/device/approve']);
+    // The details gone (expired, removed, or never written), or no code named: refused here.
+    await t.verifications.remove(`device-request:${USER_CODE}`);
+    for (const body of [{ userCode: USER_CODE }, { userCode: 'ZZZZZZZZ' }, {}, { userCode: 42 }]) {
+      const r = await t.routes.request('/api/auth/device/approve', t.browser(a.web, post(body)));
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect(await r.json()).toEqual({ error: 'invalid_request', reason: 'request_details' });
+    }
+    // Deny stays open, so the person can still turn the request down.
+    expect((await t.routes.request('/api/auth/device/deny', t.browser(a.web, post({ userCode: USER_CODE })))).status).toBe(200);
+    expect(t.seen).toEqual(['POST /api/auth/device/approve', 'POST /api/auth/device/deny']);
+  });
+
   it('device code: a form body works, an unusable host name is kept as null, and a caller-named user_id is refused', async () => {
     const t = authSetup();
     const form = (fields: Record<string, string>) => ({ method: 'POST', body: new URLSearchParams(fields).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } });

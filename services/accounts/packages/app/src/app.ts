@@ -467,7 +467,13 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono {
     headers.delete('content-length');
     return new Response(JSON.stringify({ ...body, request }), { status: 200, headers });
   });
-  app.post('/api/auth/device/approve', limit('user-code'), forward);
+  // Approving needs the request's details: without them the page offers Deny only, and the service refuses the same.
+  app.post('/api/auth/device/approve', limit('user-code'), async (c) => {
+    const { userCode } = await bodyFields(c.req.raw);
+    const details = typeof userCode === 'string' ? await deps.verifications.find(deviceRequestKey(normalUserCode(userCode))) : null;
+    if (!details) fail('invalid_request', { reason: 'request_details' });
+    return forward(c);
+  });
   app.post('/api/auth/device/deny', limit('user-code'), forward);
 
   app.post('/api/auth/sign-in/social', limit('sign-in'), forward);
