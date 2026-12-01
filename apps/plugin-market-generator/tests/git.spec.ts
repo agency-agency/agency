@@ -42,7 +42,7 @@ function repository() {
   return { dir, git, write, commit }
 }
 
-const bundle = (name: string, version: string, extra: object = {}) => JSON.stringify({ name, version, dsh: { bundle: { patch: './cordis.patch.yml' } }, ...extra })
+const bundle = (name: string, version: string, extra: object = {}) => JSON.stringify({ name, version, agency: { bundle: { patch: './cordis.patch.yml' } }, ...extra })
 
 /**
  * Configure Git for the generator through a private home directory: the https REPOSITORY is routed to the fixture, protocol
@@ -101,7 +101,7 @@ it('lists Git versions from release tags and the default branch by reading objec
     'packages/a/locale/en.json': JSON.stringify({ meta: { title: 'Alpha', description: 'Does A' } }),
     'packages/a/icon.svg': '<svg/>',
     'packages/b/package.json': bundle('@s/b', '2.0.0', { keywords: ['head'] }),
-    'packages/d/package.json': JSON.stringify({ ...JSON.parse(bundle('@s/d', '0.1.0')), peerDependencies: { '@deepseek-ai/dsh': 'workspace:>=1' } }),
+    'packages/d/package.json': JSON.stringify({ ...JSON.parse(bundle('@s/d', '0.1.0')), peerDependencies: { '@agency-agency/agency': 'workspace:>=1' } }),
     // A package that turns private on the default branch is not listed, not even at its earlier public tag.
     'packages/e/package.json': bundle('@s/e', '1.0.1', { private: true }),
   })
@@ -154,7 +154,7 @@ it('reads a root package, reports repositories without a public one, and refuses
   repo.commit(1790000000)
   expect(await run(true)).toEqual([[], [expect.stringContaining("transport 'file' not allowed") as string]])
   expect(await run()).toEqual([[], []])
-  repo.write({ 'package.json': JSON.stringify({ version: '1.0.0', dsh: { bundle: { patch: 'p.yml' } } }) })
+  repo.write({ 'package.json': JSON.stringify({ version: '1.0.0', agency: { bundle: { patch: 'p.yml' } } }) })
   repo.commit(1790000100)
   expect(await run()).toEqual([[], []])
   // A private package is not listed, and a release tag on a private manifest lists no version.
@@ -168,8 +168,8 @@ it('reads a root package, reports repositories without a public one, and refuses
     name: 'dsh-root', title: 'dsh-root', versions: [{ version: '1.0.0', publishTimestamp: 1790000200, source: { type: 'git', url: REPOSITORY, commit } }],
   }], []])
   expect(warnings).toEqual([
-    `${REPOSITORY}: ${REPOSITORY}: no HEAD commit`, expect.stringContaining('not allowed') as string, `${REPOSITORY}: no package declares dsh.bundle`,
-    `${REPOSITORY}: package.json has no name`, `${REPOSITORY}: every package that declares dsh.bundle is private`,
+    `${REPOSITORY}: ${REPOSITORY}: no HEAD commit`, expect.stringContaining('not allowed') as string, `${REPOSITORY}: no package declares agency.bundle`,
+    `${REPOSITORY}: package.json has no name`, `${REPOSITORY}: every package that declares agency.bundle is private`,
   ])
 })
 

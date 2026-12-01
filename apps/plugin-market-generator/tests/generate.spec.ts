@@ -80,7 +80,7 @@ async function registry(packages: Packages) {
   return { url: `${base}/`, tarballs }
 }
 
-const BUNDLE = { dsh: { bundle: { patch: './cordis.patch.yml' } } }
+const BUNDLE = { agency: { bundle: { patch: './cordis.patch.yml' } } }
 
 const bundleManifest = (name: string, version: string, extra: object = {}) => JSON.stringify({ name, version, ...BUNDLE, ...extra })
 
@@ -97,17 +97,17 @@ it('lists every bundle version from the registry document that is neither deprec
   const packages: Packages = {
     'dsh-a': {
       '0.9.0': { time: '2026-01-01T00:00:00.000Z' },
-      '1.0.0': { time: '2026-02-01T00:00:00.000Z', manifest: { ...BUNDLE, keywords: ['old'], engines: { dsh: '>=0.2.0' }, peerDependencies: { '@deepseek-ai/dsh': '9' } } },
+      '1.0.0': { time: '2026-02-01T00:00:00.000Z', manifest: { ...BUNDLE, keywords: ['old'], engines: { agency: '>=0.2.0' }, peerDependencies: { '@agency-agency/agency': '9' } } },
       '1.1.0': { time: '2026-03-01T00:00:00.000Z', manifest: { ...BUNDLE, deprecated: 'broken' } },
       '1.1.5': { time: '2026-03-15T00:00:00.000Z', manifest: { ...BUNDLE, private: true } },
       '1.2.0': {
         time: '2026-04-01T00:00:00.000Z',
         manifest: {
           ...BUNDLE, deprecated: '',
-          peerDependencies: { '@deepseek-ai/dsh': '>=0.2.0', '@deepseek-ai/dsh-agent': '>=0.2.0', '@deepseek-ai/dsh-tools': '^0.2.0 || ^0.3.0', react: '18' },
+          peerDependencies: { '@agency-agency/agency': '>=0.2.0', '@agency-agency/agent': '>=0.2.0', '@agency-agency/tools': '^0.2.0 || ^0.3.0', react: '18' },
         },
       },
-      '1.3.0': { time: '2026-05-01T00:00:00.000Z', manifest: { ...BUNDLE, peerDependencies: { '@deepseek-ai/dsh-agent': 'workspace:>=1' } } },
+      '1.3.0': { time: '2026-05-01T00:00:00.000Z', manifest: { ...BUNDLE, peerDependencies: { '@agency-agency/agent': 'workspace:>=1' } } },
       '1.4.0': { manifest: BUNDLE },
       '2.0.0-rc.1': {
         time: '2026-06-01T00:00:00.000Z',
@@ -148,8 +148,8 @@ it('lists every bundle version from the registry document that is neither deprec
       metadata: { keywords: ['alpha', '', 'alpha'] },
       versions: [
         { version: '2.0.0-rc.1', publishTimestamp: 1780272000, source: npm },
-        { version: '1.2.0', publishTimestamp: 1775001600, source: npm, engines: { dsh: '>=0.2.0 <0.3.0-0 || >=0.2.0 >=0.3.0 <0.4.0-0' } },
-        { version: '1.0.0', publishTimestamp: 1769904000, source: npm, engines: { dsh: '>=0.2.0' } },
+        { version: '1.2.0', publishTimestamp: 1775001600, source: npm, engines: { agency: '>=0.2.0 <0.3.0-0 || >=0.2.0 >=0.3.0 <0.4.0-0' } },
+        { version: '1.0.0', publishTimestamp: 1769904000, source: npm, engines: { agency: '>=0.2.0' } },
       ],
     },
     { name: 'dsh-b', title: 'dsh-b', versions: [{ version: '1.0.0', publishTimestamp: 1780358400, source: npm }] },
@@ -168,9 +168,9 @@ it('lists every bundle version from the registry document that is neither deprec
   expect(warnings).toEqual(expect.arrayContaining([
     'dsh-a: dsh-a@1.3.0 skipped: DSH range "workspace:>=1" is not a valid SemVer range',
     'dsh-a@2.0.0-rc.1: locale file locale/x_y.json ignored: its name is not a language id',
-    'plain-lib: no published version that is neither deprecated nor private declares dsh.bundle',
-    'dsh-private: no published version that is neither deprecated nor private declares dsh.bundle',
-    'dsh-unpublished: no published version that is neither deprecated nor private declares dsh.bundle',
+    'plain-lib: no published version that is neither deprecated nor private declares agency.bundle',
+    'dsh-private: no published version that is neither deprecated nor private declares agency.bundle',
+    'dsh-unpublished: no published version that is neither deprecated nor private declares agency.bundle',
   ]))
 
   // Unchanged version lists come from the cache; a failing source keeps its last result for the same registry only.

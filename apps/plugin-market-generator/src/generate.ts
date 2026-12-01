@@ -1,12 +1,12 @@
 /** Turn a source list into a validated format-1 index, reusing cached results for unchanged releases and commits. */
 import { existsSync } from 'node:fs'
 import { join, posix } from 'node:path'
-import { parseMarketIndex, type MarketSortKeyDeclaration } from '@deepseek-ai/dsh-plugin-market-index'
+import { parseMarketIndex, type MarketSortKeyDeclaration } from '@agency-agency/plugin-market-index'
 import semver from 'semver'
 import { cacheKey, gitRefs, npmPackument, npmTarball, withGitObjects, type FetchLimits, type GitObjects, type GitTransports } from './fetchers.ts'
 import { readJsonFile, writeIfChanged, type PackageFiles } from './files.ts'
 import { GENERATED_ICON, readDisplayMetadata, type Display, type IconFile } from './metadata.ts'
-import { dshRange, findBundlePackages, isBundle, isPrivate, readManifest, type Manifest } from './packages.ts'
+import { agencyRange, findBundlePackages, isBundle, isPrivate, readManifest, type Manifest } from './packages.ts'
 import { METRIC_DECLARATIONS, metricReader } from './metrics.ts'
 import type { Source } from './sources.ts'
 
@@ -15,7 +15,7 @@ export interface GeneratedVersion {
   readonly version: string
   readonly publishTimestamp: number
   readonly source: Readonly<Record<string, string>>
-  readonly engines?: { readonly dsh: string }
+  readonly engines?: { readonly agency: string }
 }
 
 /** One generated plugin, in the field order of the format. */
@@ -143,10 +143,10 @@ function releaseOf(
   name: string, manifest: Manifest, version: string, publishTimestamp: number, source: Record<string, string>,
   warn: (message: string) => void,
 ): Release | undefined {
-  const range = dshRange(manifest)
+  const range = agencyRange(manifest)
   const release = {
     name,
-    version: { version, publishTimestamp, source, ...typeof range === 'string' ? { engines: { dsh: range } } : {} },
+    version: { version, publishTimestamp, source, ...typeof range === 'string' ? { engines: { agency: range } } : {} },
   }
   const problem = range instanceof Error ? range.message : invalid([entryOf(name, [release])])?.replace('$.plugins[0]', 'entry')
   if (problem === undefined) return release
@@ -180,7 +180,7 @@ async function readNpm(source: Extract<Source, { kind: 'npm' }>, options: Genera
   })
   const highest = entryOf(source.name, releases).versions[0]?.version
   if (highest === undefined) {
-    warn('no published version that is neither deprecated nor private declares dsh.bundle')
+    warn('no published version that is neither deprecated nor private declares agency.bundle')
     return []
   }
   const file = cache.file('npm', options.registry, options.inlineIconBytes, source.name, releases.map(release => release.version.version).sort())
@@ -298,7 +298,7 @@ async function readGit(source: Extract<Source, { kind: 'git' }>, options: Genera
 /** Names of the bundle packages on the default branch that are not private, by package directory. */
 async function headPackages(files: PackageFiles, warn: (message: string) => void): Promise<{ path: string; name: string }[]> {
   const paths = await findBundlePackages(files, warn)
-  if (paths.length === 0) warn('no package declares dsh.bundle')
+  if (paths.length === 0) warn('no package declares agency.bundle')
   const packages: { path: string; name: string }[] = []
   let privates = 0
   for (const path of paths) {
@@ -307,7 +307,7 @@ async function headPackages(files: PackageFiles, warn: (message: string) => void
     else if (typeof manifest?.name === 'string') packages.push({ path, name: manifest.name })
     else warn(`${posix.join(path, 'package.json')} has no name`)
   }
-  if (privates > 0 && privates === paths.length) warn('every package that declares dsh.bundle is private')
+  if (privates > 0 && privates === paths.length) warn('every package that declares agency.bundle is private')
   return packages
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PackageFiles } from '../src/files.ts'
 import { readDisplayMetadata } from '../src/metadata.ts'
-import { dshRange, findBundlePackages, isBundle, isPrivate, readManifest, type Manifest } from '../src/packages.ts'
+import { agencyRange, findBundlePackages, isBundle, isPrivate, readManifest, type Manifest } from '../src/packages.ts'
 import { parseSources } from '../src/sources.ts'
 
 /** An in-memory tree from relative path → file contents. */
@@ -12,7 +12,7 @@ function tree(contents: Record<string, string | Uint8Array>): PackageFiles {
   })))
 }
 
-const bundle = (name: string, extra: object = {}): string => JSON.stringify({ name, version: '1.0.0', dsh: { bundle: { patch: './cordis.patch.yml' } }, ...extra })
+const bundle = (name: string, extra: object = {}): string => JSON.stringify({ name, version: '1.0.0', agency: { bundle: { patch: './cordis.patch.yml' } }, ...extra })
 
 async function readDisplay(files: PackageFiles, manifest: Manifest, inlineBytes = 100) {
   const warnings: string[] = []
@@ -46,11 +46,11 @@ describe('parseSources', () => {
   })
 })
 
-describe('isBundle and dshRange', () => {
+describe('isBundle and agencyRange', () => {
   it('accepts only a bundle whose patch is a string or a list of strings', () => {
     expect([
       { patch: 'a.yml' }, { patch: ['a.yml', 'b.yml'] }, { patch: [] }, { patch: [1] }, {}, [], null, 'a.yml',
-    ].map(value => isBundle({ dsh: { bundle: value } }))).toEqual([true, true, true, false, false, false, false, false])
+    ].map(value => isBundle({ agency: { bundle: value } }))).toEqual([true, true, true, false, false, false, false, false])
     expect(isBundle(undefined)).toBe(false)
   })
 
@@ -59,35 +59,35 @@ describe('isBundle and dshRange', () => {
     expect(isPrivate(undefined)).toBe(false)
   })
 
-  it('copies engines.dsh, else joins DSH peer ranges, and refuses ranges installation rejects', () => {
-    expect(dshRange({ engines: { dsh: '>=0.2.0' }, peerDependencies: { '@deepseek-ai/dsh': '1' } })).toBe('>=0.2.0')
-    expect(dshRange({ peerDependencies: { react: '18', '@deepseek-ai/dsh-agent': 'workspace:*', '@deepseek-ai/dsh': '*' } })).toBeUndefined()
-    // Installation refuses an empty range, any `workspace:` engines.dsh, and a padded workspace peer on every DSH version.
+  it('copies engines.agency, else joins DSH peer ranges, and refuses ranges installation rejects', () => {
+    expect(agencyRange({ engines: { agency: '>=0.2.0' }, peerDependencies: { '@agency-agency/agency': '1' } })).toBe('>=0.2.0')
+    expect(agencyRange({ peerDependencies: { react: '18', '@agency-agency/agent': 'workspace:*', '@agency-agency/agency': '*' } })).toBeUndefined()
+    // Installation refuses an empty range, any `workspace:` engines.agency, and a padded workspace peer on every DSH version.
     for (const manifest of [
-      { peerDependencies: { '@deepseek-ai/dsh': ' ' } }, { engines: { dsh: '' } }, { engines: { dsh: 'workspace:*' } },
-      { peerDependencies: { '@deepseek-ai/dsh': ' workspace:*' } },
-    ]) expect(dshRange(manifest)).toBeInstanceOf(Error)
-    expect(dshRange({ engines: { dsh: '>1 <1' } })).toEqual(new Error('no DSH version satisfies the DSH range: >1 <1'))
-    expect(dshRange({ engines: { dsh: ' * ' } })).toBeUndefined()
-    expect(dshRange({ engines: { node: '22' }, peerDependencies: [] })).toBeUndefined()
-    expect(dshRange({
-      peerDependencies: { '@deepseek-ai/dsh-a': '^0.2.0 || ^0.3.0', '@deepseek-ai/dsh-b': '>=0.2.1', '@deepseek-ai/dsh-c': '>=0.2.1', '@deepseek-ai/dsh-d': '<1 ||' },
+      { peerDependencies: { '@agency-agency/agency': ' ' } }, { engines: { agency: '' } }, { engines: { agency: 'workspace:*' } },
+      { peerDependencies: { '@agency-agency/agency': ' workspace:*' } },
+    ]) expect(agencyRange(manifest)).toBeInstanceOf(Error)
+    expect(agencyRange({ engines: { agency: '>1 <1' } })).toEqual(new Error('no DSH version satisfies the DSH range: >1 <1'))
+    expect(agencyRange({ engines: { agency: ' * ' } })).toBeUndefined()
+    expect(agencyRange({ engines: { node: '22' }, peerDependencies: [] })).toBeUndefined()
+    expect(agencyRange({
+      peerDependencies: { '@agency-agency/a': '^0.2.0 || ^0.3.0', '@agency-agency/b': '>=0.2.1', '@agency-agency/c': '>=0.2.1', '@agency-agency/d': '<1 ||' },
     })).toBe('>=0.2.0 <0.3.0-0 >=0.2.1 || >=0.3.0 <0.4.0-0 >=0.2.1')
     // A hyphen range is expanded before combining, and combinations no version satisfies are dropped.
-    expect(dshRange({ peerDependencies: { '@deepseek-ai/dsh': '1.0.0 - 2.0.0', '@deepseek-ai/dsh-x': '>=1.5.0 || <0.5.0' } })).toBe('>=1.0.0-0 <2.0.1-0 >=1.5.0')
-    expect(dshRange({ peerDependencies: { '@deepseek-ai/dsh': '^0.1.0', '@deepseek-ai/dsh-x': '^0.2.0' } }))
+    expect(agencyRange({ peerDependencies: { '@agency-agency/agency': '1.0.0 - 2.0.0', '@agency-agency/x': '>=1.5.0 || <0.5.0' } })).toBe('>=1.0.0-0 <2.0.1-0 >=1.5.0')
+    expect(agencyRange({ peerDependencies: { '@agency-agency/agency': '^0.1.0', '@agency-agency/x': '^0.2.0' } }))
       .toEqual(new Error('no DSH version satisfies every DSH peer range: ^0.1.0, ^0.2.0'))
-    expect(dshRange({ peerDependencies: { '@deepseek-ai/dsh': '^0.2.0-rc.1' } })).toBe('^0.2.0-rc.1')
-    expect(dshRange({ peerDependencies: { '@deepseek-ai/dsh': '>=0.1.0 || *', '@deepseek-ai/dsh-x': '^0.2.0 || *' } })).toBeUndefined()
-    expect(dshRange({ peerDependencies: { '@deepseek-ai/dsh': '<0.1.0', '@deepseek-ai/dsh-x': '>=0.2.0' } }))
+    expect(agencyRange({ peerDependencies: { '@agency-agency/agency': '^0.2.0-rc.1' } })).toBe('^0.2.0-rc.1')
+    expect(agencyRange({ peerDependencies: { '@agency-agency/agency': '>=0.1.0 || *', '@agency-agency/x': '^0.2.0 || *' } })).toBeUndefined()
+    expect(agencyRange({ peerDependencies: { '@agency-agency/agency': '<0.1.0', '@agency-agency/x': '>=0.2.0' } }))
       .toEqual(new Error('no DSH version satisfies every DSH peer range: <0.1.0, >=0.2.0'))
-    expect(dshRange({ peerDependencies: { '@deepseek-ai/dsh': '*', '@deepseek-ai/dsh-x': '>=0' } })).toBeUndefined()
-    expect(dshRange({ peerDependencies: { '@deepseek-ai/dsh-llm': '*', '@deepseek-ai/dsh-x': '*' } })).toBeUndefined()
-    const wide = Object.fromEntries(Array.from({ length: 3 }, (_, peer) => [`@deepseek-ai/dsh-${peer}`, Array.from({ length: 10 }, (_, minor) => `>=0.${minor}.${peer}`).join(' || ')]))
-    expect(dshRange({ peerDependencies: wide })).toEqual(new Error('DSH peer ranges combine into more than 256 alternatives'))
-    expect(dshRange({ peerDependencies: { '@deepseek-ai/dsh-a': 'workspace:>=1' } })).toEqual(new Error('DSH range "workspace:>=1" is not a valid SemVer range'))
-    expect(dshRange({ engines: { dsh: 'not a range' } })).toBeInstanceOf(Error)
-    expect(dshRange({ peerDependencies: { '@deepseek-ai/dsh': '>=0.2.0', '@deepseek-ai/dsh-x': 'not a range' } })).toEqual(new Error('DSH range "not a range" is not a valid SemVer range'))
+    expect(agencyRange({ peerDependencies: { '@agency-agency/agency': '*', '@agency-agency/x': '>=0' } })).toBeUndefined()
+    expect(agencyRange({ peerDependencies: { '@agency-agency/llm': '*', '@agency-agency/x': '*' } })).toBeUndefined()
+    const wide = Object.fromEntries(Array.from({ length: 3 }, (_, peer) => [`@agency-agency/${peer}`, Array.from({ length: 10 }, (_, minor) => `>=0.${minor}.${peer}`).join(' || ')]))
+    expect(agencyRange({ peerDependencies: wide })).toEqual(new Error('DSH peer ranges combine into more than 256 alternatives'))
+    expect(agencyRange({ peerDependencies: { '@agency-agency/a': 'workspace:>=1' } })).toEqual(new Error('DSH range "workspace:>=1" is not a valid SemVer range'))
+    expect(agencyRange({ engines: { agency: 'not a range' } })).toBeInstanceOf(Error)
+    expect(agencyRange({ peerDependencies: { '@agency-agency/agency': '>=0.2.0', '@agency-agency/x': 'not a range' } })).toEqual(new Error('DSH range "not a range" is not a valid SemVer range'))
   })
 })
 
@@ -117,7 +117,7 @@ describe('findBundlePackages', () => {
     const files = tree({
       'dsh-pet/package.json': bundle('pet'),
       'dsh-pet/runtime/helper/package.json': bundle('nested-under-bundle'),
-      'plugins/dsh/package.json': bundle('dsh'),
+      'plugins/dsh/package.json': bundle('agency'),
       'a/b/c/package.json': bundle('deep'),
       'a/b/c/d/package.json': bundle('under-bundle'),
       'x/y/z/w/package.json': bundle('too-deep'),
