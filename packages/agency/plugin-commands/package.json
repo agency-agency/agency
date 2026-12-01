@@ -24,6 +24,7 @@
   "license": "MIT",
   "dependencies": {
     "@agency-agency/commands": "workspace:*",
+    "@deepseek-ai/cordis-plugin-include": "workspace:~",
     "@deepseek-ai/schemastery": "workspace:~"
   },
   "peerDependencies": {

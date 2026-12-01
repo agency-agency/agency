@@ -19,6 +19,9 @@
       "path": "../../../vendor/schemastery"
     },
     {
+      "path": "../../../vendor/include"
+    },
+    {
       "path": "../../boot/plugin-manager"
     },
     {
