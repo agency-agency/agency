@@ -1,5 +1,5 @@
 // Donor: agency-agency/agency@0c1631b (nov-spike) packages/agency/commands/src/types.ts, itself a concept taken from deepseek-ai/deepseek-harness@841f76d3 packages/interaction/commands (no code).
-// Changed: Caller and every role removed (a caller on the 0600 socket is its owner); CommandCall keeps `signal` and `notify`; `close`, `stream`, `hint`, `uncertain`, `rpcCode`, `data` and the `kind` field dropped (the wire carries only a message); CommandError extends DSH's HarnessError from @agency-agency/error, whose `code` is the kind; `notify` takes an object, as the transport's `notify` does.
+// Changed: Caller and every role removed (a caller on the 0600 socket is its owner); CommandCall keeps `signal` and `notify`; `close`, `stream`, `hint`, `uncertain`, `rpcCode`, `data` and the `kind` field dropped (the wire carries only a message); CommandError extends DSH's HarnessError from @agency-agency/error, whose `code` is the kind; `notify` takes an object, as the transport's `notify` does; `ParamSpec.nullable` dropped, no verb uses it.
 import { HarnessError } from '@agency-agency/error'
 
 /** Dotted lowercase command names, e.g. `'tree'` or `'commands.ls'`. */
@@ -11,8 +11,6 @@ export interface ParamSpec {
   required?: boolean
   positional?: boolean
   many?: boolean
-  /** A client may send `null` for "none"; the handler reads it as absent. */
-  nullable?: boolean
   short?: string
 }
 

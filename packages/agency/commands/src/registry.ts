@@ -1,5 +1,5 @@
 // Donor: agency-agency/agency@0c1631b (nov-spike) packages/agency/commands/src/registry.ts, itself a concept taken from deepseek-ai/deepseek-harness@841f76d3 packages/interaction/commands/src/index.ts (no code; that package is the slash-command runtime of agent sessions and also provides `ctx.commands`).
-// Changed: roles, the caller and the role gate removed; no `stream` flag; the unknown-command error carries no rpcCode or hint (the wire sends the message only); built-ins `commands.ls` and `commands.schema` lose the roles column; the service name and `super(ctx, 'commands')` are DSH's service shape; a `json` param is checked by DSH's `isJsonValue` (packages/util/values/src/index.ts:182, iterative, lossless JSON) in place of the prototype's own recursive `isJsonCompatible`; an unknown parameter is one the specs do not own (`Object.hasOwn`), so `constructor` or `__proto__` is refused.
+// Changed: roles, the caller and the role gate removed; no `stream` flag; the unknown-command error carries no rpcCode or hint (the wire sends the message only); built-ins `commands.ls` and `commands.schema` lose the roles column; the service name and `super(ctx, 'commands')` are DSH's service shape; a `json` param is checked by DSH's `isJsonValue` (packages/util/values/src/index.ts:182, iterative, lossless JSON) in place of the prototype's own recursive `isJsonCompatible`; an unknown parameter is one the specs do not own (`Object.hasOwn`), so `constructor` or `__proto__` is refused; the error mapper (`mapError`) and the `nullable` parameter flag are dropped, no verb uses them.
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { isJsonValue } from '@agency-agency/util-values'
 import {
@@ -53,9 +53,6 @@ function normalizeSpec(spec: CommandSpec): { descriptor: CommandDescriptor; hand
         throw new CommandError('invalid_params', `command "${spec.name}" param "${key}" short must be a single letter`)
       }
     }
-    if (param.nullable !== undefined && typeof param.nullable !== 'boolean') {
-      throw new CommandError('invalid_params', `command "${spec.name}" param "${key}" nullable must be a boolean`)
-    }
     frozenParams[key] = Object.freeze({ ...param })
   }
 
@@ -96,8 +93,8 @@ function validateParams(name: string, params: Record<string, unknown>, paramSpec
       throw new CommandError('invalid_params', `command "${name}": missing required parameter "${key}"`)
     }
 
-    // Skip type check if value is undefined (optional and absent), or null where the parameter allows it
-    if (value === undefined || (value === null && spec.nullable)) continue
+    // Skip type check if value is undefined (optional and absent)
+    if (value === undefined) continue
 
     if (spec.many) {
       if (!Array.isArray(value)) {
@@ -123,7 +120,6 @@ interface Registration {
 
 export default class Commands extends Service {
   private readonly registrations = new Map<string, Registration>()
-  private readonly mappers: Array<(error: unknown) => CommandError | undefined> = []
 
   constructor(ctx: Context) {
     super(ctx, 'commands')
@@ -148,19 +144,6 @@ export default class Commands extends Service {
         if (this.registrations.get(descriptor.name) === registration) this.registrations.delete(descriptor.name)
       }
     }, `commands.register(${descriptor.name})`) as () => void
-  }
-
-  /**
-   * Register an error mapper for the lifetime of the calling plugin. Returns an idempotent disposer.
-   */
-  mapError(mapper: (error: unknown) => CommandError | undefined): () => void {
-    return this.ctx.effect(() => {
-      this.mappers.push(mapper)
-      return () => {
-        const index = this.mappers.indexOf(mapper)
-        if (index !== -1) this.mappers.splice(index, 1)
-      }
-    }, 'commands.mapError()') as () => void
   }
 
   /** List command descriptors, sorted by name. */
@@ -204,11 +187,6 @@ export default class Commands extends Service {
       return await handler(resolvedParams, call)
     } catch (error: unknown) {
       if (error instanceof CommandError) throw error
-      // Try mappers in registration order
-      for (const mapper of this.mappers) {
-        const mapped = mapper(error)
-        if (mapped instanceof CommandError) throw mapped
-      }
       throw error
     }
   }
