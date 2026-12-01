@@ -12,14 +12,13 @@
 // GitHub, so it is seen in packages/agency/plugin-commands/tests/addresses.spec.ts (pinned to `github:owner/repo#<commit>`) and against the real repository by hand, not here.
 import { execFileSync, spawn } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AGENCY_INDEX_URL } from '@agency-agency/repo-facts'
 import { indexDocument, serveIndex, type IndexServer } from '../../../store-verbs/tests/stand-in.ts'
 import { checkIndex, describeProblem } from '../../../../../scripts/store-index.ts'
-import { agency, alive, ask, fixtures, routeGit, sandbox, startCore, stopCore, tree, useIndex, verb, type Core } from '../helper.ts'
+import { agency, alive, approved, ask, closedIndex, fixtures, routeGit, sandbox, startCore, stopCore, tree, useIndex, verb, type Core } from '../helper.ts'
 
 const own = fixtures
 const root = fileURLToPath(new URL('../../../../../', import.meta.url))
@@ -31,15 +30,16 @@ const TRUST = 'Plugins run on this machine with your permissions. Make sure you 
 const EXAMPLE = 'https://git.example.invalid/agency-agency/example-plugin'
 const UNLISTED = 'https://git.example.invalid/acme/addon'
 const DSH = 'https://git.example.invalid/acme/dsh-only-plugin'
+const FAULTY = 'https://git.example.invalid/acme/faulty'
 const pinned = (address: string, commit: string): string => `git+${address}.git#${commit}`
 
 const box = sandbox()
 Object.assign(box.env, { GIT_CONFIG_NOSYSTEM: '1' })
-const folders = { example: join(box.work, 'example-plugin'), unlisted: join(box.work, 'addon'), dsh: join(box.work, 'dsh-only-plugin') }
-routeGit(box, Object.fromEntries([[EXAMPLE, folders.example], [UNLISTED, folders.unlisted], [DSH, folders.dsh]].flatMap(([address, folder]) => [[address, folder], [`${address}.git`, folder]])))
+const folders = { example: join(box.work, 'example-plugin'), unlisted: join(box.work, 'addon'), dsh: join(box.work, 'dsh-only-plugin'), faulty: join(box.work, 'faulty') }
+routeGit(box, Object.fromEntries([[EXAMPLE, folders.example], [UNLISTED, folders.unlisted], [DSH, folders.dsh], [FAULTY, folders.faulty]].flatMap(([address, folder]) => [[address, folder], [`${address}.git`, folder]])))
 
 /** A repository in `folder` holding a copy of `fixture`; `commit` commits what is there now and returns the commit. */
-function repository(folder: string, fixture: string): { commit: () => string; edit: (file: string, from: string, to: string) => void } {
+function repository(folder: string, fixture: string): { commit: () => string; edit: (file: string, from: string, to: string) => void; tag: (name: string, annotated: boolean) => string } {
   mkdirSync(folder, { recursive: true })
   cpSync(fixture, folder, { recursive: true })
   const git = (...args: string[]): string => execFileSync('git', args, { cwd: folder, env: box.env, encoding: 'utf8' }).trim()
@@ -51,6 +51,12 @@ function repository(folder: string, fixture: string): { commit: () => string; ed
       return git('rev-parse', 'HEAD')
     },
     edit: (file, from, to) => { writeFileSync(join(folder, file), readFileSync(join(folder, file), 'utf8').replace(from, to)) },
+    /** Tag HEAD; an annotated tag is an object of its own, so what the tag names is not the commit. Returns what the tag names. */
+    tag: (name, annotated) => {
+      if (annotated) git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'tag.gpgsign=false', 'tag', '-a', name, '-m', name)
+      else git('tag', name)
+      return git('rev-parse', name)
+    },
   }
 }
 
@@ -83,15 +89,6 @@ async function startRegistry(fixture: string): Promise<{ url: string; stop: () =
   }
 }
 
-/** A loopback port nothing listens on: bound, then released. */
-async function closedPort(): Promise<number> {
-  const server = createServer()
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address() as { port: number }
-  await new Promise<void>(resolve => server.close(() => { resolve() }))
-  return port
-}
-
 const profile = join(box.agencyHome, 'profiles', 'default')
 const dependencies = (): Record<string, string> => {
   const path = join(profile, 'package.json')
@@ -110,7 +107,7 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
   let index: IndexServer
   let registry: { url: string; stop: () => Promise<void> }
   const documents: Record<string, unknown> = {}
-  const shas = { example: [] as string[], unlisted: '' }
+  const shas = { example: [] as string[], unlisted: '', faulty: '' }
   const example = repository(folders.example, join(own, 'example-plugin'))
   const listedVersion = (version: string, commit: string) => ({ version, publishTimestamp: 1, source: { type: 'git', url: EXAMPLE, commit } })
 
@@ -118,6 +115,7 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     shas.example.push(example.commit())
     shas.unlisted = repository(folders.unlisted, join(fixtures, 'git-addon')).commit()
     repository(folders.dsh, join(own, 'dsh-only')).commit()
+    shas.faulty = repository(folders.faulty, join(fixtures, 'throws')).commit()
     // As scripts/store-index writes agency's index: the members it adds from package.json beside the generator's own.
     documents['/index.json'] = indexDocument([{
       name: 'agency-example-plugin', title: 'Example plugin', description: 'The smallest agency plugin.', repository: { url: EXAMPLE },
@@ -200,6 +198,24 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     expect(json).toMatchObject({ bundle: 'agency-example-plugin', version: '1.0.0', changed: true, application: 'applied' })
     expect(dependencies()['agency-example-plugin']).toBe(pinned(EXAMPLE, shas.example[0]!))
     expect(await verb(box, 'example.hello')).toEqual({ hello: 'agency', version: '1.0.0' })
+  })
+
+  it('pointing at a repository by an annotated tag installs the commit the tag leads to, not the tag object', async () => {
+    expect((await ask(box, 'remove_bundle', 'agency-example-plugin')).result.status).toBe(0)
+    const named = example.tag('v1.0.0', true)
+    expect(named, 'an annotated tag names an object of its own').not.toBe(shas.example[0])
+    const { json, result } = await ask(box, 'install_bundle', `${EXAMPLE}#v1.0.0`)
+    expect(result.status, result.stdout + result.stderr).toBe(0)
+    expect(json).toMatchObject({ bundle: 'agency-example-plugin', version: '1.0.0', changed: true, application: 'applied' })
+    expect(dependencies()['agency-example-plugin']).toBe(pinned(EXAMPLE, shas.example[0]!))
+  })
+
+  it('a short commit is refused with a line asking for the full one, and nothing is written', async () => {
+    const before = profileState()
+    const { result } = await ask(box, 'install_bundle', `${EXAMPLE}#${shas.example[0]!.slice(0, 7)}`)
+    expect(result.status).toBe(1)
+    expect(result.stdout + result.stderr).toContain('give the full 40-character commit')
+    expect(profileState()).toEqual(before)
   })
 
   it('pointing at a repository the index does not list exits non-zero, installs nothing and prints the facts, the trust sentence and one exact command', async () => {
@@ -285,7 +301,7 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
   })
 
   it('with agency\'s index unreachable, a repository it lists is third-party and the answer says the index could not be read; the core and the other commands go on', async () => {
-    const dead = `http://127.0.0.1:${String(await closedPort())}/index.json`
+    const dead = await closedIndex()
     await useIndex(box, dead)
     const before = profileState()
     const { json, result } = await ask(box, 'install_bundle', `${EXAMPLE}#${shas.example[0]!}`)
@@ -299,6 +315,32 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     expect((await tree(box)).get('include:agency-example-plugin')).toMatchObject({ fiberPhase: 'active' })
     expect((await agency(box, 'list_bundles')).status).toBe(0)
     expect(await verb(box, 'example.hello')).toEqual({ hello: 'agency', version: '1.1.0' })
+  })
+
+  it('with agency\'s index unreachable, the command the answer printed installs the plugin, which is the second of the two steps', async () => {
+    expect((await ask(box, 'remove_bundle', 'agency-example-plugin')).result.status).toBe(0)
+    const { json, result, first } = await approved(box, 'install_bundle', `${EXAMPLE}#${shas.example[1]!}`)
+    expect(first.result.status).toBe(1)
+    expect(result.status, result.stdout + result.stderr).toBe(0)
+    expect(json).toMatchObject({ bundle: 'agency-example-plugin', version: '1.1.0', changed: true, application: 'applied' })
+    expect(dependencies()['agency-example-plugin']).toBe(pinned(EXAMPLE, shas.example[1]!))
+  })
+
+  it('a third-party plugin that throws when it applies leaves the core up while the store is in use: tree names it failed, and the store verbs and the other plugins answer', async () => {
+    const { json, result } = await approved(box, 'install_bundle', FAULTY)
+    // The install is written and the plugin is on, so it reports `changed`; it says plainly that the plugin did not activate, and exits 1.
+    expect(result.status).toBe(1)
+    expect(json).toMatchObject({ bundle: 'chain-throws', changed: true, application: 'failed', error: { diagnostic: expect.stringContaining('chain-throws: this plugin fails in apply') } })
+    const row = (await tree(box)).get('include:chain-throws')
+    expect(row).toMatchObject({ enabled: 'true', fiberPhase: 'failed' })
+    expect(row?.diagnostic).toContain('chain-throws: this plugin fails in apply')
+    expect(alive(core.pid)).toBe(true)
+    expect(core.child.exitCode).toBeNull()
+    expect((await agency(box, 'plugin_market.list_indexes')).status).toBe(0)
+    expect((await agency(box, 'list_bundles')).status).toBe(0)
+    expect(await verb(box, 'chain.addon')).toEqual({ version: '1.0.0' })
+    expect(await verb(box, 'example.hello')).toEqual({ hello: 'agency', version: '1.1.0' })
+    expect((await ask(box, 'remove_bundle', 'chain-throws')).result.status).toBe(0)
   })
 
   it('signed out and with the index unreachable, the core starts again and the other commands work', async () => {
