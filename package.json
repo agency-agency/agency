@@ -1,10 +1,10 @@
 {
-  "//": "Derived from deepseek-ai/deepseek-harness@841f76d3 package.json (the repository root, @deepseek-ai/dsh-root). Kept: private ESM root, workspaces, packageManager, engines, the build and test scripts the lifted packages use, and DSH's ranges and pins for the root devDependencies those scripts need (pnpm as DSH keeps it, equal to packageManager). packageManager is pnpm 11.17.0 in place of dsh's 11.28.5, which no nixpkgs has; VENDORED.md says which pnpm runs where.",
+  "//": "Derived from deepseek-ai/deepseek-harness@841f76d3 package.json (the repository root, @deepseek-ai/dsh-root). Kept: private ESM root, workspaces, packageManager, engines, the build and test scripts the lifted packages use, and DSH's ranges and pins for the root devDependencies those scripts need (pnpm as DSH keeps it, equal to packageManager). packageManager and the pnpm devDependency are dsh's 11.28.5 (VENDORED.md says how the Nix package gets that pnpm).",
   "name": "@agency-agency/root",
   "license": "MIT",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@11.17.0",
+  "packageManager": "pnpm@11.28.5",
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
   },
@@ -21,7 +21,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
-    "pnpm": "11.17.0",
+    "pnpm": "11.28.5",
     "tsdown": "^0.22.2",
     "tsx": "^4.23.13",
     "typescript": "^6.0.3",

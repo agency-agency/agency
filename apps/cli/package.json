@@ -51,14 +51,9 @@
     "@agency-agency/cli": "workspace:*"
   },
   "devDependencies": {
-    "@agency-agency/brand": "workspace:*",
-    "@agency-agency/credentials-local": "workspace:*",
-    "@agency-agency/settings": "workspace:*",
     "@types/js-yaml": "^4.0.9",
-    "@types/ws": "8.18.1",
     "ajv": "^8.20.0",
-    "execa": "^10.0.1",
-    "ws": "8.21.3"
+    "execa": "^10.0.1"
   },
   "exports": {
     "./profile-boot": {

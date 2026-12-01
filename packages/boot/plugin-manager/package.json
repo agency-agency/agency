@@ -70,9 +70,7 @@
     "semver": "^7.8.5",
     "yaml": "^2.9.0",
     "zod": "4.6.6",
-    "@agency-agency/util-values": "workspace:*",
     "@agency-agency/plugin-detail": "workspace:*",
-    "@agency-agency/timeout": "workspace:*",
     "hosted-git-info": "^9.0.3"
   },
   "peerDependencies": {

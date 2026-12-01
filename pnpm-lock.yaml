@@ -19,8 +19,8 @@ importers:
         specifier: ^22.20.1
         version: 22.20.7
       pnpm:
-        specifier: 11.17.0
-        version: 11.17.0
+        specifier: 11.28.5
+        version: 11.28.5
       tsdown:
         specifier: ^0.22.2
         version: 0.22.14(tsx@4.23.15)(typescript@6.0.3)
@@ -106,30 +106,15 @@ importers:
         specifier: ^0.1.10
         version: 0.1.10
     devDependencies:
-      '@agency-agency/brand':
-        specifier: workspace:*
-        version: link:../../packages/util/brand
-      '@agency-agency/credentials-local':
-        specifier: workspace:*
-        version: link:../../packages/credentials/credentials-local
-      '@agency-agency/settings':
-        specifier: workspace:*
-        version: link:../../packages/settings/settings
       '@types/js-yaml':
         specifier: ^4.0.9
         version: 4.0.9
-      '@types/ws':
-        specifier: 8.18.1
-        version: 8.18.1
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
       execa:
         specifier: ^10.0.1
         version: 10.2.1
-      ws:
-        specifier: 8.21.3
-        version: 8.21.3
 
   packages/agency/account:
     dependencies:
@@ -492,12 +477,6 @@ importers:
       '@agency-agency/plugin-detail':
         specifier: workspace:*
         version: link:../../util/plugin-detail
-      '@agency-agency/timeout':
-        specifier: workspace:*
-        version: link:../../util/timeout
-      '@agency-agency/util-values':
-        specifier: workspace:*
-        version: link:../../util/values
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -598,9 +577,6 @@ importers:
       semver:
         specifier: ^7.8.5
         version: 7.8.6
-      zod:
-        specifier: 4.6.6
-        version: 4.6.6
     devDependencies:
       '@agency-agency/config-editor':
         specifier: workspace:*
@@ -1352,9 +1328,6 @@ packages:
   '@types/semver@7.8.0':
     resolution: {integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==}
 
-  '@types/ws@8.18.1':
-    resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
-
   '@vitest/expect@4.1.12':
     resolution: {integrity: sha512-vFlTt+YEu9WBpNjdGayNmlMVzrWPi1+sv853/7t2FU7hpO5gAFBKHzQmkCq5Xjpr+evegF2994LQT3hF3mRlqQ==}
 
@@ -1884,8 +1857,8 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
-  pnpm@11.17.0:
-    resolution: {integrity: sha512-zKPOozKtJUu4QUX5ZtGfSHlhUhA0b8kseaBH8joNezzKPDeS8AdrofGDHSd++88KkRmzGppg7Kf7PWIx8zHvcg==}
+  pnpm@11.28.5:
+    resolution: {integrity: sha512-SEVj0wtMKtJ8tIqpT/KzAtvOvI/2vyiBbCWJiG4UbOf3bzVPO8GkOOb16XaMMCqgpvet2CMpA81M+BQmy8FNng==}
     engines: {node: '>=22.13'}
     hasBin: true
 
@@ -2167,18 +2140,6 @@ packages:
     engines: {node: '>=8'}
     hasBin: true
 
-  ws@8.21.3:
-    resolution: {integrity: sha512-201TZ/kPWxoPr/OKWjquZR1SWKXcvxdH+e1xrx89b3YbmzLMFCLfnaG1HFIgWzJOEWZ7MvpK++odZufgYR50Rw==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   yaml@2.9.1:
     resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
     engines: {node: '>= 14.6'}
@@ -2411,10 +2372,6 @@ snapshots:
   '@types/picomatch@4.0.3': {}
 
   '@types/semver@7.8.0': {}
-
-  '@types/ws@8.18.1':
-    dependencies:
-      '@types/node': 22.20.7
 
   '@vitest/expect@4.1.12':
     dependencies:
@@ -2815,7 +2772,7 @@ snapshots:
 
   picomatch@4.0.7: {}
 
-  pnpm@11.17.0: {}
+  pnpm@11.28.5: {}
 
   postcss@8.5.34:
     dependencies:
@@ -3015,8 +2972,6 @@ snapshots:
     dependencies:
       siginfo: 2.0.0
       stackback: 0.0.2
-
-  ws@8.21.3: {}
 
   yaml@2.9.1: {}
 
