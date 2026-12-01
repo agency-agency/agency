@@ -12,12 +12,62 @@ A DSH plugin is not an agency plugin. A package that declares `dsh.bundle` and n
 
 ## What a plugin repository must contain
 
-- `package.json` at the root, with `name`, `version` and `description`, and `agency.bundle.patch` naming the patch file (`"agency": { "bundle": { "patch": "./cordis.patch.yml" } }`). The patch holds the Cordis rows the plugin adds. `"private": true` keeps a repository out of the index.
+- `package.json` at the root, with `name`, `version` and `description`, `main` naming the code, and `agency.bundle.patch` naming the patch file (`"agency": { "bundle": { "patch": "./cordis.patch.yml" } }`). `"private": true` keeps a repository out of the index. The package must be at the root: a package in a subdirectory is not installable by pointing at the repository, and the curated index refuses it (`root`).
+- The patch file, which holds the Cordis rows the plugin adds. One row that inserts the plugin under its package name:
+
+  ```yaml
+  - insert:
+      - id: my-plugin
+        name: my-plugin
+  ```
+
+- The code, a module that exports `name`, `inject` and `apply(ctx)`. This one registers one command:
+
+  ```js
+  export const name = 'my-plugin'
+  export const inject = ['commands']
+  export function apply(ctx) {
+    ctx.commands.register({ name: 'my.hello', summary: 'Says hello.', handler: () => ({ hello: 'world' }) })
+  }
+  ```
+
+  with `"type": "module"` and `"peerDependencies": { "@deepseek-ai/cordis": "*" }` in `package.json`.
 - What runs is committed. agency reads the repository at one commit without running anything, and installs exactly that commit. A build step that makes `index.js` at install time is not part of the plugin; commit the built files.
 - A version tag `vX.Y.Z` (or `X.Y.Z`) on the commit, where `X.Y.Z` is the `version` in that commit's `package.json`. With no tag, agency takes the head of the default branch.
 - For the curated index only: no `engines.agency`, and no `@agency-agency/*` peer range other than `*`. agency has no version number a range could be compared with, so a range would refuse the plugin on every install.
 
-`agency-agency/example-plugin` is the smallest plugin: one row that registers one command.
+`agency-agency/example-plugin` is the smallest plugin: those three files.
+
+### What makes a plugin page richer
+
+All of these are optional, and none changes whether the plugin installs. They are read from `package.json` and the repository at the commit the index lists, only by `scripts/store-index`, and only for a plugin that is listed.
+
+```json
+{
+  "name": "my-plugin",
+  "version": "1.0.0",
+  "description": "What it does, in one sentence.",
+  "keywords": ["theme", "dark"],
+  "homepage": "https://example.org/my-plugin",
+  "license": "MIT",
+  "bugs": "https://github.com/owner/my-plugin/issues",
+  "categories": ["Themes"],
+  "icon": "assets/icon.png",
+  "agency": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "cover": { "path": "assets/cover.png", "alt": "The plugin's panel" },
+    "screenshots": [
+      { "path": "assets/dark.png", "alt": "In a dark theme", "caption": "Dark", "theme": "dark" },
+      { "path": "assets/light.png", "alt": "In a light theme", "theme": "light" }
+    ]
+  }
+}
+```
+
+- A `CHANGELOG.md` at the root is listed as the changelog; a `locale/en.json` (and `locale/<language>.json`) with `meta.title` and `meta.description` gives the title and description in each language; a `README.md` is the long description.
+- The picture members, `agency.cover` and `agency.screenshots`, are read strictly, as Orca reads its manifest. Every picture needs a `path` and an `alt`; `caption` is text; `theme` is `light` or `dark`; there are at most six screenshots; a path is relative, stays inside the repository (no `..`, no leading `/`, no `\`, no address) and names a file the commit has. Anything else fails the index build and the message names the plugin, the member and the problem, because a picture without its alt text would reach a page as the plugin's own words. Nothing is dropped silently.
+- `license`, `bugs` and `categories` are read leniently, as npm and VS Code read theirs: `license` is text (an object with a `type` is read as its type), `bugs` is an `http(s)` address (or an object with a `url`) and `categories` is a list of text. A value that is not usable is left out, and the script prints a warning naming the plugin and the member.
+- `publisher` is not read from `package.json`. It is the repository owner.
 
 ## How a person installs a plugin
 
@@ -72,7 +122,7 @@ Format 1, written by the lifted generator (donor: DSH index format 1):
 | `plugins[].title`, `description` | From the highest version's package. |
 | `plugins[].icon` | A `data:` address up to 16 KiB inline, or `icons/<hash>` beside the index. |
 | `plugins[].author`, `homepage`, `repository {url, directory}` | From the package. |
-| `plugins[].metadata {category, keywords, labels, sortKeys}` | One category, keywords, labels, numbers to sort by. |
+| `plugins[].metadata {category, keywords, labels, sortKeys}` | The format allows one category, keywords, labels, numbers to sort by. The generator writes `keywords` (from the package) and would write `sortKeys` (star counts) only with a GitHub token, which `scripts/store-index` does not give it, so the same repositories give the same file; `labels` come from agency's script (below); no `category` is written, since the optional `categories` below carry the many. |
 | `plugins[].versions[].version`, `publishTimestamp` | A SemVer version and the commit's time in Unix seconds. |
 | `plugins[].versions[].source` | `{type: "git", url, commit}`: a repository and a full lowercase 40-hex commit. |
 
@@ -81,19 +131,40 @@ agency's own, written by `scripts/store-index` from each plugin's `package.json`
 | Member | Where it comes from | Donor |
 |---|---|---|
 | `publisher` | The owner of the repository. Never read from the manifest. | Orca ("The publisher is the repository owner"); VS Code's `publisher` |
-| `license` | `license` | npm; Orca's `license` |
-| `bugs` | `bugs`, a URL (or an object with `url`) | npm; VS Code's `bugs` |
-| `categories` | `categories`, a list of text | VS Code's `categories` (many per plugin; format 1's `metadata.category` is one) |
+| `license` | `license`, text | npm; Orca's `license` |
+| `bugs` | `bugs`, an `http(s)` address (or an object with `url`) | npm; VS Code's `bugs` |
+| `categories` | `categories`, a list of text, without repeats | VS Code's `categories` (many per plugin; format 1's `metadata.category` is one). The list is not fixed: VS Code's seventeen are not enforced |
 | `cover` `{url, alt}` | `agency.cover` `{path, alt}`; the path becomes an address at the commit | Orca's `cover` |
-| `screenshots` `[{url, alt, caption, theme}]` | `agency.screenshots` `[{path, alt, caption, theme}]`; `theme` is `light` or `dark` | Orca's `screenshots` |
+| `screenshots` `[{url, alt, caption?, theme?}]`, at most six | `agency.screenshots` `[{path, alt, caption, theme}]`; `theme` is `light` or `dark` | Orca's `screenshots` (at most 6) |
 | `changelog` | The address of `CHANGELOG.md` at the commit, when the file exists | Orca's `changelog`; VS Code's CHANGELOG tab |
 | label `first-party` | Declared in `metadata.labels`, put on entries of `agency-agency` | DSH's labels; Orca's Official mark |
 
-An address for an image or the changelog is `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<path>`, so it never changes under a published entry. This is made for GitHub repositories only. An image path is relative and stays inside the repository, and the file must exist at the commit.
+An address for an image or the changelog is `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<path>` where `<commit>` is the commit of the entry's first (highest) version, so it never changes under a published entry; the check refuses an address that is not exactly of that form. This is made for GitHub repositories only; for another host a plugin that names a picture fails the build (`image-host`) and the changelog is left out. The members are read at that commit and are the same for every version of the plugin the index lists.
+
+The index is read as it is, a frontend reads the file. Nothing in it is computed at view time except what `plugin_market.show` adds: `standing`, `shownVersion`, the optional members (read from the raw file) and `detail`.
 
 The long description is not in the index. `plugin_market.show` reads it at view time from the package at its commit: the Markdown file named by the locale `meta.detail`, else the package's README (DSH's `readEntryDetail`).
 
-Not carried, each can be added later the same way: gallery banner, badges, preview flag, pricing, sponsor, Q and A, extension packs, dependencies by id, platform builds, deprecation, signatures, install counts, capabilities.
+Carried from VS Code's manifest: `displayName` (as `title`), `description`, `version`, `categories`, `keywords`, `icon` (PNG, JPEG, WebP or SVG up to 256 KiB, which VS Code does not allow for SVG), `repository`, `bugs`, `homepage`, `license` and `publisher` (as the repository owner). From Orca's: `cover`, `screenshots`, the changelog, and `license`.
+
+Not carried, each can be added later the same way: gallery banner, badges, preview flag, pricing, sponsor, Q and A, the Markdown engine, extension packs, dependencies by id, extension kind, activation events, capabilities, platform builds, deprecation, verified publisher (the `first-party` label is a display claim, not a check), signatures, ratings and install counts.
+
+## Reading the store from a frontend
+
+The raw file is the source: `store/index.json` has every member above in one request, and what a listing page needs (the standing excepted, below) is in each entry: `name`, `title`, `description`, `icon`, `author`, `homepage`, `repository`, `metadata.keywords` and `metadata.labels`, the optional members, and `versions[]` with the commit each is pinned to. The long description is the one thing not in it: it is the README (or the locale `meta.detail`) of the package at the entry's commit.
+
+The same data through agency's verbs, as JSON, in one call each:
+
+- `plugin_market.list_plugins [<index>] [--query <text>] [--offset <n>] [--limit <n>]` answers the market's entries: the format-1 members, the install address of each version (`versions[].install.spec`, a `git+https://…#<commit>` spec) and whether it is installed. It does not carry the optional members, and no standing. A page that needs them reads the file, or calls `show` per entry.
+- `plugin_market.list_versions [<index>] <name>` answers one entry the same way.
+- `plugin_market.show <name> [--index <url>] [--version <v>]` answers the entry with `shownVersion`, `standing` (`first-party`, `listed` or `third-party`, decided against agency's index whichever index the entry came from), `optional` (every optional member, as the raw file wrote them), and `detail` (`{status: "found", origin, markdown}`, `{status: "none"}`, or `{status: "unavailable", reason}`: a description that cannot be read does not fail the call). When agency's index cannot be read, `standing` is `third-party` and `standingNote` says why.
+
+The same call answers with the same bytes, apart from `fetchedAt` in a listing (the time of the read) and the install state. Failures say what failed, each with a stable `code`:
+
+- a name the index does not list: `not_found`, "`<name>` is not listed in `<index>`";
+- an index that cannot be fetched (it is down, or answers an HTTP error): `plugin-market/fetch-failed`, "Could not fetch `<index>`: …" with the status;
+- an index that is not format 1, or is not JSON: `plugin-market/invalid-index`, naming the address and the member (`$.plugins[0].versions must be a non-empty array`: an entry with no versions makes the whole index invalid, as DSH's parser decides);
+- an index address the person has not configured: `plugin-market/unknown-index`; and for agency's own index, which a person may have removed from the list, `not_found` with the line that adds it back.
 
 ## The rules agency's index must pass
 
@@ -106,11 +177,17 @@ Not carried, each can be added later the same way: gallery banner, badges, previ
 - Every entry comes from a repository named in `store/sources.txt` (`listed-source`).
 - The `first-party` label is declared, and sits on exactly the entries whose repository is owned by `agency-agency` (`first-party-label`).
 - `publisher` is the repository owner (`publisher`).
-- The optional members have the shape above (`license`, `bugs`, `categories`, `changelog`, `cover`, `screenshots`, `image`).
+- The optional members have the shape above (`license`, `bugs`, `categories`, `changelog`, `cover`, `screenshots`, `image`), at most six screenshots (`image-count`), and every picture and changelog address is at the commit its entry lists (`pin`).
+
+And, when the index is made from the network (not by `--check`):
+
+- A picture member that is wrong is named by `image-shape`, `image-path`, `image-missing` or `image-count`, with the plugin and the problem.
+- Every source in `store/sources.txt` lists at least one plugin (`source-empty`), and the commit that pointing at the repository installs (the newest version tag, else the head of the default branch) is a listed version (`newest-unlisted`). A repository whose head or newest tag declares `dsh.bundle` and no `agency.bundle` is a DSH plugin: the generator only warns and lists nothing of it, so without these two rules the plugin would vanish from the index, or its newest release would, in a run that looks successful.
+- Every source could be read. If one cannot be read (a repository that no longer exists, a refused or rate-limited answer, no network) the script prints the generator's line naming the source and Git's reason, exits non-zero and leaves `store/index.json` as it was.
 
 ## How an entry gets into the index
 
-The list is `store/sources.txt`: one repository address per line, blank lines and lines starting with `#` ignored. The curator adds the address of the repository, runs `scripts/store-index`, and commits `store/sources.txt` and `store/index.json` (and `store/icons/` if there is one). The script reads each repository at its default branch and its version tags, so the commit an entry pins is one the repository has. It writes nothing when any rule fails.
+The list is `store/sources.txt`: one repository address per line, blank lines and lines starting with `#` ignored. The curator adds the address of the repository, runs `scripts/store-index`, and commits `store/sources.txt` and `store/index.json` (and `store/icons/` if there is one). The script reads each repository at its default branch and its version tags, so the commit an entry pins is one the repository has. It writes nothing when any rule fails. A repository is listed by every version tag `vX.Y.Z` or `X.Y.Z` whose `package.json` declares that version, and by the head of the default branch; a tag whose commit declares another version is not listed. Running it again on an unchanged repository gives the same bytes.
 
 A plugin that is not in the list is not blocked. It installs as third-party, by pointing at its repository.
 

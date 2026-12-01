@@ -338,12 +338,21 @@ export interface BuildOptions extends DecorateOptions {
   readonly generate?: (sources: string, output: string, cache: string) => number
 }
 
+/**
+ * The environment the generator runs in. Without `GITHUB_TOKEN` it asks GitHub for nothing, so the index it writes depends only on the
+ * repositories: with one, star counts become sort keys that change on every run, and a rate-limited run drops them with a warning.
+ */
+export function generatorEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { GITHUB_TOKEN: _token, TSX_TSCONFIG_PATH: _config, ...rest } = env
+  return rest
+}
+
 /** The generator, as its package starts it. */
 function spawnGenerator(sources: string, output: string, cache: string): number {
   const run = spawnSync('pnpm', [
     '-s', '--filter', '@agency-agency/plugin-market-generator', 'start',
     '--input', sources, '--output', output, '--title', INDEX_TITLE, '--description', INDEX_DESCRIPTION, '--cache', cache,
-  ], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, TSX_TSCONFIG_PATH: undefined } })
+  ], { cwd: ROOT, stdio: 'inherit', env: generatorEnvironment(process.env) })
   return run.status ?? 1
 }
 

@@ -176,10 +176,10 @@ describe('as a data source, failures say what failed', () => {
     }
   })
 
-  it('says an index that answers an error is invalid, and shows the entry with a note when only agency\'s own read fails', async () => {
+  it('says an index that answers an error could not be fetched, naming the status', async () => {
     const down = await mount(503)
-    await expect(down.run('plugin_market.list_plugins')).rejects.toThrow(/503/u)
-    await expect(down.run('plugin_market.show', { name: 'rich-plugin' })).rejects.toThrow(/503/u)
+    await expect(down.run('plugin_market.list_plugins')).rejects.toMatchObject({ code: 'plugin-market/fetch-failed', message: expect.stringContaining('503') })
+    await expect(down.run('plugin_market.show', { name: 'rich-plugin' })).rejects.toMatchObject({ code: 'plugin-market/fetch-failed', message: expect.stringContaining('503') })
   })
 
   it('tells a person who removed agency\'s index from the market how to read it again', async () => {
