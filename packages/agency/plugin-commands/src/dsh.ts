@@ -5,7 +5,7 @@ import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 /** `$L` of scripts/names/forward.pl: the DSH packages agency lifted, each under `@agency-agency/<x>`. */
 export const LIFTED: readonly string[] = [
   'app-boot', 'atomic-write', 'base', 'brand', 'cmdline', 'error', 'hmr', 'home-paths', 'host-plugin-inventory', 'http-proxy',
-  'launch-environment', 'official-bundles', 'package-manifest', 'plugin-manager', 'plugin-market-index', 'plugin-market', 'plugin-detail',
+  'launch-environment', 'official-bundles', 'package-manifest', 'plugin-manager', 'plugin-market-generator', 'plugin-market-index', 'plugin-market', 'plugin-detail',
   'util-values', 'credentials-local', 'credentials', 'authorization', 'experimental-plugin-market-bundle', 'timeout', 'subprocess',
   'typert-protocol', 'native-command', 'config-editor', 'settings', 'sdk-protocol',
 ]
