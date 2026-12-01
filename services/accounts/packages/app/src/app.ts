@@ -382,10 +382,10 @@ export function hostnameOf(v: unknown): string | null {
   return t.length > 0 && t.length <= DEVICE_HOSTNAME_MAX && /^[\x20-\x7e]+$/.test(t) ? t : null;
 }
 
-/** A form-encoded or JSON request body as a plain record, read from a copy. */
+/** A form-encoded or JSON request body as a plain record, read from a copy. The media type is read as Better Auth reads it: in any case. */
 async function bodyFields(request: Request): Promise<Record<string, unknown>> {
   const text = await request.clone().text();
-  if ((request.headers.get('content-type') ?? '').includes('application/x-www-form-urlencoded')) return Object.fromEntries(new URLSearchParams(text));
+  if ((request.headers.get('content-type') ?? '').toLowerCase().includes('application/x-www-form-urlencoded')) return Object.fromEntries(new URLSearchParams(text));
   try {
     const v: unknown = JSON.parse(text);
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};

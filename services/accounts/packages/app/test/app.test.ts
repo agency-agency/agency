@@ -590,6 +590,12 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     const bound = await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host', user_id: 'acct_aaaaaaaaaaaaaaaaaaaaaa' }));
     expect(bound.status).toBe(400);
     expect(await bound.json()).toEqual({ error: 'invalid_request', reason: 'user_id' });
+    // Better Auth reads the media type in any case, so the wrapper does too.
+    for (const type of ['Application/X-WWW-Form-Urlencoded', 'APPLICATION/X-WWW-FORM-URLENCODED; charset=utf-8']) {
+      const r = await t.routes.request('/api/auth/device/code', { ...form({ client_id: 'cordis-host', user_id: 'acct_aaaaaaaaaaaaaaaaaaaaaa' }), headers: { 'content-type': type } });
+      expect(r.status, type).toBe(400);
+      expect(await r.json(), type).toEqual({ error: 'invalid_request', reason: 'user_id' });
+    }
     expect(t.seen).toEqual(['POST /api/auth/device/code']);
     expect(hostnameOf(' build-box ')).toBe('build-box');
     for (const bad of ['', '   ', 'a\nb', 'ä', 'x'.repeat(254), 42, null]) expect(hostnameOf(bad), String(bad)).toBeNull();
