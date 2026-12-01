@@ -21,7 +21,7 @@ vi.mock('@agency-agency/plugin-market/src/parse-thread.ts', () => ({
 }))
 
 const cleanups: (() => Promise<void> | void)[] = []
-afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
+afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs() })
 const call = (): CommandCall => ({ signal: AbortSignal.timeout(5000), notify: () => false })
 
 const address = 'https://github.com/agency-agency/rich-plugin'
@@ -88,7 +88,8 @@ async function mount(body: string | number, indexes?: (url: string) => string[])
   await ctx.plugin(Manager)
   const url = `${server.url}/index.json`
   await ctx.plugin(PluginMarket, { indexes: indexes?.(url) ?? [url], detailCacheDir: join(detailCacheDir, 'repositories') })
-  await ctx.plugin(StoreVerbs, { agencyIndex: url })
+  vi.stubEnv('AGENCY_INDEX_URL', url)
+  await ctx.plugin(StoreVerbs)
   return { ctx, url, requests, run: (name, params = {}) => ctx.commands.dispatch(name, params, call()) as Promise<Record<string, any>> }
 }
 

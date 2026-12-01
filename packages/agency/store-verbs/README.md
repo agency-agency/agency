@@ -12,6 +12,6 @@ The store verbs of the agency command, registered on the command table of a runn
 | `plugin_market.show <name> [--index] [--version]` | `entry`, `readEntryDetail`, agency's index (standing and the members the market's parser drops) |
 | `plugin_market.install <name> [--index] [--version]` | the command table's `install_bundle`, with the listed spec, `--registry` and `--expected` |
 
-Without an index, each verb reads agency's index (`AGENCY_INDEX_URL` of `@agency-agency/repo-facts`; the plugin's `agencyIndex` config overrides it, and `settings.update store-verbs --patch '{"agencyIndex": "<url>"}'` changes it while the core runs). See `docs/store.md`.
+Without an index, each verb reads agency's index (`AGENCY_INDEX_URL` of `@agency-agency/repo-facts`, or the `AGENCY_INDEX_URL` environment variable the core started with; the row has no config). See `docs/store.md`.
 
 The list of indexes is changed with `agency settings.update plugin-market --patch '{"indexes":["<url>"]}'`. A listed version carries `install: { spec, registry? }`; `plugin_market.install` does `agency install_bundle <spec> [--registry <registry>] --expected '{"name":"<name>","version":"<version>"}'`, and a package that is not the one expected is undone and refused.

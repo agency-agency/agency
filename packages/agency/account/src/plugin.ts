@@ -1,7 +1,8 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/plugin.ts.
-// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is the `agencyHome` a test passes, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the donor's profile, registry, `probeDsh` and install command left out with the restore; the donor's `keepAliveMs` override (the web route's) is left out; the host version is `config.hostVersion`, else the runtime version the launcher prints for `--version` (app-boot's `getDshRuntimeVersion`, a read of its manifest), where the donor read the version of the running dsh. New: while the core's plugin manager is there (`ctx.inject(['pluginManager'], ...)`, so the plugin still loads in a core without one), the host's plugin list sync is handed it and hears its `plugin-manager/changed`, `plugin-manager/install-log` and `plugin-manager/operation` events; the sync's lines go to the core's log (`ctx.logger.warn`), and so does one sentence on why the plugin is misconfigured, when it is. The flow registration and the start that does not block startup are as written. The settings service is read at each `status` for the keys the account's plugins expect (keys.ts). The row's config is `RowConfig` (config.ts): the service address and the home are not in it, and a row that names either leaves the plugin misconfigured; a test passes them to `createPlugin`. `ApplyOverrides.repo`, and the reader a core builds takes the address of agency's index from the settings file's `indexUrl`.
+// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is the `agencyHome` a test passes, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the donor's profile, registry, `probeDsh` and install command left out with the restore; the donor's `keepAliveMs` override (the web route's) is left out; the host version is `config.hostVersion`, else the runtime version the launcher prints for `--version` (app-boot's `getDshRuntimeVersion`, a read of its manifest), where the donor read the version of the running dsh. New: while the core's plugin manager is there (`ctx.inject(['pluginManager'], ...)`, so the plugin still loads in a core without one), the host's plugin list sync is handed it and hears its `plugin-manager/changed`, `plugin-manager/install-log` and `plugin-manager/operation` events; the sync's lines go to the core's log (`ctx.logger.warn`), and so does one sentence on why the plugin is misconfigured, when it is. The flow registration and the start that does not block startup are as written. The settings service is read at each `status` for the keys the account's plugins expect (keys.ts). The row's config is `RowConfig` (config.ts): the service address and the home are not in it, and a row that names either leaves the plugin misconfigured; a test passes them to `createPlugin`. `ApplyOverrides.repo`, and the reader a core builds takes the address of agency's index from repo-facts' `agencyIndexUrl` when the plugin starts.
 // Cordis function plugin: `name`, `inject`, `Config` (Schemastery, as the Loader reads it), `apply(ctx, config)`.
 import { getDshRuntimeVersion } from '@agency-agency/app-boot';
+import { agencyIndexUrl } from '@agency-agency/repo-facts';
 import { resolveDshHome } from '@agency-agency/home-paths';
 import path from 'node:path';
 import { Config, HostPluginConfig, type HostSettings, RowConfig, SETTINGS_FILE, readSettings } from './config.ts';
@@ -28,7 +29,7 @@ export interface ApplyOverrides {
   /** The service address and the home, which a row cannot set (config.ts); the settings file still overrides the address. */
   serviceUrl?: string;
   agencyHome?: string;
-  /** What the plugin list sync reads of a repository and of agency's index; the settings file's `indexUrl` is the way to point a real core at another index. */
+  /** What the plugin list sync reads of a repository and of agency's index; the AGENCY_INDEX_URL environment variable is the way to point a real core at another index. */
   repo?: RepoReader;
 }
 type AccountHostCtor = ConstructorParameters<typeof AccountHost>[0];
@@ -67,7 +68,7 @@ export function createPlugin(overrides: ApplyOverrides = {}) {
       now: overrides.now,
       capabilityReport: overrides.capabilityReport,
       sleep: overrides.sleep,
-      repo: overrides.repo ?? repoReader(s.indexUrl === undefined ? {} : { indexUrl: s.indexUrl }),
+      repo: overrides.repo ?? repoReader({ indexUrl: agencyIndexUrl() }),
       hostname: overrides.hostname,
       settings: () => ctx.get?.('settings') as SettingsSeam | undefined,
       log: (message) => ctx.logger?.warn('%s', message),

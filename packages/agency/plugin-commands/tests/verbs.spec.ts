@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
 import type { ChangeResult, PluginUpdateResult, PluginVersionList } from '@agency-agency/plugin-manager/types'
-import { AGENCY_INDEX_URL } from '@agency-agency/repo-facts'
 import * as PluginCommands from '../src/index.ts'
 import { approved, approvalIn, profileWithView } from './stand-in.ts'
 
@@ -294,10 +293,6 @@ describe('a folder install is also watched by hot reload', () => {
   })
 })
 
-describe('Config', () => {
-  it('is a Schemastery object whose one field, the index address, defaults to agency\'s own index and is volatile', () => {
-    expect(PluginCommands.Config({} as never).index.get()).toBe(AGENCY_INDEX_URL)
-    expect(PluginCommands.Config({ index: 'http://127.0.0.1:9/index.json' } as never).index.get()).toBe('http://127.0.0.1:9/index.json')
-    expect(() => PluginCommands.Config('x' as never)).toThrow()
-  })
+it('the row has no config: agency\'s index is AGENCY_INDEX_URL of the environment, not a setting', () => {
+  expect(PluginCommands).not.toHaveProperty('Config')
 })

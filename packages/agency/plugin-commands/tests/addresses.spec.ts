@@ -16,6 +16,7 @@ const contexts: Context[] = []
 
 afterEach(async () => {
   for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
+  vi.unstubAllEnvs()
 })
 
 /** Git reads the scratch repositories over file://, which repo-facts allows only when the private home's configuration does. */
@@ -69,7 +70,9 @@ async function core(index: string, services: Record<string, unknown> = {}) {
   await ctx.plugin(Commands)
   ctx.provide('pluginManager', manager as never)
   for (const [key, service] of Object.entries(services)) ctx.provide(key as never, service as never)
-  await ctx.plugin(PluginCommands, { index })
+  // agency's index is the one AGENCY_INDEX_URL names when the plugin starts, as in a core.
+  vi.stubEnv('AGENCY_INDEX_URL', index)
+  await ctx.plugin(PluginCommands)
   return { ctx, manager }
 }
 
@@ -90,6 +93,19 @@ describe('install_bundle of a repository', () => {
     // The caller's own expected wins over what was read.
     await run(ctx, 'install_bundle', { target: ORIGIN, expected: { name: 'other', version: '9.9.9' }, enabled: false })
     expect(manager.installBundle).toHaveBeenLastCalledWith(pinned(commit), { enabled: false, expected: { name: 'other', version: '9.9.9' } })
+  })
+
+  it('agency\'s index is the one AGENCY_INDEX_URL named when the plugin started: a later change of the environment does not move it', async () => {
+    const { fixture, commit } = addon()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const index = await agencyIndex([listing('acme-addon', '1.0.0', ORIGIN, commit)])
+    const other = await agencyIndex([])
+    const { ctx, manager } = await core(index.url)
+    vi.stubEnv('AGENCY_INDEX_URL', other.url)
+    expect(await run(ctx, 'install_bundle', { target: ORIGIN })).toEqual(applied(pinned(commit)))
+    expect(manager.installBundle).toHaveBeenCalledTimes(1)
+    expect(index.requests).toEqual(['/index.json'])
+    expect(other.requests).toEqual([])
   })
 
   it('owner/repo and its other spellings point at GitHub: no ref is the newest version tag, @ref and #ref a branch or tag, each pinned as github:owner/repo#commit', async () => {

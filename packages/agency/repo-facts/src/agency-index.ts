@@ -1,9 +1,22 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-market/src/index.ts (`fetchIndexBody`: `redirect: 'error'`, the body read under a size bound as it arrives, a deadline; `fetchTimeoutMs` 15000 and `maxBytes` 128 MiB, 113-126) and packages/boot/plugin-market/src/index-url.ts (`normalizeIndexUrl`: http and https, no credentials, no fragment); packages/util/plugin-market-index/src/index.ts (`parseMarketIndex`, imported).
-// Changed: the address is an argument, plain http is allowed only for a loopback address, and the raw plugin entries are returned beside the parsed index, because the optional members of agency's index are not in the lifted parser's result. A failure is a value, never a throw.
+// Changed: the address is an argument, plain http is allowed only for a loopback address, and the raw plugin entries are returned beside the parsed index, because the optional members of agency's index are not in the lifted parser's result. A failure is a value, never a throw. The one way to point a core at another index is the AGENCY_INDEX_URL environment variable (the name table's `AGENCY_` prefix), which each plugin that reads agency's index reads once through `agencyIndexUrl`, when the core starts it.
 import { parseMarketIndex, type MarketIndex } from '@agency-agency/plugin-market-index'
 
 /** The address of the curated index that agency ships. */
 export const AGENCY_INDEX_URL = 'https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json'
+
+/** The environment variable that points a core at another index than the one agency ships, such as a test's stand-in on loopback. */
+export const AGENCY_INDEX_ENV = 'AGENCY_INDEX_URL'
+
+/**
+ * The address of agency's index for this core.
+ * @param env - the environment the core started with.
+ * @returns AGENCY_INDEX_URL from `env` when it is set and not empty, else the constant. Each plugin that reads agency's index calls this once, when the core starts it.
+ */
+export function agencyIndexUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const given = env[AGENCY_INDEX_ENV]?.trim()
+  return given === undefined || given === '' ? AGENCY_INDEX_URL : given
+}
 
 const FETCH_TIMEOUT_MS = 15000
 const MAX_BYTES = 128 * 1024 * 1024

@@ -3,7 +3,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
-import { AGENCY_INDEX_URL } from '@agency-agency/repo-facts'
 import * as StoreVerbs from '../src/index.ts'
 import { indexDocument, listing, serveIndex, type IndexServer } from './stand-in.ts'
 
@@ -13,6 +12,7 @@ const servers: IndexServer[] = []
 afterEach(async () => {
   for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
   for (const server of servers.splice(0)) await server.close()
+  vi.unstubAllEnvs()
 })
 
 const call = (): CommandCall => ({ signal: AbortSignal.timeout(5000), notify: () => false })
@@ -47,7 +47,9 @@ async function core(options: { documents?: Record<string, unknown>; entries?: Re
     handler: (params) => { installs.push(params); return { changed: true } },
   })
   ctx.provide('pluginMarket', market as never)
-  await ctx.plugin(StoreVerbs, { agencyIndex: agency })
+  // agency's index is the one AGENCY_INDEX_URL names when the plugin starts, as in a core.
+  vi.stubEnv('AGENCY_INDEX_URL', agency)
+  await ctx.plugin(StoreVerbs)
   return { ctx, market, server, agency, installs, run: (name: string, params: Record<string, unknown> = {}) => ctx.commands.dispatch(name, params, call()) as Promise<Record<string, any>> }
 }
 
@@ -149,27 +151,18 @@ describe('plugin_market.install', () => {
   })
 })
 
-describe('Config', () => {
-  it('is a Schemastery object whose one field, agency\'s index, defaults to the constant and is volatile, as plugin-commands\' index is', () => {
-    expect(StoreVerbs.Config({} as never).agencyIndex.get()).toBe(AGENCY_INDEX_URL)
-    expect(StoreVerbs.Config({ agencyIndex: 'http://127.0.0.1:9/index.json' } as never).agencyIndex.get()).toBe('http://127.0.0.1:9/index.json')
+describe('agency\'s index', () => {
+  it('is not a setting: the row has no config, and AGENCY_INDEX_URL of the environment names the index', () => {
+    expect(StoreVerbs).not.toHaveProperty('Config')
   })
 
-  it('is read at each call, so a changed address applies while running', async () => {
-    const { server } = await core()
+  it('is the one AGENCY_INDEX_URL named when the plugin started: a later change of the environment does not move it', async () => {
+    const { server, run } = await core()
     const moved = await serveIndex({ '/moved.json': indexDocument([listing('widget', '1.0.0', 'https://github.com/acme/widget', commit)]) })
     servers.push(moved)
-    let address = `${server.url}/agency.json`
-    const ctx = new Context()
-    contexts.push(ctx)
-    await ctx.plugin(Commands)
-    ctx.provide('pluginMarket', { entry: async () => ({ name: 'widget', defaultVersion: '1.0.0', versions: [version(mine, commit)] }), readEntryDetail: async () => ({ status: 'none' }) } as never)
-    // The volatile as the Loader hands it: `get` answers the current value.
-    StoreVerbs.apply(ctx, { agencyIndex: { get: () => address } } as never)
-    const show = async () => (await ctx.commands.dispatch('plugin_market.show', { name: 'widget' }, call()) as Record<string, unknown>).standing
-    expect(await show()).toBe('first-party')
-    address = `${moved.url}/moved.json`
-    expect(await show()).toBe('third-party')
-    expect(moved.requests).toContain('/moved.json')
+    vi.stubEnv('AGENCY_INDEX_URL', `${moved.url}/moved.json`)
+    expect((await run('plugin_market.show', { name: 'widget' })).standing).toBe('first-party')
+    expect(moved.requests).toEqual([])
+    expect(server.requests).toContain('/agency.json')
   })
 })

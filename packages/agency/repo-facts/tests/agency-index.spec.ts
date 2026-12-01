@@ -1,6 +1,6 @@
 // Donors: packages/agency/store-verbs/tests/stand-in.ts (an index served on loopback; `indexDocument` and `listing`); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-market tests of the index fetch (a redirect is an error, a failed answer is reported per source).
 import { expect, it } from 'vitest'
-import { AGENCY_INDEX_URL, fetchAgencyIndex } from '../src/index.ts'
+import { AGENCY_INDEX_URL, agencyIndexUrl, fetchAgencyIndex } from '../src/index.ts'
 import { serve } from './support.ts'
 
 const document = {
@@ -13,6 +13,14 @@ const document = {
 
 it('names agency\'s own address by default', () => {
   expect(AGENCY_INDEX_URL).toBe('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json')
+})
+
+it('takes the address for this core from AGENCY_INDEX_URL when it is set, and the constant otherwise', () => {
+  expect(agencyIndexUrl({})).toBe(AGENCY_INDEX_URL)
+  expect(agencyIndexUrl({ AGENCY_INDEX_URL: '' })).toBe(AGENCY_INDEX_URL)
+  expect(agencyIndexUrl({ AGENCY_INDEX_URL: '  ' })).toBe(AGENCY_INDEX_URL)
+  expect(agencyIndexUrl({ AGENCY_INDEX_URL: 'http://127.0.0.1:4000/index.json' })).toBe('http://127.0.0.1:4000/index.json')
+  expect(agencyIndexUrl({ AGENCY_INDEX_URL: ' https://example.com/store/index.json\n' })).toBe('https://example.com/store/index.json')
 })
 
 it('returns the parsed index and the raw entries, optional members included, from a loopback address', async () => {

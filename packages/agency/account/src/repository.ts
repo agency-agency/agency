@@ -1,6 +1,6 @@
 // Donors: packages/agency/repo-facts (`readAt` and `manifestFacts`, which read a package.json at a commit with no code run; `fetchAgencyIndex` and `standingOf`, agency's index and where a plugin stands); q-sync's own scoping of its D8 (a Git entry whose commit declares another package name replaces that package, and the sync then removes it).
 // Changed: new file. A read is given up after `READ_LIMIT_MS` (and each Git command of it), and a location in a form the account service takes and the reader's parser does not (`gitlab:`, `bitbucket:`, `git@host:path`) is read as the https or ssh address it stands for. What the plugin list sync needs to know of a repository, behind one seam so a test hands it a stand-in: the name and version the commit's package.json declares (said as a value, never thrown: a repository that cannot be read is one more answer), and agency's index, fetched once for the standing of the plugins `status` shows.
-import { type GitTransports, fetchAgencyIndex, manifestFacts, readAt, type AgencyIndex } from '@agency-agency/repo-facts';
+import { type GitTransports, agencyIndexUrl, fetchAgencyIndex, manifestFacts, readAt, type AgencyIndex } from '@agency-agency/repo-facts';
 
 /** What the package.json at a commit declares (`dsh`: it declares `dsh.bundle` and no `agency.bundle`), or why it could not be read. */
 export type ManifestRead = { ok: true; name?: string; version?: string; dsh?: true } | { ok: false; why: string };
@@ -24,7 +24,7 @@ export const READ_LIMIT_MS = 60_000;
 export interface RepoReaderOptions {
   /** The limit of one read in milliseconds; default: `READ_LIMIT_MS`. */
   readLimitMs?: number;
-  /** The address of agency's index; default: the one agency ships. */
+  /** The address of agency's index; default: repo-facts' `agencyIndexUrl()` when the reader is made. */
   indexUrl?: string;
   /** The Git transports the reader may use; default: https and ssh. */
   transports?: GitTransports;
@@ -67,6 +67,7 @@ export function plainly(error: string): string {
 /** The reader a core uses. */
 export function repoReader(options: RepoReaderOptions = {}): RepoReader {
   const limit = options.readLimitMs ?? READ_LIMIT_MS;
+  const indexUrl = options.indexUrl ?? agencyIndexUrl();
   return {
     async manifestAt(location, commit) {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -87,7 +88,7 @@ export function repoReader(options: RepoReaderOptions = {}): RepoReader {
       }
     },
     async index() {
-      const read = await fetchAgencyIndex(options.indexUrl);
+      const read = await fetchAgencyIndex(indexUrl);
       return read.ok ? read : { ...read, error: plainly(read.error) };
     },
   };
