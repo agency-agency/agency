@@ -67,6 +67,7 @@ CREATE TABLE ca_revoked_tokens (
   session_id TEXT NOT NULL,
   revoked_at TEXT NOT NULL
 );
+CREATE INDEX ca_revoked_tokens_session ON ca_revoked_tokens (session_id);
 
 -- The plugin list: one row per account, the entries as JSON, written only over the revision read.
 CREATE TABLE ca_plugin_lists (
@@ -75,3 +76,10 @@ CREATE TABLE ca_plugin_lists (
   data TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Indexes on Better Auth's tables, for what anyone can reach: each provider sign-in finds its row by provider and
+-- subject, each request that reads a record (verification row) first deletes the expired ones, and each device code
+-- issued deletes the expired codes.
+CREATE INDEX account_provider_subject_idx ON account ("providerId", "accountId");
+CREATE INDEX verification_expires_idx ON verification ("expiresAt");
+CREATE INDEX "deviceCode_expires_idx" ON "deviceCode" ("expiresAt");

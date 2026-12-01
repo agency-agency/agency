@@ -60,6 +60,18 @@ interface AuthTables {
   deviceCode: { id: string; userCode: string; userId: string | null };
   verification: { id: string; identifier: string };
   ca_revoked_tokens: { token_hash: string; session_id: string; revoked_at: string };
+  ca_sessions: { id: string; account_id: string };
+}
+
+/** Rows one clean-up statement removes at most, and the statements the daily clean-up runs per table at most. */
+export const CLEANUP_CHUNK = 5000;
+export const CLEANUP_ROUNDS = 100;
+/** Expired device codes, and expired records, that each device code issued removes at most. */
+export const ISSUE_PRUNE = 10;
+
+/** Deletes at most `limit` rows of `table` whose `column` (an ISO time) is before `before`, oldest rows first by rowid. */
+function rowsBefore(table: 'deviceCode' | 'verification' | 'ca_revoked_tokens', column: string, before: string, limit: number) {
+  return sql`DELETE FROM ${sql.table(table)} WHERE rowid IN (SELECT rowid FROM ${sql.table(table)} WHERE ${sql.ref(column)} < ${before} LIMIT ${limit})`;
 }
 
 /** Where the request came from: Cloudflare's client address header and its rough location of that address. */
@@ -111,19 +123,20 @@ export function createService(env: Env) {
     },
     authAccounts: {
       // The Better Auth user behind the account, its provider rows, sessions and device codes, the records kept for
-      // its device codes and its takeover offer, and the revoked-token rows of its sessions.
+      // its device codes and its takeover offer, and the revoked-token rows of its sessions: one batch, so all or none.
+      // The domain's rows are still there (they go after this), so the sessions and codes are named by subqueries:
+      // a list of them as bound values would pass D1's 100 bound parameters per statement on a long-used account.
       remove: async (accountId, owned) => {
         const users = new Set<string>();
         for (const l of owned.links) {
           const row = await authDb.selectFrom('account').select('userId').where('providerId', '=', l.provider).where('accountId', '=', l.subject).executeTakeFirst();
           if (row) users.add(row.userId);
         }
-        const ids = [...users];
-        const codes = ids.length ? await authDb.selectFrom('deviceCode').select('userCode').where('userId', 'in', ids).execute() : [];
-        const records = [`takeover:${accountId}`, ...codes.map((c) => `device-request:${c.userCode}`)];
+        const ids = [...users]; // one per provider at most
+        const codesOf = authDb.selectFrom('deviceCode').select(sql<string>`'device-request:' || "userCode"`.as('identifier')).where('userId', 'in', ids);
         await runBatch(env.DB, [
-          authDb.deleteFrom('verification').where('identifier', 'in', records).compile(),
-          ...(owned.sessions.length ? [authDb.deleteFrom('ca_revoked_tokens').where('session_id', 'in', owned.sessions).compile()] : []),
+          authDb.deleteFrom('verification').where((eb) => eb.or([eb('identifier', '=', `takeover:${accountId}`), ...(ids.length ? [eb('identifier', 'in', codesOf)] : [])])).compile(),
+          authDb.deleteFrom('ca_revoked_tokens').where('session_id', 'in', authDb.selectFrom('ca_sessions').select('id').where('account_id', '=', accountId)).compile(),
           ...(ids.length
             ? [
                 authDb.deleteFrom('deviceCode').where('userId', 'in', ids).compile(),
@@ -261,7 +274,10 @@ export function createService(env: Env) {
       },
     },
   });
-  const auth = betterAuth(options);
+  // Better Auth reads the table layout (sqlite_master, then each table's columns) once per auth instance before its
+  // first query, and the Worker builds one per request: seven D1 queries on every request. The layout is the one
+  // migration's, which a test compares with what these options need.
+  const auth = betterAuth({ ...options, advanced: { ...options.advanced, database: { ...options.advanced.database, validateSchema: false } } });
 
   const sessions: SessionResolver = {
     async resolve(request: Request): Promise<ResolvedSession | null> {
@@ -308,13 +324,30 @@ export function createService(env: Env) {
   router.post('/api/auth/device/token', async (c, next) => {
     const code = await deviceCodeOf(c.req.raw);
     if (code) {
-      const stub = env.DEVICE_POLL.get(env.DEVICE_POLL.idFromName(await sha256(code)));
-      const d = await stub.poll();
-      if (!d.allowed) {
+      // When the limiter cannot be reached the poll goes on to Better Auth, which refuses an early poll itself:
+      // an unreachable Durable Object must not stop every device sign-in.
+      const d = await env.DEVICE_POLL.get(env.DEVICE_POLL.idFromName(await sha256(code)))
+        .poll()
+        .catch((e: unknown) => {
+          console.error('device poll limiter unreachable:', String(e));
+          return null;
+        });
+      if (d && !d.allowed) {
         return c.json({ error: 'slow_down', error_description: `poll at most every ${d.interval}s`, interval: d.interval }, 400, { 'cache-control': 'no-store' });
       }
     }
     return next();
+  });
+  // Each device code issued also removes up to ISSUE_PRUNE expired codes and as many expired records: more than one
+  // issue adds, so expired rows go about as fast as they come and the tables hold little more than the codes still
+  // live, rather than a day of them until the clean-up.
+  router.post('/api/auth/device/code', async (c, next) => {
+    await next();
+    if (c.res.status !== 200) return;
+    const before = new Date().toISOString();
+    await runBatch(env.DB, [rowsBefore('deviceCode', 'expiresAt', before, ISSUE_PRUNE).compile(authDb), rowsBefore('verification', 'expiresAt', before, ISSUE_PRUNE).compile(authDb)]).catch((e: unknown) =>
+      console.error('pruning expired device codes failed:', String(e)),
+    );
   });
   // Better Auth behind the shared auth routes; `POST /api/auth/unlink-account` is answered by the /v1 app there.
   router.route('/', authRoutes);
@@ -322,15 +355,30 @@ export function createService(env: Env) {
 
   /**
    * The daily clean-up: expired device codes and short-lived records, and revoked-token rows older than a session
-   * could have lived (past that, the token would have lapsed anyway).
+   * could have lived (past that, the token would have lapsed anyway). Each table is cleaned in statements of at most
+   * CLEANUP_CHUNK rows, at most CLEANUP_ROUNDS of them, so no statement nears D1's 30 seconds and a run stays under its
+   * queries per invocation. A table that fails does not stop the others; the run then fails, naming it.
    */
   async function cleanup(now = new Date()): Promise<void> {
-    const ctx = await auth.$context;
-    for (const model of ['deviceCode', 'verification']) {
-      await ctx.adapter.deleteMany({ model, where: [{ field: 'expiresAt', operator: 'lt', value: now }] });
-    }
     const cutoff = new Date(now.getTime() - SESSION_EXPIRES_IN * 1000).toISOString();
-    await authDb.deleteFrom('ca_revoked_tokens').where('revoked_at', '<', cutoff).execute();
+    const steps = [
+      ['deviceCode', 'expiresAt', now.toISOString()],
+      ['verification', 'expiresAt', now.toISOString()],
+      ['ca_revoked_tokens', 'revoked_at', cutoff],
+    ] as const;
+    const failed: string[] = [];
+    for (const [table, column, before] of steps) {
+      try {
+        for (let round = 0; round < CLEANUP_ROUNDS; round++) {
+          const r = await rowsBefore(table, column, before, CLEANUP_CHUNK).execute(authDb);
+          if (Number(r.numAffectedRows ?? 0) < CLEANUP_CHUNK) break;
+        }
+      } catch (e) {
+        console.error(`clean-up of ${table} failed:`, String(e));
+        failed.push(table);
+      }
+    }
+    if (failed.length) throw new Error(`clean-up failed for ${failed.join(', ')}`);
   }
 
   return { router, auth, domain, store, authDb, options, accountIdForUser, cleanup };

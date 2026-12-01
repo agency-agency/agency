@@ -36,8 +36,9 @@ export interface AuthLinkRemover {
 /** The auth layer's own rows of an account (Better Auth's user, provider rows, sessions and device codes). */
 export interface AuthAccounts {
   /**
-   * Deletes all of them when the account is deleted. `links` and `sessions` are the account's, read before the domain
-   * removed its own rows, so the auth layer can find its user and forget the sessions' revoked tokens.
+   * Deletes all of them, sessions included, when the account is deleted. It runs before the domain removes its own
+   * rows, which are still there; `links` and `sessions` are the account's, so the auth layer can find its user and
+   * forget the sessions' revoked tokens.
    */
   remove(accountId: string, owned: { links: LinkRecord[]; sessions: string[] }): Promise<void>;
   /** Gives the account `identity` as a sign-in in the auth layer, whose hooks then link it in the domain. */
@@ -240,16 +241,18 @@ export class AccountDomain {
   }
 
   /**
-   * Deletion cascade: links, devices, sessions (revoked in the auth layer too), the plugin list and the account's
-   * events, then the auth layer's own rows. `account.deleted` goes to the event sinks only: nothing of the account
-   * stays in the store.
+   * Deletion cascade: first the auth layer's own rows (its user, provider rows and every session), or without an auth
+   * layer each session revoked; then links, devices, sessions, the plugin list and the account's events. In that order
+   * a deletion that fails half way leaves the account in place: the next sign-in creates the auth rows again, reaches
+   * the account and can delete it. `account.deleted` goes to the event sinks only: nothing of the account stays.
    */
   async deleteAccount(accountId: string): Promise<{ devices: number; links: number; sessions: number }> {
     if (!(await this.store.getAccount(accountId))) throw new DomainError('not_found');
     const links = await this.store.listLinks(accountId);
+    const sessions = (await this.store.listSessions(accountId)).map((s) => s.id);
+    if (this.#authAccounts) await this.#authAccounts.remove(accountId, { links, sessions });
+    else for (const sid of sessions) await this.#revoker?.revoke(sid);
     const r = await this.store.deleteAccountCascade(accountId);
-    for (const sid of r.sessions) await this.#revoker?.revoke(sid);
-    await this.#authAccounts?.remove(accountId, { links, sessions: r.sessions });
     await this.#emit('account.deleted', accountId, { devices: r.devices, links: r.links }, { keep: false });
     return { devices: r.devices, links: r.links, sessions: r.sessions.length };
   }

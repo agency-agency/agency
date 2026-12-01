@@ -21,6 +21,9 @@ describe('wrangler.live.toml', () => {
     expect(toml).toMatch(/^name = "agency-accounts"$/m);
     expect(toml).toMatch(/^main = "src\/worker\.ts"$/m);
     expect(toml).toMatch(/^workers_dev = false$/m);
+    // An existing Worker keeps its Version URL setting unless the config names one: off, so no version answers on
+    // workers.dev beside the custom domain.
+    expect(toml).toMatch(/^preview_urls = false$/m);
     expect(varOf(toml, 'CA_PROVIDERS')).toBe('live');
     expect(varOf(toml, 'CA_BASE_URL')).toBe('https://account.agency.agency');
     // A custom domain (not a zone route) for exactly that host; no zone id or account id committed.
@@ -69,6 +72,9 @@ describe('deploy/secrets.names', () => {
     const names = read('deploy/secrets.names').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
     expect(names).toEqual(['CA_AUTH_SECRET', 'CA_GITHUB_CLIENT_ID', 'CA_GITHUB_CLIENT_SECRET', 'CA_GOOGLE_CLIENT_ID', 'CA_GOOGLE_CLIENT_SECRET']);
     expect(names.slice(1).sort()).toEqual([...LIVE_ENV_KEYS].sort());
+    // The live config requires the same names, so a deploy refuses to go out while one is not set on the Worker.
+    const required = /^\[secrets\]\nrequired = \[([^\]]*)\]$/m.exec(read('wrangler.live.toml'))?.[1];
+    expect(required?.split(',').map((n) => n.trim().replace(/^"|"$/g, ''))).toEqual(names);
   });
 });
 

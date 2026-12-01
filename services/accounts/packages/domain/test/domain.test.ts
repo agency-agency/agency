@@ -34,6 +34,50 @@ describe('AccountDomain over MemoryStore', () => {
     await expect(broken.unlinkProvider(account.id, relinked.id)).rejects.toThrow('auth unavailable');
     expect(await store.findLink('github', ADA_GITHUB.subject)).toMatchObject({ id: relinked.id });
   });
+  it('deletion removes the auth layer rows first, so a deletion that fails half way leaves the account to delete again', async () => {
+    let failCascade = false;
+    class FlakyStore extends MemoryStore {
+      override async deleteAccountCascade(id: string) {
+        if (failCascade) {
+          failCascade = false;
+          throw new Error('store unavailable');
+        }
+        return super.deleteAccountCascade(id);
+      }
+    }
+    const store = new FlakyStore();
+    const calls: string[] = [];
+    const revoked: string[] = [];
+    let failAuth = true;
+    const d = new AccountDomain({
+      store,
+      sessionRevoker: { revoke: async (id) => void revoked.push(id) },
+      authAccounts: {
+        async remove(accountId, owned) {
+          calls.push(`${owned.links.length} links, ${owned.sessions.length} sessions, account ${(await store.getAccount(accountId)) ? 'there' : 'gone'}`);
+          if (failAuth) {
+            failAuth = false;
+            throw new Error('auth unavailable');
+          }
+        },
+        async add() {},
+      },
+    });
+    const { account } = await d.signIn(ADA_GOOGLE);
+    await d.observeSession(principal(account.id, 'browser'));
+    // The auth layer fails: nothing of the account went.
+    await expect(d.deleteAccount(account.id)).rejects.toThrow('auth unavailable');
+    expect(await store.listSessions(account.id)).toHaveLength(1);
+    // The domain's rows fail after the auth layer's went: the account is still there to delete.
+    failCascade = true;
+    await expect(d.deleteAccount(account.id)).rejects.toThrow('store unavailable');
+    expect(await store.getAccount(account.id)).not.toBeNull();
+    expect(await d.deleteAccount(account.id)).toEqual({ devices: 0, links: 1, sessions: 1 });
+    expect(await store.getAccount(account.id)).toBeNull();
+    expect(calls).toEqual(Array(3).fill('1 links, 1 sessions, account there'));
+    // The auth layer removes every session itself: no session is revoked one by one.
+    expect(revoked).toEqual([]);
+  });
   it('refuses an expired session', async () => {
     const d = new AccountDomain({ store: new MemoryStore() });
     const { account } = await d.signIn(ADA_GOOGLE);

@@ -7,6 +7,8 @@ main = "src/worker.ts"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false
+# Version (preview) URLs answer on workers.dev; an existing Worker keeps its own setting unless this names one.
+preview_urls = false
 send_metrics = false
 routes = [
   { pattern = "account.agency.agency", custom_domain = true },
@@ -18,6 +20,10 @@ enabled = true
 [vars]
 CA_PROVIDERS = "live"
 CA_BASE_URL = "https://account.agency.agency"
+
+# The secret bindings of deploy/secrets.names: a deploy refuses to go out while one is not set on the Worker.
+[secrets]
+required = ["CA_AUTH_SECRET", "CA_GITHUB_CLIENT_ID", "CA_GITHUB_CLIENT_SECRET", "CA_GOOGLE_CLIENT_ID", "CA_GOOGLE_CLIENT_SECRET"]
 
 [[d1_databases]]
 binding = "DB"

@@ -4,6 +4,7 @@ import { SELF, createExecutionContext, runInDurableObject, waitOnExecutionContex
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
 import { DevicePollLimiter } from '../../src/poll-limiter.ts';
+import { CLEANUP_CHUNK, createService, type Env } from '../../src/service.ts';
 import worker from '../../src/worker.ts';
 import { freshDb, testEnv } from './helpers.ts';
 
@@ -32,6 +33,17 @@ describe('worker routes', () => {
     const nf = await SELF.fetch(`${BASE}/v1/nope`);
     expect(nf.status).toBe(404);
     expect(await nf.json()).toMatchObject({ error: 'not_found' });
+  });
+
+  it('a request does not read the table layout (the Worker builds Better Auth per request, so its schema check would run on each)', async () => {
+    const seen: string[] = [];
+    const db = testEnv.DB;
+    const recording = { prepare: (q: string) => (seen.push(q), db.prepare(q)), batch: (s: D1PreparedStatement[]) => db.batch(s), exec: (q: string) => db.exec(q) };
+    const service = createService({ ...(testEnv as unknown as Env), DB: recording as unknown as Env['DB'] });
+    const res = await service.router.fetch(new Request(`${BASE}/v1/me`, { headers: { authorization: 'Bearer not-a-session' } }));
+    expect(res.status).toBe(401);
+    expect(seen.length).toBeGreaterThan(0); // the session lookup went through the recording binding
+    expect(seen.filter((q) => /sqlite_master|pragma/i.test(q))).toEqual([]);
   });
 
   it('Better Auth runs on D1: /api/auth/ok', async () => {
@@ -105,6 +117,83 @@ describe('rate limits, headers and the daily clean-up', () => {
     expect((await testEnv.DB.prepare('select id from verification').all()).results).toEqual([{ id: 'v-new' }]);
     expect((await testEnv.DB.prepare('select token_hash from ca_revoked_tokens').all()).results).toEqual([{ token_hash: 'h-new' }]);
   });
+
+  it('the clean-up removes more expired rows than one of its statements may, in several', async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const n = CLEANUP_CHUNK + 7;
+    // One statement per row would pass the queries a test may run; recursive inserts make them in one.
+    await testEnv.DB.prepare(
+      `with recursive k(i) as (select 1 union all select i + 1 from k where i < ${n}) insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") select 'v' || i, 'device-request:X' || i, '{}', ?, ?, ? from k`,
+    ).bind(past, past, past).run();
+    await createService(testEnv as unknown as Env).cleanup();
+    expect((await testEnv.DB.prepare('select count(*) n from verification').first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it('a clean-up step that fails does not keep the others from running, and the run reports the failure', async () => {
+    const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+    await testEnv.DB.batch([
+      testEnv.DB.prepare('insert into "deviceCode" (id, "deviceCode", "userCode", status, "expiresAt", "pollingInterval", "clientId") values (?, ?, ?, ?, ?, ?, ?)').bind('dc-old', 'dc-old', 'OLDCODE1', 'pending', iso(-60_000), 5000, 'cordis-host'),
+      testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind('v-old', 'device-request:OLDCODE1', '{}', iso(-60_000), iso(-60_000), iso(-60_000)),
+      testEnv.DB.prepare('insert into ca_revoked_tokens (token_hash, session_id, revoked_at) values (?, ?, ?)').bind('h-old', 's-old', iso(-181 * 86_400_000)),
+      // The first step now fails.
+      testEnv.DB.prepare(`create trigger refuse_code_delete before delete on "deviceCode" begin select raise(abort, 'injected failure'); end`),
+    ]);
+    await expect(createService(testEnv as unknown as Env).cleanup()).rejects.toThrow('clean-up failed for deviceCode');
+    expect((await testEnv.DB.prepare('select count(*) n from "deviceCode"').first<{ n: number }>())?.n).toBe(1);
+    expect((await testEnv.DB.prepare('select count(*) n from verification').first<{ n: number }>())?.n).toBe(0);
+    expect((await testEnv.DB.prepare('select count(*) n from ca_revoked_tokens').first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it('each device code issued also removes the expired codes and records, which then do not wait for the daily clean-up', async () => {
+    const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+    await testEnv.DB.batch([
+      testEnv.DB.prepare('insert into "deviceCode" (id, "deviceCode", "userCode", status, "expiresAt", "pollingInterval", "clientId") values (?, ?, ?, ?, ?, ?, ?)').bind('dc-old', 'dc-old', 'OLDCODE1', 'pending', iso(-60_000), 5000, 'cordis-host'),
+      testEnv.DB.prepare('insert into "deviceCode" (id, "deviceCode", "userCode", status, "expiresAt", "pollingInterval", "clientId") values (?, ?, ?, ?, ?, ?, ?)').bind('dc-new', 'dc-new', 'NEWCODE1', 'pending', iso(600_000), 5000, 'cordis-host'),
+      testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind('v-old', 'device-request:OLDCODE1', '{}', iso(-60_000), iso(-60_000), iso(-60_000)),
+      testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind('v-new', 'device-request:NEWCODE1', '{}', iso(600_000), iso(0), iso(0)),
+    ]);
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(
+      new Request(`${BASE}/api/auth/device/code`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.90' }, body: JSON.stringify({ client_id: 'cordis-host' }) }),
+      testEnv as never,
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    await waitOnExecutionContext(ctx);
+    const codes = (await testEnv.DB.prepare('select id from "deviceCode"').all<{ id: string }>()).results.map((r) => r.id);
+    expect(codes).toHaveLength(2);
+    expect(codes).toContain('dc-new');
+    expect(codes).not.toContain('dc-old');
+    const records = (await testEnv.DB.prepare('select id from verification').all<{ id: string }>()).results.map((r) => r.id);
+    expect(records).toHaveLength(3); // v-new and the new code's two
+    expect(records).toContain('v-new');
+  });
+});
+
+describe('D1 query plans', () => {
+  const plan = async (q: string) =>
+    (await testEnv.DB.prepare(`EXPLAIN QUERY PLAN ${q}`).bind(...Array.from({ length: (q.match(/\?/g) ?? []).length }, () => null)).all<{ detail: string }>()).results.map((r) => r.detail).join(' | ');
+
+  it('what anyone can reach finds its rows by an index, never by reading the whole table', async () => {
+    // As Better Auth 1.7.29 and the service send them.
+    for (const q of [
+      // Better Auth, at each provider callback; the service, at each sign-in.
+      'select "primary".* from (select * from "account" where ("account"."providerId" = ? and "account"."accountId" = ?) limit ?) as "primary"',
+      'select "userId" from "account" where "providerId" = ? and "accountId" = ?',
+      // Better Auth deletes the expired records whenever it reads one (each callback, each code lookup).
+      'select "primary".* from (select * from "verification" where "verification"."expiresAt" < ? limit ?) as "primary"',
+      'delete from "verification" where "verification"."expiresAt" < ?',
+      // Each device code issued deletes some of the expired codes and records.
+      'DELETE FROM "deviceCode" WHERE rowid IN (SELECT rowid FROM "deviceCode" WHERE "expiresAt" < ? LIMIT ?)',
+      'DELETE FROM "verification" WHERE rowid IN (SELECT rowid FROM "verification" WHERE "expiresAt" < ? LIMIT ?)',
+    ])
+      expect(await plan(q), q).not.toMatch(/\bSCAN\b/);
+  });
+
+  it('deleting an account finds its revoked-token rows by session through an index', async () => {
+    const q = 'delete from "ca_revoked_tokens" where "session_id" in (select "id" from "ca_sessions" where "account_id" = ?)';
+    expect(await plan(q), q).not.toMatch(/\bSCAN\b/);
+  });
 });
 
 describe('device-code polling limit (Durable Object)', () => {
@@ -148,5 +237,25 @@ describe('device-code polling limit (Durable Object)', () => {
     const second = await poll();
     expect(second.status).toBe(400);
     expect(await second.json()).toMatchObject({ error: 'slow_down', interval: 10 }); // stopped by the DO
+  });
+
+  it('a poll limiter that cannot be reached does not stop sign-ins: the poll goes on to Better Auth', async () => {
+    const unreachable = { idFromName: () => ({}), get: () => ({ poll: async () => Promise.reject(new Error('Durable Object is overloaded')) }) };
+    const service = createService({ ...(testEnv as unknown as Env), DEVICE_POLL: unreachable as unknown as Env['DEVICE_POLL'] });
+    const code = await SELF.fetch(`${BASE}/api/auth/device/code`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: 'cordis-host' }) });
+    const { device_code } = (await code.json()) as { device_code: string };
+    const poll = () =>
+      service.router.fetch(
+        new Request(`${BASE}/api/auth/device/token`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code, client_id: 'cordis-host' }),
+        }),
+      );
+    const first = await poll();
+    expect(first.status).toBe(400);
+    expect(await first.json()).toMatchObject({ error: 'authorization_pending' });
+    // Better Auth's own check still refuses a poll that comes too early.
+    expect(await (await poll()).json()).toMatchObject({ error: 'slow_down' });
   });
 });

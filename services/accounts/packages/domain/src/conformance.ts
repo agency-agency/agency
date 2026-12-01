@@ -3,7 +3,7 @@
 // from their own vitest files. Covers the store primitives and the domain rules on top of them,
 // including the cross-user isolation matrix.
 import { describe, expect, it } from 'vitest';
-import type { DeviceCapabilityReport, PluginEntry } from '@cordis-accounts/contracts';
+import { PLUGIN_LIST_MAX_BYTES, PLUGIN_LIST_MAX_ENTRIES, type DeviceCapabilityReport, type PluginEntry } from '@cordis-accounts/contracts';
 import { AccountDomain, type Principal, type ProviderIdentity } from './domain.ts';
 import { DomainError, type ErrorCode } from './errors.ts';
 import { newId, opaqueId } from './ids.ts';
@@ -143,6 +143,115 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         expect(await store.getPluginList(gone)).toBeNull();
         await store.deleteAccountCascade(a);
         expect(await store.getPluginList(a)).toBeNull();
+        await close?.();
+      });
+
+      it('plugin list: of writers racing over one revision, exactly one wins, the first write included', async () => {
+        const { store, close } = await setup();
+        const a = newId('acct');
+        await store.createAccount({ id: a, createdAt: '2026-11-04T22:00:00.000Z', displayName: 'X' });
+        const at = '2026-11-04T22:00:00.000Z';
+        for (const expected of [0, 1]) {
+          const won = await Promise.all(
+            Array.from({ length: 12 }, (_, i) => store.putPluginListIfRevision({ accountId: a, revision: expected + 1, plugins: [{ ...REGISTRY_PLUGIN, spec: `^1.${i}.0` }], updatedAt: at }, expected)),
+          );
+          expect(won.filter(Boolean), `writers over revision ${expected}`).toHaveLength(1);
+          expect(await store.getPluginList(a)).toEqual({ accountId: a, revision: expected + 1, plugins: [{ ...REGISTRY_PLUGIN, spec: `^1.${won.indexOf(true)}.0` }], updatedAt: at });
+        }
+        await close?.();
+      });
+
+      it('plugin list: a list at the size ceiling comes back unchanged', async () => {
+        const { store, close } = await setup();
+        const a = newId('acct');
+        await store.createAccount({ id: a, createdAt: '2026-11-04T22:00:00.000Z', displayName: 'X' });
+        // Under the entry ceiling, up to the byte ceiling in UTF-8, with characters outside ASCII.
+        const plugins: PluginEntry[] = [];
+        const bytes = () => new TextEncoder().encode(JSON.stringify(plugins)).length;
+        for (let i = 0; bytes() < PLUGIN_LIST_MAX_BYTES - 400; i++) {
+          plugins.push({ ...GIT_PLUGIN, name: `git-greeter-${i}`, location: `https://example.invalid/owner/${'é'.repeat(60)}/git-greeter-${i}.git` });
+        }
+        expect(plugins.length).toBeLessThanOrEqual(PLUGIN_LIST_MAX_ENTRIES);
+        const list = { accountId: a, revision: 1, plugins, updatedAt: '2026-11-04T22:00:00.000Z' };
+        expect(await store.putPluginListIfRevision(list, 0)).toBe(true);
+        expect(await store.getPluginList(a)).toEqual(list);
+        await close?.();
+      });
+
+      it('insertLink: of sign-ins racing for one identity, exactly one links it', async () => {
+        const { store, close } = await setup();
+        const now = '2026-11-04T22:00:00.000Z';
+        const ids = Array.from({ length: 8 }, () => newId('acct'));
+        for (const id of ids) await store.createAccount({ id, createdAt: now, displayName: 'X' });
+        const linked = await Promise.all(ids.map((accountId) => store.insertLink({ id: newId('link'), accountId, provider: 'github', subject: '4100001', linkedAt: now, lastSeenAt: now })));
+        expect(linked.filter(Boolean)).toHaveLength(1);
+        expect((await store.findLink('github', '4100001'))?.accountId).toBe(ids[linked.indexOf(true)]);
+        await close?.();
+      });
+
+      it('lookups match provider and subject exactly, case included, and a missing row reads as null', async () => {
+        const { store, close } = await setup();
+        const a = newId('acct');
+        const now = '2026-11-04T22:00:00.000Z';
+        await store.createAccount({ id: a, createdAt: now, displayName: 'X' });
+        const link = { id: newId('link'), accountId: a, provider: 'google' as const, subject: 'AbC123', linkedAt: now, lastSeenAt: now };
+        expect(await store.insertLink(link)).toBe(true);
+        expect(await store.findLink('google', 'AbC123')).toEqual(link);
+        expect(await store.findLink('google', 'abc123')).toBeNull();
+        expect(await store.findLink('github', 'AbC123')).toBeNull();
+        expect(await store.insertLink({ ...link, id: newId('link'), subject: 'abc123' })).toBe(true);
+        expect(await store.getDevice(newId('dev'))).toBeNull();
+        expect(await store.findDeviceBySession(opaqueId('sess'))).toBeNull();
+        expect(await store.getSession(opaqueId('sess'))).toBeNull();
+        expect(await store.listDevices(newId('acct'))).toEqual([]);
+        expect(await store.listSessions(newId('acct'))).toEqual([]);
+        await close?.();
+      });
+
+      it('setSessionExpiry changes the expiry alone, keeps a revocation, and makes nothing of an unknown id', async () => {
+        const { store, close } = await setup();
+        const a = newId('acct');
+        await store.createAccount({ id: a, createdAt: '2026-11-04T22:00:00.000Z', displayName: 'X' });
+        const s = {
+          id: opaqueId('sess'),
+          accountId: a,
+          kind: 'device' as const,
+          deviceId: newId('dev'),
+          createdAt: '2026-11-04T22:00:00.000Z',
+          expiresAt: '2026-12-01T00:00:00.000Z',
+          userAgent: 'agency/1',
+          revokedAt: '2026-11-05T00:00:00.000Z',
+        };
+        await store.putSession(s);
+        await store.setSessionExpiry(s.id, '2027-06-01T00:00:00.000Z');
+        expect(await store.getSession(s.id)).toEqual({ ...s, expiresAt: '2027-06-01T00:00:00.000Z' });
+        const unknown = opaqueId('sess');
+        await store.setSessionExpiry(unknown, '2027-06-01T00:00:00.000Z');
+        expect(await store.getSession(unknown)).toBeNull();
+        expect(await store.listSessions(a)).toHaveLength(1);
+        await close?.();
+      });
+
+      it('putDevice and putSession replace the row with that id; the account holds it once', async () => {
+        const { store, domain, close } = await setup();
+        const { account, dp, device } = await withDevice(domain, ADA_GITHUB);
+        const seen = { ...device, lastContactAt: '2026-11-06T00:00:00.000Z', revokedAt: '2026-11-07T00:00:00.000Z' };
+        await store.putDevice(seen);
+        expect(await store.listDevices(account.id)).toEqual([seen]);
+        expect(await store.getDevice(device.id)).toEqual(seen);
+        expect(await store.findDeviceBySession(dp.sessionId)).toEqual(seen);
+        const [session] = await store.listSessions(account.id);
+        await store.putSession({ ...session, userAgent: 'agency/2' });
+        expect(await store.listSessions(account.id)).toEqual([{ ...session, userAgent: 'agency/2' }]);
+        await close?.();
+      });
+
+      it('deleteAccountCascade of an account that does not exist removes nothing', async () => {
+        const { store, domain, close } = await setup();
+        const { account } = await withDevice(domain, ADA_GITHUB);
+        const before = await accountFingerprint(store, account.id);
+        expect(await store.deleteAccountCascade(newId('acct'))).toEqual({ links: 0, devices: 0, sessions: [] });
+        expect(await accountFingerprint(store, account.id)).toBe(before);
         await close?.();
       });
 
