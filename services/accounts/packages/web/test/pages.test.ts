@@ -4,7 +4,7 @@ import { MOCK_BANNER_TEXT, UNREACHABLE_BANNER_TEXT } from '../src/browser/common
 import { CONFIRMATION_KEYWORD } from '../src/browser/deletion-dialog.ts';
 import { safeNext } from '../src/browser/dom.ts';
 import { ALREADY_HAVE_ACCOUNT, SIGNIN_ERROR_UNKNOWN } from '../src/browser/signin.ts';
-import { APPROVED_TEXT, APPROVE_WARNING, DENIED_TEXT, NO_DETAILS_TEXT } from '../src/browser/device.ts';
+import { ALREADY_DECIDED_TEXT, APPROVED_TEXT, APPROVE_WARNING, CODE_GONE_TEXT, DENIED_TEXT, NO_DETAILS_TEXT, OTHER_ACCOUNT_TEXT } from '../src/browser/device.ts';
 import { ALREADY_LINKED_ERROR } from '../src/browser/details.ts';
 import {
   EMAIL,
@@ -180,7 +180,7 @@ describe('/device', () => {
   const requestedAt = () => new Date(Date.now() - 3 * 60_000).toISOString();
   const approveRoutes = (status = 'pending', request: unknown = { hostname: 'build-box', ip: '203.0.113.7', location: { city: 'Lyon', region: 'Auvergne-Rhône-Alpes', country: 'FR' }, requestedAt: requestedAt() }) =>
     signedInRoutes({
-      'GET /api/auth/device?user_code=ABCD1234': { body: { user_code: 'ABCD1234', status, request } },
+      'GET /api/auth/device?user_code=ABCD1234': { body: { user_code: 'ABCD1234', status, client_id: 'cordis-host', scope: 'device', request } },
       'POST /api/auth/device/approve': { body: { success: true } },
       'POST /api/auth/device/deny': { body: { success: true } },
     });
@@ -201,9 +201,75 @@ describe('/device', () => {
     expect(panel.querySelector('[data-field="location"]')!.textContent).toBe('Lyon, Auvergne-Rhône-Alpes, FR');
     expect(panel.querySelector('[data-field="asked"]')!.textContent).toBe('3 minutes ago');
     expect(panel.querySelector('[data-role="warning"]')!.textContent).toBe(APPROVE_WARNING);
-    expect(APPROVE_WARNING).toMatch(/did not start/);
     expect(panel.querySelector('[data-action="approve"]')!.textContent).toBe('Approve');
     expect(panel.querySelector('[data-action="deny"]')!.textContent).toBe('Deny');
+  });
+
+  it('the warning says who may approve, what approving gives, and what a link from someone else means', () => {
+    expect(APPROVE_WARNING).toMatch(/only if you ran “agency login” on this machine yourself, just now/);
+    expect(APPROVE_WARNING).toMatch(/can change the plugins your servers install/);
+    expect(APPROVE_WARNING).toMatch(/If someone sent you this link, or you are not sure, choose Deny/);
+  });
+
+  it('Deny is a button as plain to see as Approve, set apart from it', async () => {
+    const { doc } = await open('device.html', '/device?user_code=ABCD1234', approveRoutes());
+    const deny = doc.querySelector('[data-action="deny"]')!;
+    expect(deny.classList.contains('button')).toBe(true);
+    expect(deny.classList.contains('plain')).toBe(false); // .plain has no border: it reads as text beside a filled Approve
+    expect(deny.parentElement!.classList.contains('decision')).toBe(true); // the wider gap between the two
+    expect(Array.from(deny.parentElement!.children).map((b) => b.getAttribute('data-action'))).toEqual(['approve', 'deny']);
+  });
+
+  it('names the account the server would join as the terminal names it', async () => {
+    const both = await open('device.html', '/device?user_code=ABCD1234', approveRoutes());
+    expect(both.doc.getElementById('device-account')!.textContent).toBe('Signed in as Ada Fixture (Google) and ada-gh@github.');
+    const one = await open('device.html', '/device?user_code=ABCD1234', { ...approveRoutes(), 'GET /v1/me': { body: { ...account('both'), links: account('both').links.slice(1) } } });
+    expect(one.doc.getElementById('device-account')!.textContent).toBe('Signed in as ada-gh@github.');
+    const down = await open('device.html', '/device?user_code=ABCD1234', { ...approveRoutes(), 'GET /v1/me': { status: 503, body: { error: 'internal' } } });
+    expect(down.doc.getElementById('device-account')!.textContent).toBe('Signed in as Ada Fixture.');
+    expect(down.doc.querySelector('[data-action="approve"]')).not.toBeNull();
+  });
+
+  it('a code another account opened first: says so, with no button that cannot work', async () => {
+    const { doc } = await open('device.html', '/device?user_code=ABCD1234', signedInRoutes({ 'GET /api/auth/device?user_code=ABCD1234': { body: { user_code: 'ABCD1234', status: 'pending' } } }));
+    expect(doc.getElementById('device-error')!.textContent).toBe(OTHER_ACCOUNT_TEXT);
+    expect(doc.getElementById('device-request')!.hidden).toBe(true);
+    expect(doc.querySelector('#device-request button')).toBeNull();
+  });
+
+  it('a decision the service refuses is said in words, never as a code, and leaves no live buttons', async () => {
+    const refused = async (action: 'approve' | 'deny', answer: { status: number; body: unknown }) => {
+      const page = await open('device.html', '/device?user_code=ABCD1234', { ...approveRoutes(), [`POST /api/auth/device/${action}`]: answer });
+      click(page.doc.querySelector(`[data-action="${action}"]`));
+      await flush();
+      return page;
+    };
+    const expired = await refused('approve', { status: 400, body: { error: 'expired_token', error_description: 'User code has expired' } });
+    expect(expired.doc.getElementById('device-error')!.textContent).toBe(CODE_GONE_TEXT);
+    expect(expired.doc.getElementById('device-request')!.hidden).toBe(true);
+    const decided = await refused('deny', { status: 400, body: { error: 'invalid_request', error_description: 'Device code already processed' } });
+    expect(decided.doc.getElementById('device-error')!.textContent).toBe(CODE_GONE_TEXT);
+    const notMine = await refused('deny', { status: 403, body: { error: 'access_denied', error_description: 'You are not authorized to deny this device authorization' } });
+    expect(notMine.doc.getElementById('device-error')!.textContent).toBe(OTHER_ACCOUNT_TEXT);
+    expect(notMine.doc.getElementById('device-request')!.hidden).toBe(true);
+    for (const page of [expired, decided, notMine]) expect(page.doc.querySelector('main')!.textContent).not.toMatch(/expired_token|invalid_request|access_denied/);
+    const signedOut = await refused('approve', { status: 401, body: { error: 'unauthorized', error_description: 'Authentication required' } });
+    expect(signedOut.navigations).toEqual([`/signin?next=${encodeURIComponent('/device?user_code=ABCD1234')}`]);
+  });
+
+  it('a code that is not eight letters or digits: asks for the code by the name its label uses', async () => {
+    const { doc, calls } = await open('device.html', '/device?user_code=ABC', signedInRoutes());
+    expect(doc.getElementById('device-error')!.textContent).toBe('Enter the code shown in your terminal.');
+    expect(doc.querySelector('label[for="user-code"]')!.textContent).toBe('Code shown in your terminal');
+    expect(calls.some((c) => c.path.startsWith('/api/auth/device'))).toBe(false);
+  });
+
+  it('with scripts off the page says so and does not offer a form that does nothing', () => {
+    const doc = loadPage('device.html', '/device').window.document;
+    expect(doc.querySelector('main noscript')!.textContent).toMatch(/need JavaScript/);
+    expect(doc.getElementById('device-form')!.classList.contains('needs-script')).toBe(true);
+    const home = loadPage('index.html', '/').window.document;
+    expect(home.querySelector('#account-root > p')!.classList.contains('needs-script')).toBe(true);
   });
 
   it('says "unknown" for what the service did not learn, and when it kept no details at all', async () => {
@@ -213,7 +279,7 @@ describe('/device', () => {
     const none = await open('device.html', '/device?user_code=ABCD1234', approveRoutes('pending', null));
     expect(none.doc.querySelector('[data-role="no-details"]')!.textContent).toBe(NO_DETAILS_TEXT);
     expect(none.doc.querySelector('[data-field]')).toBeNull();
-    expect(none.doc.querySelector('[data-role="warning"]')).not.toBeNull();
+    expect(none.doc.querySelector('[data-role="warning"]')).toBeNull(); // it speaks of Approve and of "this machine": neither is there
     expect(none.doc.querySelector('[data-action="approve"]')).toBeNull();
     expect(none.doc.querySelector('[data-action="deny"]')).not.toBeNull();
   });
@@ -261,11 +327,15 @@ describe('/device', () => {
       '/device?user_code=ZZZZ9999',
       signedInRoutes({ 'GET /api/auth/device?user_code=ZZZZ9999': { status: 400, body: { error: 'expired_token' } } }),
     );
-    expect(exp.doc.getElementById('device-error')!.textContent).toMatch(/not valid or has expired/);
+    expect(exp.doc.getElementById('device-error')!.textContent).toBe(CODE_GONE_TEXT);
+    expect(CODE_GONE_TEXT).toMatch(/not valid, has expired or was already used/);
+    expect(CODE_GONE_TEXT).toMatch(/If your terminal says “Success.”, the server is signed in/); // the link reopened after a collected approval
     expect(exp.doc.querySelector('[data-action="approve"]')).toBeNull();
     const used = await open('device.html', '/device?user_code=ABCD1234', approveRoutes('approved'));
-    expect(used.doc.getElementById('device-result')!.textContent).toMatch(/already approved/);
+    expect(used.doc.getElementById('device-result')!.textContent).toBe(ALREADY_DECIDED_TEXT.approved);
     expect(used.doc.querySelector('[data-action="approve"]')).toBeNull();
+    const denied = await open('device.html', '/device?user_code=ABCD1234', approveRoutes('denied'));
+    expect(denied.doc.getElementById('device-result')!.textContent).toBe(ALREADY_DECIDED_TEXT.denied);
   });
 
   it('says so when too many requests were made, on lookup and on approve', async () => {
