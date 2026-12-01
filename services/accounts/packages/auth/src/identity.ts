@@ -45,6 +45,65 @@ export function subjectOf(provider: Provider, profile: Record<string, unknown>):
   throw new Error('github profile has no numeric id');
 }
 
+/**
+ * The identity a provider proved, as one sign-in or link sees it: the subject, the name and avatar the provider
+ * shows, and the GitHub login. Never an e-mail address.
+ */
+export interface ProfileIdentity {
+  provider: Provider;
+  subject: string;
+  displayName: string;
+  avatarUrl?: string;
+  providerLogin?: string;
+}
+
+const webUrl = (v: unknown): v is string => {
+  if (typeof v !== 'string') return false;
+  try {
+    const u = new URL(v);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.username === '' && u.password === '';
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Reads a provider profile: GitHub's `/user` (`login`, `name`, `avatar_url`), Google's ID token claims (`name`,
+ * `picture`), or the mocks' mapped user (`image`). The name falls back to the GitHub login. Throws on a bad subject.
+ */
+export function identityOf(provider: Provider, profile: Record<string, unknown>): ProfileIdentity {
+  const subject = subjectOf(provider, profile);
+  const login = provider === 'github' && typeof profile.login === 'string' && profile.login.trim() ? profile.login.trim() : undefined;
+  const name = typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : (login ?? '');
+  const avatarUrl = [profile.avatar_url, profile.picture, profile.image].find(webUrl);
+  return { provider, subject, displayName: name, ...(avatarUrl ? { avatarUrl } : {}), ...(login ? { providerLogin: login } : {}) };
+}
+
+/**
+ * Identities proved by a provider callback but not yet linked, held until Better Auth's `account.create.after`
+ * hook takes them in the same process (the first sign-in, or a link). At most PENDING_IDENTITIES_MAX are held:
+ * an older one is dropped, and its link then starts from the Better Auth user's name and avatar alone.
+ */
+export const PENDING_IDENTITIES_MAX = 100;
+
+export class PendingIdentities {
+  readonly #held = new Map<string, ProfileIdentity>();
+
+  hold(identity: ProfileIdentity): void {
+    const key = `${identity.provider}:${identity.subject}`;
+    this.#held.delete(key);
+    this.#held.set(key, identity);
+    while (this.#held.size > PENDING_IDENTITIES_MAX) this.#held.delete(this.#held.keys().next().value as string);
+  }
+
+  take(provider: Provider, subject: string): ProfileIdentity | undefined {
+    const key = `${provider}:${subject}`;
+    const identity = this.#held.get(key);
+    this.#held.delete(key);
+    return identity;
+  }
+}
+
 /** Better Auth `advanced.database.generateId`: `acct_` for users, `link_` for provider links. */
 export function generateId({ model }: { model: string; size?: number | undefined }): string {
   if (model === 'user') return newId('acct');

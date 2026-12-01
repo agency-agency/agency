@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import { Kysely, sql } from 'kysely';
 import { betterAuth } from 'better-auth';
 import { createApp, type ResolvedSession, type SessionResolver } from '@cordis-accounts/app';
-import { createAuthOptions, liveProviders, mockProviders, type AuthProviders } from '@cordis-accounts/auth';
+import { PendingIdentities, createAuthOptions, liveProviders, mockProviders, type AuthProviders } from '@cordis-accounts/auth';
 import { Provider } from '@cordis-accounts/contracts';
 import { AccountDomain, DomainError } from '@cordis-accounts/domain';
 import { D1Dialect, runBatch } from './d1-dialect.ts';
@@ -97,12 +97,16 @@ export function createService(env: Env) {
     return null;
   }
 
+  // Identities this request's provider callback proved before their first link (see onProfile below).
+  const pending = new PendingIdentities();
+
   /** A new Better Auth provider link becomes a domain sign-in (first link) or a domain link (later ones). */
   async function onProviderLinked(row: { userId: string; providerId: string; accountId: string }): Promise<void> {
     if (!isProvider(row.providerId)) return; // validateUserInfo already refuses other providers
     const provider: Provider = row.providerId;
-    const user = await authDb.selectFrom('user').select(['name', 'image']).where('id', '=', row.userId).executeTakeFirst();
-    const identity = {
+    const proved = pending.take(provider, row.accountId);
+    const user = proved ? undefined : await authDb.selectFrom('user').select(['name', 'image']).where('id', '=', row.userId).executeTakeFirst();
+    const identity = proved ?? {
       provider,
       subject: row.accountId,
       displayName: user?.name || 'Agency user',
@@ -126,6 +130,10 @@ export function createService(env: Env) {
       beforeDelete: async (user) => {
         const accountId = await accountIdForUser(user.id);
         if (accountId) await domain.deleteAccount(accountId);
+      },
+      // Each sign-in refreshes a linked identity's login, name and avatar; a new one waits for its link.
+      onProfile: async (identity) => {
+        if (!(await domain.refreshIdentity(identity))) pending.hold(identity);
       },
       databaseHooks: {
         account: {

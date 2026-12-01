@@ -1,6 +1,6 @@
 // Storage interfaces for the account domain. Small and async so Kysely (SQLite) and D1 adapters can
 // implement them. Runtime-neutral: Web APIs only.
-import type { Device, Provider, ProviderLink, Session } from '@cordis-accounts/contracts';
+import type { Device, PluginEntry, Provider, ProviderLink, Session } from '@cordis-accounts/contracts';
 
 /** Account row. Links and devices are separate collections keyed by `accountId`. */
 export interface AccountRecord {
@@ -29,6 +29,14 @@ export interface SessionRecord {
   expiresAt: string;
   userAgent?: string;
   revokedAt?: string;
+}
+
+/** The account's plugin list: one row per account. Revision 0 is the list no one has written yet. */
+export interface PluginListRecord {
+  accountId: string;
+  revision: number;
+  plugins: PluginEntry[];
+  updatedAt: string;
 }
 
 export const DOMAIN_EVENT_TYPES = [
@@ -60,7 +68,9 @@ export interface AccountStore {
   // accounts
   createAccount(account: AccountRecord): Promise<void>;
   getAccount(id: string): Promise<AccountRecord | null>;
-  /** Removes the account and every row it owns (links, devices, sessions view). Events stay. */
+  /** Replaces the display name and avatar of an existing account; a missing account is left missing. */
+  updateAccount(account: AccountRecord): Promise<void>;
+  /** Removes the account and every row it owns (links, devices, sessions view, plugin list). Events stay. */
   deleteAccountCascade(id: string): Promise<CascadeResult>;
 
   // provider links (+ display meta)
@@ -81,6 +91,14 @@ export interface AccountStore {
   putSession(session: SessionRecord): Promise<void>;
   getSession(id: string): Promise<SessionRecord | null>;
   listSessions(accountId: string): Promise<SessionRecord[]>;
+
+  // plugin list
+  getPluginList(accountId: string): Promise<PluginListRecord | null>;
+  /**
+   * Compare-and-swap: stores `list` (whose revision is `expected + 1`) only if the stored revision is `expected`
+   * (0: no row yet) and the account exists. `false` when another write came first.
+   */
+  putPluginListIfRevision(list: PluginListRecord, expected: number): Promise<boolean>;
 
   // event log
   appendEvent(event: DomainEvent): Promise<void>;

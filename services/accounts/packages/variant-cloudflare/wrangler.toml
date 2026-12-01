@@ -1,8 +1,8 @@
-# cordis-accounts, cloudflare variant. Local only: `wrangler dev --local` on 127.0.0.1,
+# agency-accounts, cloudflare variant. Local only: `wrangler dev --local` on 127.0.0.1,
 # vitest in workerd, and `wrangler deploy --dry-run` as a bundle check. Every id below is a
-# placeholder; nothing here has ever been deployed. CA_AUTH_SECRET (and the CA_* live provider
+# placeholder; the live description is wrangler.live.toml. CA_AUTH_SECRET (and the CA_* live provider
 # credentials) would be wrangler secrets; locally they come from .dev.vars (gitignored).
-name = "cordis-accounts"
+name = "agency-accounts"
 main = "src/worker.ts"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["nodejs_compat"]
@@ -17,7 +17,7 @@ MOCK_GITHUB_URL = "http://127.0.0.1:4811"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "cordis-accounts"
+database_name = "agency-accounts"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 

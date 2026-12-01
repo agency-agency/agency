@@ -8,6 +8,7 @@ import type {
   DomainEvent,
   DomainEventType,
   LinkRecord,
+  PluginListRecord,
   SessionRecord,
 } from './store.ts';
 
@@ -18,6 +19,7 @@ export class MemoryStore implements AccountStore {
   #links = new Map<string, LinkRecord>();
   #devices = new Map<string, DeviceRecord>();
   #sessions = new Map<string, SessionRecord>();
+  #plugins = new Map<string, PluginListRecord>();
   #events: DomainEvent[] = [];
 
   async createAccount(account: AccountRecord): Promise<void> {
@@ -28,11 +30,15 @@ export class MemoryStore implements AccountStore {
     const a = this.#accounts.get(id);
     return a ? clone(a) : null;
   }
+  async updateAccount(account: AccountRecord): Promise<void> {
+    if (this.#accounts.has(account.id)) this.#accounts.set(account.id, clone(account));
+  }
   async deleteAccountCascade(id: string): Promise<CascadeResult> {
     const out: CascadeResult = { links: 0, devices: 0, sessions: [] };
     for (const [k, l] of this.#links) if (l.accountId === id) (this.#links.delete(k), out.links++);
     for (const [k, d] of this.#devices) if (d.accountId === id) (this.#devices.delete(k), out.devices++);
     for (const [k, s] of this.#sessions) if (s.accountId === id) (this.#sessions.delete(k), out.sessions.push(k));
+    this.#plugins.delete(id);
     this.#accounts.delete(id);
     return out;
   }
@@ -80,6 +86,17 @@ export class MemoryStore implements AccountStore {
   }
   async listSessions(accountId: string): Promise<SessionRecord[]> {
     return [...this.#sessions.values()].filter((s) => s.accountId === accountId).map(clone);
+  }
+
+  async getPluginList(accountId: string): Promise<PluginListRecord | null> {
+    const l = this.#plugins.get(accountId);
+    return l ? clone(l) : null;
+  }
+  async putPluginListIfRevision(list: PluginListRecord, expected: number): Promise<boolean> {
+    if (!this.#accounts.has(list.accountId)) return false;
+    if ((this.#plugins.get(list.accountId)?.revision ?? 0) !== expected) return false;
+    this.#plugins.set(list.accountId, clone(list));
+    return true;
   }
 
   async appendEvent(event: DomainEvent): Promise<void> {

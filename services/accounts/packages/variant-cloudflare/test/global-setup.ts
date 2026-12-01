@@ -18,7 +18,8 @@ let mocks: Mocks | undefined;
 export async function setup(project: TestProject): Promise<void> {
   // Vite's module runner has no import.meta.resolve, so hand the fixture people over explicitly.
   const users = SyntheticUsers.parse(JSON.parse(readFileSync(fileURLToPath(new URL('../../contracts/fixtures/users.json', import.meta.url)), 'utf8'))).users;
-  mocks = await startMocks({ host: '127.0.0.1', users });
+  // GitHub refuses /user/emails throughout, as it does for the live GitHub App, which has no permissions.
+  mocks = await startMocks({ host: '127.0.0.1', users, fail: { github: 'emails_forbidden' } });
   project.provide('mockGoogleIssuer', mocks.google.issuer);
   project.provide('mockGithubUrl', mocks.github.url);
 }

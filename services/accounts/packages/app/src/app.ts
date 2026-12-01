@@ -2,7 +2,8 @@
 // object serves on @hono/node-server (`serve({ fetch: app.fetch })`) and on Workers (`export default app`).
 // Authentication is injected (SessionResolver); Better Auth plugs in through it.
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
-import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
+import { bodyLimit } from 'hono/body-limit';
+import { CONTRACTS_VERSION, PLUGIN_LIST_MAX_BYTES, type PluginList } from '@cordis-accounts/contracts';
 import { DomainError, isDomainError, type AccountDomain, type Principal } from '@cordis-accounts/domain';
 
 /** A session as resolved from a request, plus how its credential arrived. */
@@ -87,11 +88,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   app.get('/v1/health', (c) => c.json({ ok: true, mode: deps.mode ?? 'mock', version: deps.version ?? '0.1.0', contracts: CONTRACTS_VERSION }));
 
   // ---- account
-  app.get('/v1/me', sess, async (c) => {
-    const s = c.get('session');
-    const reveal = c.req.query('reveal') === '1' && s.kind === 'browser';
-    return c.json(await domain.getAccount(s.accountId, { reveal }));
-  });
+  app.get('/v1/me', sess, async (c) => c.json(await domain.getAccount(c.get('session').accountId)));
   app.get('/v1/me/links', sess, async (c) => c.json(await domain.listLinks(c.get('session').accountId)));
   app.post('/v1/me/links/:id/unlink', sess, async (c) => {
     await domain.unlinkProvider(c.get('session').accountId, c.req.param('id'));
@@ -142,6 +139,23 @@ export function createApp(deps: AppDeps): Hono<Env> {
     const s = c.get('session');
     return c.json(await domain.revokeOtherSessions(s.accountId, s.sessionId, { includeDevices: body.includeDevices === true }));
   });
+
+  // ---- plugin list: read by the server or the browser, written by the server over the revision it read
+  const listed = (c: Context<Env>, list: PluginList, status: 200 | 412) => {
+    c.header('etag', `"${list.revision}"`);
+    return c.json(list, status);
+  };
+  app.get('/v1/plugins', sess, async (c) => listed(c, await domain.getPluginList(c.get('session').accountId), 200));
+  app.put(
+    '/v1/plugins',
+    sess,
+    deviceBearer,
+    bodyLimit({ maxSize: PLUGIN_LIST_MAX_BYTES, onError: () => fail('payload_too_large', { limit: 'bytes', max: PLUGIN_LIST_MAX_BYTES }) }),
+    async (c) => {
+      const { written, list } = await domain.putPluginList(c.get('session'), c.req.header('if-match') ?? null, await jsonBody(c));
+      return listed(c, list, written ? 200 : 412);
+    },
+  );
 
   return app;
 }

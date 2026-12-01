@@ -5,7 +5,7 @@ import type { GoogleOptions } from 'better-auth/social-providers';
 import { bearer } from 'better-auth/plugins/bearer';
 import { deviceAuthorization } from 'better-auth/plugins/device-authorization';
 import { genericOAuth, type GenericOAuthConfig } from 'better-auth/plugins/generic-oauth';
-import { generateId, isAdmittedProvider, placeholderEmail, subjectOf } from './identity.ts';
+import { generateId, identityOf, isAdmittedProvider, placeholderEmail, type ProfileIdentity } from './identity.ts';
 import type { LiveProviders } from './live.ts';
 import type { MockProviders } from './mock.ts';
 
@@ -17,6 +17,11 @@ export interface AuthHooks {
   beforeDelete: (user: User, request?: Request) => Promise<void>;
   afterDelete?: (user: User, request?: Request) => Promise<void>;
   databaseHooks?: BetterAuthOptions['databaseHooks'];
+  /**
+   * Called with the identity each provider callback proves (sign-in and link alike), before Better Auth looks up
+   * its user: the place to refresh the stored login, name and avatar. A throw refuses the sign-in.
+   */
+  onProfile?: (identity: ProfileIdentity) => Promise<void>;
 }
 
 export interface CreateAuthOptionsInput {
@@ -52,9 +57,11 @@ export function createAuthOptions(input: CreateAuthOptionsInput) {
 
   const deviceClients = new Set(input.deviceClientIds ?? [DEVICE_CLIENT_ID]);
 
-  // Identity policy on top of each provider's own mapping: never let the provider email drive identity.
-  const mapFor = (provider: 'google' | 'github') => (profile: Record<string, unknown>) => {
-    subjectOf(provider, profile); // refuse a malformed provider subject before user creation
+  // Identity policy on top of each provider's own mapping: never let the provider email drive identity,
+  // and never store it. Each callback hands the proved identity to onProfile.
+  const mapFor = (provider: 'google' | 'github') => async (profile: Record<string, unknown>) => {
+    const identity = identityOf(provider, profile); // refuses a malformed provider subject before user creation
+    await hooks.onProfile?.(identity);
     return { email: placeholderEmail(), emailVerified: true };
   };
 
@@ -74,7 +81,7 @@ export function createAuthOptions(input: CreateAuthOptionsInput) {
             // no-email-identity rule after the explicit JWKS verification in liveProviders.
             getUserInfo: async (tokens: Parameters<NonNullable<GoogleOptions['getUserInfo']>>[0]) => {
               const result = await providers.socialProviders.google.getUserInfo!(tokens);
-              return result ? { ...result, user: { ...result.user, ...mapFor('google')(result.data as unknown as Record<string, unknown>) } } : null;
+              return result ? { ...result, user: { ...result.user, ...(await mapFor('google')(result.data as unknown as Record<string, unknown>)) } } : null;
             },
           },
           github: { ...providers.socialProviders.github, mapProfileToUser: (p: object) => mapFor('github')(p as Record<string, unknown>) },

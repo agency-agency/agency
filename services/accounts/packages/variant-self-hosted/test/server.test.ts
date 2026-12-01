@@ -235,13 +235,57 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite)', () => {
   });
 });
 
-describe('self-hosted server boot', () => {
-  it('creates the Better Auth and ca_* tables and has no route for the cut features', async () => {
+describe('GitHub sign-in without the e-mail permission (self-hosted)', () => {
+  const FIXTURE_EMAIL = findUser(loadFixtureUsers(), 'bram')!.email;
+  /** Every row of the tables that could hold an identity's details, as one string. */
+  const storedRows = async () => {
     const { sql } = await import('kysely');
-    const tables = await sql<{ name: string }>`select name from sqlite_master where type = 'table' order by name`.execute(srv.service.db.db);
+    const out: unknown[] = [];
+    for (const t of ['user', 'account', 'ca_account', 'ca_link', 'ca_event']) out.push((await sql`select * from ${sql.table(t)}`.execute(srv.service.db.db)).rows);
+    return JSON.stringify(out);
+  };
+
+  it('the mock refuses /user/emails; sign-in keys on the numeric id and stores the login, name and avatar, never an e-mail', async () => {
+    mocks.github.handle.setFail('emails_forbidden');
+    try {
+      const jar = new Jar();
+      await signInWith(jar, 'github', 'bram');
+      const me = Account.parse(await (await call('/v1/me', { jar })).json());
+      const avatar = `${mocks.github.url}/avatars/4100002.svg`;
+      expect(me).toMatchObject({ displayName: 'Bram Fixture', avatarUrl: avatar });
+      expect(me.links).toHaveLength(1);
+      expect(me.links[0]).toMatchObject({ provider: 'github', subject: '4100002', providerLogin: 'bram-gh', displayName: 'Bram Fixture', avatarUrl: avatar });
+      expect(await storedRows()).not.toContain(FIXTURE_EMAIL);
+
+      // A rename on GitHub: the next sign-in finds the same account and refreshes what it shows.
+      mocks.github.handle.setProfile('bram', { login: 'bram-renamed', name: 'Bram Renamed', avatarUrl: 'https://example.invalid/bram.png' });
+      const again = new Jar();
+      await signInWith(again, 'github', 'bram');
+      const renamed = Account.parse(await (await call('/v1/me', { jar: again })).json());
+      expect(renamed.id).toBe(me.id);
+      expect(renamed).toMatchObject({ displayName: 'Bram Renamed', avatarUrl: 'https://example.invalid/bram.png' });
+      expect(renamed.links).toEqual([{ ...me.links[0], providerLogin: 'bram-renamed', displayName: 'Bram Renamed', avatarUrl: 'https://example.invalid/bram.png', lastSeenAt: renamed.links[0].lastSeenAt }]);
+      const rows = await storedRows();
+      expect(rows).not.toContain(FIXTURE_EMAIL);
+      expect(rows).not.toContain('bram-gh');
+    } finally {
+      mocks.github.handle.setFail(null);
+      mocks.github.handle.setProfile('bram', null);
+    }
+  });
+});
+
+describe('self-hosted server boot', () => {
+  it('creates exactly the Better Auth and ca_* tables in use, from one migration, and has no route for the cut features', async () => {
+    const { sql } = await import('kysely');
+    const { CA_TABLES, SCHEMA_VERSION } = await import('../src/schema.ts');
+    const tables = await sql<{ name: string }>`select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name`.execute(srv.service.db.db);
     const names = tables.rows.map((r) => r.name);
-    for (const t of ['user', 'session', 'account', 'verification', 'deviceCode', 'ca_account', 'ca_link', 'ca_revoked_token']) expect(names).toContain(t);
-    for (const t of ['ca_snapshot', 'ca_head', 'ca_blob', 'ca_waitlist', 'ca_signing_key', 'ca_service_delivery', 'ca_service_key_slot', 'ca_webhook_delivery']) expect(names).not.toContain(t);
+    expect(names).toEqual(['account', 'ca_account', 'ca_device', 'ca_event', 'ca_link', 'ca_migration', 'ca_plugin_list', 'ca_revoked_token', 'ca_session', 'deviceCode', 'session', 'user', 'verification']);
+    expect([...CA_TABLES].sort()).toEqual(names.filter((n) => n.startsWith('ca_') && n !== 'ca_migration'));
+    expect(SCHEMA_VERSION).toBe(1);
+    const linkColumns = await sql<{ name: string }>`select name from pragma_table_info('ca_link') order by cid`.execute(srv.service.db.db);
+    expect(linkColumns.rows.map((r) => r.name)).not.toContain('email_at_link');
     for (const path of ['/v1/profile/head', '/v1/services', '/v1/keys', '/v1/signin-options', '/api/auth/reference']) expect((await call(path)).status, path).toBe(404);
   });
 });

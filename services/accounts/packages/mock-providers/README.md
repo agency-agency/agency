@@ -62,7 +62,7 @@ Errors: a reused, unknown or expired code gives `400 invalid_grant`. A wrong cli
 
 **GitHub.** `GET /login/oauth/authorize?client_id&redirect_uri&state&scope` shows the picker, then redirects with `code` (20 hex) and the same `state`. `POST /login/oauth/access_token` takes form, JSON or query parameters, with client credentials in the body or Basic auth. It answers JSON when `Accept: application/json`, form-encoded otherwise: `{ access_token, token_type: 'bearer', scope: 'read:user,user:email' }`.
 
-Errors use **HTTP 200 with an `error` field**, as GitHub does: `bad_verification_code` (reused, unknown or expired code, or a PKCE mismatch), `incorrect_client_credentials` and `redirect_uri_mismatch`. `GET /user` (`Authorization: Bearer|token <t>`) returns `{ login, id (number), node_id, avatar_url, name, email, type: 'User', ... }`. `GET /user/emails` returns `[{ email, primary, verified, visibility }]`, and it needs the `user:email` scope (404 otherwise). An unknown token gives `401 { message: 'Bad credentials' }`.
+Errors use **HTTP 200 with an `error` field**, as GitHub does: `bad_verification_code` (reused, unknown or expired code, or a PKCE mismatch), `incorrect_client_credentials` and `redirect_uri_mismatch`. `GET /user` (`Authorization: Bearer|token <t>`) returns `{ login, id (number), node_id, avatar_url, name, email, type: 'User', ... }`. `GET /user/emails` returns `[{ email, primary, verified, visibility }]`, and it needs the `user:email` scope (404 otherwise). The service's mock config asks no scope, like the live GitHub App, so the service always meets that refusal. An unknown token gives `401 { message: 'Bad credentials' }`. `setProfile(key, { login, name, avatarUrl })` on the handle changes what `/user` shows for a user, as a rename on GitHub does; the numeric id stays.
 
 **Registry.** `GET /<name>`, `/@scope%2fname` and `/@scope/name` return the packument (`name`, `dist-tags.latest`, `versions[v].dist.{tarball,integrity,shasum}`). `GET /<name>/-/<file>.tgz` returns the tarball. `GET /-/ping` returns `{}`. Writes get 405, and an unknown package gets 404.
 
@@ -77,6 +77,7 @@ Packing note: `pnpm pack` rewrites `workspace:*` to the workspace version (e.g. 
 | `userinfo_500` | `/userinfo` gives 500 | `/user` and `/user/emails` give 500 |
 | `email_changed` | same `sub`, email `<key>-changed@example.invalid` | same numeric `id`, changed email |
 | `email_null` | (no effect) | `/user.email` is `null`, while `/user/emails` still lists the primary email |
+| `emails_forbidden` | (no effect) | `/user/emails` gives `403 Resource not accessible by integration`, as for a GitHub App without the e-mail permission |
 
 ## CLI
 

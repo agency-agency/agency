@@ -10,6 +10,7 @@ import type {
   DomainEvent,
   DomainEventType,
   LinkRecord,
+  PluginListRecord,
   SessionRecord,
 } from '@cordis-accounts/domain';
 import { D1Dialect, runBatch } from './d1-dialect.ts';
@@ -20,6 +21,7 @@ interface DomainTables {
   ca_devices: { id: string; account_id: string; session_id: string; data: string };
   ca_sessions: { id: string; account_id: string; data: string };
   ca_events: { seq: number | null; id: string; account_id: string; type: string; data: string };
+  ca_plugin_lists: { account_id: string; revision: number; data: string; updated_at: string };
 }
 
 const parse = <T>(row: { data: string } | undefined): T | null => (row ? (JSON.parse(row.data) as T) : null);
@@ -45,12 +47,16 @@ export class D1AccountStore implements AccountStore {
   async getAccount(id: string): Promise<AccountRecord | null> {
     return parse(await this.db.selectFrom('ca_accounts').select('data').where('id', '=', id).executeTakeFirst());
   }
+  async updateAccount(account: AccountRecord): Promise<void> {
+    await this.db.updateTable('ca_accounts').set({ data: JSON.stringify(account) }).where('id', '=', account.id).execute();
+  }
   async deleteAccountCascade(id: string): Promise<CascadeResult> {
     const db = this.db;
     const [links, devices, sessions] = await runBatch(this.#d1, [
       db.deleteFrom('ca_links').where('account_id', '=', id).returning('id').compile(),
       db.deleteFrom('ca_devices').where('account_id', '=', id).returning('id').compile(),
       db.deleteFrom('ca_sessions').where('account_id', '=', id).returning('id').compile(),
+      db.deleteFrom('ca_plugin_lists').where('account_id', '=', id).compile(),
       db.deleteFrom('ca_accounts').where('id', '=', id).compile(),
     ]);
     return {
@@ -123,6 +129,23 @@ export class D1AccountStore implements AccountStore {
   }
   async listSessions(accountId: string): Promise<SessionRecord[]> {
     return parseAll(await this.db.selectFrom('ca_sessions').select('data').where('account_id', '=', accountId).orderBy(sql`rowid`).execute());
+  }
+
+  // ---- plugin list
+  async getPluginList(accountId: string): Promise<PluginListRecord | null> {
+    const r = await this.db.selectFrom('ca_plugin_lists').selectAll().where('account_id', '=', accountId).executeTakeFirst();
+    return r ? { accountId: r.account_id, revision: Number(r.revision), plugins: JSON.parse(r.data) as PluginListRecord['plugins'], updatedAt: r.updated_at } : null;
+  }
+  async putPluginListIfRevision(list: PluginListRecord, expected: number): Promise<boolean> {
+    const data = JSON.stringify(list.plugins);
+    // One statement each way, so a concurrent writer of the same revision cannot also succeed.
+    const r = expected === 0
+      ? await sql`INSERT INTO ca_plugin_lists (account_id, revision, data, updated_at)
+          SELECT ${list.accountId}, ${list.revision}, ${data}, ${list.updatedAt} WHERE EXISTS (SELECT 1 FROM ca_accounts WHERE id = ${list.accountId})
+          ON CONFLICT (account_id) DO NOTHING`.execute(this.db)
+      : await sql`UPDATE ca_plugin_lists SET revision = ${list.revision}, data = ${data}, updated_at = ${list.updatedAt}
+          WHERE account_id = ${list.accountId} AND revision = ${expected}`.execute(this.db);
+    return Number(r.numAffectedRows ?? 0n) === 1;
   }
 
   // ---- event log

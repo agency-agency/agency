@@ -13,6 +13,10 @@ export const ERROR_STATUS = {
   link_conflict: 409,
   provider_already_linked: 409,
   last_link: 409,
+  precondition_failed: 412,
+  payload_too_large: 413,
+  plugin_rejected: 422,
+  precondition_required: 428,
 } as const;
 export type ErrorCode = keyof typeof ERROR_STATUS;
 

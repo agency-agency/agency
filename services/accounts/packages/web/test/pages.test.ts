@@ -346,8 +346,8 @@ describe('/deleted', () => {
   });
 });
 
-describe('privacy: no email outside the owner’s own details view', () => {
-  // signedInRoutes() deliberately returns emails in get-session, /v1/me (even without ?reveal=1) and links.
+describe('privacy: no email on any page', () => {
+  // signedInRoutes() deliberately returns an email in get-session, so the pages' filtering is tested.
   const pages: Array<[string, string]> = [
     ['signin.html', '/signin'],
     ['device.html', '/device?user_code=ABCD1234'],
@@ -365,16 +365,12 @@ describe('privacy: no email outside the owner’s own details view', () => {
     });
   }
 
-  it('the owner’s details view shows link emails only after Show email addresses (?reveal=1)', async () => {
+  it('the owner’s details view offers no email reveal: the service stores no email', async () => {
     const { doc, calls } = await open('index.html', '/', signedInRoutes());
-    expect(calls.some((c) => c.path === '/v1/me?reveal=1')).toBe(false);
-    click(doc.querySelector('[data-action="reveal-emails"]'));
     await flush();
-    expect(calls.some((c) => c.path === '/v1/me?reveal=1')).toBe(true);
-    const shown = Array.from(doc.querySelectorAll('[data-field="email"]')).map((e) => e.textContent);
-    expect(shown).toEqual([EMAIL, EMAIL]);
-    // Every '@' on the page is inside those elements.
-    for (const e of Array.from(doc.querySelectorAll('[data-field="email"]'))) e.remove();
+    expect(doc.querySelector('[data-action="reveal-emails"]')).toBeNull();
+    expect(doc.querySelector('[data-field="email"]')).toBeNull();
+    expect([...new Set(calls.filter((c) => c.path.startsWith('/v1/me')).map((c) => c.path))]).toEqual(['/v1/me']);
     expect(doc.documentElement.outerHTML).not.toContain('@');
   });
 });

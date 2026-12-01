@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Account, ProviderLink } from './account.ts';
 import { Device, DeviceCapabilityReport, Session } from './device.ts';
+import { PluginEntry, PluginList, PluginListPut } from './plugins.ts';
 import { SyntheticUsers } from './users.ts';
 
 export const SCHEMA_ID_BASE = 'https://schemas.cordis-accounts.invalid/';
@@ -12,6 +13,9 @@ export const ZOD_SCHEMAS = {
   'device-capability': DeviceCapabilityReport,
   device: Device,
   session: Session,
+  'plugin-entry': PluginEntry,
+  'plugin-list': PluginList,
+  'plugin-list-put': PluginListPut,
   'synthetic-users': SyntheticUsers,
 } as const;
 

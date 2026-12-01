@@ -3,8 +3,12 @@
 // indistinguishable from a missing one (not_found, never forbidden).
 import {
   DeviceCapabilityReport,
+  PLUGIN_LIST_MAX_ENTRIES,
+  PluginEntry,
+  checkPluginEntries,
   type Account,
   type Device,
+  type PluginList,
   type Provider,
   type ProviderLink,
   type Session,
@@ -46,21 +50,24 @@ export interface Principal {
   userAgent?: string;
 }
 
-/** Identity proven by a provider callback. `subject` is google `sub` / String(github id). */
+/**
+ * Identity proven by a provider callback. `subject` is google `sub` / String(github id). The display name,
+ * the avatar and the GitHub login are refreshed at each sign-in. No e-mail address is ever taken.
+ */
 export interface ProviderIdentity {
   provider: Provider;
   subject: string;
   displayName: string;
   avatarUrl?: string;
   providerLogin?: string;
-  /** Stored for display only. Never matched on. */
-  email?: string;
 }
 
 function checkSubject(subject: string): void {
   if (typeof subject !== 'string' || subject.length === 0 || subject.includes('@'))
     throw new DomainError('invalid_request', { reason: 'subject' });
 }
+
+const displayNameOf = (identity: ProviderIdentity): string => (identity.displayName || 'Agency user').slice(0, 80);
 
 export class AccountDomain {
   readonly store: AccountStore;
@@ -98,15 +105,15 @@ export class AccountDomain {
     checkSubject(identity.subject);
     const existing = await this.store.findLink(identity.provider, identity.subject);
     if (existing) {
-      await this.store.updateLink({ ...existing, lastSeenAt: this.#now() });
-      return { account: await this.getAccount(existing.accountId, { reveal: true }), created: false };
+      await this.#refresh(existing, identity);
+      return { account: await this.getAccount(existing.accountId), created: false };
     }
     const now = this.#now();
     const accountId = newId('acct');
     await this.store.createAccount({
       id: accountId,
       createdAt: now,
-      displayName: (identity.displayName || 'Agency user').slice(0, 80),
+      displayName: displayNameOf(identity),
       ...(identity.avatarUrl ? { avatarUrl: identity.avatarUrl } : {}),
     });
     const inserted = await this.store.insertLink(this.#linkRecord(accountId, identity, now));
@@ -116,7 +123,28 @@ export class AccountDomain {
       return this.signIn(identity);
     }
     await this.#emit('account.created', accountId, { provider: identity.provider });
-    return { account: await this.getAccount(accountId, { reveal: true }), created: true };
+    return { account: await this.getAccount(accountId), created: true };
+  }
+
+  /**
+   * Refreshes the stored login, display name and avatar of an identity that is already linked, as a sign-in
+   * does, and answers whether it was linked. Never creates an account.
+   */
+  async refreshIdentity(identity: ProviderIdentity): Promise<boolean> {
+    checkSubject(identity.subject);
+    const existing = await this.store.findLink(identity.provider, identity.subject);
+    if (existing) await this.#refresh(existing, identity);
+    return existing !== null;
+  }
+
+  /** The link takes the identity's fresh details; the account takes the display name and avatar of its latest sign-in. */
+  async #refresh(link: LinkRecord, identity: ProviderIdentity): Promise<void> {
+    const now = this.#now();
+    await this.store.updateLink({ ...this.#linkRecord(link.accountId, identity, link.linkedAt), id: link.id, lastSeenAt: now });
+    const account = await this.store.getAccount(link.accountId);
+    if (!account) return;
+    const { avatarUrl: _a, ...rest } = account;
+    await this.store.updateAccount({ ...rest, displayName: displayNameOf(identity), ...(identity.avatarUrl ? { avatarUrl: identity.avatarUrl } : {}) });
   }
 
   #linkRecord(accountId: string, identity: ProviderIdentity, now: string): ProviderLink {
@@ -126,13 +154,14 @@ export class AccountDomain {
       provider: identity.provider,
       subject: identity.subject,
       ...(identity.providerLogin ? { providerLogin: identity.providerLogin } : {}),
-      ...(identity.email ? { emailAtLink: identity.email } : {}),
+      displayName: displayNameOf(identity),
+      ...(identity.avatarUrl ? { avatarUrl: identity.avatarUrl } : {}),
       linkedAt: now,
       lastSeenAt: now,
     };
   }
 
-  async getAccount(accountId: string, opts: { reveal?: boolean } = {}): Promise<Account> {
+  async getAccount(accountId: string): Promise<Account> {
     const a = await this.store.getAccount(accountId);
     if (!a) throw new DomainError('not_found');
     return {
@@ -140,14 +169,13 @@ export class AccountDomain {
       createdAt: a.createdAt,
       displayName: a.displayName,
       ...(a.avatarUrl ? { avatarUrl: a.avatarUrl } : {}),
-      links: await this.listLinks(accountId, opts),
+      links: await this.listLinks(accountId),
     };
   }
 
-  async listLinks(accountId: string, opts: { reveal?: boolean } = {}): Promise<ProviderLink[]> {
+  async listLinks(accountId: string): Promise<ProviderLink[]> {
     const links = await this.store.listLinks(accountId);
-    links.sort((x, y) => (x.linkedAt < y.linkedAt ? -1 : x.linkedAt > y.linkedAt ? 1 : 0));
-    return opts.reveal ? links : links.map(({ emailAtLink: _e, ...rest }) => rest);
+    return links.sort((x, y) => (x.linkedAt < y.linkedAt ? -1 : x.linkedAt > y.linkedAt ? 1 : 0));
   }
 
   /** Link another provider identity to a signed-in account. Refuses one already bound elsewhere. */
@@ -196,7 +224,7 @@ export class AccountDomain {
     await this.#emit('account.unlinked', accountId, { provider: link.provider, linkId });
   }
 
-  /** Deletion cascade: links, devices and sessions (revoked in the auth layer too). */
+  /** Deletion cascade: links, devices, sessions (revoked in the auth layer too) and the plugin list. */
   async deleteAccount(accountId: string): Promise<{ devices: number; links: number; sessions: number }> {
     if (!(await this.store.getAccount(accountId))) throw new DomainError('not_found');
     const r = await this.store.deleteAccountCascade(accountId);
@@ -354,5 +382,36 @@ export class AccountDomain {
     const updated: Device = { ...d, lastContactAt: this.#now() };
     await this.store.putDevice(updated);
     return updated;
+  }
+
+  // ---------------------------------------------------------------- plugin list
+
+  /** The account's plugin list; revision 0 and no entries before the first write. */
+  async getPluginList(accountId: string): Promise<PluginList> {
+    const l = await this.store.getPluginList(accountId);
+    return l ? { revision: l.revision, plugins: l.plugins } : { revision: 0, plugins: [] };
+  }
+
+  /**
+   * Replaces the whole list when `ifMatch` (the If-Match header, `"<revision>"`) names the stored revision. Only
+   * the server's credential writes. `written: false` (412) carries the stored list, so the writer can merge and retry.
+   */
+  async putPluginList(p: Principal, ifMatch: string | null | undefined, body: unknown): Promise<{ written: boolean; list: PluginList }> {
+    if (p.kind !== 'device') throw new DomainError('device_session_required');
+    if (ifMatch === null || ifMatch === undefined) throw new DomainError('precondition_required');
+    if (body === null || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((k) => k !== 'plugins'))
+      throw new DomainError('invalid_request', { reason: 'body' });
+    const entries = (body as { plugins?: unknown }).plugins;
+    if (!Array.isArray(entries)) throw new DomainError('invalid_request', { reason: 'plugins' });
+    if (entries.length > PLUGIN_LIST_MAX_ENTRIES) throw new DomainError('payload_too_large', { limit: 'entries', max: PLUGIN_LIST_MAX_ENTRIES });
+    const refusal = checkPluginEntries(entries);
+    if (refusal) throw new DomainError('plugin_rejected', { entry: refusal.entry, name: refusal.name, check: refusal.check });
+    const expected = Number(/^"(0|[1-9][0-9]*)"$/.exec(ifMatch.trim())?.[1] ?? Number.NaN);
+    if (Number.isSafeInteger(expected)) {
+      const plugins = entries.map((e) => PluginEntry.parse(e));
+      const list = { accountId: p.accountId, revision: expected + 1, plugins, updatedAt: this.#now() };
+      if (await this.store.putPluginListIfRevision(list, expected)) return { written: true, list: { revision: list.revision, plugins } };
+    }
+    return { written: false, list: await this.getPluginList(p.accountId) };
   }
 }

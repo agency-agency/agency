@@ -11,6 +11,9 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-11-04.1`) by `pnpm 
 | device-capability | `packages/contracts/schema/device-capability.schema.json` | `https://schemas.cordis-accounts.invalid/device-capability` |
 | device | `packages/contracts/schema/device.schema.json` | `https://schemas.cordis-accounts.invalid/device` |
 | session | `packages/contracts/schema/session.schema.json` | `https://schemas.cordis-accounts.invalid/session` |
+| plugin-entry | `packages/contracts/schema/plugin-entry.schema.json` | `https://schemas.cordis-accounts.invalid/plugin-entry` |
+| plugin-list | `packages/contracts/schema/plugin-list.schema.json` | `https://schemas.cordis-accounts.invalid/plugin-list` |
+| plugin-list-put | `packages/contracts/schema/plugin-list-put.schema.json` | `https://schemas.cordis-accounts.invalid/plugin-list-put` |
 | synthetic-users | `packages/contracts/schema/synthetic-users.schema.json` | `https://schemas.cordis-accounts.invalid/synthetic-users` |
 
 ## account
@@ -66,7 +69,12 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-11-04.1`) by `pnpm 
           "providerLogin": {
             "type": "string"
           },
-          "emailAtLink": {
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "avatarUrl": {
             "type": "string"
           },
           "linkedAt": {
@@ -133,7 +141,12 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-11-04.1`) by `pnpm 
     "providerLogin": {
       "type": "string"
     },
-    "emailAtLink": {
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "avatarUrl": {
       "type": "string"
     },
     "linkedAt": {
@@ -486,6 +499,162 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-11-04.1`) by `pnpm 
     "createdAt",
     "expiresAt",
     "current"
+  ],
+  "additionalProperties": false
+}
+```
+
+## plugin-entry
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/plugin-entry",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "spec": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "registry",
+        "git"
+      ]
+    },
+    "location": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name",
+    "spec",
+    "source",
+    "location",
+    "enabled"
+  ],
+  "additionalProperties": false
+}
+```
+
+## plugin-list
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/plugin-list",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "registry",
+              "git"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "spec",
+          "source",
+          "location",
+          "enabled"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "revision",
+    "plugins"
+  ],
+  "additionalProperties": false
+}
+```
+
+## plugin-list-put
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/plugin-list-put",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "registry",
+              "git"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "spec",
+          "source",
+          "location",
+          "enabled"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "plugins"
   ],
   "additionalProperties": false
 }

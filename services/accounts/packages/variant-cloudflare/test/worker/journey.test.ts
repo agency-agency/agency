@@ -3,11 +3,20 @@
 // the flow shape, not a live sign-in.
 import { SELF } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Account, Device, Session } from '@cordis-accounts/contracts';
-import { LINUX_REPORT } from '@cordis-accounts/domain/conformance';
+import { Account, Device, PluginList, Session } from '@cordis-accounts/contracts';
+import { GIT_PLUGIN, LINUX_REPORT, REGISTRY_PLUGIN } from '@cordis-accounts/domain/conformance';
 import { freshDb, testEnv } from './helpers.ts';
 
 const BASE = 'http://127.0.0.1:8787';
+/** The fixture people's shared e-mail: no table may ever hold it. */
+const FIXTURE_EMAIL = 'shared-person@example.invalid';
+
+/** Every row of the tables that could hold an identity's details, as one string. */
+async function storedRows(): Promise<string> {
+  const out: unknown[] = [];
+  for (const t of ['"user"', 'account', 'ca_accounts', 'ca_links', 'ca_events']) out.push((await testEnv.DB.prepare(`select * from ${t}`).all()).results);
+  return JSON.stringify(out);
+}
 
 class Jar {
   cookies = new Map<string, string>();
@@ -90,6 +99,27 @@ describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)'
     expect((await testEnv.DB.prepare('select count(*) n from ca_accounts').first<{ n: number }>())?.n).toBe(1);
   });
 
+  it('GitHub sign-in needs no e-mail permission: the mock refuses /user/emails, the login, name and avatar are stored, no e-mail is', async () => {
+    // The global mocks run GitHub with `emails_forbidden`: /user/emails answers 403, as for a GitHub App without permissions.
+    const avatar = `${testEnv.MOCK_GITHUB_URL}/avatars/4100001.svg`;
+    expect(adaAccount.links[0]).toMatchObject({ providerLogin: 'ada-gh', displayName: 'Ada Fixture', avatarUrl: avatar });
+    expect(adaAccount).toMatchObject({ displayName: 'Ada Fixture', avatarUrl: avatar });
+    const rows = await storedRows();
+    expect(rows).not.toContain(FIXTURE_EMAIL);
+    expect(rows).toContain('ada-gh');
+  });
+
+  it('each sign-in refreshes the stored login, display name and avatar of that identity', async () => {
+    // What a rename on GitHub leaves behind: stored details the provider no longer shows.
+    await testEnv.DB.prepare(`update ca_links set data = json_set(data, '$.providerLogin', 'ada-old', '$.displayName', 'Ada Old', '$.avatarUrl', 'https://example.invalid/old.png')`).run();
+    await testEnv.DB.prepare(`update ca_accounts set data = json_set(data, '$.displayName', 'Ada Old', '$.avatarUrl', 'https://example.invalid/old.png')`).run();
+    expect(Account.parse(await json(await call('/v1/me', { jar: ada }), 200)).links[0].providerLogin).toBe('ada-old');
+    await oauth(ada, 'github', 'ada');
+    const me = Account.parse(await json(await call('/v1/me', { jar: ada }), 200));
+    expect(me).toEqual({ ...adaAccount, links: [{ ...adaAccount.links[0], lastSeenAt: me.links[0].lastSeenAt }] });
+    expect(me.links[0].lastSeenAt >= adaAccount.links[0].lastSeenAt).toBe(true);
+  });
+
   it('bram signs in with mock Google (PKCE + verified id_token) using the same email and gets his own account', async () => {
     await oauth(bram, 'google', 'bram');
     const me = Account.parse(await json(await call('/v1/me', { jar: bram }), 200));
@@ -114,8 +144,10 @@ describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)'
 
   it('bram links his GitHub identity; linking it is a domain link on the same account', async () => {
     await oauth(bram, 'github', 'bram', 'link');
-    const links = await json<Array<{ provider: string; subject: string }>>(await call('/v1/me/links', { jar: bram }), 200);
+    const links = await json<Array<{ provider: string; subject: string; providerLogin?: string }>>(await call('/v1/me/links', { jar: bram }), 200);
     expect(links.map((l) => `${l.provider}:${l.subject}`).sort()).toEqual(['github:4100002', 'google:100000000000000000002']);
+    expect(links.find((l) => l.provider === 'github')).toMatchObject({ providerLogin: 'bram-gh', displayName: 'Bram Fixture' });
+    expect(await storedRows()).not.toContain(FIXTURE_EMAIL);
   });
 
   it('linking requires an authenticated browser, and the final provider cannot be unlinked', async () => {
@@ -152,7 +184,24 @@ describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)'
     device = Device.parse(await json(await call('/v1/devices/register', { method: 'POST', bearer: deviceToken, body: JSON.stringify(LINUX_REPORT) }), 201));
     expect(device.accountId).toBe(adaAccount.id);
     const sessions = (await json<unknown[]>(await call('/v1/sessions', { jar: ada }), 200)).map((s) => Session.parse(s));
-    expect(sessions.map((s) => s.kind).sort()).toEqual(['browser', 'browser', 'device']);
+    // ada's three GitHub sign-ins above each left a browser session.
+    expect(sessions.map((s) => s.kind).sort()).toEqual(['browser', 'browser', 'browser', 'device']);
+  });
+
+  it('the plugin list through the Worker: the device writes over the revision it read, the browser reads', async () => {
+    const put = (plugins: unknown[], ifMatch: string) =>
+      call('/v1/plugins', { method: 'PUT', bearer: deviceToken, headers: { 'if-match': ifMatch }, body: JSON.stringify({ plugins }) });
+    const empty = await call('/v1/plugins', { bearer: deviceToken });
+    expect(empty.headers.get('etag')).toBe('"0"');
+    expect(await json(empty, 200)).toEqual({ revision: 0, plugins: [] });
+    const written = await put([REGISTRY_PLUGIN, GIT_PLUGIN], '"0"');
+    expect(written.headers.get('etag')).toBe('"1"');
+    expect(PluginList.parse(await json(written, 200))).toEqual({ revision: 1, plugins: [REGISTRY_PLUGIN, GIT_PLUGIN] });
+    expect(await json(await put([], '"0"'), 412)).toEqual({ revision: 1, plugins: [REGISTRY_PLUGIN, GIT_PLUGIN] });
+    expect(await json(await call('/v1/plugins', { method: 'PUT', bearer: deviceToken, body: JSON.stringify({ plugins: [] }) }), 428)).toEqual({ error: 'precondition_required' });
+    expect(await json(await call('/v1/plugins', { jar: ada }), 200)).toEqual({ revision: 1, plugins: [REGISTRY_PLUGIN, GIT_PLUGIN] });
+    expect(await json(await call('/v1/plugins', { method: 'PUT', jar: ada, origin: true, headers: { 'if-match': '"1"' }, body: JSON.stringify({ plugins: [] }) }), 403)).toEqual({ error: 'device_session_required' });
+    expect(await json(await call('/v1/plugins', { jar: bram }), 200)).toEqual({ revision: 0, plugins: [] });
   });
 
   it('cross-user: bram cannot read, list or revoke anything of ada (foreign ids are not_found)', async () => {
@@ -193,6 +242,7 @@ describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)'
     expect((await call('/v1/me', { jar: ada })).status).toBe(401);
     const users = await testEnv.DB.prepare('select count(*) n from "user"').first<{ n: number }>();
     expect(users?.n).toBe(1); // bram only
+    expect((await testEnv.DB.prepare('select count(*) n from ca_plugin_lists where account_id = ?').bind(adaAccount.id).first<{ n: number }>())?.n).toBe(0);
     expect(Account.parse(await json(await call('/v1/me', { jar: bram }), 200)).links).toHaveLength(2);
 
     const again = new Jar();

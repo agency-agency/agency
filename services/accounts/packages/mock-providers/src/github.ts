@@ -27,7 +27,15 @@ export interface MockGitHub {
   setFail(scenario: FailScenario | null): void;
   /** When set, `/login/oauth/authorize` without `user`/`login` selects this user instead of showing the picker. */
   setAutoPick(userKey: string | null): void;
+  /** What `/user` shows for this user from now on (a rename on GitHub); the numeric id never changes. null restores the fixture. */
+  setProfile(userKey: string, profile: MockGitHubProfile | null): void;
   stop(): Promise<void>;
+}
+
+export interface MockGitHubProfile {
+  login?: string;
+  name?: string;
+  avatarUrl?: string;
 }
 
 interface CodeRecord {
@@ -62,8 +70,10 @@ export async function startMockGitHub(opts: MockGitHubOptions = {}): Promise<Moc
   const codes = new Map<string, CodeRecord>();
   const tokens = new Map<string, { user: SyntheticUser; scope: string }>();
 
+  const profiles = new Map<string, MockGitHubProfile>();
   const email = (u: SyntheticUser) => (fail === 'email_changed' ? changedEmail(u.key) : u.email);
-  const avatar = (u: SyntheticUser) => u.avatarUrl ?? `${base}/avatars/${u.github!.id}.svg`;
+  const avatar = (u: SyntheticUser) => profiles.get(u.key)?.avatarUrl ?? u.avatarUrl ?? `${base}/avatars/${u.github!.id}.svg`;
+  const login = (u: SyntheticUser) => profiles.get(u.key)?.login ?? u.github!.login;
 
   const app = new Hono();
 
@@ -180,15 +190,15 @@ export async function startMockGitHub(opts: MockGitHubOptions = {}): Promise<Moc
     const u = t.user;
     c.header('X-OAuth-Scopes', t.scope.split(/[\s,]+/).filter(Boolean).join(', '));
     return c.json({
-      login: u.github!.login,
+      login: login(u),
       id: u.github!.id,
       node_id: `U_mock${u.github!.id}`,
       avatar_url: avatar(u),
-      url: `${base}/users/${u.github!.login}`,
-      html_url: `${base}/${u.github!.login}`,
+      url: `${base}/users/${login(u)}`,
+      html_url: `${base}/${login(u)}`,
       type: 'User',
       site_admin: false,
-      name: u.name,
+      name: profiles.get(u.key)?.name ?? u.name,
       company: null,
       blog: '',
       location: null,
@@ -207,6 +217,7 @@ export async function startMockGitHub(opts: MockGitHubOptions = {}): Promise<Moc
     const t = authed(c);
     if (!t) return badCredentials(c);
     if (fail === 'userinfo_500') return serverError(c);
+    if (fail === 'emails_forbidden') return c.json({ message: 'Resource not accessible by integration', documentation_url: DOCS, status: '403' }, 403);
     if (!hasScope(t.scope, 'user:email') && !hasScope(t.scope, 'user')) return c.json({ message: 'Not Found', documentation_url: DOCS, status: '404' }, 404);
     return c.json([
       { email: email(t.user), primary: true, verified: true, visibility: fail === 'email_null' ? 'private' : 'public' },
@@ -232,6 +243,12 @@ export async function startMockGitHub(opts: MockGitHubOptions = {}): Promise<Moc
     setAutoPick: (key) => {
       if (key !== null && !findUser(users, key)) throw new Error(`unknown synthetic user '${key}'`);
       autoPick = key;
+    },
+    setProfile: (key, profile) => {
+      const u = users.find((x) => x.key === key);
+      if (!u) throw new Error(`unknown synthetic user '${key}'`);
+      if (profile) profiles.set(u.key, { ...profile });
+      else profiles.delete(u.key);
     },
     stop: () => close(server),
   };

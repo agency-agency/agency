@@ -1,5 +1,5 @@
 // Kysely implementation of the domain's AccountStore over node:sqlite.
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { DeviceCapabilityReport, Provider } from '@cordis-accounts/contracts';
 import type {
   AccountRecord,
@@ -9,6 +9,7 @@ import type {
   DomainEvent,
   DomainEventType,
   LinkRecord,
+  PluginListRecord,
   SessionRecord,
 } from '@cordis-accounts/domain';
 import type { Database, DeviceTable, LinkTable, SessionTable } from './schema.ts';
@@ -24,7 +25,8 @@ const toLink = (r: LinkTable): LinkRecord => ({
   provider: r.provider as Provider,
   subject: r.subject,
   ...opt('providerLogin', r.provider_login),
-  ...opt('emailAtLink', r.email_at_link),
+  ...opt('displayName', r.display_name),
+  ...opt('avatarUrl', r.avatar_url),
   linkedAt: r.linked_at,
   lastSeenAt: r.last_seen_at,
 });
@@ -92,11 +94,16 @@ export class KyselyAccountStore implements AccountStore {
     return r ? { id: r.id, createdAt: r.created_at, displayName: r.display_name, ...opt('avatarUrl', r.avatar_url) } : null;
   }
 
+  async updateAccount(a: AccountRecord): Promise<void> {
+    await this.db.updateTable('ca_account').set({ display_name: a.displayName, avatar_url: a.avatarUrl ?? null }).where('id', '=', a.id).execute();
+  }
+
   async deleteAccountCascade(id: string): Promise<CascadeResult> {
     return this.db.transaction().execute(async (trx) => {
       const links = await trx.deleteFrom('ca_link').where('account_id', '=', id).returning('id').execute();
       const devices = await trx.deleteFrom('ca_device').where('account_id', '=', id).returning('id').execute();
       const sessions = await trx.deleteFrom('ca_session').where('account_id', '=', id).returning('id').execute();
+      await trx.deleteFrom('ca_plugin_list').where('account_id', '=', id).execute();
       await trx.deleteFrom('ca_account').where('id', '=', id).execute();
       return {
         links: links.length,
@@ -116,7 +123,8 @@ export class KyselyAccountStore implements AccountStore {
         provider: l.provider,
         subject: l.subject,
         provider_login: l.providerLogin ?? null,
-        email_at_link: l.emailAtLink ?? null,
+        display_name: l.displayName ?? null,
+        avatar_url: l.avatarUrl ?? null,
         linked_at: l.linkedAt,
         last_seen_at: l.lastSeenAt,
       })
@@ -138,7 +146,7 @@ export class KyselyAccountStore implements AccountStore {
   async updateLink(l: LinkRecord): Promise<void> {
     await this.db
       .updateTable('ca_link')
-      .set({ provider_login: l.providerLogin ?? null, email_at_link: l.emailAtLink ?? null, last_seen_at: l.lastSeenAt })
+      .set({ provider_login: l.providerLogin ?? null, display_name: l.displayName ?? null, avatar_url: l.avatarUrl ?? null, last_seen_at: l.lastSeenAt })
       .where('id', '=', l.id)
       .execute();
   }
@@ -182,6 +190,24 @@ export class KyselyAccountStore implements AccountStore {
 
   async listSessions(accountId: string): Promise<SessionRecord[]> {
     return (await this.db.selectFrom('ca_session').selectAll().where('account_id', '=', accountId).orderBy('created_at').orderBy('id').execute()).map(toSession);
+  }
+
+  // ---------------------------------------------------------------- plugin list
+  async getPluginList(accountId: string): Promise<PluginListRecord | null> {
+    const r = await this.db.selectFrom('ca_plugin_list').selectAll().where('account_id', '=', accountId).executeTakeFirst();
+    return r ? { accountId: r.account_id, revision: Number(r.revision), plugins: JSON.parse(r.data) as PluginListRecord['plugins'], updatedAt: r.updated_at } : null;
+  }
+
+  async putPluginListIfRevision(list: PluginListRecord, expected: number): Promise<boolean> {
+    const data = JSON.stringify(list.plugins);
+    // One statement each way, so a concurrent writer of the same revision cannot also succeed.
+    const r = expected === 0
+      ? await sql`insert into ca_plugin_list (account_id, revision, data, updated_at)
+          select ${list.accountId}, ${list.revision}, ${data}, ${list.updatedAt} where exists (select 1 from ca_account where id = ${list.accountId})
+          on conflict (account_id) do nothing`.execute(this.db)
+      : await sql`update ca_plugin_list set revision = ${list.revision}, data = ${data}, updated_at = ${list.updatedAt}
+          where account_id = ${list.accountId} and revision = ${expected}`.execute(this.db);
+    return Number(r.numAffectedRows ?? 0n) === 1;
   }
 
   // ---------------------------------------------------------------- events

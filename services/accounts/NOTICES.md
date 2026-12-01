@@ -43,6 +43,8 @@ Their transitive dependencies carry their own notices inside `node_modules`.
 | `oauth2-mock-server` | 9.3.0 | MIT | `packages/mock-providers` | runtime (local mock Google/GitHub only) |
 | `jose` | 6.2.15 | MIT | `packages/mock-providers`, `packages/auth` | runtime; dev in `packages/auth` |
 | `zod` | 4.6.7 | MIT | `packages/contracts` | runtime |
+| `semver` | 7.8.6 | ISC | `packages/contracts` | runtime (plugin list: version ranges) |
+| `@types/semver` | 7.8.0 | MIT | `packages/contracts` | dev (types) |
 | `typescript` | 6.0.3 | Apache-2.0 | `packages/web` (serves compiled browser modules), root | runtime / dev |
 | `ajv` | 8.20.0 | MIT | `packages/contracts` | dev (schema tests) |
 | `ajv-formats` | 3.0.1 | MIT | `packages/contracts` | dev (schema tests) |
@@ -56,7 +58,7 @@ Their transitive dependencies carry their own notices inside `node_modules`.
 | `@better-auth/kysely-adapter` | 1.7.29 | MIT | `packages/variant-self-hosted` | runtime (node:sqlite Kysely dialect shipped with better-auth) |
 | `@cloudflare/vitest-plugin` | 1.4.11 | MIT | `packages/variant-cloudflare` | dev (workerd tests) |
 | `@cloudflare/workers-types` | 5.20261031.1 | MIT OR Apache-2.0 | `packages/variant-cloudflare` | dev (types) |
-| `wrangler` | 4.156.0 | MIT OR Apache-2.0 | `packages/variant-cloudflare` | dev (local dev and dry-run bundle; never deploys) |
+| `wrangler` | 4.156.0 | MIT OR Apache-2.0 | `packages/variant-cloudflare` | dev (local dev, the dry-run bundle and the operator's deploy) |
 
 `typescript` is Apache-2.0; it is used as a tool and library and no TypeScript source is copied, so no NOTICE file
 from it is reproduced here.

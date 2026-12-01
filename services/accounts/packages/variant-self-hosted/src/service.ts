@@ -12,7 +12,7 @@ import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 import { sql, type Kysely } from 'kysely';
 import { createApp, type ResolvedSession, type SessionResolver } from '@cordis-accounts/app';
-import { createAuthOptions, isAdmittedProvider, type AuthProviders } from '@cordis-accounts/auth';
+import { PendingIdentities, createAuthOptions, isAdmittedProvider, type AuthProviders } from '@cordis-accounts/auth';
 import { AccountDomain, DomainError, isDomainError, opaqueId, type DomainEvent, type DomainEventType, type EventSink, type SessionRevoker } from '@cordis-accounts/domain';
 import { openDatabase, type DatabaseConfig, type OpenDatabase } from './db.ts';
 import { migrateDomain, type Database } from './schema.ts';
@@ -98,6 +98,9 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
     await sink.emit(e);
   }
 
+  // Identities a provider callback proved before their first link (see onProfile below).
+  const pending = new PendingIdentities();
+
   const options = createAuthOptions({
     database: { db: db as Kysely<any>, type: 'sqlite' },
     baseURL: cfg.baseURL,
@@ -109,6 +112,10 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
       // account.deleted. Better Auth deletes its own rows afterwards.
       beforeDelete: async (user) => {
         if (await store.getAccount(user.id)) await domain.deleteAccount(user.id);
+      },
+      // Each sign-in refreshes a linked identity's login, name and avatar; a new one waits for its link.
+      onProfile: async (identity) => {
+        if (!(await domain.refreshIdentity(identity))) pending.hold(identity);
       },
       databaseHooks: {
         user: {
@@ -129,7 +136,18 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
             after: async (acc) => {
               if (!isAdmittedProvider(acc.providerId)) return;
               const now = iso(acc.createdAt ?? new Date());
-              const inserted = await store.insertLink({ id: acc.id, accountId: acc.userId, provider: acc.providerId, subject: acc.accountId, linkedAt: now, lastSeenAt: now });
+              const proved = pending.take(acc.providerId, acc.accountId);
+              const inserted = await store.insertLink({
+                id: acc.id,
+                accountId: acc.userId,
+                provider: acc.providerId,
+                subject: acc.accountId,
+                ...(proved?.providerLogin ? { providerLogin: proved.providerLogin } : {}),
+                ...(proved ? { displayName: (proved.displayName || 'Agency user').slice(0, 80) } : {}),
+                ...(proved?.avatarUrl ? { avatarUrl: proved.avatarUrl } : {}),
+                linkedAt: now,
+                lastSeenAt: now,
+              });
               if (!inserted) return;
               const links = await store.listLinks(acc.userId);
               await emit(links.length === 1 ? 'account.created' : 'account.linked', acc.userId, { provider: acc.providerId, linkId: acc.id });

@@ -5,7 +5,10 @@ import { idPattern } from '@cordis-accounts/contracts';
 import {
   createAuthOptions,
   generateId,
+  identityOf,
   isPlaceholderEmail,
+  PENDING_IDENTITIES_MAX,
+  PendingIdentities,
   liveProviders,
   mockProviders,
   placeholderEmail,
@@ -83,21 +86,21 @@ describe('createAuthOptions', () => {
     expect(o.trustedOrigins).toEqual(['http://127.0.0.1:4800']);
   });
 
-  it('mock mode: no social providers; live mode: built-in google/github with the identity mapping', () => {
+  it('mock mode: no social providers; live mode: built-in google/github with the identity mapping', async () => {
     expect(o.socialProviders).toEqual({});
     const live = createAuthOptions(base({ providers: liveProviders({ CA_GOOGLE_CLIENT_ID: 'test-client-id', CA_GOOGLE_CLIENT_SECRET: 'test-secret', CA_GITHUB_CLIENT_ID: 'test-client-id', CA_GITHUB_CLIENT_SECRET: 'test-secret' }) }));
-    const sp = live.socialProviders as Record<string, { clientId: string; mapProfileToUser?: (p: object) => { email: string } }>;
+    const sp = live.socialProviders as Record<string, { clientId: string; mapProfileToUser?: (p: object) => Promise<{ email: string }> }>;
     expect(Object.keys(sp).sort()).toEqual(['github', 'google']);
-    expect(isPlaceholderEmail(sp.google.mapProfileToUser!({ sub: '100000000000000000001' }).email)).toBe(true);
-    expect(isPlaceholderEmail(sp.github.mapProfileToUser!({ id: 4100001, login: 'ada-gh' }).email)).toBe(true);
+    expect(isPlaceholderEmail((await sp.google.mapProfileToUser!({ sub: '100000000000000000001' })).email)).toBe(true);
+    expect(isPlaceholderEmail((await sp.github.mapProfileToUser!({ id: 4100001, login: 'ada-gh' })).email)).toBe(true);
   });
 
-  it('always uses opaque email placeholders, even if an old caller passes userEmail', () => {
+  it('always uses opaque email placeholders, even if an old caller passes userEmail', async () => {
     const env = { CA_GOOGLE_CLIENT_ID: 'test-client-id', CA_GOOGLE_CLIENT_SECRET: 'test-secret', CA_GITHUB_CLIENT_ID: 'test-client-id', CA_GITHUB_CLIENT_SECRET: 'test-secret' };
     const p = createAuthOptions(base({ ...({ userEmail: 'provider' } as object), providers: liveProviders(env) }));
-    const sp = p.socialProviders as Record<string, { mapProfileToUser: (p: object) => { email: string } }>;
-    expect(isPlaceholderEmail(sp.google.mapProfileToUser({ sub: 'fixture-sub' }).email)).toBe(true);
-    expect(isPlaceholderEmail(sp.github.mapProfileToUser({ id: 4100001 }).email)).toBe(true);
+    const sp = p.socialProviders as Record<string, { mapProfileToUser: (p: object) => Promise<{ email: string }> }>;
+    expect(isPlaceholderEmail((await sp.google.mapProfileToUser({ sub: 'fixture-sub' })).email)).toBe(true);
+    expect(isPlaceholderEmail((await sp.github.mapProfileToUser({ id: 4100001 })).email)).toBe(true);
   });
 
   it('refuses a short secret, a bad baseURL, a missing cascade, a foreign provider', () => {
@@ -139,7 +142,7 @@ describe('mockProviders', () => {
       userInfoUrl: 'http://127.0.0.1:4811/user',
       clientId: 'mock-github',
       clientSecret: 'mock',
-      scopes: ['read:user', 'user:email'],
+      scopes: [],
       pkce: false,
     });
     expect(github.discoveryUrl).toBeUndefined();
@@ -159,6 +162,36 @@ describe('identity helpers', () => {
     expect(subjectOf('github', { id: 4100002, email: 'shared-person@example.invalid' })).toBe('4100002');
     expect(() => subjectOf('github', { login: 'bram-gh' })).toThrow();
     expect(() => subjectOf('google', { email: 'shared-person@example.invalid' })).toThrow();
+  });
+
+  it('identityOf reads the login, name and avatar a provider shows, and never an e-mail', () => {
+    const github = { id: 4100001, login: 'ada-gh', name: 'Ada Fixture', avatar_url: 'https://example.invalid/a.png', email: 'shared-person@example.invalid' };
+    expect(identityOf('github', github)).toEqual({ provider: 'github', subject: '4100001', displayName: 'Ada Fixture', avatarUrl: 'https://example.invalid/a.png', providerLogin: 'ada-gh' });
+    // A GitHub user without a public name shows the login.
+    expect(identityOf('github', { ...github, name: null })).toMatchObject({ displayName: 'ada-gh', providerLogin: 'ada-gh' });
+    // The mocks' mapped user carries the avatar as `image`.
+    expect(identityOf('github', { id: '4100001', login: 'ada-gh', name: 'Ada Fixture', image: 'http://127.0.0.1:4811/avatars/4100001.svg' }).avatarUrl).toBe('http://127.0.0.1:4811/avatars/4100001.svg');
+    const google = { sub: '100000000000000000001', name: 'Ada Fixture', picture: 'https://example.invalid/g.png', email: 'shared-person@example.invalid', login: 'not-a-github-login' };
+    expect(identityOf('google', google)).toEqual({ provider: 'google', subject: '100000000000000000001', displayName: 'Ada Fixture', avatarUrl: 'https://example.invalid/g.png' });
+    // An avatar that is not a plain web address is left out.
+    for (const picture of ['javascript:alert(1)', 'data:image/png;base64,AA', 'https://user:pw@example.invalid/g.png', 'not a url'])
+      expect(identityOf('google', { ...google, picture }).avatarUrl, picture).toBeUndefined();
+    expect(JSON.stringify(identityOf('github', github))).not.toContain('shared-person');
+    expect(() => identityOf('github', { login: 'ada-gh' })).toThrow();
+  });
+
+  it('PendingIdentities hands each identity over once and holds at most PENDING_IDENTITIES_MAX', () => {
+    const p = new PendingIdentities();
+    const id = (n: number) => ({ provider: 'github' as const, subject: String(4100000 + n), displayName: `User ${n}` });
+    p.hold(id(1));
+    expect(p.take('github', '4100001')).toEqual(id(1));
+    expect(p.take('github', '4100001')).toBeUndefined();
+    expect(p.take('google', '4100001')).toBeUndefined();
+    expect(PENDING_IDENTITIES_MAX).toBe(100);
+    for (let n = 1; n <= PENDING_IDENTITIES_MAX + 1; n++) p.hold(id(n));
+    expect(p.take('github', '4100001')).toBeUndefined(); // the oldest was dropped
+    expect(p.take('github', '4100002')).toEqual(id(2));
+    expect(p.take('github', String(4100000 + PENDING_IDENTITIES_MAX + 1))).toEqual(id(PENDING_IDENTITIES_MAX + 1));
   });
 
   it('placeholder emails differ per identity and are recognisable', () => {

@@ -13,4 +13,15 @@ export {
 } from './options.ts';
 export { mockProviders, githubUser, MOCK_CLIENT_SECRET, MOCK_GITHUB_CLIENT_ID, MOCK_GOOGLE_CLIENT_ID, type MockProviderUrls, type MockProviders } from './mock.ts';
 export { liveProviders, LiveProvidersConfigError, LIVE_ENV_KEYS, type GithubAppType, type LiveEnv, type LiveEnvKey, type LiveProviders } from './live.ts';
-export { ADMITTED_PROVIDERS, generateId, isAdmittedProvider, isPlaceholderEmail, placeholderEmail, subjectOf } from './identity.ts';
+export {
+  ADMITTED_PROVIDERS,
+  PENDING_IDENTITIES_MAX,
+  PendingIdentities,
+  generateId,
+  identityOf,
+  isAdmittedProvider,
+  isPlaceholderEmail,
+  placeholderEmail,
+  subjectOf,
+  type ProfileIdentity,
+} from './identity.ts';

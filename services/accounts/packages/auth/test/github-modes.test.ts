@@ -1,7 +1,7 @@
 // Execute both live GitHub configuration branches with in-process HTTP stubs only.
 // A missing email permission and changes to login/email must never change provider identity.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isPlaceholderEmail, liveProviders } from '../src/index.ts';
+import { isPlaceholderEmail, liveProviders, type ProfileIdentity } from '../src/index.ts';
 import { call, Jar, makeAuth } from './helpers.ts';
 
 const GITHUB = ['github', 'com'].join('.');
@@ -14,7 +14,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe.each(['github-app', 'oauth-app'] as const)('live GitHub %s callback with stubbed HTTP', (appType) => {
   it('keys sign-in on numeric id despite unavailable email permissions or changed display claims', async () => {
-    let profile = { id: 4100001, login: 'ada-fixture', name: 'Ada Fixture', email: 'shared-person@example.invalid' };
+    let profile: Record<string, unknown> = { id: 4100001, login: 'ada-fixture', name: 'Ada Fixture', email: 'shared-person@example.invalid', avatar_url: 'https://example.invalid/ada.png' };
     const unexpected: string[] = [];
     const seen: string[] = [];
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
@@ -37,7 +37,8 @@ describe.each(['github-app', 'oauth-app'] as const)('live GitHub %s callback wit
       throw new Error('network refused by GitHub mode fixture');
     });
 
-    const ctx = await makeAuth(liveProviders({ ...ENV, CA_GITHUB_APP_TYPE: appType }));
+    const proved: ProfileIdentity[] = [];
+    const ctx = await makeAuth(liveProviders({ ...ENV, CA_GITHUB_APP_TYPE: appType }), { onProfile: async (identity) => void proved.push(identity) });
     const handler = (request: Request) => ctx.auth.handler(request);
     async function signIn() {
       const jar = new Jar();
@@ -68,6 +69,13 @@ describe.each(['github-app', 'oauth-app'] as const)('live GitHub %s callback wit
       expect(ctx.db.prepare('select count(*) n from user').get()).toEqual({ n: 2 });
       expect(seen).toContain(`GET api.${GITHUB}/user/emails`);
       expect(unexpected).toEqual([]);
+      // Each callback hands over the identity as GitHub shows it then: the rename reaches onProfile, no e-mail does.
+      expect(proved.map((i) => `${i.subject} ${i.providerLogin} ${i.displayName} ${i.avatarUrl}`)).toEqual([
+        '4100001 ada-fixture Ada Fixture https://example.invalid/ada.png',
+        '4100001 ada-renamed Ada Fixture https://example.invalid/ada.png',
+        '4100002 ada-renamed Ada Fixture https://example.invalid/ada.png',
+      ]);
+      expect(JSON.stringify(proved)).not.toContain('@');
     } finally {
       ctx.db.close();
     }

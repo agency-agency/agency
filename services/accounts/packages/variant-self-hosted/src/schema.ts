@@ -18,7 +18,8 @@ export interface LinkTable {
   provider: string;
   subject: string;
   provider_login: string | null;
-  email_at_link: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
   linked_at: string;
   last_seen_at: string;
 }
@@ -50,6 +51,12 @@ export interface EventTable {
   at: string;
   data: string;
 }
+export interface PluginListTable {
+  account_id: string;
+  revision: number;
+  data: string;
+  updated_at: string;
+}
 export interface RevokedTokenTable {
   token_hash: string;
   session_id: string;
@@ -67,6 +74,7 @@ export interface Database {
   ca_session: SessionTable;
   ca_event: EventTable;
   ca_revoked_token: RevokedTokenTable;
+  ca_plugin_list: PluginListTable;
   ca_migration: MigrationTable;
 }
 
@@ -77,10 +85,12 @@ export const CA_TABLES = [
   'ca_session',
   'ca_event',
   'ca_revoked_token',
+  'ca_plugin_list',
 ] as const;
 
 type Migration = (db: Kysely<any>) => Promise<void>;
 
+// One fresh migration: nothing was ever deployed, so there is no older schema to carry forward.
 const MIGRATIONS: Migration[] = [
   // 1: domain tables
   async (db) => {
@@ -100,7 +110,8 @@ const MIGRATIONS: Migration[] = [
       .addColumn('provider', 'text', (c) => c.notNull())
       .addColumn('subject', 'text', (c) => c.notNull())
       .addColumn('provider_login', 'text')
-      .addColumn('email_at_link', 'text')
+      .addColumn('display_name', 'text')
+      .addColumn('avatar_url', 'text')
       .addColumn('linked_at', 'text', (c) => c.notNull())
       .addColumn('last_seen_at', 'text', (c) => c.notNull())
       .addUniqueConstraint('ca_link_provider_subject', ['provider', 'subject'])
@@ -143,15 +154,22 @@ const MIGRATIONS: Migration[] = [
       .addColumn('at', 'text', (c) => c.notNull())
       .addColumn('data', 'text', (c) => c.notNull())
       .execute();
-  },
-  // 2: revoked bearer tokens, so a revoked device hears `device_revoked` instead of a bare 401
-  async (db) => {
+    // Revoked bearer tokens, so a revoked device hears `device_revoked` instead of a bare 401.
     await db.schema
       .createTable('ca_revoked_token')
       .ifNotExists()
       .addColumn('token_hash', 'text', (c) => c.primaryKey())
       .addColumn('session_id', 'text', (c) => c.notNull())
       .addColumn('revoked_at', 'text', (c) => c.notNull())
+      .execute();
+    // The plugin list: one row per account, the entries as JSON, written only over the revision read.
+    await db.schema
+      .createTable('ca_plugin_list')
+      .ifNotExists()
+      .addColumn('account_id', 'text', (c) => c.primaryKey())
+      .addColumn('revision', 'integer', (c) => c.notNull())
+      .addColumn('data', 'text', (c) => c.notNull())
+      .addColumn('updated_at', 'text', (c) => c.notNull())
       .execute();
   },
 ];

@@ -21,7 +21,7 @@ Live-mode adapters accept `CA_PROVIDERS=live` (`CA_MODE` is a compatibility alia
 `CA_GOOGLE_CLIENT_ID`, `CA_GOOGLE_CLIENT_SECRET`, `CA_GITHUB_CLIENT_ID`, and
 `CA_GITHUB_CLIENT_SECRET`; Google asks for the scopes `openid` and `profile` only. `CA_GITHUB_APP_TYPE=github-app` (default) or `oauth-app` selects the
 registered GitHub application type. They are tested with stubs only; this mock launcher refuses
-live mode. Provider registrations, real sign-in, deployment and macOS qualification remain pending.
+live mode.
 
 Verification commands:
 
@@ -29,3 +29,20 @@ Verification commands:
 pnpm --filter @cordis-accounts/variant-cloudflare test
 pnpm --filter @cordis-accounts/variant-cloudflare bundle-check
 ```
+
+## Deploy
+
+The live description is `wrangler.live.toml`: the Worker `agency-accounts` on the custom domain
+`account.agency.agency`, the D1 database `agency-accounts`, observability on. The secrets are the bindings named in
+`deploy/secrets.names` (set one with `pnpm exec wrangler secret put <NAME> --config wrangler.live.toml`); the
+GitHub App is registered from `deploy/github-app.json`. With a Cloudflare API token in `CLOUDFLARE_API_TOKEN`,
+from this folder:
+
+```sh
+pnpm exec wrangler d1 migrations list agency-accounts --remote --config wrangler.live.toml   # expect 0001_initial.sql unapplied
+pnpm exec wrangler d1 migrations apply agency-accounts --remote --config wrangler.live.toml
+pnpm exec wrangler deploy --config wrangler.live.toml
+```
+
+`migrations/0001_initial.sql` is the one fresh migration (the Better Auth tables, then the `ca_*` tables). It
+expects an empty database; from the first deploy on, migrations are only ever added.

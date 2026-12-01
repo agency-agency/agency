@@ -5,8 +5,9 @@
  * - userinfo_500:  the userinfo endpoint (Google /userinfo, GitHub /user and /user/emails) answers 500
  * - email_changed: same subject, different email than the fixture (the service must key on subject, not email)
  * - email_null:    GitHub only: /user returns `email: null` (private email); /user/emails still lists it
+ * - emails_forbidden: GitHub only: /user/emails answers 403, as GitHub does for a GitHub App without the e-mail permission
  */
-export const FAIL_SCENARIOS = ['wrong_state', 'expired_code', 'userinfo_500', 'email_changed', 'email_null'] as const;
+export const FAIL_SCENARIOS = ['wrong_state', 'expired_code', 'userinfo_500', 'email_changed', 'email_null', 'emails_forbidden'] as const;
 export type FailScenario = (typeof FAIL_SCENARIOS)[number];
 
 export function parseFail(value: string | null | undefined): FailScenario | null {

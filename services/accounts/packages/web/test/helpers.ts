@@ -78,7 +78,6 @@ export function account(links: 'google' | 'both' = 'both') {
     provider: 'google',
     subject: '100000000000000000001',
     providerLogin: 'shared-person',
-    emailAtLink: EMAIL,
     linkedAt: '2026-11-04T22:10:00Z',
     lastSeenAt: '2026-11-04T22:10:00Z',
   };
@@ -88,7 +87,6 @@ export function account(links: 'google' | 'both' = 'both') {
     provider: 'github',
     subject: '4100001',
     providerLogin: 'ada-gh',
-    emailAtLink: EMAIL,
     linkedAt: '2026-11-04T22:20:00Z',
     lastSeenAt: '2026-11-04T22:20:00Z',
   };
@@ -143,7 +141,6 @@ export function signedInRoutes(extra: Record<string, Route> = {}): Record<string
     'GET /v1/health': { body: { ok: true, mode: 'mock', version: '0.1.0' } },
     'GET /api/auth/get-session': { body: session },
     'GET /v1/me': { body: account('both') },
-    'GET /v1/me?reveal=1': { body: account('both') },
     'GET /v1/devices': { body: devices },
     'GET /v1/sessions': { body: sessions },
     ...extra,

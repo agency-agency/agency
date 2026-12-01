@@ -6,8 +6,8 @@
 // and brave_account_details{.ts,.html.ts} (Copyright (c) 2024-2026 The Brave Authors): a details list
 // followed by an "account actions" row with Log out and Delete account, the latter opening the deletion
 // dialog. Changes: plain DOM; the email + change-password details are replaced by display name, account id
-// hint, provider links (Link/Unlink), devices (Revoke) and sessions (Revoke). Email addresses appear only here, and only after "Show email
-// addresses" on the owner's own page.
+// hint, provider links (Link/Unlink), devices (Revoke) and sessions (Revoke). No email address is shown: the
+// service stores none.
 import type { Account, Device, Platform, Provider, ProviderLink, Session } from '@cordis-accounts/contracts';
 import { ApiError, deleteJson, getJson, getSession, postJson, redirectTarget, type SessionView } from './api.ts';
 import { createDeletionDialog } from './deletion-dialog.ts';
@@ -31,9 +31,9 @@ export function asArray<T>(data: unknown, key: string): T[] {
   return Array.isArray(v) ? (v as T[]) : [];
 }
 
-export async function loadAccount(env: PageEnv, reveal: boolean, session: SessionView): Promise<AccountData> {
+export async function loadAccount(env: PageEnv, session: SessionView): Promise<AccountData> {
   const [account, devices, sessions] = await Promise.all([
-    getJson<Account>(env, reveal ? '/v1/me?reveal=1' : '/v1/me'),
+    getJson<Account>(env, '/v1/me'),
     getJson<unknown>(env, '/v1/devices').then((d) => asArray<Device>(d, 'devices')),
     getJson<unknown>(env, '/v1/sessions').then((d) => asArray<Session>(d, 'sessions')),
   ]);
@@ -45,7 +45,6 @@ export async function mountAccount(env: PageEnv): Promise<void> {
   const root = byId(doc, 'account-root');
   const dialogRoot = byId(doc, 'delete-dialog');
   const dialog = createDeletionDialog(env, dialogRoot);
-  let reveal = false;
 
   const session = await getSession(env).catch(() => null);
   if (!session) {
@@ -56,7 +55,7 @@ export async function mountAccount(env: PageEnv): Promise<void> {
   const render = async (): Promise<void> => {
     let data: AccountData;
     try {
-      data = await loadAccount(env, reveal, session);
+      data = await loadAccount(env, session);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         root.replaceChildren(renderLoggedOutRow(doc));
@@ -67,7 +66,7 @@ export async function mountAccount(env: PageEnv): Promise<void> {
       root.replaceChildren(err);
       return;
     }
-    const details = renderDetails(env, data, { reveal, onChange: render, onReveal: toggleReveal, onDelete: openDelete });
+    const details = renderDetails(env, data, { onChange: render, onDelete: openDelete });
     details.id = 'account-details';
     const toggle = h(doc, 'button', { type: 'button', class: 'button small', 'data-action': 'toggle-details', 'aria-controls': details.id, 'aria-expanded': 'true' }, 'Hide details');
     toggle.addEventListener('click', () => {
@@ -80,10 +79,6 @@ export async function mountAccount(env: PageEnv): Promise<void> {
         h(doc, 'h1', { class: 'title' }, redactEmails(data.account.displayName)),
         h(doc, 'p', { class: 'description' }, `Agency account · id ends in ${idHint(data.account.id)}`)), toggle);
     root.replaceChildren(row, details);
-  };
-  const toggleReveal = () => {
-    reveal = !reveal;
-    void render();
   };
   const openDelete = (d: AccountData) =>
     dialog.open({
@@ -99,9 +94,7 @@ export async function mountAccount(env: PageEnv): Promise<void> {
 }
 
 interface Handlers {
-  reveal: boolean;
   onChange: () => Promise<void>;
-  onReveal: () => void;
   onDelete: (d: AccountData) => void;
 }
 
@@ -178,8 +171,6 @@ export function renderDetails(env: PageEnv, d: AccountData, hd: Handlers): HTMLE
     }
     for (const l of links) linksList.append(renderLink(env, l, hd, lastLink, errEl));
   }
-  const revealButton = h(doc, 'button', { type: 'button', class: 'button plain small', 'data-action': 'reveal-emails' }, hd.reveal ? 'Hide email addresses' : 'Show email addresses');
-  revealButton.addEventListener('click', hd.onReveal);
   wrap.append(
     h(
       doc,
@@ -188,7 +179,6 @@ export function renderDetails(env: PageEnv, d: AccountData, hd: Handlers): HTMLE
       h(doc, 'h2', {}, 'Sign-in methods'),
       h(doc, 'p', { class: 'muted' }, 'Your account is found by the provider’s own id, never by email. Linking needs you to sign in with that provider.'),
       linksList,
-      revealButton,
     ),
   );
 
@@ -266,7 +256,6 @@ function renderLink(env: PageEnv, l: ProviderLink, hd: Handlers, lastLink: boole
   const bits = [`${PROVIDER_LABELS[l.provider]}: linked ${formatDate(l.linkedAt)}`];
   if (l.providerLogin && !l.providerLogin.includes('@')) bits.push(redactEmails(l.providerLogin));
   const main = h(doc, 'span', { class: 'row-main' }, bits.join(' · '));
-  if (hd.reveal && l.emailAtLink) main.append(' · ', h(doc, 'span', { 'data-field': 'email' }, l.emailAtLink));
   return h(
     doc,
     'li',

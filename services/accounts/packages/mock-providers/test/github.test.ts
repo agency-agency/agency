@@ -191,6 +191,30 @@ describe('mock GitHub --fail scenarios', () => {
     });
   });
 
+  it('emails_forbidden: /user/emails answers 403 as for a GitHub App without the e-mail permission; /user still answers', async () => {
+    const t = await tokenFor('ada');
+    await withFail('emails_forbidden', async () => {
+      const r = await get(`${gh.url}/user/emails`, { headers: { authorization: `Bearer ${t}` } });
+      expect(r.status).toBe(403);
+      expect(await r.json()).toMatchObject({ message: 'Resource not accessible by integration' });
+      expect((await get(`${gh.url}/user`, { headers: { authorization: `Bearer ${t}` } })).status).toBe(200);
+    });
+  });
+
+  it('setProfile renames a user on /user; the numeric id stays', async () => {
+    const t = await tokenFor('ada');
+    gh.setProfile('ada', { login: 'ada-renamed', name: 'Ada Renamed', avatarUrl: 'https://example.invalid/ada.png' });
+    try {
+      const u = (await (await get(`${gh.url}/user`, { headers: { authorization: `Bearer ${t}` } })).json()) as Record<string, unknown>;
+      expect(u).toMatchObject({ id: ada.github!.id, login: 'ada-renamed', name: 'Ada Renamed', avatar_url: 'https://example.invalid/ada.png' });
+    } finally {
+      gh.setProfile('ada', null);
+    }
+    const back = (await (await get(`${gh.url}/user`, { headers: { authorization: `Bearer ${t}` } })).json()) as Record<string, unknown>;
+    expect(back).toMatchObject({ login: ada.github!.login, name: ada.name });
+    expect(() => gh.setProfile('nobody', null)).toThrow();
+  });
+
   it('autoPick skips the picker', async () => {
     gh.setAutoPick('ada');
     try {
