@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { fakeService, type FakeService } from '../../../account/tests/helpers.ts'
 import { commitFixture, indexDocument, listing, serveIndex, type IndexServer } from '../../../store-verbs/tests/stand-in.ts'
 import { SETTINGS_FILE } from '@agency-agency/account'
+import { AGENCY_INDEX_URL } from '@agency-agency/repo-facts'
 import { agency, alive, ask, fixtures, login, routeGit, sandbox, startCore, stopCore, tree, useIndex, verb, type Core } from '../helper.ts'
 
 const origin = 'https://git.example.invalid/acme/addon'
@@ -76,10 +77,10 @@ function store(mode: 'signed out' | 'signed in'): void {
       })
     }
 
-    it('no index is configured at first: the list is empty, as dsh ships it', async () => {
+    it('at first the one index configured is agency\'s own, as agency\'s bundle sets it (dsh ships the list empty)', async () => {
       const { json, result } = await ask(box, 'plugin_market.list_indexes')
       expect(result.status).toBe(0)
-      expect(json).toEqual([])
+      expect(json).toEqual([{ url: AGENCY_INDEX_URL }])
     })
 
     it('the index URL is set through the settings verb on the store row while the core runs, and the index is listed', async () => {
