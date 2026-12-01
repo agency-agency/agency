@@ -1,7 +1,7 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator/src/fetchers.ts (`gitEnv`, `git` and `gitRefs`, 120-184: the Git environment without GIT_ overrides, no prompts or LFS downloads, the safety settings, standard input closed, the peeled `^{}` line of an annotated tag); packages/boot/plugin-market/src/repository-cache.ts (478-492: `killDescendants` with `SIGKILL`, so a deadline ends Git with the remote helper and ssh it started; `core.askPass=` empty, `http.followRedirects=false`, `LC_ALL=C`, `GIT_ASKPASS` and `SSH_ASKPASS` empty, `SSH_ASKPASS_REQUIRE=never`, `GCM_INTERACTIVE=never`, `GIT_LITERAL_PATHSPECS=1`).
-// Changed: a failed command is reported as RepoFactsError with the first line of Git's own message, with any user information of an address removed and, for a command stopped at its deadline, the deadline; Git is spawned in a process group of its own, which the deadline or a failure ends whole, since Node's `execFile` has no `killDescendants` and starts no group; `ls-remote` is asked for `--symref` and for the branches too, so the default branch is named; the transports default to https and ssh and the deadline to the generator's 60000 ms.
+// Changed: a failed command is reported as RepoFactsError with the first line of Git's own message, with any user information of an address removed and its control and format characters written out (`printable`), with what a refused credential prompt means and, for a command stopped at its deadline, the deadline; Git is spawned in a process group of its own, which the deadline or a failure ends whole, since Node's `execFile` has no `killDescendants` and starts no group; `ls-remote` is asked for `--symref` and for the branches too, so the default branch is named; the transports default to https and ssh and the deadline to the generator's 60000 ms.
 import { spawn } from 'node:child_process'
-import { RepoFactsError } from './error.ts'
+import { printable, RepoFactsError } from './error.ts'
 
 /** Git transport names, such as `https`, `ssh`, or `file`. */
 export type GitTransports = readonly string[]
@@ -31,8 +31,9 @@ function gitEnv(): NodeJS.ProcessEnv {
 
 /** The first line of what Git said, without the user information of an address. */
 function reason(text: string): string {
-  const line = text.split('\n').find(candidate => candidate.trim() !== '') ?? 'no message'
-  return line.trim().replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s@]*@/gi, '$1')
+  const line = printable((text.split('\n').find(candidate => candidate.trim() !== '') ?? 'no message').trim().replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s@]*@/gi, '$1'))
+  // Git asks for a user name when the host answers that it needs one: GitHub answers so for a repository that does not exist too.
+  return /terminal prompts disabled/.test(line) ? `${line} (the repository does not exist, or it is private and Git has no credentials for it; agency never asks for them)` : line
 }
 
 /**

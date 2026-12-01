@@ -1,8 +1,10 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator/tests/git.spec.ts (repositories built in a scratch folder, tags and annotated tags read through `ls-remote`, a moved tag); Orca's ref rule (newest version tag, else the default branch).
 import net from 'node:net'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { RepoFactsError, parseAddress, resolveRef } from '../src/index.ts'
-import { FILE, onCleanup, repository, routeAddresses } from './support.ts'
+import { RepoFactsError, parseAddress, printable, resolveRef } from '../src/index.ts'
+import { FILE, onCleanup, repository, routeAddresses, scratch, serve } from './support.ts'
 
 const ADDRESS = 'https://git.example/team/plugin'
 const GIT = { timeout: 60000 }
@@ -152,4 +154,23 @@ it('says a host that does not finish within the deadline did not, and stops Git 
   expect(connections.length).toBeGreaterThan(0)
   // Git's https helper held the connection; it is gone with Git, so the host sees the connection closed.
   await vi.waitFor(() => { expect(open.size).toBe(0) }, { timeout: 10000 })
+})
+
+it('says what a refused credential prompt means: the repository does not exist, or it is private', GIT, async () => {
+  // A host that asks for credentials, as GitHub does for a repository that does not exist.
+  const served = await serve((_request, response) => { response.writeHead(401, { 'www-authenticate': 'Basic realm="git"' }).end() })
+  const home = scratch()
+  writeFileSync(join(home, '.gitconfig'), `[url "${served.url}/"]\n\tinsteadOf = https://git.example/\n`)
+  vi.stubEnv('HOME', home)
+  vi.stubEnv('XDG_CONFIG_HOME', home)
+  onCleanup(() => { vi.unstubAllEnvs() })
+  const refused = resolveRef('https://git.example/team/missing', undefined, { transports: ['https', 'http'], timeoutMs: 30000 })
+  await expect(refused).rejects.toMatchObject({ code: 'git-failed' })
+  await expect(refused).rejects.toThrow(/terminal prompts disabled \(the repository does not exist, or it is private and Git has no credentials for it; agency never asks for them\)$/)
+})
+
+it('writes out what would act on a terminal: control, format and separator characters', () => {
+  expect(printable('plain text, ünïcode and emoji \u{1F600} stay')).toBe('plain text, ünïcode and emoji \u{1F600} stay')
+  expect(printable('a\u001b[2Jb\nc\rd\te\u0085f\u009bg')).toBe('a\\u001b[2Jb\\u000ac\\u000dd\\u0009e\\u0085f\\u009bg')
+  expect(printable('x\u202ey\u2066z\u200bw\u2028v\u2029u\u{e0041}')).toBe('x\\u202ey\\u2066z\\u200bw\\u2028v\\u2029u\\u{e0041}')
 })
