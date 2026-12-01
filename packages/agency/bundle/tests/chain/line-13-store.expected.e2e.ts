@@ -215,7 +215,7 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     })
     expect(approval.command).toBe(`agency install_bundle ${pinned(UNLISTED, shas.unlisted)} --approve ${approval.token}`)
     expect(diagnostic.split('\n')).toEqual(expect.arrayContaining([
-      `Source: ${UNLISTED}.git (default branch main) at commit ${shas.unlisted}.`, 'Publisher: acme.', 'Scripts pnpm could ask to run: none.', TRUST, `To go ahead, run: ${approval.command}`,
+      `Source: ${UNLISTED}.git at commit ${shas.unlisted} (default branch main).`, 'Publisher: acme.', 'Scripts pnpm could ask to run: none.', TRUST, `To go ahead, run: ${approval.command}`,
     ]))
     expect(await verb(box, 'chain.addon')).toBeUndefined()
   })

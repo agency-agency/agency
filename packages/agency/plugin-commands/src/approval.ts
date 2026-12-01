@@ -1,5 +1,5 @@
 // Donors: Orca src/cli/specs/plugin-install.ts:13-14 and skill-guides/orca-cli/references/plugins.md:158-180 ("fails with approval_required before anything is written; it lists ... the publisher and repository, and the exact command to re-run with --approve <fingerprint>"; a fingerprint that no longer matches is `approval_stale` "with the new grants and a new fingerprint"; the fingerprint is the first 32 hex characters of the SHA-256 of a JSON array that starts with a versioned literal, written `ap1-<hex>`; "The same data is in the JSON error.data ... so a program need not parse prose"; the message lines `Source: <repo> (<ref>) at commit <c>.` and `Publisher: <owner>.`); deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/locales.ts:192 (`installTrust`, printed verbatim) and src/client/DiscoverSection.tsx `ConfirmDialog` (the facts shown before an install: title, version, author, source facts, the trust notice); packages/boot/plugin-manager/src/build-approval.ts (agency's own two steps for build scripts: `pendingBuilds`, then the same install with `approvedBuilds`, and `stale-approval` for a name no longer pending).
-// Changed: the fingerprint binds the source (the repository, or the registry, or the tarball), the commit, the name and the version, which is what a person approves here; nothing is stored, so the same facts give the same token on any run. The error codes are the plugin manager's style: `approval-required`, and its own `stale-approval`. Every text read from the package, the repository or the registry is shown through repo-facts' `printable`, in the lines and in the facts the answer carries, so none of it moves the cursor, hides or reorders text, or forges a line; the token is made from the facts as read.
+// Changed: the fingerprint binds the source (the repository, or the registry, or the tarball), the commit, the name and the version, which is what a person approves here; nothing is stored, so the same facts give the same token on any run. The error codes are the plugin manager's style: `approval-required`, and its own `stale-approval`. The ref a commit was read from follows the commit, and is not named for a commit given in full, so the stale answer to the printed command states the same facts in the same words as the first answer. Every text read from the package, the repository or the registry is shown through repo-facts' `printable`, in the lines and in the facts the answer carries, so none of it moves the cursor, hides or reorders text, or forges a line; the token is made from the facts as read.
 import { createHash } from 'node:crypto'
 import { pinnedGitOrigin } from '@agency-agency/plugin-manager'
 import { printable } from '@agency-agency/repo-facts'
@@ -47,17 +47,17 @@ function listing(values: Readonly<Record<string, string>> | undefined): string {
   return entries.length === 0 ? 'none' : entries.map(([name, value]) => `${name} ${value}`).join(', ')
 }
 
-/** What the commit was read from, in words: a tag, a branch, the default branch, or the commit as given. */
+/** What the commit was read from, in words after it: a tag, a branch or the default branch; nothing for a commit given in full. */
 function refWords(facts: Facts): string {
-  if (facts.refKind === 'commit') return 'commit'
-  return `${facts.refKind === 'head' ? 'default branch' : facts.refKind ?? 'ref'} ${facts.ref ?? ''}`
+  if (facts.refKind === 'commit' || facts.refKind === undefined) return ''
+  return ` (${facts.refKind === 'head' ? 'default branch' : facts.refKind} ${facts.ref ?? ''})`
 }
 
 /** The lines a person reads: what the package is, where it comes from, what it adds, the trust sentence and the command. */
 function lines(facts: Facts, index: IndexRead | undefined, command: string): string[] {
   const named = facts.name === undefined ? facts.file ?? facts.spec : `${facts.name}${facts.version === undefined ? '' : `@${facts.version}`}`
   const where = facts.kind === 'git'
-    ? `Source: ${facts.repository ?? facts.spec} (${refWords(facts)}) at commit ${facts.commit ?? ''}.`
+    ? `Source: ${facts.repository ?? facts.spec} at commit ${facts.commit ?? ''}${refWords(facts)}.`
     : facts.kind === 'registry' ? `Source: the registry ${facts.registry ?? 'that pnpm\'s configuration names'}.` : `Source: the tarball ${facts.spec.trim()}.`
   const rows = facts.rows ?? []
   const scripts = Object.entries(facts.scripts ?? {})

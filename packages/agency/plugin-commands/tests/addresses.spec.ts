@@ -132,7 +132,7 @@ describe('install_bundle of a repository', () => {
     expect(approval.command).toBe(`agency install_bundle ${pinned(commit)} --no-enabled --approve ${approval.token}`)
     const lines = diagnostic.split('\n')
     expect(lines[0]).toBe('acme-addon@1.0.0 is third-party: agency\'s index does not list it, so it is installed only once you approve it. Nothing was written.')
-    expect(lines).toContain(`Source: ${ORIGIN}.git (default branch main) at commit ${commit}.`)
+    expect(lines).toContain(`Source: ${ORIGIN}.git at commit ${commit} (default branch main).`)
     expect(lines).toContain('Publisher: acme.')
     expect(lines).toContain('Rows its patch adds: acme-addon (acme-addon).')
     expect(lines).toContain('Scripts pnpm could ask to run: postinstall: node setup.mjs.')
@@ -161,6 +161,19 @@ describe('install_bundle of a repository', () => {
     // The pinned spec the first answer named still reads as it did, so its token still installs that commit.
     await run(ctx, 'install_bundle', { target: pinned(commit), approve: approval.token })
     expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(pinned(commit), { expected: { name: 'acme-addon', version: '1.0.0' } })
+  })
+
+  it('the stale answer to the printed command states the facts in the first answer\'s words; only the ref the commit was read from is not named again', async () => {
+    const { fixture, commit } = addon()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx } = await core((await agencyIndex([])).url)
+    const first = approvalIn(await run(ctx, 'install_bundle', { target: ORIGIN }))
+    const stale = approvalIn(await run(ctx, 'install_bundle', { target: pinned(commit), approve: `ap1-${'0'.repeat(32)}` }))
+    expect(stale.code).toBe('stale-approval')
+    expect(stale.approval.token).toBe(first.approval.token)
+    const facts = (answer: typeof first) => answer.diagnostic.split('\n').slice(1)
+    expect(facts(first)).toContain(`Source: ${ORIGIN}.git at commit ${commit} (default branch main).`)
+    expect(facts(stale)).toEqual(facts(first).map(line => line.replace(' (default branch main).', '.')))
   })
 
   it('when agency\'s index cannot be read, a repository it would list is third-party, and the answer says the index could not be read', async () => {
