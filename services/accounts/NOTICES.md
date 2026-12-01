@@ -51,9 +51,9 @@ Their transitive dependencies carry their own notices inside `node_modules`.
 | `html-validate` | 11.18.0 | MIT | `packages/web` | dev (page tests) |
 | `vitest` | 4.1.11 | MIT | root, `packages/app`, `packages/domain`, `packages/variant-self-hosted`, `packages/variant-cloudflare` | dev |
 | `@types/node` | 24.19.2 | MIT | root | dev |
-| `better-auth` | 1.7.17 | MIT | `packages/auth`, `packages/variant-self-hosted`, `packages/variant-cloudflare` | runtime (identity); license text [`LICENSES/MIT-better-auth.txt`](LICENSES/MIT-better-auth.txt), from `LICENSE.md` at tag `v1.7.17` (`e3ae9e1c9dac173725d4fbfd7b5a0a8bbd2859ea`) of `better-auth/better-auth` |
+| `better-auth` | 1.7.29 | MIT | `packages/auth`, `packages/variant-self-hosted`, `packages/variant-cloudflare` | runtime (identity); license text [`LICENSES/MIT-better-auth.txt`](LICENSES/MIT-better-auth.txt), from `LICENSE.md` at tag `v1.7.29` (`1e479e3ef6690fac21e8e17b81eef2794c808d60`) of `better-auth/better-auth` |
 | `kysely` | 0.28.17 | MIT | `packages/auth`, `packages/variant-self-hosted`, `packages/variant-cloudflare` | runtime (database layer for better-auth) |
-| `@better-auth/kysely-adapter` | 1.7.17 | MIT | `packages/variant-self-hosted` | runtime (node:sqlite Kysely dialect shipped with better-auth) |
+| `@better-auth/kysely-adapter` | 1.7.29 | MIT | `packages/variant-self-hosted` | runtime (node:sqlite Kysely dialect shipped with better-auth) |
 | `@cloudflare/vitest-plugin` | 1.4.11 | MIT | `packages/variant-cloudflare` | dev (workerd tests) |
 | `@cloudflare/workers-types` | 5.20261031.1 | MIT OR Apache-2.0 | `packages/variant-cloudflare` | dev (types) |
 | `wrangler` | 4.156.0 | MIT OR Apache-2.0 | `packages/variant-cloudflare` | dev (local dev and dry-run bundle; never deploys) |

@@ -42,7 +42,7 @@ export function liveProviders(env: LiveEnv): LiveProviders {
     genericOAuth: [],
     githubAppType,
     socialProviders: {
-      // Better Auth 1.7.17 verifies client-submitted id_tokens, but its authorization-code
+      // Better Auth 1.7.29 verifies client-submitted id_tokens, but its authorization-code
       // callback only decodes them. Verify that path explicitly before trusting any claim.
       google: {
         // Only the scopes openid and profile: no e-mail address is asked for.

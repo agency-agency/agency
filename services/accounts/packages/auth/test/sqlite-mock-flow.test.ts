@@ -147,7 +147,7 @@ describe('in-process Better Auth over node:sqlite with mock providers', () => {
   });
 
   it('unlink one of two is ok; unlinking the last is refused', async () => {
-    // Better Auth 1.7.17 unlinks by its own account row id (our link_ id).
+    // Better Auth 1.7.29 unlinks by its own account row id (our link_ id).
     const linkRowId = (p: string) => String(rows('select id from account where userId = ? and providerId = ?', adaId, p)[0]?.id);
     const ok = await call(h, adaJar, '/api/auth/unlink-account', { body: { accountId: linkRowId('github') } });
     expect(ok.status, await ok.clone().text()).toBe(200);

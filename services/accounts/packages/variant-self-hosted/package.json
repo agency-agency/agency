@@ -13,13 +13,13 @@
     "dev": "node src/dev.ts"
   },
   "dependencies": {
-    "@better-auth/kysely-adapter": "1.7.17",
+    "@better-auth/kysely-adapter": "1.7.29",
     "@cordis-accounts/app": "workspace:*",
     "@cordis-accounts/auth": "workspace:*",
     "@cordis-accounts/contracts": "workspace:*",
     "@cordis-accounts/domain": "workspace:*",
     "@hono/node-server": "2.1.6",
-    "better-auth": "1.7.17",
+    "better-auth": "1.7.29",
     "hono": "4.13.16",
     "kysely": "0.28.17",
     "@cordis-accounts/web": "workspace:*"

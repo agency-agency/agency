@@ -25,7 +25,7 @@ Callbacks stay `<CA_BASE_URL>/api/auth/callback/google` and
 `<CA_BASE_URL>/api/auth/callback/github`. `CA_BASE_URL`, `CA_AUTH_SECRET` and
 `CA_PROVIDERS=live` belong to the hosting variant's configuration.
 
-The pinned Better Auth 1.7.17 Google authorization-code callback decodes its
+The pinned Better Auth 1.7.29 Google authorization-code callback decodes its
 ID token by default. Our callback explicitly calls its exported
 `verifyGoogleIdToken` before reading claims: RS256 signature against Google's
 JWKS, issuer, client audience, required expiry and issuance claims, expiry and

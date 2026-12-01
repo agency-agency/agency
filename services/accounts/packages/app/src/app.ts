@@ -106,7 +106,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
     if (body.providerId !== undefined && typeof body.providerId !== 'string') fail('invalid_request');
     if (body.providerId === undefined && typeof body.accountId !== 'string') fail('invalid_request');
     const links = await domain.listLinks(c.get('session').accountId);
-    // Better Auth 1.7.17 names its account ROW id (our link_ id), without providerId.
+    // Better Auth 1.7.29 names its account ROW id (our link_ id), without providerId.
     // Retain the early draft's explicit provider + subject selector for older callers.
     const link = body.providerId === undefined
       ? links.find((l) => l.id === body.accountId)

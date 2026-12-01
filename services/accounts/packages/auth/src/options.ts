@@ -1,4 +1,4 @@
-// The Better Auth 1.7.17 options factory, runtime-neutral.
+// The Better Auth 1.7.29 options factory, runtime-neutral.
 // The same factory serves node:sqlite (Kysely) and D1: `database` is passed in.
 import type { BetterAuthOptions, User } from 'better-auth';
 import type { GoogleOptions } from 'better-auth/social-providers';
