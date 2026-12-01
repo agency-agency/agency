@@ -76,6 +76,23 @@ remove_bundle my-plugin` stops the watching and removes the plugin's link under 
 An edit under the folder then replaces the plugin in place. An edit whose code throws leaves the previous code running and
 prints the error on the core's output; the next good edit reloads again.
 
+### An account
+
+Everything works without one. An agency account adds one thing, as a signed-in browser profile does over a guest one:
+the account knows which plugins are tied to it, so a second device that signs in can restore them.
+
+```sh
+agency login                  # prints an address to open; signed in already, it says so and exits 0
+agency status
+agency profile capture        # save this profile's plugin selection on the account
+agency restore check          # on another device, signed in with the same account: what would change
+agency restore apply          # install those plugins into this device's profile; the next start loads them
+agency restore rollback       # back to the profile as it was before the last restore
+agency logout --mode remove   # sign out and put this device's own profile back (plain `agency logout` keeps it)
+```
+
+The hosted service is in `services/accounts`, beside the core and not part of it (VENDORED.md, "The account service").
+
 ## Install with Nix
 
 The flake has one package, `agency`, for `x86_64-linux`, `aarch64-linux` and `aarch64-darwin` (nixpkgs no longer
@@ -149,7 +166,9 @@ Each line has a suite in `packages/agency/bundle/tests/chain/` named after it, o
 9. The store client lists and installs from an index in dsh's index format, signed out and signed in; a package that is
    not the one expected is refused.
 10. Sign-in from the command line the way `tailscale login` works, sign-out, and status; the core works signed out and
-    with the account service unreachable.
+    with the account service unreachable. An account knows which plugins are tied to it: a second device that signs in
+    with the same account restores them (`agency profile capture`, `agency restore check`, `agency restore apply`),
+    against the real account service of `services/accounts` run locally.
 11. The unit check and lines 1 to 10 and 12 pass on macOS, with plain Node and through Nix
     (`.github/workflows/macos.yml`, run by hand).
 12. The lifted code differs from dsh only by the recorded edits (`scripts/lineage-check`), and a plugin that uses a

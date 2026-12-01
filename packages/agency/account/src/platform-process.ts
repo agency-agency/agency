@@ -1,7 +1,7 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/platform/src/process.ts.
-// Changed: the import of `@cordis-accounts/contracts` and of `./capabilities.ts` renamed to the files beside this one; the rest is as written.
-// Thin default wrapper: fills MeasureInputs from the running process. Reads only PATH and
-// DOMICILE_SOCKET from the env it is given; never reads HOME or DSH_HOME, never spawns anything.
+// Changed: the import of `@cordis-accounts/contracts` and of `./capabilities.ts` renamed to the files beside this one; `domicileSocketPath`, its `exists` and `pathExists` left out with the Domicile probe; the rest is as written.
+// Thin default wrapper: fills MeasureInputs from the running process. Reads only PATH
+// from the env it is given; never reads HOME or DSH_HOME, never spawns anything.
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import type { DeviceCapabilityReport } from './contracts-device.ts';
@@ -25,19 +25,9 @@ export function whichOnPath(env: Env): Which {
   };
 }
 
-export function pathExists(p: string): boolean {
-  try {
-    statSync(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export interface ProcessMeasureOptions {
   env?: Env;
   dshVersion?: string;
-  domicileSocketPath?: string;
   which?: Which;
   now?: () => Date;
 }
@@ -52,8 +42,6 @@ export function measureCapabilitiesFromProcess(opts: ProcessMeasureOptions = {})
     platform: process.platform,
     arch: process.arch,
     nodeVersion: process.version,
-    domicileSocketPath: opts.domicileSocketPath,
-    exists: pathExists,
     now: opts.now,
   });
 }

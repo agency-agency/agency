@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/helpers.ts.
-// Changed: `fakeService` and `until` are as written (the service still answers the profile endpoints it always did; this plugin never asks); `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE`, `snapshotDir`, `tmpHome`'s profile folder and the `.credentials`-less record map are not carried (web and restore). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`.
+// Changed: `fakeService` and `until` are as written (the service still answers the profile endpoints it always did; this plugin never asks); `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web). Restore is back: `fakeCtx` takes the profile name (default `default`; the restore specs say `web`, which the donor's fixtures name), `tmpHome(profile)` makes that profile's folder as the donor's did, `snapshotDir` is as written, and `fakeService` gains the one thing the donor's runner did through its real service, `PUT /v1/profile/snapshots` (If-Match against the head, a 412 for a stale one, the id and summary answered). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`.
 // Fake Cordis ctx and a small fake account service, both on 127.0.0.1 port 0.
 // The fake ctx models the contracts of the DSH seams it stands for (credentials records, authorization flows
 // with NOT_COMMITTED) and the command table; it is not DSH.
@@ -33,7 +33,7 @@ export interface FakeCtx extends HostContext {
   dispose(): Promise<void>;
 }
 
-export function fakeCtx(opts: { home: string }): FakeCtx {
+export function fakeCtx(opts: { home: string; profile?: string }): FakeCtx {
   const records = new Map<string, CredentialRecord>();
   const flows = new Map<string, AuthorizationFlow>();
   const commandTable = new Map<string, CommandSpec>();
@@ -107,7 +107,7 @@ export function fakeCtx(opts: { home: string }): FakeCtx {
       return undefined;
     },
     get(name) {
-      return name === 'profileContext' ? { name: 'default', home: opts.home, dir: path.join(opts.home, 'profiles', 'default') } : undefined;
+      return name === 'profileContext' ? { name: opts.profile ?? 'default', home: opts.home, dir: path.join(opts.home, 'profiles', opts.profile ?? 'default') } : undefined;
     },
     async call(name, params = {}, signal = new AbortController().signal) {
       const spec = commandTable.get(name);
@@ -130,9 +130,13 @@ export function fakeCtx(opts: { home: string }): FakeCtx {
 const homes: string[] = [];
 
 /** A scratch home; `removeHomes` takes every one made so far away. */
-export function tmpHome(): string {
+export function tmpHome(profile?: string): string {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ca-account-'));
   homes.push(home);
+  if (profile !== undefined) {
+    fs.mkdirSync(path.join(home, 'profiles', profile), { recursive: true });
+    fs.writeFileSync(path.join(home, 'profiles', profile, 'package.json'), JSON.stringify({ name: `cordis-profile-${profile}`, private: true, dependencies: {}, agency: { profile: { bundles: [] } } }, null, 2) + '\n');
+  }
   return home;
 }
 
@@ -262,6 +266,16 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
       const s = svc.snapshots.get(sm[1]!);
       return s ? send(200, s) : send(404, { error: 'not_found' });
     }
+    if (p === '/v1/profile/snapshots' && req.method === 'PUT') {
+      if (!authed || device?.revoked) return send(401, { error: device ? 'device_revoked' : 'unauthorized' });
+      if (req.headers['if-match'] === undefined) return send(428, { error: 'precondition_required' });
+      if (req.headers['if-match'] !== `"${svc.head ?? ''}"` || (body.parentId ?? null) !== svc.head) return send(412, { error: 'precondition_failed' });
+      const id = newId('snap');
+      const createdAt = '2026-11-04T22:00:00Z';
+      svc.snapshots.set(id, { id, accountId, parentId: body.parentId ?? null, manifest: body.manifest, files: body.files, createdByDeviceId: body.createdByDeviceId, createdAt, bytes: JSON.stringify(body.files).length });
+      svc.head = id;
+      return send(201, { id, parentId: body.parentId ?? null, createdAt, bytes: JSON.stringify(body.files).length, createdByDeviceId: body.createdByDeviceId });
+    }
     send(404, { error: 'not_found' });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -280,4 +294,20 @@ export async function until(cond: () => boolean | Promise<boolean>, ms = 5000): 
     if (Date.now() > end) throw new Error('timed out waiting');
     await new Promise((r) => setTimeout(r, 10));
   }
+}
+
+/** Every file under dir (relative path -> content key), following no symlinks. */
+export function snapshotDir(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      const rel = path.relative(dir, p);
+      if (e.isSymbolicLink()) out[rel] = `link:${fs.readlinkSync(p)}`;
+      else if (e.isDirectory()) walk(p);
+      else out[rel] = fs.readFileSync(p).toString('base64');
+    }
+  };
+  if (fs.existsSync(dir)) walk(dir);
+  return out;
 }

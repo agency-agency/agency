@@ -49,9 +49,11 @@ describe('line 10: login, status and logout against the account service, and the
     expect(status.stdout).toMatch(/^quiet-otter-41 {2,}Ada Fixture {2,}\S+/m)
   })
 
-  it('a second login while signed in is refused', async () => {
+  it('a second login while signed in says so on one line, names the account, and exits 0 with no new request for an address', async () => {
+    const asked = svc.log.length
     const again = await agency(box, 'login')
-    expect(again.status).toBe(1)
+    expect([again.stdout, again.stderr, again.status]).toEqual(['', 'Already signed in as Ada Fixture.\n', 0])
+    expect(svc.log.slice(asked).map(entry => entry.path)).not.toContain('/api/auth/device/code')
   })
 
   describe('the service stopped', () => {

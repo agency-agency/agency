@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/platform/src/capabilities.ts.
-// Changed: the import of `@cordis-accounts/contracts` split over the contracts files beside this one; the comment of `declareCapabilities` says "for example" where the donor named its own test night; the rest is as written.
+// Changed: the import of `@cordis-accounts/contracts` split over the contracts files beside this one; the comment of `declareCapabilities` says "for example" where the donor named its own test night; the Domicile probe left out (`probeDomicile`, `domicileSocketPath`, `exists`, `domicile`: agency has no desktop capability for it to add, so the report's `requiresDomicile` is always `[]`); the rest is as written.
 // Capability probes (docs/PLAN.md P09). Every input is explicit so tests are deterministic;
 // `measureCapabilitiesFromProcess` is the thin wrapper that fills them from the running process.
 import { type Capability, PLATFORM_CAPABILITIES, type Platform } from './contracts-capabilities.ts';
@@ -19,10 +19,6 @@ export interface MeasureInputs {
   /** A Node `process.arch` value (x64/arm64) or the contract form (x86_64/aarch64). */
   arch: string;
   nodeVersion: string;
-  /** Configured Domicile socket path (host setting), checked when DOMICILE_SOCKET is absent. */
-  domicileSocketPath?: string;
-  /** Existence check for the configured path; required for `domicileSocketPath` to count. */
-  exists?: (path: string) => boolean;
   now?: () => Date;
 }
 
@@ -30,8 +26,6 @@ export interface DeclareInputs {
   arch?: string;
   dshVersion: string;
   nodeVersion: string;
-  /** Linux only: declare a device with Domicile present. Ignored on darwin. */
-  domicile?: boolean;
   now?: () => Date;
 }
 
@@ -49,20 +43,13 @@ export function toArch(a: string): DeviceCapabilityReport['arch'] {
   throw new Error(`unsupported arch: ${a}`);
 }
 
-/** Domicile probe: `$DOMICILE_SOCKET` set and non-empty, or a configured socket path that exists. */
-export function probeDomicile(env: Env, configuredPath?: string, exists?: (p: string) => boolean): boolean {
-  if (env.DOMICILE_SOCKET && env.DOMICILE_SOCKET.trim() !== '') return true;
-  return Boolean(configuredPath && exists && exists(configuredPath));
-}
-
 function build(
   platform: Platform,
-  opts: { arch: string; dshVersion: string; nodeVersion: string; domicile: boolean; pnpm: boolean; now?: () => Date },
+  opts: { arch: string; dshVersion: string; nodeVersion: string; pnpm: boolean; now?: () => Date },
   provenance: 'measured' | 'declared',
 ): DeviceCapabilityReport {
   const set = PLATFORM_CAPABILITIES[platform];
   const capabilities = set.always.filter((c) => opts.pnpm || !NEEDS_PNPM.includes(c));
-  if (opts.domicile) capabilities.push(...set.domicile);
   const report: DeviceCapabilityReport = {
     schema: 'device-capability/1',
     platform,
@@ -70,7 +57,7 @@ function build(
     dshVersion: opts.dshVersion,
     nodeVersion: opts.nodeVersion,
     capabilities,
-    requiresDomicile: opts.domicile ? [] : [...set.domicile],
+    requiresDomicile: [...set.domicile],
     unavailableOnPlatform: [...set.never],
     reportedAt: (opts.now ?? (() => new Date()))().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     provenance,
@@ -87,7 +74,6 @@ export function measureCapabilities(inputs: MeasureInputs): DeviceCapabilityRepo
       arch: inputs.arch,
       dshVersion: inputs.dshVersion,
       nodeVersion: inputs.nodeVersion,
-      domicile: probeDomicile(inputs.env, inputs.domicileSocketPath, inputs.exists),
       pnpm: inputs.which('pnpm') !== null,
       now: inputs.now,
     },
@@ -103,7 +89,6 @@ export function declareCapabilities(platform: Platform, inputs: DeclareInputs): 
       arch: inputs.arch ?? (platform === 'darwin' ? 'aarch64' : 'x86_64'),
       dshVersion: inputs.dshVersion,
       nodeVersion: inputs.nodeVersion,
-      domicile: Boolean(inputs.domicile),
       pnpm: true,
       now: inputs.now,
     },

@@ -1,0 +1,9 @@
+{
+  "//": "Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/hmr/tests/package-reload.spec.ts (the addon fixture's package.json); the scope is the account plugin's default registry scope (packages/agency/account/src/config.ts `registryScope`), so a restore's .npmrc line covers it. Served by the account service's mock npm registry (cordis-accounts@bf7414f packages/mock-providers) as a tarball the suite packs.",
+  "name": "@cordis-accounts/chain-greeter",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.mjs",
+  "peerDependencies": { "@deepseek-ai/cordis": "*" },
+  "agency": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

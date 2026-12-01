@@ -1,12 +1,11 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts: "unsigned use makes no outbound request" (259-283), the device-code cases (285-403: the whole flow with a measured report, interval and slow_down, a denied request, cancel, a revoked record, an outage, a record found at start, a declared darwin device) and sign-out in mode keep (561-603: revoke at the service, delete the record, the service down).
-// Changed: the request helper is a command call (`ctx.call('login')` and the other verbs; helpers.ts); `signin.start` is `login`, `/account-state/v1` and the host page are `status`; `signin.cancel` is `logout` while the sign-in is pending (the call ending only stops the wait, as tailscale's Ctrl-C does), and an approval after it is checked to sign nothing in; the case of a settings file inside the profile tree (236-247) asks `status`; the cases for the web routes, admission, the seam document and its JSON schema, the host page's text, restore and sign-out mode `remove` are not carried (cut). New: the verbs' own answers (login's notification and end, the already-signed-in refusal, status in each state, logout silent), a service that is down at login, a misconfigured host, the Config schema's defaults, and that no record but the account's own is touched.
+// Changed: the request helper is a command call (`ctx.call('login')` and the other verbs; helpers.ts); `signin.start` is `login`, `/account-state/v1` and the host page are `status`; `signin.cancel` is `logout` while the sign-in is pending (the call ending only stops the wait, as tailscale's Ctrl-C does), and an approval after it is checked to sign nothing in; the case of a settings file inside the profile tree (236-247) asks `status`; the cases for the web routes, admission, the seam document and its JSON schema, the host page's text are not carried (cut); restore and sign-out mode `remove` are in restore.spec.ts. New: the verbs' own answers (login's notification and end, login while signed in (answers who, flagged `alreadySignedIn`; the donor refused), status in each state, logout silent), a service that is down at login, a misconfigured host, the Config schema's defaults, and that no record but the account's own is touched.
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDshRuntimeVersion } from '@agency-agency/app-boot';
 import { CREDENTIAL_KEY, SETTINGS_FILE, createPlugin, Config, HostPluginConfig, type AccountHost } from '../src/index.ts';
-import { DESKTOP_CAPABILITIES } from '../src/contracts-capabilities.ts';
 import { fakeCtx, fakeService, removeHomes, tmpHome, until, type Called, type FakeCtx, type FakeService } from './helpers.ts';
 
 const fastSleep = (sleeps: number[]) => (ms: number, signal: AbortSignal) =>
@@ -71,9 +70,9 @@ afterEach(async () => {
 });
 
 describe('registration', () => {
-  it('registers login, logout and status on the command table, and takes them off with the plugin', async () => {
+  it('registers the account verbs and the restore verbs on the command table, and takes them off with the plugin', async () => {
     const r = rig(await service());
-    expect([...r.ctx.commandTable.keys()].sort()).toEqual(['login', 'logout', 'status']);
+    expect([...r.ctx.commandTable.keys()].sort()).toEqual(['login', 'logout', 'profile.capture', 'restore.apply', 'restore.check', 'restore.rollback', 'status']);
     expect(r.ctx.flows.has(CREDENTIAL_KEY)).toBe(true);
     await r.ctx.dispose();
     expect(r.ctx.commandTable.size).toBe(0);
@@ -111,13 +110,13 @@ describe('device-code sign-in as an authorization flow', () => {
     expect(end.error).toBeUndefined();
     // One notification, before the end, with the address and nothing else: not the token, not the code on its own.
     expect(end.notices).toEqual([{ state: 'signing-in', url: login.url }]);
-    expect(end.result).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null });
+    expect(end.result).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null, restartRequired: false, pendingRestore: false, lastSnapshotApplied: null });
     const rec = r.ctx.records.get(CREDENTIAL_KEY) as { kind: string; payload: any };
     expect(rec.kind).toBe('grant');
     expect(rec.payload).toMatchObject({ schema: 'cordis-accounts/session/1', accountId: r.svc.accountId, alias: 'quiet-otter-41', deviceId: expect.stringMatching(/^dev_/) });
     const dev = [...r.svc.devices.values()][0]!;
     expect(dev.report).toMatchObject({ schema: 'device-capability/1', provenance: 'measured', platform: process.platform });
-    if (process.platform === 'linux' && !process.env.DOMICILE_SOCKET) expect(dev.report.requiresDomicile).toEqual([...DESKTOP_CAPABILITIES]);
+    expect(dev.report.requiresDomicile).toEqual([]);
     const reg = r.svc.log.find((l) => l.path === '/v1/devices/register')!;
     expect(reg.auth).toBe(rec.payload.sessionToken);
     // The token reaches neither an answer nor a notification.
@@ -130,12 +129,13 @@ describe('device-code sign-in as an authorization flow', () => {
     expect([...r.svc.devices.values()][0]!.report.dshVersion).toBe(getDshRuntimeVersion());
   });
 
-  it('login while signed in is refused with already-signed-in, and asks the service for nothing', async () => {
+  it('login while signed in answers who is signed in, flagged alreadySignedIn, with no notice, and asks the service for nothing', async () => {
     const r = rig(await service());
     await signIn(r);
     const asked = r.svc.log.length;
     const again = await r.ctx.call('login');
-    expect(again.error).toMatchObject({ code: 'conflict', message: 'already-signed-in' });
+    expect(again.error).toBeUndefined();
+    expect(again.result).toEqual({ alreadySignedIn: true, state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null, restartRequired: false, pendingRestore: false, lastSnapshotApplied: null });
     expect(again.notices).toEqual([]);
     expect(r.svc.log.length).toBe(asked);
   });
@@ -244,12 +244,24 @@ describe('device-code sign-in as an authorization flow', () => {
     await ctx.dispose();
   });
 
-  it('a darwin declared device reports no desktop.* and provenance declared', async () => {
+  it('a darwin declared device is provenance declared', async () => {
     const r = rig(await service(), { declarePlatform: 'darwin' });
     await signIn(r);
     expect((await r.ctx.call('status')).result).toMatchObject({ device: { platform: 'darwin' } });
     const dev = [...r.svc.devices.values()][0]!;
-    expect(dev.report).toMatchObject({ provenance: 'declared', platform: 'darwin', unavailableOnPlatform: [...DESKTOP_CAPABILITIES] });
+    expect(dev.report).toMatchObject({ provenance: 'declared', platform: 'darwin', unavailableOnPlatform: [] });
+  });
+
+  it('the device report holds none of chat, web-gui or desktop.*, on either platform, measured or declared', async () => {
+    for (const config of [{}, { declarePlatform: 'linux' }, { declarePlatform: 'darwin' }]) {
+      const r = rig(await service(), config);
+      await signIn(r);
+      const dev = [...r.svc.devices.values()][0]!;
+      const named = [...dev.report.capabilities, ...dev.report.requiresDomicile, ...dev.report.unavailableOnPlatform] as string[];
+      expect(named.filter((c) => c === 'chat' || c === 'web-gui' || c.startsWith('desktop.'))).toEqual([]);
+      expect(dev.report.capabilities).toContain('profile.restore');
+      expect(dev.report.capabilities).toContain('profile.capture');
+    }
   });
 });
 
@@ -318,13 +330,13 @@ describe('logout', () => {
 describe('status', () => {
   it('answers each state with the names the client prints, and never a token, a user code or an id', async () => {
     const r = rig(await service());
-    expect((await r.ctx.call('status')).result).toEqual({ state: 'signed-out', account: null, device: null, signin: null, lastError: null });
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'signed-out', account: null, device: null, signin: null, lastError: null, restartRequired: false, pendingRestore: false, lastSnapshotApplied: null });
     const login = await startLogin(r);
-    expect((await r.ctx.call('status')).result).toEqual({ state: 'signing-in', account: null, device: null, signin: { url: login.url }, lastError: null });
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'signing-in', account: null, device: null, signin: { url: login.url }, lastError: null, restartRequired: false, pendingRestore: false, lastSnapshotApplied: null });
     r.svc.approve(login.userCode);
     await login.ended;
     const view = (await r.ctx.call('status')).result;
-    expect(view).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null });
+    expect(view).toEqual({ state: 'device-registered', account: { displayName: 'Ada Fixture' }, device: { alias: 'quiet-otter-41', platform: process.platform }, signin: null, lastError: null, restartRequired: false, pendingRestore: false, lastSnapshotApplied: null });
     const rec = r.ctx.records.get(CREDENTIAL_KEY) as { payload: any };
     expect(JSON.stringify(view)).not.toContain(rec.payload.sessionToken);
     expect(JSON.stringify(view)).not.toContain(r.svc.accountId);
@@ -346,7 +358,7 @@ describe('API keys are never read', () => {
 
   it('no source file of the plugin resolves a credential reference or reads an api-key record', () => {
     const dir = path.join(import.meta.dirname, '..', 'src');
-    for (const file of fs.readdirSync(dir)) {
+    for (const file of fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts'))) {
       const text = fs.readFileSync(path.join(dir, file), 'utf8');
       expect(text, file).not.toMatch(/resolveCredentialRef|credentialRef\(|\.resolve\(ref|listRecords|describeRecord\(/);
       if (file !== 'seams.ts') expect(text, file).not.toContain("'api-key'");
@@ -357,7 +369,7 @@ describe('API keys are never read', () => {
 describe('configuration', () => {
   it('a bad row config leaves the host in the error state with host-misconfigured, and login refuses', async () => {
     const r = rig(await service(), { serviceUrl: 'not a url' });
-    expect((await r.ctx.call('status')).result).toEqual({ state: 'error', account: null, device: null, signin: null, lastError: { code: 'host-misconfigured', message: 'The accounts plugin is misconfigured on this host.' } });
+    expect((await r.ctx.call('status')).result).toEqual({ state: 'error', account: null, device: null, signin: null, lastError: { code: 'host-misconfigured', message: 'The accounts plugin is misconfigured on this host.' }, restartRequired: false, pendingRestore: false, lastSnapshotApplied: null });
     expect((await r.ctx.call('login')).error).toMatchObject({ message: 'host-misconfigured' });
     expect(r.ctx.flows.size).toBe(0);
     expect(r.svc.log).toEqual([]);
@@ -401,7 +413,7 @@ describe('configuration', () => {
 
   it('Config, the schema the Loader reads, has the same fields and defaults as the zod config the plugin parses with', () => {
     const fromSchema = Config({});
-    expect(fromSchema).toEqual({ serviceUrl: 'http://127.0.0.1:4800', clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000 });
+    expect(fromSchema).toEqual({ serviceUrl: 'http://127.0.0.1:4800', registryScope: '@cordis-accounts', clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000, allowTestHooks: false });
     expect(HostPluginConfig.parse(fromSchema)).toEqual(HostPluginConfig.parse({}));
   });
 });
