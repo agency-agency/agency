@@ -1,7 +1,7 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/presentation.ts (`sourceFacts`, 92-105: `package` and `registry` for npm; `repository`, `commit` and `directory` for Git) and packages/boot/plugin-manager/src/index.ts (`inspect`, 538-587: what a spec names, read before installing, from the registry for a name and only the form for a Git spec or a tarball; `askRegistries`, the `pnpm view` of a spec in the profile, with ANSI codes removed and an array read by its last entry); packages/agency/repo-facts (`resolveRef`, `readAt`, `manifestFacts`) for a Git spec; Orca src/cli/specs/plugin-install.ts ("Plugins not from Orca's official catalog also show their publisher (the repository owner) and source repository"; the publisher is never the manifest's text).
-// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and reads a registry package's manifest fields through `pnpm view` after the plugin manager's own inspection. A tarball is known only by its file name until pnpm installs it.
+// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and reads a registry package's manifest fields through `pnpm view` after the plugin manager's own inspection. A tarball is known only by its file name until pnpm installs it. A refusal's words that come from a repository, a registry or pnpm are written through repo-facts' `printable`.
 import { basename } from 'node:path'
-import { manifestFacts, readAt, RepoFactsError, resolveRef, type ManifestFacts, type RefKind, type ScriptFacts } from '@agency-agency/repo-facts'
+import { manifestFacts, printable, readAt, RepoFactsError, resolveRef, type ManifestFacts, type RefKind, type ScriptFacts } from '@agency-agency/repo-facts'
 import { pinnedGitOrigin, type ManagementError, type PluginManager, type Registry } from '@agency-agency/plugin-manager'
 import { dshPackages, patchFacts, patchFiles, type DshPackage, type PatchRow } from './dsh.ts'
 
@@ -53,9 +53,10 @@ export class Refusal extends Error {
 
 /** A failed read of a repository, as the refusal the plugin manager would give for it. */
 export function refusalOf(error: RepoFactsError): Refusal {
+  // A message can quote the repository: JSON.parse quotes the start of a package.json it cannot read.
   return error.code === 'git-failed'
-    ? new Refusal({ code: 'operation-error', diagnostic: error.message }, 'spec-host')
-    : new Refusal({ code: 'invalid-spec', diagnostic: error.message })
+    ? new Refusal({ code: 'operation-error', diagnostic: printable(error.message) }, 'spec-host')
+    : new Refusal({ code: 'invalid-spec', diagnostic: printable(error.message) })
 }
 
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
@@ -126,7 +127,8 @@ function viewedFacts(viewed: Record<string, unknown>): ManifestFacts {
 }
 
 /** What an inspection refusal is as a plugin manager error code. */
-function inspectionError(problem: string, reason: string): ManagementError {
+function inspectionError(problem: string, said: string): ManagementError {
+  const reason = printable(said)
   if (problem === 'invalid-spec' || problem === 'already-installed') return { code: problem, diagnostic: reason }
   if (problem === 'not-a-bundle') return { code: 'not-bundle', diagnostic: reason }
   return { code: 'operation-error', diagnostic: reason }
@@ -149,7 +151,7 @@ export async function packageFacts(
   const inspection = await manager.inspect(spec, registry === undefined ? {} : { registry }, signal)
   const read = async (target: string, from: Registry): Promise<ManifestFacts> => {
     try { return viewedFacts(await view(target, VIEW_FIELDS, from, signal)) } catch (error) {
-      throw new Refusal({ code: 'operation-error', diagnostic: (error as Error).message })
+      throw new Refusal({ code: 'operation-error', diagnostic: printable((error as Error).message) })
     }
   }
   if (inspection.status === 'refused') {

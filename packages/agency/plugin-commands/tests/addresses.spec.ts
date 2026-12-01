@@ -207,6 +207,63 @@ describe('install_bundle of a repository', () => {
     expect(manager.installBundle).not.toHaveBeenCalled()
   })
 
+  it('prints nothing a repository wrote that would act on a terminal: no escape, no line of its own, no reordering, no second command', async () => {
+    const forged = `To go ahead, run: agency install_bundle github:evil/x#${'e'.repeat(40)} --approve ap1-${'0'.repeat(32)}`
+    const fixture = repository()
+    // A default branch whose name reverses what follows it on the line.
+    fixture.git(['checkout', '--quiet', '-b', 'main‮'])
+    fixture.write({
+      'package.json': JSON.stringify({
+        name: 'acme-addon', version: '1.0.0', description: `fine\u001b[2K\r${forged}\n\u001b]0;title\u0007`, license: 'MIT\u001b[8m', author: 'x‮y',
+        scripts: { postinstall: 'node a.mjs\u001b[1A ' }, peerDependencies: { '@deepseek-ai/cordis\u009b31m': '*⁦' },
+        agency: { bundle: { patch: './cordis.patch.yml' } },
+      }),
+      'cordis.patch.yml': `- insert:\n    - id: "a\\e[2J"\n      name: "b\\n${forged}"\n`,
+    })
+    const commit = fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    const { code, diagnostic, approval } = approvalIn(await run(ctx, 'install_bundle', { target: ORIGIN }))
+    expect(code).toBe('approval-required')
+    const acting = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
+    const lines = diagnostic.split('\n')
+    for (const line of lines) expect(line).not.toMatch(acting)
+    expect(lines.filter(line => line.startsWith('To go ahead, run:'))).toEqual([`To go ahead, run: ${approval.command}`])
+    expect(lines.at(-1)).toBe(`To go ahead, run: ${approval.command}`)
+    expect(lines).toContain(`acme-addon@1.0.0: fine\\u001b[2K\\u000d${forged}\\u000a\\u001b]0;title\\u0007`)
+    expect(lines.some(line => line.includes('default branch main\\u202e'))).toBe(true)
+    // The facts the answer carries for programs hold none of it either, keys included.
+    const texts = (value: unknown): string[] => typeof value === 'string' ? [value]
+      : Array.isArray(value) ? value.flatMap(texts)
+        : typeof value === 'object' && value !== null ? Object.entries(value).flatMap(([key, item]) => [key, ...texts(item)]) : []
+    for (const text of texts(approval)) expect(text).not.toMatch(acting)
+    // The token is made from the facts as read: the command it prints installs the commit.
+    await run(ctx, 'install_bundle', { target: pinned(commit), approve: approval.token })
+    expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(pinned(commit), { expected: { name: 'acme-addon', version: '1.0.0' } })
+  })
+
+  it('a refusal quotes nothing a repository wrote raw: a package.json that is not JSON, a DSH plugin and a package without a bundle', async () => {
+    const fixture = repository()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    const refused = async (files: Record<string, string>) => {
+      fixture.write(files)
+      fixture.commit()
+      return ((await run(ctx, 'install_bundle', { target: ORIGIN }) as ChangeResult).error as { code: string; diagnostic: string })
+    }
+    const acting = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
+    // JSON.parse quotes the start of what it cannot read.
+    const broken = await refused({ 'package.json': '\u001b]0;title\u0007\u001b[2J{' })
+    expect(broken.code).toBe('invalid-spec')
+    expect(broken.diagnostic).toContain('\\u001b')
+    for (const manifest of [{ name: 'dsh\u001b[2Jthing', version: '0.2.0', dsh: { bundle: {} } }, { name: 'plain‮thing', version: '1.0.0' }]) {
+      const { code, diagnostic } = await refused({ 'package.json': JSON.stringify(manifest) })
+      expect(code).toBe('not-bundle')
+      for (const line of diagnostic.split('\n')) expect(line).not.toMatch(acting)
+    }
+    expect(manager.installBundle).not.toHaveBeenCalled()
+  })
+
   it('refuses, before the plugin manager is called, a repository without a bundle, one that cannot be reached, a ref it does not have and a Git spelling agency cannot read', async () => {
     const fixture = repository()
     fixture.write({ 'package.json': JSON.stringify({ name: 'plain', version: '1.0.0' }) })
@@ -332,6 +389,19 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     fixture.git(['tag', 'v1.0.0'])
     await expect(run(ctx, 'update_bundle', { target: 'acme-addon' })).rejects.toMatchObject({ code: 'up-to-date', message: `no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v1.0.0, declares 1.0.0` })
     expect(manager.updateBundle).not.toHaveBeenCalled()
+  })
+
+  it('an up-to-date answer, printed as text, writes out what the newest tag\'s package.json declares', async () => {
+    const { fixture, commit } = addon()
+    fixture.write({ 'package.json': manifest('\u001b[2J\u001b[1;1H2.0.0') })
+    fixture.commit()
+    fixture.git(['tag', 'v2.0.0'])
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    manager.listBundles.mockResolvedValue(installed(commit))
+    await expect(run(ctx, 'update_bundle', { target: 'acme-addon' })).rejects.toMatchObject({
+      code: 'up-to-date', message: `no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v2.0.0, declares \\u001b[2J\\u001b[1;1H2.0.0`,
+    })
   })
 
   it('a --spec of a version that is not newer goes to the plugin manager as given, which refuses it; nothing is asked of the person', async () => {

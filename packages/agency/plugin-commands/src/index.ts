@@ -12,7 +12,7 @@ import {
 } from '@agency-agency/plugin-manager'
 import { viewProfilePackage } from '@agency-agency/plugin-manager/operations'
 import type { MarketIndex } from '@agency-agency/plugin-market-index'
-import { AGENCY_INDEX_URL, fetchAgencyIndex, parseAddress, RepoFactsError, standingOf } from '@agency-agency/repo-facts'
+import { AGENCY_INDEX_URL, fetchAgencyIndex, parseAddress, printable, RepoFactsError, standingOf } from '@agency-agency/repo-facts'
 import { approvalError, approvalOf, type IndexRead } from './approval.ts'
 import { gitFacts, packageFacts, Refusal, refusalOf, type Facts, type View } from './facts.ts'
 
@@ -174,7 +174,7 @@ function notUpdated(name: string, from: string, to: string, error: Record<string
 
 /** The refusal of a package that declares `dsh.bundle` and no `agency.bundle`: it says so and names each DSH package it mentions, with what agency has. */
 function dshRefusal(facts: Facts): Record<string, unknown> {
-  const named = `${facts.name ?? facts.spec}${facts.version === undefined ? '' : `@${facts.version}`}`
+  const named = printable(`${facts.name ?? facts.spec}${facts.version === undefined ? '' : `@${facts.version}`}`)
   const packages = facts.dsh ?? []
   const listed = packages.map(found => `${found.name} (${found.agency === null ? 'agency has no such package' : `agency has it as ${found.agency}`})`)
   return {
@@ -189,13 +189,14 @@ function dshRefusal(facts: Facts): Record<string, unknown> {
 
 /** The refusal of a package that declares neither bundle key, read before pnpm runs. */
 function notBundle(facts: Facts): Record<string, unknown> {
-  return { code: 'not-bundle', diagnostic: `${facts.name ?? facts.spec} declares no agency.bundle. Nothing was written.` }
+  return { code: 'not-bundle', diagnostic: `${printable(facts.name ?? facts.spec)} declares no agency.bundle. Nothing was written.` }
 }
 
 /** How agency's index was read, and the parsed index when it could be. */
 async function readIndex(url: string): Promise<{ read: IndexRead; index: MarketIndex | undefined }> {
   const result = await fetchAgencyIndex(url)
-  return result.ok ? { read: { url: result.url }, index: result.index } : { read: { url: result.url, error: result.error }, index: undefined }
+  // JSON.parse quotes the start of a file it cannot read, so the reason can hold the index's own text.
+  return result.ok ? { read: { url: result.url }, index: result.index } : { read: { url: result.url, error: printable(result.error) }, index: undefined }
 }
 
 /**
@@ -311,9 +312,11 @@ export function pluginCommands(
     const version = asked ?? facts.version
     if (params.spec === undefined) {
       // A newer commit with the same version is not an update; only a version tag that declares a higher version is.
-      if (facts.refKind !== 'tag') throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: ${facts.repository ?? repository} has no version tag${unread}`)
+      // This message is printed as it is, not as JSON: what the repository wrote is written out.
+      const where = printable(facts.repository ?? repository)
+      if (facts.refKind !== 'tag') throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: ${where} has no version tag${unread}`)
       if (version === undefined || semver.valid(version) === null || !semver.gt(version, installed)) {
-        throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: the newest version tag of ${facts.repository ?? repository}, ${facts.ref ?? ''}, declares ${version ?? 'no version'}${unread}`)
+        throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: the newest version tag of ${where}, ${printable(facts.ref ?? '')}, declares ${printable(version ?? 'no version')}${unread}`)
       }
     } else if (version === undefined || semver.valid(version) === null || !semver.gt(version, installed)) {
       // The plugin manager refuses a version that is not newer before anything changes: there is nothing to approve.

@@ -1,7 +1,8 @@
 // Donors: Orca src/cli/specs/plugin-install.ts:13-14 and skill-guides/orca-cli/references/plugins.md:158-180 ("fails with approval_required before anything is written; it lists ... the publisher and repository, and the exact command to re-run with --approve <fingerprint>"; a fingerprint that no longer matches is `approval_stale` "with the new grants and a new fingerprint"; the fingerprint is the first 32 hex characters of the SHA-256 of a JSON array that starts with a versioned literal, written `ap1-<hex>`; "The same data is in the JSON error.data ... so a program need not parse prose"; the message lines `Source: <repo> (<ref>) at commit <c>.` and `Publisher: <owner>.`); deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/locales.ts:192 (`installTrust`, printed verbatim) and src/client/DiscoverSection.tsx `ConfirmDialog` (the facts shown before an install: title, version, author, source facts, the trust notice); packages/boot/plugin-manager/src/build-approval.ts (agency's own two steps for build scripts: `pendingBuilds`, then the same install with `approvedBuilds`, and `stale-approval` for a name no longer pending).
-// Changed: the fingerprint binds the source (the repository, or the registry, or the tarball), the commit, the name and the version, which is what a person approves here; nothing is stored, so the same facts give the same token on any run. The error codes are the plugin manager's style: `approval-required`, and its own `stale-approval`.
+// Changed: the fingerprint binds the source (the repository, or the registry, or the tarball), the commit, the name and the version, which is what a person approves here; nothing is stored, so the same facts give the same token on any run. The error codes are the plugin manager's style: `approval-required`, and its own `stale-approval`. Every text read from the package, the repository or the registry is shown through repo-facts' `printable`, in the lines and in the facts the answer carries, so none of it moves the cursor, hides or reorders text, or forges a line; the token is made from the facts as read.
 import { createHash } from 'node:crypto'
 import { pinnedGitOrigin } from '@agency-agency/plugin-manager'
+import { printable } from '@agency-agency/repo-facts'
 import type { Facts } from './facts.ts'
 
 /** DSH's `installTrust`, verbatim. */
@@ -86,11 +87,19 @@ function lines(facts: Facts, index: IndexRead | undefined, command: string): str
  */
 export function approvalOf(facts: Facts, index: IndexRead | undefined, next: readonly string[]): Approval {
   const token = approvalToken(facts)
-  const words = [...next, '--approve', token]
+  const words = [...next, '--approve', token].map(printable)
   return {
-    standing: 'third-party', ...facts, trust: INSTALL_TRUST, ...index === undefined ? {} : { index }, token,
+    standing: 'third-party', ...shown(facts), trust: INSTALL_TRUST, ...index === undefined ? {} : { index: shown(index) }, token,
     next: words, command: ['agency', ...words].map(shellWord).join(' '),
   }
+}
+
+/** A value with every text in it, keys included, as `printable` writes it. */
+export function shown<T>(value: T): T {
+  if (typeof value === 'string') return printable(value) as T
+  if (Array.isArray(value)) return value.map(shown) as T
+  if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).map(([key, item]) => [printable(key), shown(item)])) as T
+  return value
 }
 
 /**
