@@ -1,5 +1,5 @@
-// Agency's own. Donor for the shape: scripts/test-proxy-environment.ts (a Vitest setup file that fixes the proxy
-// environment every suite starts in); the rule it holds is Tom's: tests never depend on GitHub or the public npm registry.
+// Donor: scripts/test-proxy-environment.ts, for the shape (a Vitest setup file that fixes the proxy environment every
+// suite starts in); agency's own otherwise; the rule it holds is Tom's: tests never depend on GitHub or the public npm registry.
 //
 // The library of the network guard (its wiring is network-guard.setup.ts). Every child process a suite starts (a core, a pnpm it runs, a Git it runs, a
 // stand-in server) copies this process's environment, so the proxy names below reach all of them. They name a trap that

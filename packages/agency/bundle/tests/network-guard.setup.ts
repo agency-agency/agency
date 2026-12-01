@@ -1,4 +1,4 @@
-// Agency's own. The setup file of the expected configuration that holds the rule "a suite reaches no host but
+// Donor: scripts/test-proxy-environment.ts, for the shape; agency's own otherwise. The setup file of the expected configuration that holds the rule "a suite reaches no host but
 // loopback": it opens the trap of network-guard.ts, puts the proxy names in this process's environment (every child a suite
 // starts copies it), and fails the test during which, or the file after which, anything asked the trap for a host.
 import { afterAll, afterEach } from 'vitest'

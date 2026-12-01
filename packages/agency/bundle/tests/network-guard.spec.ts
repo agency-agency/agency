@@ -1,4 +1,4 @@
-// Agency's own. The trap of network-guard.ts, alone: it records what is asked of it, refuses, and the environment it
+// Donor: scripts/test-proxy-environment.spec.ts, for the shape; agency's own otherwise. The trap of network-guard.ts, alone: it records what is asked of it, refuses, and the environment it
 // gives sends every host but loopback to it.
 import { createServer, request as httpRequest } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
