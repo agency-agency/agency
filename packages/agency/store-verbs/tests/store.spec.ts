@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
+import { AGENCY_INDEX_URL } from '@agency-agency/repo-facts'
 import * as StoreVerbs from '../src/index.ts'
 import { indexDocument, listing, serveIndex, type IndexServer } from './stand-in.ts'
 
@@ -145,5 +146,30 @@ describe('plugin_market.install', () => {
     ctx.provide('pluginMarket', { entry: async () => ({ name: 'widget', defaultVersion: '1.0.0', versions: [version(mine, commit)] }) } as never)
     await ctx.plugin(StoreVerbs)
     await expect(ctx.commands.dispatch('plugin_market.install', { name: 'widget' }, call())).rejects.toMatchObject({ code: 'not_found', message: 'unknown command "install_bundle"' })
+  })
+})
+
+describe('Config', () => {
+  it('is a Schemastery object whose one field, agency\'s index, defaults to the constant and is volatile, as plugin-commands\' index is', () => {
+    expect(StoreVerbs.Config({} as never).agencyIndex.get()).toBe(AGENCY_INDEX_URL)
+    expect(StoreVerbs.Config({ agencyIndex: 'http://127.0.0.1:9/index.json' } as never).agencyIndex.get()).toBe('http://127.0.0.1:9/index.json')
+  })
+
+  it('is read at each call, so a changed address applies while running', async () => {
+    const { server } = await core()
+    const moved = await serveIndex({ '/moved.json': indexDocument([listing('widget', '1.0.0', 'https://github.com/acme/widget', commit)]) })
+    servers.push(moved)
+    let address = `${server.url}/agency.json`
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(Commands)
+    ctx.provide('pluginMarket', { entry: async () => ({ name: 'widget', defaultVersion: '1.0.0', versions: [version(mine, commit)] }), readEntryDetail: async () => ({ status: 'none' }) } as never)
+    // The volatile as the Loader hands it: `get` answers the current value.
+    StoreVerbs.apply(ctx, { agencyIndex: { get: () => address } } as never)
+    const show = async () => (await ctx.commands.dispatch('plugin_market.show', { name: 'widget' }, call()) as Record<string, unknown>).standing
+    expect(await show()).toBe('first-party')
+    address = `${moved.url}/moved.json`
+    expect(await show()).toBe('third-party')
+    expect(moved.requests).toContain('/moved.json')
   })
 })
