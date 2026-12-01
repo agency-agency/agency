@@ -127,7 +127,7 @@ describe('line 5: switched off, switched on, updated and removed, each without a
     for (const args of [['set_plugin', 'include:plugin-manager'], ['set_plugin', 'include:commands-socket'], ['set_plugin', 'include:hmr'], ['set_plugin', 'include:timer'],
       ['set_plugin', 'include:inventory'], ['set_plugin', 'include:commands'], ['set_plugin', 'include:plugin-commands'], ['set_bundle', '@agency-agency/bundle'], ['set_bundle', '@agency-agency/base']]) {
       const { json, result } = await ask(box, ...args, '--no-enabled')
-      expect([args.join(' '), result.status, json]).toEqual([args.join(' '), 1, expect.objectContaining({ changed: false, application: 'failed', error: { code: 'management-required' } })])
+      expect([args.join(' '), result.status, json]).toEqual([args.join(' '), 1, expect.objectContaining({ changed: false, application: 'failed', error: { code: 'management-required', diagnostic: `${args[1]!} cannot be switched off or removed: agency needs it to manage its plugins.` } })])
     }
     const rows = await tree(box)
     for (const id of ['plugin-manager', 'commands-socket', 'hmr', 'timer', 'inventory', 'commands', 'plugin-commands']) {

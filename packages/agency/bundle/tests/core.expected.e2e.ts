@@ -103,7 +103,7 @@ describe('a core started by bare agency, reached by a second agency call', () =>
       const refused = await agency(...args, '--no-enabled', '--json')
       expect(refused.status).toBe(1)
       expect(JSON.parse(refused.stdout)).toMatchObject({ changed: false, application: 'failed', error: { code: 'management-required' } })
-      expect((await agency(...args, '--no-enabled')).stderr).toContain('management-required')
+      expect((await agency(...args, '--no-enabled')).stderr).toBe(`agency: ${args[1]!} cannot be switched off or removed: agency needs it to manage its plugins.\n`)
     }
     expect((await agency('tree')).stdout).toMatch(/^include:plugin-manager +\S+ +true +active/m)
   })
