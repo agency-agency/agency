@@ -5,7 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDshRuntimeVersion } from '@agency-agency/app-boot';
-import { CREDENTIAL_KEY, SETTINGS_FILE, createPlugin, Config, RowConfig, type AccountHost } from '../src/index.ts';
+import { CREDENTIAL_KEY, SETTINGS_FILE, contractsVersion, createPlugin, Config, RowConfig, type AccountHost } from '../src/index.ts';
 import { fakeCtx, fakeService, removeHomes, tmpHome, until, type Called, type FakeCtx, type FakeService } from './helpers.ts';
 
 /** The plugin list while signed in with no plugin manager in the context: never read, nothing waiting. */
@@ -453,5 +453,15 @@ describe('configuration', () => {
     createPlugin({ onHost: (h) => (host = h) })(ctx, { heartbeatMs: 0 });
     expect(host.opts.misconfigured).toBeNull();
     expect(host.opts.config.serviceUrl).toBe('https://account.agency.agency');
+  });
+});
+
+describe('the contracts version', () => {
+  // The client's copy of the contracts (src/contracts-*.ts) and the service's (services/accounts/packages/contracts) speak one wire format, named by one version.
+  const service = path.join(import.meta.dirname, '..', '..', '..', '..', 'services', 'accounts');
+  it('is frozen, and is the service\'s: its contracts source and its generated CONTRACTS.md name the same one', () => {
+    expect(contractsVersion).toBe('2026-12-01.1');
+    expect(fs.readFileSync(path.join(service, 'packages', 'contracts', 'src', 'index.ts'), 'utf8')).toMatch(new RegExp(`^export const CONTRACTS_VERSION = '${contractsVersion.replace(/\./g, '\\.')}';$`, 'm'));
+    expect(fs.readFileSync(path.join(service, 'docs', 'CONTRACTS.md'), 'utf8')).toContain(`(CONTRACTS_VERSION \`${contractsVersion}\`)`);
   });
 });
