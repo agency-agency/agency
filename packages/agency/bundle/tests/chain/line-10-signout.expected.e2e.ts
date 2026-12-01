@@ -123,7 +123,9 @@ describe('line 10, signing out: a server is signed out exactly when the service 
     expect(await agency(f, 'status')).toMatchObject({ status: 0, stdout: expect.stringMatching(/^Signed in as ada-gh@github\.\n[^]*# Health check:\n#     - The account service did not answer\./) })
     expect(credential()).toBe(token)
     front.instead = null
-    const back = await until(() => agency(f, 'status'), r => !r.stdout.includes('# Health check'), 200)
+    // The heartbeat the service answers clears the health check, and then sends the install made while it did not answer: the
+    // plugin list is in sync a moment after the health check is gone, once that write is answered.
+    const back = await until(() => agency(f, 'status'), r => !r.stdout.includes('# Health check') && r.stdout.includes('Plugins: in sync'), 200)
     expect(back.status).toBe(0)
     expect(back.stdout).toMatch(/^Signed in as ada-gh@github\.\n[^]*Plugins: in sync/)
     expect(credential()).toBe(token)
