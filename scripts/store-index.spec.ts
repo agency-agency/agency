@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FILE, repository, routeAddresses } from '../packages/agency/repo-facts/tests/support.ts'
-import { build, decorate, FIRST_PARTY_LABEL, parseSources } from './store-index.ts'
+import { build, checkIndex, decorate, FIRST_PARTY_LABEL, parseSources } from './store-index.ts'
 
 const manifest = (extra: object = {}) => JSON.stringify({ name: 'widget', version: '1.0.0', agency: { bundle: { patch: './cordis.patch.yml' } }, ...extra })
 
@@ -93,6 +93,70 @@ describe('decorate', () => {
   })
 })
 
+/** What `decorate` does with one manifest. */
+async function decorated(extra: object, files: Record<string, string> = {}) {
+  const address = 'https://github.com/agency-agency/widget'
+  const commit = published(address, { 'package.json': manifest(extra), 'media/a.png': 'a', 'media/b.png': 'b', ...files })
+  return decorate(generated(address, commit), { git: FILE })
+}
+const agency = (more: object) => ({ agency: { bundle: { patch: './p' }, ...more } })
+const rules = (found: { problems: { entry: string; rule: string }[] }) => found.problems.map(problem => `${problem.entry}: ${problem.rule}`)
+
+describe('decorate: members that are sloppy or hostile', () => {
+  it.each([
+    ['a path with ..', { screenshots: [{ path: 'media/../../x.png', alt: 'x' }] }, 'image-path'],
+    ['an absolute path', { cover: { path: '/etc/passwd', alt: 'x' } }, 'image-path'],
+    ['an address', { cover: { path: 'https://evil.example/x.png', alt: 'x' } }, 'image-path'],
+    ['a backslash', { cover: { path: 'media\\a.png', alt: 'x' } }, 'image-path'],
+    ['a path with a control character', { cover: { path: 'media/a.png\n', alt: 'x' } }, 'image-path'],
+    ['a file the commit does not have', { cover: { path: 'media/gone.png', alt: 'x' } }, 'image-missing'],
+    ['a folder', { cover: { path: 'media', alt: 'x' } }, 'image-missing'],
+    ['no alt text', { screenshots: [{ path: 'media/a.png' }] }, 'image-shape'],
+    ['an empty alt text', { cover: { path: 'media/a.png', alt: ' ' } }, 'image-shape'],
+    ['a theme that is neither light nor dark', { screenshots: [{ path: 'media/a.png', alt: 'x', theme: 'sepia' }] }, 'image-shape'],
+    ['a caption that is not text', { screenshots: [{ path: 'media/a.png', alt: 'x', caption: 7 }] }, 'image-shape'],
+    ['a screenshot that is a string', { screenshots: ['media/a.png'] }, 'image-shape'],
+    ['screenshots that are not a list', { screenshots: { path: 'media/a.png', alt: 'x' } }, 'image-shape'],
+    ['a cover that is a string', { cover: 'media/a.png' }, 'image-shape'],
+    ['500 screenshots', { screenshots: Array.from({ length: 500 }, (_unused, n) => ({ path: `media/${String(n)}.png`, alt: 'x' })) }, 'image-count'],
+    ['seven screenshots', { screenshots: Array.from({ length: 7 }, () => ({ path: 'media/a.png', alt: 'x' })) }, 'image-count'],
+  ])('fails the build, naming the entry, for %s', async (_label, more, rule) => {
+    const found = await decorated(agency(more))
+    expect(rules(found)).toEqual([`widget: ${rule}`])
+    expect(found.problems[0]!.message).not.toBe('')
+  })
+
+  it('keeps six screenshots, and the same file twice', async () => {
+    const found = await decorated(agency({ screenshots: Array.from({ length: 6 }, () => ({ path: 'media/a.png', alt: 'x' })) }))
+    expect(found.problems).toEqual([])
+    expect((found.document.plugins as { screenshots: unknown[] }[])[0]!.screenshots).toHaveLength(6)
+  })
+
+  it.each([
+    ['a licence that is an object without a type', { license: { url: 'https://x.example' } }, 'license'],
+    ['a licence that is a number', { license: 7 }, 'license'],
+    ['an empty licence', { license: '  ' }, 'license'],
+    ['a bugs address that is not http(s)', { bugs: 'javascript:alert(1)' }, 'bugs'],
+    ['bugs that is a list', { bugs: ['https://x.example'] }, 'bugs'],
+    ['categories that is text', { categories: 'Themes' }, 'categories'],
+    ['a category that is not text', { categories: ['Themes', 7, { a: 1 }] }, 'categories'],
+    ['an empty category', { categories: ['Themes', ''] }, 'categories'],
+  ])('leaves out %s and says which entry and member', async (_label, more, member) => {
+    const found = await decorated(more)
+    expect(found.problems).toEqual([])
+    expect(found.warnings).toEqual([expect.stringMatching(new RegExp(`^store-index: widget: ${member} `, 'u'))])
+    const entry = (found.document.plugins as Record<string, unknown>[])[0]!
+    if (member === 'categories') expect(entry.categories ?? ['Themes']).toEqual(['Themes'])
+    else expect(entry).not.toHaveProperty(member)
+  })
+
+  it('takes a licence written as an object with a type, as npm once allowed, and removes repeated categories', async () => {
+    const found = await decorated({ license: { type: 'ISC', url: 'https://x.example' }, categories: ['Themes', 'Themes', 'Other'] })
+    expect(found.warnings).toEqual([])
+    expect((found.document.plugins as Record<string, unknown>[])[0]).toMatchObject({ license: 'ISC', categories: ['Themes', 'Other'] })
+  })
+})
+
 describe('parseSources', () => {
   it('keeps one address per line and drops blank lines and comments', () => {
     expect(parseSources('# a\n\n https://github.com/a/b \r\nhttps://github.com/c/d\n')).toEqual(['https://github.com/a/b', 'https://github.com/c/d'])
@@ -162,5 +226,84 @@ describe('build', () => {
     const folder = root('https://github.com/agency-agency/other')
     const problems = await build(folder, { git: FILE, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(generated(address, commit))); return 0 } })
     expect(problems.map(problem => `${problem.entry}: ${problem.rule}`)).toEqual(['widget: listed-source'])
+  })
+})
+
+describe('build: every source is listed as pointing at it installs it', () => {
+  const roots: string[] = []
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+  const root = (address: string): string => {
+    const folder = mkdtempSync(join(tmpdir(), 'store-index-spec-'))
+    roots.push(folder)
+    mkdirSync(join(folder, 'store'))
+    writeFileSync(join(folder, 'store', 'sources.txt'), `${address}\n`)
+    return folder
+  }
+  const dsh = JSON.stringify({ name: 'widget', version: '2.0.0', dsh: { bundle: { patch: './p' } } })
+
+  it('fails a source that lists nothing, and says a DSH plugin is one', async () => {
+    const address = 'https://github.com/agency-agency/widget'
+    published(address, { 'package.json': dsh })
+    const folder = root(address)
+    const problems = await build(folder, { git: FILE, warn: () => {}, generate: (_sources, output) => { writeFileSync(output, JSON.stringify({ format: 1, title: 'agency', plugins: [] })); return 0 } })
+    expect(problems.map(problem => `${problem.entry}: ${problem.rule}`)).toEqual([`${address}: source-empty`])
+    expect(problems[0]!.message).toMatch(/DSH plugin/u)
+    expect(existsSync(join(folder, 'store', 'index.json'))).toBe(false)
+  })
+
+  it('fails a source whose newest tag declares only dsh.bundle although an older tag is listed', async () => {
+    const address = 'https://github.com/agency-agency/widget'
+    const fixture = repository()
+    fixture.write({ 'package.json': manifest() })
+    const older = fixture.commit()
+    fixture.git(['tag', 'v1.0.0'])
+    fixture.write({ 'package.json': dsh })
+    fixture.commit()
+    fixture.git(['tag', 'v2.0.0'])
+    routeAddresses({ [address]: fixture })
+    const folder = root(address)
+    const problems = await build(folder, { git: FILE, warn: () => {}, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(generated(address, older))); return 0 } })
+    expect(problems.map(problem => `${problem.entry}: ${problem.rule}`)).toEqual([`${address}: newest-unlisted`])
+    expect(problems[0]!.message).toMatch(/v2\.0\.0.*DSH plugin/u)
+  })
+
+  it('passes when the newest tag is the listed commit, and prints what it left out', async () => {
+    const address = 'https://github.com/agency-agency/widget'
+    const fixture = repository()
+    fixture.write({ 'package.json': manifest({ license: 7 }) })
+    const commit = fixture.commit()
+    fixture.git(['tag', 'v1.0.0'])
+    routeAddresses({ [address]: fixture })
+    const warned: string[] = []
+    const problems = await build(root(address), { git: FILE, warn: (message) => { warned.push(message) }, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(generated(address, commit))); return 0 } })
+    expect(problems).toEqual([])
+    expect(warned).toEqual([expect.stringContaining('store-index: widget: license 7')])
+  })
+})
+
+describe('checkIndex: addresses pin the listed commit', () => {
+  const commit = 'a'.repeat(40)
+  const raw = `https://raw.githubusercontent.com/agency-agency/widget/${commit}`
+  const index = (entry: object): string => JSON.stringify({
+    format: 1, title: 'agency', metadata: { labels: { [FIRST_PARTY_LABEL]: { title: 'First-party' } } },
+    plugins: [{ name: 'widget', publisher: 'agency-agency', metadata: { labels: [FIRST_PARTY_LABEL] }, versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: 'https://github.com/agency-agency/widget', commit } }], ...entry }],
+  })
+  const found = (entry: object) => checkIndex(index(entry)).map(problem => `${problem.entry}: ${problem.rule}`)
+
+  it('accepts addresses at the commit', () => {
+    expect(found({ cover: { url: `${raw}/a.png`, alt: 'x' }, screenshots: [{ url: `${raw}/b.png`, alt: 'y', theme: 'dark' }], changelog: `${raw}/CHANGELOG.md` })).toEqual([])
+  })
+
+  it.each([
+    ['a cover at a branch', { cover: { url: 'https://raw.githubusercontent.com/agency-agency/widget/main/a.png', alt: 'x' } }],
+    ['a screenshot on another host', { screenshots: [{ url: 'https://evil.example/b.png', alt: 'y' }] }],
+    ['a screenshot of another repository', { screenshots: [{ url: `https://raw.githubusercontent.com/acme/widget/${commit}/b.png`, alt: 'y' }] }],
+    ['a changelog at another commit', { changelog: `https://raw.githubusercontent.com/agency-agency/widget/${'b'.repeat(40)}/CHANGELOG.md` }],
+  ])('refuses %s', (_label, entry) => {
+    expect(found(entry)).toEqual(['widget: pin'])
+  })
+
+  it('refuses more than six screenshots', () => {
+    expect(found({ screenshots: Array.from({ length: 7 }, () => ({ url: `${raw}/b.png`, alt: 'y' })) })).toEqual(['widget: image-count'])
   })
 })
