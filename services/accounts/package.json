@@ -1,0 +1,19 @@
+{
+  "name": "cordis-accounts",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@11.28.5",
+  "engines": { "node": ">=24.9.0" },
+  "scripts": {
+    "ci": "bash tools/ci/check.sh",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test",
+    "build": "pnpm -r --if-present run build"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3",
+    "vitest": "4.1.11"
+  }
+}

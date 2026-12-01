@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this file,
+   - You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<!-- Adapted from brave/brave-core commit 84e90897bda2c9ef179c108ebe735ff066d93cf6
+   - components/brave_account/resources/brave_account_dialog.html.ts and brave_account_entry_dialog.html.ts
+   - (Copyright (c) 2024-2026 The Brave Authors): a dialog with title, description and a stack of buttons.
+   - Changed: the buttons are Continue with Google / Continue with GitHub; no email or password fields. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Agency account</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<script type="module" src="/assets/main.js"></script>
+</head>
+<body data-page="signin">
+<div id="mode-banner" class="banner" role="status" hidden></div>
+<header class="top"><a class="brand" href="/">Agency account</a></header>
+<main>
+<section class="card dialog entry-dialog" aria-labelledby="signin-title">
+<h1 id="signin-title">Sign in to your Agency account</h1>
+<p class="description">One account for your devices. Sign in with Google or GitHub; your account is found by that provider’s own id, never by your email address.</p>
+<p id="signin-error" class="error" role="alert" hidden></p>
+<p id="signin-invite" class="note" hidden>Agency is in an invite-only beta. Sign-in works for invited GitHub accounts.</p>
+<div id="signin-buttons" class="buttons stacked">
+<noscript><p>These pages need JavaScript to talk to the account service.</p></noscript>
+</div>
+<p id="waitlist-done" class="note" hidden>You're on the list. We'll let you know when Google sign-in opens.</p>
+<p id="signin-already" class="note" hidden></p>
+<p class="muted">You can keep using the first-party tools without an account.</p>
+</section>
+</main>
+</body>
+</html>

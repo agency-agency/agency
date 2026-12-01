@@ -1,0 +1,32 @@
+{
+  "name": "@cordis-accounts/variant-cloudflare",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "bundle-check": "bash scripts/bundle-check.sh",
+    "dev": "bash scripts/dev.sh"
+  },
+  "dependencies": {
+    "@cordis-accounts/app": "workspace:*",
+    "@cordis-accounts/auth": "workspace:*",
+    "@cordis-accounts/contracts": "workspace:*",
+    "@cordis-accounts/domain": "workspace:*",
+    "better-auth": "1.7.17",
+    "hono": "4.13.16",
+    "kysely": "0.28.17",
+    "@cordis-accounts/web": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.4.11",
+    "@cloudflare/workers-types": "5.20261031.1",
+    "@cordis-accounts/mock-providers": "workspace:*",
+    "vitest": "4.1.11",
+    "wrangler": "4.156.0"
+  }
+}

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approve a device · Agency account</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<script type="module" src="/assets/main.js"></script>
+</head>
+<body data-page="device">
+<div id="mode-banner" class="banner" role="status" hidden></div>
+<header class="top"><a class="brand" href="/">Agency account</a></header>
+<main>
+<section class="card">
+<h1>Approve a device</h1>
+<p id="device-account" class="muted"></p>
+<form id="device-form" class="inline-form" autocomplete="off">
+<label for="user-code">Code shown on your device</label>
+<input id="user-code" name="user_code" type="text" maxlength="20" spellcheck="false">
+<button type="submit" class="button">Continue</button>
+</form>
+<p id="device-error" class="error" role="alert" hidden></p>
+<div id="device-request" class="request" hidden></div>
+<p id="device-result" class="result" role="status" hidden></p>
+</section>
+</main>
+</body>
+</html>

@@ -15,3 +15,7 @@ MIT License:
   (versions in vendor/<name>/package.json), and packages/boot/hmr, which carries the same notice
     Copyright (c) 2021-present Shigma
     Text: licenses/cordis.txt
+
+services/accounts is lifted from cordis-accounts (the hosted account service; VENDORED.md, "The account service"). It
+is MIT like the rest of the repository. Its files adapted from Brave (brave/brave-core, components/brave_account)
+are MPL-2.0: see services/accounts/NOTICES.md and services/accounts/LICENSES/MPL-2.0.txt.

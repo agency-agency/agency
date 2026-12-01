@@ -1,0 +1,17 @@
+{
+  "follows": [
+    "profiles/<name>/package.json (plugins and bundle order)",
+    "profiles/<name>/pnpm-lock.yaml",
+    "profiles/<name>/cordis.patch.yml (profile preferences)",
+    "profiles/<name>/compatibility.json"
+  ],
+  "staysLocal": [
+    ".credentials.yaml and every token",
+    "sessions, chats, history",
+    "$DSH_HOME/cordis.patch.yml (machine preferences)",
+    "fonts and theme files",
+    ".env",
+    "node_modules",
+    "anything not on the manifest inventory"
+  ]
+}

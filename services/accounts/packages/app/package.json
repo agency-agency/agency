@@ -1,0 +1,23 @@
+{
+  "name": "@cordis-accounts/app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cordis-accounts/contracts": "workspace:*",
+    "@cordis-accounts/domain": "workspace:*",
+    "hono": "4.13.16"
+  },
+  "devDependencies": {
+    "@hono/node-server": "2.1.6",
+    "jose": "6.2.15",
+    "vitest": "4.1.11"
+  }
+}

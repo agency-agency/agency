@@ -1,0 +1,22 @@
+{
+  "name": "@cordis-accounts/mock-providers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "mocks": "node src/cli.ts",
+    "proof:install": "node scripts/proof-install.ts"
+  },
+  "dependencies": {
+    "@cordis-accounts/contracts": "workspace:*",
+    "@hono/node-server": "2.1.6",
+    "hono": "4.13.16",
+    "jose": "6.2.15",
+    "oauth2-mock-server": "9.3.0"
+  }
+}
