@@ -208,6 +208,31 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
     })
   })
 
+  describe('a person who only has Google', () => {
+    const e = sandbox()
+    let coreE: Core
+    beforeAll(async () => {
+      mkdirSync(e.agencyHome, { recursive: true })
+      writeFileSync(join(e.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: stack.url }))
+      coreE = await startCore(e)
+    })
+    afterAll(async () => {
+      await stopCore(coreE, 'SIGKILL')
+      e.destroy()
+    })
+
+    it('a server signed in through Google alone says who by the name Google gave, and is not given a GitHub login', async () => {
+      const person = new Browser(stack.url)
+      await person.signIn('google', 'bram')
+      const done = await signIn(e, person)
+      expect(refused).toEqual([])
+      expect(done.status).toBe(0)
+      const status = await until(() => agency(e, 'status'), r => r.stdout.includes('Plugins: in sync'), 200)
+      expect(status.stdout).toMatch(/^Signed in as Bram Fixture\.\n/)
+      expect(status.stdout).not.toContain('@github')
+    })
+  })
+
   describe('the server\'s credential and the account page', () => {
     it('the server\'s credential cannot delete the account, link or unlink a sign-in, or remove another server', async () => {
       const token = credential(a)
