@@ -24,10 +24,11 @@ scripts/with-node pnpm run build
 
 The launcher is then `apps/cli/lib/bin.js`. It runs with `--expose-internals`: the lifted profile resolver and hot
 reload reach Node's internals through that flag (VENDORED.md, P2 and P7), which is why Node prints one
-`internal/test/binding` warning at start. In a shell:
+`internal/test/binding` warning at start. In a shell, from the checkout (`scripts/with-node` finds the Node to run it
+with, as above):
 
 ```sh
-alias agency="node --expose-internals $PWD/apps/cli/lib/bin.js"
+alias agency="$PWD/scripts/with-node node --expose-internals $PWD/apps/cli/lib/bin.js"
 ```
 
 ## Run
