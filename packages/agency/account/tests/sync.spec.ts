@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
-// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an update with hot reload written once (the account never loses the plugin), an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here or does not start, the replace at sign-in when the account's copy does not start or this server's does not come back, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an update with hot reload written once (the account never loses the plugin), an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, a removal the list as last read already lacks while another server put the plugin back, the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here or does not start, the replace at sign-in when the account's copy does not start or this server's does not come back, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
@@ -44,11 +44,11 @@ const fastSleep = (_ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', () => (clearTimeout(t), reject(signal.reason)), { once: true });
   });
 
-function rig(svc: FakeService, pm: FakePluginManager, opts: { record?: CredentialRecord; hostname?: string; settings?: SettingsSeam } = {}): Rig {
+function rig(svc: FakeService, pm: FakePluginManager, opts: { record?: CredentialRecord; hostname?: string; settings?: SettingsSeam; requestTimeoutMs?: number } = {}): Rig {
   const ctx = fakeCtx({ home: tmpHome(), pluginManager: pm, ...(opts.settings ? { settings: opts.settings } : {}) });
   if (opts.record) ctx.records.set(CREDENTIAL_KEY, opts.record);
   let host!: AccountHost;
-  createPlugin({ sleep: fastSleep, onHost: (h) => (host = h), ...(opts.hostname ? { hostname: opts.hostname } : {}) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0, hostVersion: '0.1.0' });
+  createPlugin({ sleep: fastSleep, onHost: (h) => (host = h), ...(opts.hostname ? { hostname: opts.hostname } : {}) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0, hostVersion: '0.1.0', ...(opts.requestTimeoutMs ? { requestTimeoutMs: opts.requestTimeoutMs } : {}) });
   const r = { ctx, svc, pm, host };
   rigs.push(r);
   return r;
@@ -559,6 +559,27 @@ describe('an entry of the account is taken off only by a removal', () => {
     await settled(again);
     expect(pm.bundles.has('h-plugin')).toBe(false);
     expect(names(svc.plugins)).toEqual(['e-plugin', 'x-plugin']);
+  });
+
+  it('a removal is sent even when the list as this server last read it already lacks the plugin: another server may have put it back since', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    await pm.installBundle('e-plugin@^1.0.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(r);
+    // Another server takes h-plugin off; this server's next write learns it from the 412.
+    svc.plugins = { revision: svc.plugins.revision + 1, plugins: [entry('e-plugin')] };
+    await pm.installBundle('x-plugin@^1.0.0');
+    await settled(r);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'x-plugin']);
+    // Another server installs h-plugin again; then a person removes it here.
+    svc.plugins = { revision: svc.plugins.revision + 1, plugins: [...svc.plugins.plugins, entry('h-plugin')] };
+    await pm.removeBundle('h-plugin');
+    await settled(r);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'x-plugin']);
+    expect(synced(r)).toEqual(['e-plugin', 'x-plugin']);
   });
 
   it('a plugin another server took off the account is not written back by this one at its next start', async () => {
