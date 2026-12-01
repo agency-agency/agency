@@ -18,19 +18,21 @@
 <ul>
 <li>Your sign-in: the provider (GitHub or Google), the provider’s permanent id for you, your GitHub login, your display name, the address of your profile picture, and when you linked it and last signed in with it.</li>
 <li>Your plugin list: each plugin’s name, its version or commit, where it comes from, whether it is on, and when the list last changed.</li>
-<li>The servers signed in to your account: a generated name, the platform, the versions of agency and Node.js it runs, what it reports it can do, and when it was registered and last seen. A server you remove stays on record, marked as removed, until the account is deleted.</li>
-<li>Your sessions, one for each browser and each server signed in: when it started and when it ends, the IP address it signed in from, the name of the browser or program, and the secret that proves it is signed in. A session that ended stays on record without its secret, marked as ended, until the account is deleted.</li>
+<li>The servers signed in to your account: a generated name, the platform, the versions of agency and Node.js it runs, what it reports it can do, and when it was registered and last seen. Every server stays on record until the account is deleted; one that was removed, or that logged out, is marked as removed.</li>
+<li>Your sessions, one for each browser and each server signed in: when it started and when it ends, the IP address it signed in from, the name of the browser or program, and the secret that proves it is signed in. A session that was signed out stays on record without its secret, marked as ended, until the account is deleted. A session that ran out after six months unused keeps its secret, its IP address and the name of the browser or program until it is presented again, when it is marked as ended in the same way, or until the account is deleted.</li>
 <li>A list of what happened to the account, each entry with its time: the account was created, a sign-in was linked or unlinked, a server was removed, a session was ended.</li>
 </ul>
 <h2>What is kept for a short time</h2>
 <ul>
-<li>While a server waits to be approved (15 minutes at most): its code, the host name it sent, its IP address and a rough location of that address, so that you can see which machine is asking. The host name, address and location are deleted when the server’s sign-in completes, and a daily clean-up removes whatever has expired.</li>
+<li>While a server waits to be approved (15 minutes at most): its code, the host name it sent, its IP address and a rough location of that address, so that you can see which machine is asking. The host name, address and location are deleted when the server’s sign-in completes.</li>
 <li>While you sign in with GitHub or Google (a few minutes): a record that ties the provider’s answer to your browser.</li>
 <li>When you link a sign-in that already has an empty account of its own: which sign-in it is, for the 10 minutes the question waits for your answer.</li>
 <li>When a server or a browser is signed out: a fingerprint of its old credential, for 180 days, so that the service can tell a removed server why it is refused. The credential itself is not kept.</li>
+<li>When a sign-in starts, or a server’s code is asked for, looked up or approved: a count of such requests from the same IP address, for one minute, so that too many are refused.</li>
 </ul>
+<p>A daily clean-up removes whatever has expired that nothing removed sooner.</p>
 <h2>What the host records</h2>
-<p>The service runs on Cloudflare, which keeps a log of every request for 7 days: the time, the address requested, the IP address and rough location the request came from, the name of the browser or program, and the result. The address requested can contain a server’s sign-in code, and the one-time code GitHub or Google sends back while you sign in. The person running the service can read this log.</p>
+<p>The service runs on Cloudflare, which keeps a log of every request for 7 days: the time, the address requested, the IP address and rough location the request came from, the request’s headers, such as the name of the browser or program (Cloudflare hides the sign-in secret and the cookie), and the result. The address requested can contain a server’s sign-in code, and the one-time code GitHub or Google sends back while you sign in. The person running the service can read this log.</p>
 <h2>What is not stored</h2>
 <ul>
 <li>Your e-mail address.</li>

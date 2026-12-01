@@ -870,9 +870,15 @@ describe('/privacy', () => {
       'versions of agency and Node.js',
       'the name of the browser or program',
       'A list of what happened to the account',
-      'A server you remove stays on record',
+      'Every server stays on record until the account is deleted; one that was removed, or that logged out, is marked as removed.',
       '15 minutes at most',
-      'a daily clean-up removes whatever has expired',
+      'A daily clean-up removes whatever has expired that nothing removed sooner.',
+      // A sign-in that ran out unused is not signed out: its row keeps the secret until it is presented again.
+      'A session that ran out after six months unused keeps its secret, its IP address and the name of the browser or program until it is presented again',
+      // The rate limit counts requests by IP address.
+      'a count of such requests from the same IP address, for one minute',
+      // The host's log holds the request's headers, less the two Cloudflare hides.
+      'the request’s headers, such as the name of the browser or program (Cloudflare hides the sign-in secret and the cookie)',
       'a fingerprint of its old credential, for 180 days',
       'for the 10 minutes the question waits',
       'The service runs on Cloudflare, which keeps a log of every request for 7 days',
