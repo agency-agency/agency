@@ -151,6 +151,13 @@ export function routeGit(box: Sandbox, routes: Record<string, string>): string {
   return path
 }
 
+/**
+ * An address for agency's index that nothing answers (loopback, the discard port, which is not bound here). A signed-in
+ * suite that is not about standing gives it as the account's `indexUrl`, so no core reads the real index: `status` then
+ * shows every plugin that is not a folder as third-party and says the index could not be read.
+ */
+export const NO_INDEX = 'http://127.0.0.1:9/index.json'
+
 export interface Core { child: ChildProcess; exit: Promise<number | null>; stdout: () => string; stderr: () => string; pid: number }
 
 /**

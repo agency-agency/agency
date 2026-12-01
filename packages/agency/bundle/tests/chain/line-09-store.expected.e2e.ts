@@ -55,7 +55,7 @@ function store(mode: 'signed out' | 'signed in'): void {
       if (mode === 'signed in') {
         svc = await fakeService()
         mkdirSync(box.agencyHome, { recursive: true })
-        writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url }))
+        writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url, indexUrl: indexUrl() }))
       }
       core = await startCore(box)
       await useIndex(box, indexUrl())
