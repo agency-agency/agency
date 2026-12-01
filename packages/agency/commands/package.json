@@ -23,7 +23,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@agency-agency/error": "workspace:*"
+    "@agency-agency/error": "workspace:*",
+    "@agency-agency/util-values": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"

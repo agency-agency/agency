@@ -267,6 +267,33 @@ describe('Commands', () => {
       .rejects.toBe(original)
   })
 
+  it('refuses a parameter whose name only an object\'s prototype has', async () => {
+    commands.register(makeSpec({
+      name: 'own',
+      params: { a: { type: 'string', description: 'A' } },
+    }))
+    for (const key of ['constructor', 'toString', '__proto__']) {
+      await expect(commands.dispatch('own', JSON.parse(`{"${key}": "x"}`) as Record<string, unknown>, makeCall()))
+        .rejects.toMatchObject({ code: 'invalid_params', message: `command "own": unknown parameter "${key}"` })
+    }
+  })
+
+  it('checks a json param by the lossless JSON rule of util-values: -0, holes and symbol keys are refused, deep nesting is read without recursion', async () => {
+    commands.register(makeSpec({
+      name: 'json.lossless',
+      params: { val: { type: 'json', description: 'A JSON value' } },
+      handler: (p) => p.val,
+    }))
+    // eslint-disable-next-line no-sparse-arrays
+    for (const val of [-0, [1, , 3], { [Symbol('s')]: 1 }]) {
+      await expect(commands.dispatch('json.lossless', { val }, makeCall()))
+        .rejects.toMatchObject({ code: 'invalid_params' })
+    }
+    let deep: unknown = 1
+    for (let i = 0; i < 100_000; i++) deep = [deep]
+    expect(await commands.dispatch('json.lossless', { val: deep }, makeCall())).toBe(deep)
+  })
+
   it('rejects non-JSON-compatible json params (NaN) and accepts null', async () => {
     commands.register(makeSpec({
       name: 'json.val',

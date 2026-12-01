@@ -1,6 +1,7 @@
 // Donor: agency-agency/agency@0c1631b (nov-spike) packages/agency/commands/src/registry.ts, itself a concept taken from deepseek-ai/deepseek-harness@841f76d3 packages/interaction/commands/src/index.ts (no code; that package is the slash-command runtime of agent sessions and also provides `ctx.commands`).
-// Changed: roles, the caller and the role gate removed; no `stream` flag; the unknown-command error carries no rpcCode or hint (the wire sends the message only); built-ins `commands.ls` and `commands.schema` lose the roles column; the service name and `super(ctx, 'commands')` are DSH's service shape.
+// Changed: roles, the caller and the role gate removed; no `stream` flag; the unknown-command error carries no rpcCode or hint (the wire sends the message only); built-ins `commands.ls` and `commands.schema` lose the roles column; the service name and `super(ctx, 'commands')` are DSH's service shape; a `json` param is checked by DSH's `isJsonValue` (packages/util/values/src/index.ts:182, iterative, lossless JSON) in place of the prototype's own recursive `isJsonCompatible`; an unknown parameter is one the specs do not own (`Object.hasOwn`), so `constructor` or `__proto__` is refused.
 import { Service, type Context } from '@deepseek-ai/cordis'
+import { isJsonValue } from '@agency-agency/util-values'
 import {
   COMMAND_NAME,
   CommandError,
@@ -73,23 +74,8 @@ function checkParamType(value: unknown, type: string): boolean {
     case 'string': return typeof value === 'string'
     case 'number': return typeof value === 'number' && Number.isFinite(value)
     case 'boolean': return typeof value === 'boolean'
-    case 'json': return isJsonCompatible(value)
+    case 'json': return isJsonValue(value)
     default: return false
-  }
-}
-
-/** JSON-compatible: strings, finite numbers, booleans, `null`, and arrays and plain objects made of those, without cycles. */
-function isJsonCompatible(value: unknown, ancestors: Set<object> = new Set()): boolean {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
-  if (typeof value === 'number') return Number.isFinite(value)
-  if (typeof value !== 'object' || ancestors.has(value)) return false // undefined, functions, symbols, bigints, cycles
-  const proto = Object.getPrototypeOf(value)
-  if (!Array.isArray(value) && proto !== null && proto !== Object.prototype) return false
-  ancestors.add(value)
-  try {
-    return Object.values(value).every(item => isJsonCompatible(item, ancestors))
-  } finally {
-    ancestors.delete(value)
   }
 }
 
@@ -97,7 +83,7 @@ function isJsonCompatible(value: unknown, ancestors: Set<object> = new Set()): b
 function validateParams(name: string, params: Record<string, unknown>, paramSpecs: Readonly<Record<string, ParamSpec>>): void {
   // Reject unknown keys
   for (const key of Object.keys(params)) {
-    if (!(key in paramSpecs)) {
+    if (!Object.hasOwn(paramSpecs, key)) {
       throw new CommandError('invalid_params', `command "${name}": unknown parameter "${key}"`)
     }
   }
