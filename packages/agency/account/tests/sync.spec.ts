@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
-// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an update with hot reload written once (the account never loses the plugin), an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, a removal the list as last read already lacks while another server put the plugin back, an update made as the core starts (not read half done), the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here or does not start, the replace at sign-in when the account's copy does not start or this server's does not come back, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an update with hot reload written once (the account never loses the plugin), an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, a removal the list as last read already lacks while another server put the plugin back, an update made as the core starts (not read half done), a removal made while the start's merge installs (sent, not undone), the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here or does not start, the replace at sign-in when the account's copy does not start or this server's does not come back, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
@@ -580,6 +580,35 @@ describe('an entry of the account is taken off only by a removal', () => {
     await settled(again);
     expect(svc.puts.slice(before).map((put) => (put.body as { plugins: PluginEntry[] }).plugins.map((p) => p.name).sort())).toEqual([['e-plugin', 'h-plugin']]);
     expect(svc.plugins.plugins).toEqual([entry('e-plugin', '^2.0.0'), entry('h-plugin')]);
+  });
+
+  it('a removal made while the start\'s merge installs the account\'s plugins is sent, and not undone at the next start', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const first = rig(svc, pm);
+    await signIn(first);
+    await pm.installBundle('e-plugin@^1.0.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(first);
+    const record = first.ctx.records.get(CREDENTIAL_KEY)!;
+    await first.ctx.dispose();
+    rigs.splice(rigs.indexOf(first), 1);
+    // Another server added two plugins; while this one installs them at its start, a person removes h-plugin here.
+    svc.plugins = { revision: svc.plugins.revision + 1, plugins: [...svc.plugins.plugins, entry('a-plugin'), entry('b-plugin')] };
+    pm.installDelayMs = 10;
+    pm.beforeInstall = () => void pm.removeBundle('h-plugin');
+    const again = rig(svc, pm, { record });
+    await until(() => pm.bundles.has('b-plugin'));
+    await settled(again);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'a-plugin', 'b-plugin']);
+    const later = again.ctx.records.get(CREDENTIAL_KEY)!;
+    await again.ctx.dispose();
+    rigs.splice(rigs.indexOf(again), 1);
+    const third = rig(svc, pm, { record: later });
+    await until(() => third.host.state.plugins?.revision !== null && third.host.state.plugins?.revision !== undefined);
+    await settled(third);
+    expect(pm.bundles.has('h-plugin')).toBe(false);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'a-plugin', 'b-plugin']);
   });
 
   it('a removal is sent even when the list as this server last read it already lacks the plugin: another server may have put it back since', async () => {

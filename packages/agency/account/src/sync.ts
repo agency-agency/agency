@@ -1,5 +1,5 @@
 // Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts (work started for one sign-in is dropped once the session changes; a service that does not answer is the host's error state and a refused credential signs it out; the start reconcile runs once the record is adopted) and packages/host-plugin/scripts/service-fixture.ts `publishSnapshot` (a write that names the revision it read in If-Match); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/index.ts (`listBundles` with `installed`, `official`, `availability`, `enabled` and `source`; `installBundle` with `registry`, `enabled` and `expected`, `setBundleEnabled`, `removeBundle`; `registries`, whose configured registry and fallbacks an install asks when no registry is named; `updateRefusal` for the saved specs that install the same package again, a registry spec under the package's own name or a Git spec pinned to a full commit; the registry a package was installed from, kept for this process only, as its `installedFrom`; the `plugin-manager/changed`, `plugin-manager/install-log` and `plugin-manager/operation` events; `updateBundle`, which with hot reload removes the installed version and then installs the new one, each step its own operation) and src/install-spec.ts (`parseInstallSpec`, `pinnedGitOrigin`).
-// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, read once none of its operations is under way (with hot reload an update removes the installed version and then installs the new one: one change, not a removal and an install), this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it (listed here or not, as the start counts it), and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. At sign-in, the account's copy that replaced this server's and installed but did not start goes before this server's comes back, as in the plugin manager's update, and a copy that does not come back is said in `status`; an account plugin that installs and does not start is said as such. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in. A change the list as last read already shows is taken as sent only once the account's list, read again, shows it too: another server may have written since. Every read of this server's list, the start's and the merge's too, waits until no operation of the plugin manager is under way.
+// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, read once none of its operations is under way (with hot reload an update removes the installed version and then installs the new one: one change, not a removal and an install), this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it (listed here or not, as the start counts it), and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. At sign-in, the account's copy that replaced this server's and installed but did not start goes before this server's comes back, as in the plugin manager's update, and a copy that does not come back is said in `status`; an account plugin that installs and does not start is said as such. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in. A change the list as last read already shows is taken as sent only once the account's list, read again, shows it too: another server may have written since. Every read of this server's list, the start's and the merge's too, waits until no operation of the plugin manager is under way. A plugin removed here while the merge runs (it held it at the read before, and the merge did not take it out itself) is this server's removal, sent with the merge.
 import { parseInstallSpec, pinnedGitOrigin } from '@agency-agency/plugin-manager';
 import { normalizeRegistry } from '@agency-agency/plugin-manager/registry';
 import type { BundleInfo, ChangeResult, InstallBundleOptions, ParsedInstallSpec, PluginInstallLogChunk, PluginOperation, Registry } from '@agency-agency/plugin-manager';
@@ -265,6 +265,8 @@ export class PluginSync {
   private readTimer: ReturnType<typeof setTimeout> | null = null;
   /** Reads waiting for the operations under way to end. */
   private waiting: (() => void)[] = [];
+  /** The plugins the merge under way took out itself (to replace them, or a package a Git install named otherwise). */
+  private readonly mergeRemoved = new Set<string>();
 
   constructor(host: PluginSyncHost, service: ServiceClient) {
     this.host = host;
@@ -620,14 +622,17 @@ export class PluginSync {
     for (let attempt = 0; list !== null && attempt < STALE_WRITES; attempt++) {
       if (!this.current(s, generation)) return;
       this.learn(list);
+      const before = await this.local(pm);
+      if (!this.current(s, generation)) return;
+      this.removedHere(before, list);
       // This server's changes since the start or the sign-in, written onto the account's list, are what is merged.
-      const target = applyChanges(list.plugins, this.changesFor(list));
-      await this.apply(pm, target, s, generation);
+      await this.apply(pm, applyChanges(list.plugins, this.changesFor(list)), before, s, generation);
       if (!this.current(s, generation)) return;
       const local = await this.local(pm);
       if (!this.current(s, generation)) return;
-      this.base = local.entries;
-      this.basePresent = local.present;
+      // A plugin removed here while the merge installed is this server's removal too.
+      this.removedHere(local, list);
+      const target = applyChanges(list.plugins, this.changesFor(list));
       // A plugin this server held when the list last matched, which the account no longer lists, was removed elsewhere: it is
       // not written back.
       const named = new Set(list.plugins.map((entry) => entry.name));
@@ -685,6 +690,19 @@ export class PluginSync {
     await this.host.saveSynced(names, s.epoch);
   }
 
+  /**
+   * Compare this server's list with the read before it: a plugin it held then, listed then or on the account's list, and no
+   * longer has, which the merge did not take out itself, was removed here. The read becomes the one the next is compared with.
+   */
+  private removedHere(now: LocalList, list: PluginList): void {
+    for (const name of this.basePresent) {
+      if (now.present.has(name) || this.mergeRemoved.has(name) || this.pending.has(name)) continue;
+      if (this.base?.has(name) || list.plugins.some((entry) => entry.name === name)) this.pending.set(name, null);
+    }
+    this.base = now.entries;
+    this.basePresent = now.present;
+  }
+
   /** Plugins the account's limits keep off the list: status names them with the limit, and the next change made here sends them again. */
   private keepOff(names: readonly string[], put: { limit: 'entries' | 'bytes'; max: number | null }): void {
     const check = tooLargeCheck(put);
@@ -704,8 +722,9 @@ export class PluginSync {
   }
 
   /** Bring this server to the account's list through the plugin manager: one failure is reported and the others go on. */
-  private async apply(pm: PluginManagerSeam, target: readonly PluginEntry[], s: SyncSession, generation: number): Promise<void> {
-    const plan = planMerge(target, await this.local(pm), this.at);
+  private async apply(pm: PluginManagerSeam, target: readonly PluginEntry[], local: LocalList, s: SyncSession, generation: number): Promise<void> {
+    this.mergeRemoved.clear();
+    const plan = planMerge(target, local, this.at);
     for (const entry of plan.install) {
       if (!this.current(s, generation)) return;
       if (this.tried.has(entry.name)) continue;
@@ -750,6 +769,7 @@ export class PluginSync {
     if (why !== undefined) return { why, log: result.packageResult?.logPath, ...(result.stage === 'enable' ? { installed: true as const } : {}) };
     // A Git repository names its own package: one that is not the listed name is not what the list asked for.
     if (result.bundle !== undefined && result.bundle !== entry.name) {
+      this.mergeRemoved.add(result.bundle);
       await pm.removeBundle(result.bundle).catch(() => undefined);
       return { why: `unexpected-package ${result.bundle}` };
     }
@@ -779,6 +799,7 @@ export class PluginSync {
       this.fail(to.name, `did not replace this server's copy: ${first.why}`, first.log);
       return;
     }
+    this.mergeRemoved.add(from.name);
     const removed = await pm.removeBundle(from.name).catch((error: unknown) => messageOf(error));
     const why = typeof removed === 'string' ? removed : failure(removed);
     if (why !== undefined) {
