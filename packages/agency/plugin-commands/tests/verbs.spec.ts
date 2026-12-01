@@ -295,9 +295,9 @@ describe('a folder install is also watched by hot reload', () => {
 })
 
 describe('Config', () => {
-  it('is a Schemastery object whose one field, the index address, defaults to agency\'s own index', () => {
-    expect(PluginCommands.Config({})).toEqual({ index: AGENCY_INDEX_URL })
-    expect(PluginCommands.Config({ index: 'http://127.0.0.1:9/index.json' })).toEqual({ index: 'http://127.0.0.1:9/index.json' })
+  it('is a Schemastery object whose one field, the index address, defaults to agency\'s own index and is volatile', () => {
+    expect(PluginCommands.Config({} as never).index.get()).toBe(AGENCY_INDEX_URL)
+    expect(PluginCommands.Config({ index: 'http://127.0.0.1:9/index.json' } as never).index.get()).toBe('http://127.0.0.1:9/index.json')
     expect(() => PluginCommands.Config('x' as never)).toThrow()
   })
 })

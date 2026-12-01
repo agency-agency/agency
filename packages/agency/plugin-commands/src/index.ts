@@ -3,7 +3,7 @@
 import { lstat, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import semver from 'semver'
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { CommandError, type CommandSpec } from '@agency-agency/commands'
 import {
@@ -20,12 +20,17 @@ export const name = 'plugin-commands'
 export const inject = ['commands', 'pluginManager']
 
 export interface Config {
-  /** The address of agency's own index, against which a Git install's standing is decided. */
+  /** The address of agency's own index, against which a Git install's standing is decided; read at each call, so `settings.update` changes it while running. */
+  index: Volatile<string>
+}
+
+/** The row's config as the profile writes it. */
+export interface ConfigInput {
   index?: string
 }
 
-export const Config: Schema<Config> = Schema.object({
-  index: Schema.string().default(AGENCY_INDEX_URL).description('The address of agency\'s own index: a Git install whose repository and commit it lists installs at once; any other that is not a folder asks for approval first.'),
+export const Config: Schema<ConfigInput, Config> = Schema.object({
+  index: Schema.string().default(AGENCY_INDEX_URL).volatile().description('The address of agency\'s own index: a Git install whose repository and commit it lists installs at once; any other that is not a folder asks for approval first.'),
 })
 
 /** The plugin manager methods the verbs call, as the manager declares them. */
@@ -271,9 +276,9 @@ async function afterChange(result: ChangeResult, step: () => Promise<void>, what
  * @returns The specs to register.
  */
 export function pluginCommands(
-  ctx: Context, manager: () => PluginManagerMethods = () => ctx.pluginManager, config: Config = {}, view: View = profileView(ctx),
+  ctx: Context, manager: () => PluginManagerMethods = () => ctx.pluginManager, config?: Config, view: View = profileView(ctx),
 ): CommandSpec[] {
-  const indexUrl = config.index ?? AGENCY_INDEX_URL
+  const indexUrl = (): string => config?.index.get() ?? AGENCY_INDEX_URL
 
   /**
    * `update_bundle` of a bundle installed from a Git commit: a listed one moves to the newest version agency's index lists,
@@ -285,7 +290,7 @@ export function pluginCommands(
       ...params.approvedBuilds === undefined ? {} : { approvedBuilds: (params.approvedBuilds as unknown[]).map(text) },
     }
     const asked = params.version === undefined ? undefined : text(params.version)
-    const { read, index } = await readIndex(indexUrl)
+    const { read, index } = await readIndex(indexUrl())
     const unread = read.error === undefined ? '' : `; agency's index could not be read (${read.error})`
     // The repository part of the saved spec, so the target keeps the form and the origin the plugin manager compares.
     const repository = source.slice(0, source.lastIndexOf('#'))
@@ -383,7 +388,7 @@ export function pluginCommands(
           ...options.expected !== undefined || facts.name === undefined || facts.version === undefined ? {} : { expected: { name: facts.name, version: facts.version } },
         }
         // Standing comes from agency's own index, read here, never from the list of indexes a person configured; only a Git commit can be listed.
-        const { read, index } = facts.kind === 'git' ? await readIndex(indexUrl) : { read: undefined, index: undefined }
+        const { read, index } = facts.kind === 'git' ? await readIndex(indexUrl()) : { read: undefined, index: undefined }
         const standing = facts.kind === 'git' ? standingOf(facts.spec, index) : 'third-party'
         if (standing === 'third-party') {
           const approval = approvalOf(facts, read, ['install_bundle', facts.spec, ...installFlags(params)])
@@ -467,6 +472,6 @@ export function pluginCommands(
 }
 
 /** Register the verbs. They leave the command table with this plugin, which is off while the plugin manager is. */
-export function apply(ctx: Context, config: Config = {}): void {
+export function apply(ctx: Context, config?: Config): void {
   for (const spec of pluginCommands(ctx, undefined, config)) ctx.commands.register(spec)
 }
