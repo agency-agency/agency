@@ -90,7 +90,8 @@ describe('line 10, signing out: a server is signed out exactly when the service 
     const res = await fetch(new URL('/v1/plugins', stack.url), { headers: { authorization: `Bearer ${token}` } })
     return [res.status, await res.json()]
   }
-  const signedOut = (): ReturnType<typeof agency> => until(() => agency(f, 'status'), r => r.status === 1, 200)
+  // The core signs out, then records why: a `status` between the two says "Logged out." with no health check, so the wait is for both.
+  const signedOut = (): ReturnType<typeof agency> => until(() => agency(f, 'status'), r => r.status === 1 && r.stdout.includes('# Health check'), 200)
 
   beforeAll(async () => {
     stack = await startStack(join(fixtures, 'registry-addon'))
