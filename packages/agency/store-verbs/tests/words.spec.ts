@@ -22,6 +22,7 @@ async function start() {
     listIndexes: vi.fn(() => [{ url: 'http://127.0.0.1:1/index.json' }]),
     search: vi.fn(async (url: string) => ({ url, entries: [], total: 0, nextOffset: null })),
     entry: vi.fn(async (_url: string, name: string) => name === 'unlisted' ? undefined : { name, versions: [] }),
+    readEntryDetail: vi.fn(async () => ({ status: 'none' as const })),
   }
   const directory = mkdtempSync('/tmp/agency-store-words-')
   directories.push(directory)
@@ -70,5 +71,13 @@ describe('the store verbs from the command line', () => {
     expect(done.code).toBe(1)
     expect(done.err).toMatch(/missing required parameter "name"/)
     expect(market.entry).not.toHaveBeenCalled()
+  })
+
+  it('a lone argument is the plugin, read in agency\'s index', async () => {
+    const { market, run } = await start()
+    expect((await run('plugin_market.list_versions', 'addon')).code).toBe(0)
+    expect(market.entry).toHaveBeenCalledWith('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json', 'addon')
+    expect((await run('plugin_market.list_plugins')).code).toBe(0)
+    expect(market.search).toHaveBeenCalledWith('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json', expect.anything())
   })
 })

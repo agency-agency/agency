@@ -79,8 +79,6 @@ export interface DecorateOptions {
   readonly git?: GitOptions
 }
 
-const text = new TextDecoder()
-
 /**
  * Add the optional members to a generated index: the `first-party` label, and per plugin `publisher`, `license`, `bugs`, `categories`, `cover`, `screenshots` and `changelog`.
  * @param generated - the generator's index document; it is not changed.
