@@ -10,6 +10,7 @@ export {
   createApp,
   createAuthRoutes,
   hostnameOf,
+  rateLimitAddress,
   isFresh,
   recordTakeoverOffer,
   withHeaders,

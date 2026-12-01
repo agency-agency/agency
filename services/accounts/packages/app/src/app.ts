@@ -401,6 +401,27 @@ async function bodyFields(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
+/**
+ * What a rate limit counts a client by: an IPv4 address whole, an IPv6 address by its /64 (the block one subscriber
+ * is given, inside which a client may pick any address), an IPv4-mapped IPv6 address as its IPv4 address.
+ */
+export function rateLimitAddress(ip: string | null): string {
+  if (!ip) return 'unknown';
+  const addr = ip.trim().toLowerCase().replace(/%.*$/, '');
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(addr);
+  if (mapped) return mapped[1];
+  if (!addr.includes(':')) return addr;
+  const halves = addr.split('::');
+  if (halves.length > 2) return addr;
+  const groups = (part: string) => (part ? part.split(':') : []).flatMap((g) => (g.includes('.') ? ['0', '0'] : [g]));
+  const head = groups(halves[0]);
+  const tail = halves.length === 2 ? groups(halves[1]) : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  const all = [...head, ...Array<string>(Math.max(0, fill)).fill('0'), ...tail];
+  if (fill < 0 || (halves.length === 2 && fill === 0) || all.length !== 8 || !all.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return addr;
+  return `${all.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
+
 /** On every /api/auth response: the security headers, and never cached (sessions, a code's asking machine, sign-in starts). */
 const AUTH_HEADERS: Readonly<Record<string, string>> = Object.freeze({ ...SECURITY_HEADERS, 'cache-control': 'no-store' });
 
@@ -410,7 +431,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono {
 
   const limit = (kind: LimitedRequest): MiddlewareHandler => async (c, next) => {
     const { ip } = deps.client(c);
-    if (!(await deps.limiter.limit({ key: `${kind}:${ip ?? 'unknown'}` })).success) {
+    if (!(await deps.limiter.limit({ key: `${kind}:${rateLimitAddress(ip)}` })).success) {
       return c.json({ error: 'too_many_requests' }, 429, { 'retry-after': '60', 'cache-control': 'no-store' });
     }
     await next();

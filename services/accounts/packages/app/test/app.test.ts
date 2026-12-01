@@ -8,10 +8,11 @@ import { ADA_GITHUB, ADA_GOOGLE, BRAM_GITHUB, GIT_PLUGIN, LINUX_REPORT, REGISTRY
 import {
   BEARER_AUTH_PATHS,
   MemoryRateLimiter,
+  UNREGISTERED_DEVICE_ROUTES,
   createApp,
   createAuthRoutes,
   hostnameOf,
-  UNREGISTERED_DEVICE_ROUTES,
+  rateLimitAddress,
   recordTakeoverOffer,
   type ResolvedSession,
   type SessionResolver,
@@ -695,6 +696,26 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     expect((await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host' }, ip))).status).toBe(200);
     // Not limited: the device's token polls (the poll limiter's), callbacks.
     expect((await tries('/api/auth/device/token', () => post({ device_code: 'dc' }, ip)))).toEqual([200, 200, 200]);
+  });
+
+  it('an IPv6 client is counted by its /64, so it cannot step around the limit by changing address', async () => {
+    const t = authSetup({ limit: 2 });
+    const from = (addr: string) => post({ client_id: 'cordis-host' }, { 'x-test-ip': addr });
+    const statuses: number[] = [];
+    for (const addr of ['2001:db8:1:2::1', '2001:DB8:1:2:ffff:ffff:ffff:fffe', '2001:0db8:0001:0002:0:0:0:3']) {
+      statuses.push((await t.routes.request('/api/auth/device/code', from(addr))).status);
+    }
+    expect(statuses).toEqual([200, 200, 429]);
+    expect((await t.routes.request('/api/auth/device/code', from('2001:db8:1:3::1'))).status).toBe(200);
+    expect(rateLimitAddress('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2::/64');
+    expect(rateLimitAddress('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(rateLimitAddress('::1')).toBe('0:0:0:0::/64');
+    expect(rateLimitAddress('64:ff9b::192.0.2.1')).toBe('64:ff9b:0:0::/64');
+    expect(rateLimitAddress('::ffff:198.51.100.7')).toBe('198.51.100.7');
+    expect(rateLimitAddress('198.51.100.7')).toBe('198.51.100.7');
+    expect(rateLimitAddress(null)).toBe('unknown');
+    // Not an address: counted as given, never thrown on.
+    for (const odd of ['1::2::3', 'zz::1', '1:2:3:4:5:6:7:8:9', 'unknown']) expect(rateLimitAddress(odd), odd).toBe(odd);
   });
 
   it('linking another sign-in needs a browser sign-in within the last 10 minutes', async () => {
