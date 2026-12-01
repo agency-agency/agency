@@ -1,5 +1,5 @@
 // Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts (work started for one sign-in is dropped once the session changes; a service that does not answer is the host's error state and a refused credential signs it out; the start reconcile runs once the record is adopted) and packages/host-plugin/scripts/service-fixture.ts `publishSnapshot` (a write that names the revision it read in If-Match); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/index.ts (`listBundles` with `installed`, `official`, `availability`, `enabled` and `source`; `installBundle` with `registry`, `enabled` and `expected`, `setBundleEnabled`, `removeBundle`; `registries`, whose configured registry and fallbacks an install asks when no registry is named; `updateRefusal` for the saved specs that install the same package again, a registry spec under the package's own name or a Git spec pinned to a full commit; the registry a package was installed from, kept for this process only, as its `installedFrom`; the `plugin-manager/changed` and `plugin-manager/install-log` events) and src/install-spec.ts (`parseInstallSpec`, `pinnedGitOrigin`).
-// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it, and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`), which also keep this server from writing back a plugin another server took off the account. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in.
+// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it, and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in.
 import { parseInstallSpec, pinnedGitOrigin } from '@agency-agency/plugin-manager';
 import { normalizeRegistry } from '@agency-agency/plugin-manager/registry';
 import type { BundleInfo, ChangeResult, InstallBundleOptions, ParsedInstallSpec, PluginInstallLogChunk, Registry } from '@agency-agency/plugin-manager';
@@ -235,6 +235,8 @@ export class PluginSync {
   private list: PluginList | null = null;
   /** This server's entries when they were last compared. */
   private base: Map<string, PluginEntry> | null = null;
+  /** Every name this server had at that read: what the list last written was made from. */
+  private basePresent: ReadonlySet<string> = new Set();
   /** This server's changes the account does not have yet. */
   private readonly pending = new Map<string, PluginEntry | null>();
   /** The registry each package was installed from in this process, read off the plugin manager's install runs. */
@@ -343,6 +345,7 @@ export class PluginSync {
     this.generation++;
     this.list = null;
     this.base = null;
+    this.basePresent = new Set();
     this.pending.clear();
     this.known.clear();
     this.failed.clear();
@@ -450,6 +453,7 @@ export class PluginSync {
     if (!this.current(s, generation)) return;
     if (this.base === null) {
       this.base = local.entries;
+      this.basePresent = local.present;
       return;
     }
     const changes = localChanges(this.base, local.entries, local.present);
@@ -468,6 +472,7 @@ export class PluginSync {
       this.tooLarge.clear();
     }
     this.base = local.entries;
+    this.basePresent = local.present;
     if (this.pending.size === 0) return;
     if (this.reconciled) await this.push(s);
     else await this.reconcile(s);
@@ -482,7 +487,7 @@ export class PluginSync {
       if (sameList(next, list.plugins)) {
         this.pending.clear();
         this.list = list;
-        await this.remember(s, generation, list);
+        await this.remember(s, generation, list, this.basePresent);
         return;
       }
       const put = await this.write(s, list.revision, next);
@@ -491,7 +496,7 @@ export class PluginSync {
         this.list = put.list;
         this.learn(put.list);
         this.pending.clear();
-        await this.remember(s, generation, put.list);
+        await this.remember(s, generation, put.list, this.basePresent);
         return;
       }
       if (put.status === 'stale') {
@@ -528,7 +533,11 @@ export class PluginSync {
   private async reconcile(s: SyncSession): Promise<void> {
     const generation = this.generation;
     const pm = this.pm!;
-    if (this.base === null) this.base = (await this.local(pm)).entries;
+    if (this.base === null) {
+      const first = await this.local(pm);
+      this.base = first.entries;
+      this.basePresent = first.present;
+    }
     // A plugin this server held when the account's list last matched it, and no longer has, was removed here, while the
     // service was out of reach or after the writes ran out: the removal is still this server's change.
     const here = await this.local(pm);
@@ -545,6 +554,7 @@ export class PluginSync {
       const local = await this.local(pm);
       if (!this.current(s, generation)) return;
       this.base = local.entries;
+      this.basePresent = local.present;
       // A plugin this server held when the list last matched, which the account no longer lists, was removed elsewhere: it is
       // not written back.
       const named = new Set(list.plugins.map((entry) => entry.name));
@@ -552,14 +562,14 @@ export class PluginSync {
       const merged = mergedList(target, local, this.at, new Set([...this.refused.keys(), ...removedElsewhere]));
       if (sameList(merged, list.plugins)) {
         this.settle(list);
-        await this.remember(s, generation, list);
+        await this.remember(s, generation, list, local.present);
         return;
       }
       const put = await this.write(s, list.revision, merged);
       if (put === null || !this.current(s, generation)) return;
       if (put.status === 'saved') {
         this.settle(put.list);
-        await this.remember(s, generation, put.list);
+        await this.remember(s, generation, put.list, local.present);
         return;
       }
       if (put.status === 'stale') {
@@ -588,14 +598,16 @@ export class PluginSync {
     }
   }
 
-  /** Keep which of the account's plugins, and which already kept apart from it, this server holds now, for the next start. */
-  private async remember(s: SyncSession, generation: number, list: PluginList): Promise<void> {
-    const local = await this.local(this.pm!);
+  /**
+   * Keep which of the account's plugins, and which already kept apart from it, this server held when the list it matches was
+   * made, for the next start. Not a fresh read: a plugin removed while the write was on its way is still a removal to send.
+   */
+  private async remember(s: SyncSession, generation: number, list: PluginList, present: ReadonlySet<string>): Promise<void> {
     if (!this.current(s, generation)) return;
     const was = [...this.host.synced()].sort();
     const held = new Set(was);
     for (const entry of list.plugins) held.add(entry.name);
-    const names = [...held].filter((name) => local.present.has(name)).sort();
+    const names = [...held].filter((name) => present.has(name)).sort();
     if (names.length === was.length && names.every((name, i) => name === was[i])) return;
     await this.host.saveSynced(names, s.epoch);
   }
