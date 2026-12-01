@@ -55,7 +55,7 @@ export function accountCommands(host: AccountHost): CommandSpec[] {
   return [
     {
       name: 'login',
-      summary: 'Log in to an agency account: prints the address to open, and ends when this device is registered.',
+      summary: 'Log in to an agency account: prints the address to open, and ends when this server is signed in.',
       handler: async (_params, call) => {
         let notified: string | undefined;
         let finish!: (state: HostState) => void;
@@ -89,7 +89,7 @@ export function accountCommands(host: AccountHost): CommandSpec[] {
     },
     {
       name: 'logout',
-      summary: 'Log out of the agency account on this device: the account forgets this server, this server forgets the account. The plugins stay installed.',
+      summary: 'Log out of the agency account: the account forgets this server, this server forgets the account. The plugins stay installed.',
       handler: async () => {
         // Nothing to do when no one is signed in: say so. A pending sign-in is withdrawn, as before, and answers nothing: no server was on the account.
         const signedIn = host.state.account !== null;
@@ -102,7 +102,7 @@ export function accountCommands(host: AccountHost): CommandSpec[] {
     },
     {
       name: 'status',
-      summary: 'Show the agency account state of this device.',
+      summary: 'Show the agency account state of this server.',
       handler: async () => accountView(currentState(host), host.opts.config.serviceUrl, await host.missingKeys()),
     },
   ];

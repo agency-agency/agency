@@ -83,6 +83,14 @@ describe('registration', () => {
     expect(r.ctx.commandTable.size).toBe(0);
     expect(r.ctx.flows.size).toBe(0);
   });
+
+  it('each verb\'s summary names this machine as `status` and the account page do: "this server", never "this device" or "this host"', async () => {
+    const r = rig(await service());
+    for (const spec of r.ctx.commandTable.values()) {
+      expect(spec.summary, spec.name).toMatch(/this server/);
+      expect(spec.summary, spec.name).not.toMatch(/this (device|host)/);
+    }
+  });
 });
 
 describe('unsigned use makes no outbound request', () => {
