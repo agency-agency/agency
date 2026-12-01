@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
-// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, an entry carrying credentials never sent, a plugin of the account that does not install here, the service unreachable or failing, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, an entry carrying credentials never sent, a plugin of the account that does not install here, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
@@ -293,6 +293,27 @@ describe('failures', () => {
     await settled(r);
     expect(pm.bundles.has('a-plugin')).toBe(true);
     expect(r.host.state.plugins?.revision).toBe(1);
+  });
+
+  it('a sign-in whose device registration got no answer registers this server at the next heartbeat the service answers', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('a-plugin')] };
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    svc.fault = (_method, path) => (path === '/v1/devices/register' ? { status: 503, body: '{"error":"internal"}', contentType: 'application/json' } : null);
+    const ended = r.ctx.call('login');
+    await until(() => r.host.state.signin !== null);
+    svc.approve(r.host.state.signin!.userCode);
+    await ended;
+    await settled(r);
+    expect(r.host.state).toMatchObject({ state: 'error', account: { id: svc.accountId }, device: null, lastError: { code: 'service-unreachable' } });
+    svc.fault = null;
+    await r.host.beat();
+    await settled(r);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null });
+    expect(svc.devices.size).toBe(1);
+    expect((r.ctx.records.get(CREDENTIAL_KEY) as { payload: { deviceId: string | null } }).payload.deviceId).toBe([...svc.devices.keys()][0]);
+    expect(pm.bundles.has('a-plugin')).toBe(true);
   });
 
   it('signed out, nothing syncs: a change asks the service for nothing', async () => {
