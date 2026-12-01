@@ -291,6 +291,8 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite)', () => {
     const codes = (await sql<{ userCode: string }>`select userCode from deviceCode where userId = ${adaId}`.execute(db)).rows.map((r) => `device-request:${r.userCode}`);
     expect(codes).toContain(`device-request:${pending.user_code}`);
     expect((await sql`select 1 from verification where identifier = ${`device-request:${pending.user_code}`}`.execute(db)).rows).toHaveLength(1);
+    const codeRecord = sql`select identifier from verification where identifier like 'device-code:%' and value = ${pending.user_code}`;
+    expect((await codeRecord.execute(db)).rows).toHaveLength(1);
     const sessionIds = (await srv.service.store.listSessions(adaId)).map((x) => x.id);
     const del = await call('/v1/me', { method: 'DELETE', jar: ada });
     expect(del.status, await del.clone().text()).toBe(200);
@@ -301,6 +303,7 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite)', () => {
     expect(await left(sql`select id from user where id = ${adaId}`)).toEqual([]);
     for (const t of ['account', 'session', 'deviceCode']) expect(await left(sql`select 1 from ${sql.table(t)} where userId = ${adaId}`), t).toEqual([]);
     expect(await left(sql`select identifier from verification where identifier in (${sql.join([...codes, `takeover:${adaId}`])})`)).toEqual([]);
+    expect(await left(codeRecord)).toEqual([]);
     expect(await left(sql`select session_id from ca_revoked_token where session_id in (${sql.join(sessionIds)})`)).toEqual([]);
     expect((await call('/v1/me', { jar: ada })).status).toBe(401);
   });

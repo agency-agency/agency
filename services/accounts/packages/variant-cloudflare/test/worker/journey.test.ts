@@ -308,6 +308,8 @@ describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)'
     // A code ada opened but did not approve yet: bound to her, its details kept.
     const opened = await json<{ user_code: string }>(await call('/api/auth/device/code', { method: 'POST', body: JSON.stringify({ client_id: 'cordis-host', hostname: 'later-box' }) }), 200);
     await json(await call(`/api/auth/device?user_code=${opened.user_code}`, { jar: ada }), 200);
+    const codeRecord = `select count(*) n from verification where identifier like 'device-code:%' and value = ?`;
+    expect((await testEnv.DB.prepare(codeRecord).bind(opened.user_code).first<{ n: number }>())?.n).toBe(1);
     const del = await json<{ ok: boolean; devices: number; links: number }>(
       await call('/v1/me', { method: 'DELETE', jar: ada, origin: true }),
       200,
@@ -323,6 +325,7 @@ describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)'
     expect(await count('select count(*) n from ca_events where account_id = ?', adaAccount.id)).toBe(0);
     expect(await count('select count(*) n from ca_revoked_tokens')).toBe(0);
     expect(await count('select count(*) n from verification where identifier = ?', `device-request:${opened.user_code}`)).toBe(0);
+    expect(await count(codeRecord, opened.user_code)).toBe(0);
     expect(await count(`select count(*) n from verification where identifier like 'takeover:%'`)).toBe(0);
     expect(await count('select count(*) n from "deviceCode" where "userId" is not null')).toBe(0);
     expect(await count('select count(*) n from ca_events where account_id != ?', adaAccount.id)).toBeGreaterThan(0); // bram's stay

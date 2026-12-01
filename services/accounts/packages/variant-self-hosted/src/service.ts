@@ -112,6 +112,8 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
           const codes = (await t.selectFrom('deviceCode').select('userCode').where('userId', '=', accountId).execute()) as Array<{ userCode: string }>;
           const records = [`takeover:${accountId}`, ...codes.map((c) => `device-request:${c.userCode}`)];
           await t.deleteFrom('verification').where('identifier', 'in', records).execute();
+          // The record tying each of its device codes (kept hashed) to its user code.
+          if (codes.length) await t.deleteFrom('verification').where('identifier', 'like', 'device-code:%').where('value', 'in', codes.map((c) => c.userCode)).execute();
           if (owned.sessions.length) await t.deleteFrom('ca_revoked_token').where('session_id', 'in', owned.sessions).execute();
           await t.deleteFrom('deviceCode').where('userId', '=', accountId).execute();
           await t.deleteFrom('session').where('userId', '=', accountId).execute();

@@ -123,6 +123,8 @@ export function createService(env: Env) {
         const records = [`takeover:${accountId}`, ...codes.map((c) => `device-request:${c.userCode}`)];
         await runBatch(env.DB, [
           authDb.deleteFrom('verification').where('identifier', 'in', records).compile(),
+          // The record tying each of its device codes (kept hashed) to its user code.
+          ...(codes.length ? [authDb.deleteFrom('verification').where('identifier', 'like', 'device-code:%').where('value', 'in', codes.map((c) => c.userCode)).compile()] : []),
           ...(owned.sessions.length ? [authDb.deleteFrom('ca_revoked_tokens').where('session_id', 'in', owned.sessions).compile()] : []),
           ...(ids.length
             ? [
