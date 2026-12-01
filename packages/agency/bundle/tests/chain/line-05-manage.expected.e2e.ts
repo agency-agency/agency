@@ -2,17 +2,17 @@
 // management-required refusal; 344: a package installed from a Git repository in a scratch directory reached by `url.<base>.insteadOf`, which updateBundle
 // then replaces with a later commit) and packages/boot/plugin-manager/src/index.ts `updateBundle` (656: it applies to a registry install and to a Git
 // install pinned to a full commit).
+// The Git package is third-party (agency's index, a stand-in here, does not list it), so its install and its update are each asked twice: `approved` of ../helper.ts.
 // Proof line 5 (README.md, "What is proved"): the plugin is switched off, switched on, updated and removed, each without a restart; the protected rows cannot be switched off or removed.
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { agency, alive, ask, checkout, fixtures, sandbox, startCore, stopCore, tree, verb, type Core } from '../helper.ts'
+import { indexDocument, serveIndex, type IndexServer } from '../../../store-verbs/tests/stand-in.ts'
+import { agency, alive, approved, ask, checkout, fixtures, routeGit, sandbox, startCore, stopCore, tree, useIndex, verb, type Core } from '../helper.ts'
 
 const box = sandbox()
-const gitConfig = join(box.work, 'git.config')
-Object.assign(box.env, { GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1' })
+Object.assign(box.env, { GIT_CONFIG_NOSYSTEM: '1' })
 
 describe('line 5: switched off, switched on, updated and removed, each without a restart; the protected rows are refused', () => {
   let core: Core
@@ -67,8 +67,11 @@ describe('line 5: switched off, switched on, updated and removed, each without a
   describe('updated: a package installed from a Git repository in a scratch folder, at one commit and then at the next', () => {
     const origin = 'git+ssh://git@git.example.invalid/acme/addon.git'
     const shas: string[] = []
+    let index: IndexServer
 
-    beforeAll(() => {
+    beforeAll(async () => {
+      index = await serveIndex({ '/index.json': indexDocument([]) })
+      await useIndex(box, `${index.url}/index.json`)
       const repository = join(box.work, 'repository')
       mkdirSync(repository)
       const git = (...args: string[]): string => execFileSync('git', args, { cwd: repository, env: box.env, encoding: 'utf8' }).trim()
@@ -84,18 +87,21 @@ describe('line 5: switched off, switched on, updated and removed, each without a
         writeFileSync(join(repository, file), readFileSync(join(repository, file), 'utf8').replace(from, to))
       }
       commit('version 1.1.0')
-      writeFileSync(gitConfig, `[url "${pathToFileURL(repository).href}"]\n insteadOf = ${origin}\n insteadOf = ${origin.replace('git+', '')}\n`)
+      routeGit(box, { [origin]: repository, [origin.replace('git+', '')]: repository })
     })
+    afterAll(async () => { await index?.close() })
 
     it('install_bundle takes the Git spec pinned to the first commit and loads version 1.0.0', async () => {
-      const { json, result } = await ask(box, 'install_bundle', `${origin}#${shas[0]}`)
+      const { json, result, first } = await approved(box, 'install_bundle', `${origin}#${shas[0]}`)
+      expect(first.json).toMatchObject({ changed: false, application: 'failed', error: { code: 'approval-required', approval: { commit: shas[0], version: '1.0.0' } } })
       expect(result.status).toBe(0)
       expect(json).toMatchObject({ bundle: 'chain-addon', version: '1.0.0', changed: true, application: 'applied' })
       expect(await addon()).toEqual({ version: '1.0.0' })
     })
 
     it('update_bundle with the second commit replaces it in the running core: version 1.1.0 answers', async () => {
-      const { json, result } = await ask(box, 'update_bundle', 'chain-addon', '--version', '1.1.0', '--spec', `${origin}#${shas[1]}`)
+      const { json, result, first } = await approved(box, 'update_bundle', 'chain-addon', '--version', '1.1.0', '--spec', `${origin}#${shas[1]}`)
+      expect(first.json).toMatchObject({ from: '1.0.0', to: '1.1.0', step: 'check', result: { changed: false, error: { code: 'approval-required', approval: { commit: shas[1] } } } })
       expect(result.status).toBe(0)
       expect(json).toMatchObject({ from: '1.0.0', to: '1.1.0', step: 'install', result: { changed: true, application: 'applied', bundle: 'chain-addon', version: '1.1.0' } })
       expect(await addon()).toEqual({ version: '1.1.0' })

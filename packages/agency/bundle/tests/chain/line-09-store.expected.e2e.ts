@@ -3,14 +3,15 @@
 // by `url.<file URL>.insteadOf`); cordis-accounts@8072e55 packages/host-plugin/test/host-plugin.test.ts (the device-code sign-in against `fakeService`), as line-10-account.expected.e2e.ts runs it.
 // Proof line 9 (README.md, "What is proved"): the store client lists and installs from an index in DSH's index format served by a local stand-in, signed out and signed in; a package that is not the one expected is refused.
 // The list of indexes is changed with `settings.update` on the store row (dsh: "Only the user can add or remove index sources"), and the install is `install_bundle` with the listed target, `--registry` and `--expected`; nothing differs between signed in and signed out.
+// agency's own index, against which install_bundle decides standing, is the same stand-in (`useIndex` of ../helper.ts), so the listed target installs in one step.
 import { createServer } from 'node:net'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { fakeService, type FakeService } from '../../../account/tests/helpers.ts'
-import { commitFixture, indexDocument, insteadOf, listing, serveIndex, type IndexServer } from '../../../store-verbs/tests/stand-in.ts'
+import { commitFixture, indexDocument, listing, serveIndex, type IndexServer } from '../../../store-verbs/tests/stand-in.ts'
 import { SETTINGS_FILE } from '@agency-agency/account'
-import { agency, alive, ask, fixtures, login, sandbox, startCore, stopCore, tree, verb, type Core } from '../helper.ts'
+import { agency, alive, ask, fixtures, login, routeGit, sandbox, startCore, stopCore, tree, useIndex, verb, type Core } from '../helper.ts'
 
 const origin = 'https://git.example.invalid/acme/addon'
 
@@ -35,8 +36,7 @@ interface Listed { name: string; versions: { version: string; install: { spec: s
 /** The same cases signed out and signed in; what they observed is compared at the end. */
 function store(mode: 'signed out' | 'signed in'): void {
   const box = sandbox()
-  const gitConfig = join(box.work, 'git.config')
-  Object.assign(box.env, { GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1' })
+  Object.assign(box.env, { GIT_CONFIG_NOSYSTEM: '1' })
   const seen: Record<string, unknown> = (observed[mode] = {})
   const indexUrl = (): string => `${index.url}/index.json`
   const settle = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replaceAll(index.url, '<index>').replaceAll(dead, '<dead>').replaceAll(commit, '<commit>').replace(/"fetchedAt":\d+/g, '"fetchedAt":0'))
@@ -50,13 +50,14 @@ function store(mode: 'signed out' | 'signed in'): void {
     let core: Core
     let svc: FakeService | undefined
     beforeAll(async () => {
-      writeFileSync(gitConfig, insteadOf(repository, origin))
+      routeGit(box, { [origin]: repository, [`${origin}.git`]: repository })
       if (mode === 'signed in') {
         svc = await fakeService()
         mkdirSync(box.agencyHome, { recursive: true })
         writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url }))
       }
       core = await startCore(box)
+      await useIndex(box, indexUrl())
     })
     afterAll(async () => {
       await stopCore(core, 'SIGKILL')

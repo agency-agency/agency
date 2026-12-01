@@ -3,16 +3,21 @@
 // Proof line 7 (README.md, "What is proved"): everything the core writes is inside its home, `~/.agency/core` by default; nothing is written elsewhere in `~/.agency` or into the checkouts.
 // The one exception is the socket and its lock, in the runtime folder (packages/agency/rpc's path rule). pnpm's own store, cache and state stay where pnpm puts them, as with dsh.
 // The run: a start, an install by path, a root and a source edit, a settings change, off, on, remove, a Git install, an update and a remove, then a stop.
+// The Git package is third-party, so its install and update are each asked twice (`approved` of ../helper.ts); agency's index is a stand-in, set with the settings verb, and the sandbox's
+// `~/.gitconfig` that reaches the repository is written before the first snapshot: it is the suite's input, not the core's write.
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { agency, alive, checkout, fixtures, overlayPath, pause, QUIET, sandbox, snapshot, startCore, stopCore, until, verb, written, type Core } from '../helper.ts'
+import { indexDocument, serveIndex } from '../../../store-verbs/tests/stand-in.ts'
+import { agency, alive, approved, checkout, fixtures, overlayPath, pause, QUIET, routeGit, sandbox, snapshot, startCore, stopCore, until, useIndex, verb, written, type Core } from '../helper.ts'
 
 const box = sandbox()
-const gitConfig = join(box.work, 'git.config')
-Object.assign(box.env, { GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1' })
+Object.assign(box.env, { GIT_CONFIG_NOSYSTEM: '1' })
+const origin = 'git+ssh://git@git.example.invalid/acme/addon.git'
+const repository = join(box.work, 'repository')
+routeGit(box, { [origin]: repository, [origin.replace('git+', '')]: repository })
 
 /** What the product may write outside the core's home: the socket and its lock, and pnpm's own store, cache and state (and the compile cache of the Node pnpm runs on). */
 const ALLOWED = [
@@ -31,7 +36,7 @@ describe('line 7: everything written during a whole run is inside the home, exce
   let inputs: Set<string>
 
   beforeAll(async () => {
-    inputs = new Set(['git.config'])
+    inputs = new Set<string>()
     const note = (name: string, as = name): void => {
       for (const path of snapshot(join(fixtures, name)).keys()) inputs.add(`${as}/${path}`)
       inputs.add(as)
@@ -40,7 +45,6 @@ describe('line 7: everything written during a whole run is inside the home, exce
     note('probe')
     const loose = checkout(box, 'loose')
     note('loose')
-    const repository = join(box.work, 'repository')
     mkdirSync(repository)
     cpSync(join(fixtures, 'git-addon'), repository, { recursive: true })
     const git = (...args: string[]): string => execFileSync('git', args, { cwd: repository, env: box.env, encoding: 'utf8' }).trim()
@@ -56,12 +60,12 @@ describe('line 7: everything written during a whole run is inside the home, exce
       writeFileSync(join(repository, file), readFileSync(join(repository, file), 'utf8').replace(from, to))
     }
     commit()
-    const origin = 'git+ssh://git@git.example.invalid/acme/addon.git'
-    writeFileSync(gitConfig, `[url "${pathToFileURL(repository).href}"]\n insteadOf = ${origin}\n insteadOf = ${origin.replace('git+', '')}\n`)
+    const index = await serveIndex({ '/index.json': indexDocument([]) })
 
     const core: Core = await startCore(box)
     pid = core.pid
     try {
+      await useIndex(box, `${index.url}/index.json`)
       await agency(box, 'install_bundle', probe)
       writeFileSync(overlayPath(box), `- insert:\n    - id: chain-loose\n      name: ${pathToFileURL(join(loose, 'index.mjs')).href}\n- id: hmr\n  config:\n    root:\n      - ${box.work}\n`)
       await until(() => verb(box, 'chain.loose'), answer => answer !== undefined)
@@ -72,12 +76,13 @@ describe('line 7: everything written during a whole run is inside the home, exce
       await agency(box, 'set_bundle', 'chain-probe', '--no-enabled')
       await agency(box, 'set_bundle', 'chain-probe', '--enabled')
       await agency(box, 'remove_bundle', 'chain-probe')
-      await agency(box, 'install_bundle', `${origin}#${shas[0]}`)
-      await agency(box, 'update_bundle', 'chain-addon', '--version', '1.1.0', '--spec', `${origin}#${shas[1]}`)
+      await approved(box, 'install_bundle', `${origin}#${shas[0]}`)
+      await approved(box, 'update_bundle', 'chain-addon', '--version', '1.1.0', '--spec', `${origin}#${shas[1]}`)
       await agency(box, 'remove_bundle', 'chain-addon')
       await agency(box, 'status')
     } finally {
       await stopCore(core, 'SIGINT')
+      await index.close()
     }
     after = snapshot(box.root)
     outside = written(before, after).filter(path => path !== 'home' && !path.startsWith('home/.agency/core') && !path.startsWith('work/'))

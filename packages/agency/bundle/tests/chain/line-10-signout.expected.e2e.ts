@@ -5,13 +5,14 @@
 // that lapsed after six months unused, or an account that was deleted (`unauthorized`). Any other 401 (a page or a code from something between the server and the service) keeps the server signed in, and it
 // picks up again once the service answers. The real `agency` launcher runs in a scratch home whose service address goes through a relay this suite starts, which passes every request on unless told to answer
 // in the service's place. The variant follows AGENCY_ACCOUNTS_VARIANT, as in line-10-sync.
+// A plugin from the mock registry is third-party, so a person's install of it is asked twice (`approved` of ../helper.ts); the account installs the plugins it holds by itself.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SETTINGS_FILE } from '@agency-agency/account'
-import { agency, ask, fixtures, login, overlayPath, pause, sandbox, startCore, stopCore, until, verb, type Core } from '../helper.ts'
+import { agency, approved, fixtures, login, overlayPath, pause, sandbox, startCore, stopCore, until, verb, type Core } from '../helper.ts'
 import { Browser, startStack, type Stack } from '../service.ts'
 
 const GREETER = '@cordis-accounts/chain-greeter'
@@ -110,7 +111,7 @@ describe('line 10, signing out: a server is signed out exactly when the service 
 
   it('a 401 that is not the service\'s own word, a page or a code it does not send, keeps the server signed in; it picks up again once the service answers', async () => {
     await signIn(ada)
-    const { result } = await ask(f, 'install_bundle', GREETER, '--registry', stack.registry)
+    const { result } = await approved(f, 'install_bundle', GREETER, '--registry', stack.registry)
     expect(result.status, result.stderr).toBe(0)
     const token = credential()
     expect(token).not.toBeNull()

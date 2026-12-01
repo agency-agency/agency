@@ -1,13 +1,17 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/cli/tests/plugin-compatibility.expected.e2e.ts (a launcher started as a
 // child process with a scratch AGENCY_HOME, its exit code and output asserted); agency-agency/agency@0c1631b (nov-spike)
 // scripts/lib/ (the proof's scratch root); ../tests/core.expected.e2e.ts (the start-and-stop helper); cordis-accounts@8072e55
-// packages/host-plugin/test/host-plugin.test.ts:285-310 (the device-code sign-in, `login` below). Here the binary under
-// test comes from AGENCY_BIN, one scratch root holds HOME, the XDG folders and TMPDIR so every write can be listed, the core's
-// standard output and error are kept, and a core leaves nothing running when its test ends.
+// packages/host-plugin/test/host-plugin.test.ts:285-310 (the device-code sign-in, `login` below); Orca
+// skill-guides/orca-cli/references/plugins.md (a third-party install answers with the exact command to re-run with
+// `--approve`, `approved` below). Here the binary under test comes from AGENCY_BIN, one scratch root holds HOME, the XDG
+// folders and TMPDIR so every write can be listed, the core's standard output and error are kept, and a core leaves nothing
+// running when its test ends. A Git repository in a scratch folder is reached through `url.<file URL>.insteadOf` in the
+// sandbox's own `~/.gitconfig`, which both the reading before an install (it runs Git without the caller's GIT_ variables)
+// and pnpm use.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { onTestFinished } from 'vitest'
 import type { FakeService } from '../../account/tests/helpers.ts'
 
@@ -98,6 +102,50 @@ export async function ask(box: Sandbox, ...args: string[]): Promise<{ json: unkn
   let json: unknown
   try { json = JSON.parse(result.stdout) } catch { json = undefined }
   return { json, result }
+}
+
+/** What a third-party install or update answers first: `approval-required`, with the second command as the words after `agency`. */
+interface ApprovalAsked { code?: string; approval?: { next?: string[]; token?: string } }
+
+/**
+ * `agency <verb> …` of a plugin agency's index does not list, as a person runs it: the first call must answer
+ * `approval-required` (exit 1, nothing written), then the command it printed is run as printed.
+ * @param box - the sandbox.
+ * @param args - what a person types after `agency` the first time.
+ * @returns the second call's answer and exit code, and the first call's.
+ */
+export async function approved(box: Sandbox, ...args: string[]): Promise<{ json: unknown; result: Result; first: { json: unknown; result: Result } }> {
+  const first = await ask(box, ...args)
+  const answer = first.json as { error?: ApprovalAsked; result?: { error?: ApprovalAsked } } | undefined
+  const asked = answer?.error ?? answer?.result?.error
+  const next = asked?.approval?.next
+  if (first.result.status !== 1 || asked?.code !== 'approval-required' || next === undefined) {
+    throw new Error(`agency ${args.join(' ')} did not ask for approval (exit ${String(first.result.status)}): ${first.result.stdout}${first.result.stderr}`)
+  }
+  return { ...await ask(box, ...next), first }
+}
+
+/**
+ * Point agency's own index (the `index` of the plugin-commands row) at `url`, through the settings verb, while the core runs.
+ * Every suite that installs from Git does, so no suite reads the real index.
+ */
+export async function useIndex(box: Sandbox, url: string): Promise<void> {
+  const set = await agency(box, 'settings.update', 'plugin-commands', '--patch', JSON.stringify({ index: url }))
+  if (set.status !== 0) throw new Error(`settings.update plugin-commands exited ${String(set.status)}: ${set.stderr}`)
+}
+
+/**
+ * Write the sandbox's `~/.gitconfig`: each address (every spelling Git is asked for) goes to a repository folder, over
+ * file://, which the reading before an install allows only when this configuration does.
+ * @param box - the sandbox.
+ * @param routes - an address, as Git is asked for it, to the folder of the repository it reaches.
+ * @returns the file's path.
+ */
+export function routeGit(box: Sandbox, routes: Record<string, string>): string {
+  const path = join(box.home, '.gitconfig')
+  const text = Object.entries(routes).map(([address, folder]) => `[url "${pathToFileURL(folder).href}"]\n\tinsteadOf = ${address}\n`).join('')
+  writeFileSync(path, `${text}[protocol "file"]\n\tallow = always\n`)
+  return path
 }
 
 export interface Core { child: ChildProcess; exit: Promise<number | null>; stdout: () => string; stderr: () => string; pid: number }
