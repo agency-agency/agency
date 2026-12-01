@@ -46,9 +46,9 @@ describe('in-process Better Auth over node:sqlite with mock providers', () => {
     expect(await res.json()).toEqual({ ok: true });
   });
 
-  it('serves the OpenAPI reference', async () => {
+  it('does not serve an OpenAPI reference page', async () => {
     const res = await call(h, new Jar(), '/api/auth/reference');
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(404);
   });
 
   const adaJar = new Jar();

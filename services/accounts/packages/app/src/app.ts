@@ -2,9 +2,8 @@
 // object serves on @hono/node-server (`serve({ fetch: app.fetch })`) and on Workers (`export default app`).
 // Authentication is injected (SessionResolver); Better Auth plugs in through it.
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
-import { bodyLimit } from 'hono/body-limit';
-import { PLATFORM_CAPABILITIES, Platform, CONTRACTS_VERSION } from '@cordis-accounts/contracts';
-import { DomainError, isDomainError, normaliseWaitlistEmail, type AccountDomain, type Principal, type ServiceFeatures, type WaitlistStore } from '@cordis-accounts/domain';
+import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
+import { DomainError, isDomainError, type AccountDomain, type Principal } from '@cordis-accounts/domain';
 
 /** A session as resolved from a request, plus how its credential arrived. */
 export interface ResolvedSession extends Principal {
@@ -21,12 +20,6 @@ export interface SessionResolver {
   resolve(request: Request): Promise<ResolvedSession | null>;
 }
 
-/** Public sign-in description (same shape as @cordis-accounts/auth `SignInOptions`). */
-export interface SignInOptions {
-  providers: Array<{ provider: 'github' | 'google'; state: 'enabled' | 'waitlist' }>;
-  inviteOnly: boolean;
-}
-
 export interface AppDeps {
   domain: AccountDomain;
   sessions: SessionResolver;
@@ -34,22 +27,6 @@ export interface AppDeps {
   trustedOrigins: string[];
   mode?: 'mock' | 'live';
   version?: string;
-  /** Request body cap for snapshot uploads. Default 12 MiB (base64 of the 8 MiB domain cap). */
-  maxBodyBytes?: number;
-  /** brave/accounts-style service features (tokens, deletion webhooks, key slots). Routes 404 without it. */
-  services?: ServiceFeatures;
-  /** Explicit fixture injection for the demo only; authenticated and subject to normal CSRF. */
-  testHooks?: boolean;
-  /**
-   * Served at GET /v1/signin-options (public, no-store). When absent the route answers as if both
-   * providers were enabled and the beta open, so older pages keep working.
-   */
-  signIn?: SignInOptions;
-  /**
-   * The Google waitlist. POST /v1/waitlist exists only when this is set AND signIn lists Google in
-   * state 'waitlist'; otherwise it is 404 not_found.
-   */
-  waitlist?: WaitlistStore;
 }
 
 type Env = { Variables: { session: ResolvedSession } };
@@ -108,46 +85,6 @@ export function createApp(deps: AppDeps): Hono<Env> {
 
   // ---- pub
   app.get('/v1/health', (c) => c.json({ ok: true, mode: deps.mode ?? 'mock', version: deps.version ?? '0.1.0', contracts: CONTRACTS_VERSION }));
-  app.get('/v1/capabilities/:platform', (c) => {
-    const p = Platform.safeParse(c.req.param('platform'));
-    if (!p.success) fail('not_found');
-    return c.json({ platform: p.data, ...PLATFORM_CAPABILITIES[p.data] });
-  });
-  app.get('/v1/signin-options', (c) =>
-    c.json(
-      deps.signIn ?? {
-        providers: [
-          { provider: 'github', state: 'enabled' },
-          { provider: 'google', state: 'enabled' },
-        ],
-        inviteOnly: false,
-      },
-    ),
-  );
-
-  // ---- waitlist (Google's "join the beta" list; no read route). Public and unauthenticated: the
-  // Origin check stops cross-site browser posts only, not scripted ones; it is not a rate limit.
-  if (deps.waitlist && deps.signIn?.providers.some((p) => p.provider === 'google' && p.state === 'waitlist')) {
-    const waitlist = deps.waitlist;
-    app.post(
-      '/v1/waitlist',
-      async (c, next) => {
-        // Origin first, before any of the body is read.
-        const origin = c.req.header('origin');
-        if (!origin || !trusted.has(origin)) fail('csrf');
-        await next();
-      },
-      bodyLimit({ maxSize: 2048, onError: () => fail('payload_too_large') }),
-      async (c) => {
-        const body = await jsonBody(c);
-        if (body === null || typeof body !== 'object' || Array.isArray(body)) fail('invalid_request', { reason: 'body' });
-        const email = normaliseWaitlistEmail((body as { email?: unknown }).email);
-        if (email === null) fail('invalid_request', { reason: 'email' });
-        await waitlist.add({ email, createdAt: new Date().toISOString() });
-        return c.json({ ok: true }, 202);
-      },
-    );
-  }
 
   // ---- account
   app.get('/v1/me', sess, async (c) => {
@@ -192,39 +129,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   });
   app.get('/v1/devices', sess, async (c) => c.json(await domain.listDevices(c.get('session').accountId)));
   app.post('/v1/devices/:id/revoke', sess, async (c) => c.json(await domain.revokeDevice(c.get('session').accountId, c.req.param('id'))));
-  app.post('/v1/devices/:id/heartbeat', sess, deviceBearer, async (c) => {
-    const body = (await jsonBody(c)) as { lastSnapshotApplied?: unknown };
-    if (body === null || typeof body !== 'object') fail('invalid_request', { reason: 'body' });
-    const lsa = body.lastSnapshotApplied;
-    if (lsa !== undefined && typeof lsa !== 'string') fail('invalid_request', { reason: 'lastSnapshotApplied' });
-    return c.json(await domain.heartbeat(c.get('session'), c.req.param('id'), lsa === undefined ? {} : { lastSnapshotApplied: lsa }));
-  });
-
-  // ---- profile snapshots
-  app.get('/v1/profile/snapshots', sess, async (c) => c.json(await domain.listSnapshots(c.get('session').accountId)));
-  app.get('/v1/profile/head', sess, async (c) => c.json(await domain.getHead(c.get('session').accountId)));
-  app.get('/v1/profile/snapshots/:id', sess, async (c) => c.json(await domain.getSnapshot(c.get('session').accountId, c.req.param('id'))));
-  app.put(
-    '/v1/profile/snapshots',
-    bodyLimit({ maxSize: deps.maxBodyBytes ?? 12 * 1024 * 1024, onError: () => fail('payload_too_large') }),
-    sess,
-    async (c) => {
-      const s = await domain.putSnapshot(c.get('session'), await jsonBody(c), c.req.header('if-match') ?? null);
-      c.header('etag', `"${s.id}"`);
-      return c.json(s, 201);
-    },
-  );
-  app.delete('/v1/profile/snapshots', sess, async (c) => c.json(await domain.deleteSnapshots(c.get('session').accountId)));
-
-  if (deps.testHooks === true) {
-    app.post('/v1/test-hooks/snapshots', sess, async (c) => {
-      const { AccountDomain } = await import('@cordis-accounts/domain');
-      const unchecked = new AccountDomain({ store: domain.store, blobs: domain.blobs, validator: { async validate() { return { ok: true }; } } });
-      const body = await jsonBody(c) as { parentId?: unknown };
-      const head = (await domain.getHead(c.get('session').accountId)).snapshotId;
-      return c.json(await unchecked.putSnapshot(c.get('session'), body, `"${head ?? ''}"`), 201);
-    });
-  }
+  app.post('/v1/devices/:id/heartbeat', sess, deviceBearer, async (c) => c.json(await domain.heartbeat(c.get('session'), c.req.param('id'))));
 
   // ---- sessions (brave/accounts: list, DELETE /sessions/{id})
   app.delete('/v1/sessions/:id', sess, async (c) => c.json(await domain.revokeSession(c.get('session').accountId, c.req.param('id'))));
@@ -237,41 +142,6 @@ export function createApp(deps: AppDeps): Hono<Env> {
     const s = c.get('session');
     return c.json(await domain.revokeOtherSessions(s.accountId, s.sessionId, { includeDevices: body.includeDevices === true }));
   });
-
-  // ---- service features
-  const svc = deps.services;
-  if (svc) {
-    const bodyField = async (c: Context, ...names: string[]): Promise<Record<string, unknown>> => {
-      const body = await jsonBody(c);
-      if (body === null || typeof body !== 'object' || Array.isArray(body)) fail('invalid_request', { reason: 'body' });
-      for (const n of names) if (typeof (body as Record<string, unknown>)[n] !== 'string') fail('invalid_request', { reason: n });
-      return body as Record<string, unknown>;
-    };
-    app.get('/v1/services', (c) => c.json(svc.listServices()));
-    app.get('/v1/services/jwks.json', async (c) => { await svc.refreshSigningKeys(); return c.json(svc.jwks()); });
-    app.post('/v1/service-tokens', sess, async (c) => {
-      const body = await bodyField(c, 'service');
-      return c.json(await svc.issueServiceToken(c.get('session'), body.service), 201);
-    });
-    // pub: a registered service checks a token for its own audience (and that the session is still live).
-    app.post('/v1/service-tokens/verify', async (c) => {
-      const body = await bodyField(c, 'service', 'token');
-      return c.json(await svc.verifyServiceToken(body.token, body.service));
-    });
-    app.get('/v1/keys', sess, async (c) => c.json(await svc.listKeySlots(c.get('session').accountId)));
-    app.get('/v1/keys/:service', sess, async (c) => c.json(await svc.listKeySlots(c.get('session').accountId, c.req.param('service'))));
-    app.get('/v1/keys/:service/:keyName', sess, async (c) =>
-      c.json(await svc.getKeySlot(c.get('session').accountId, c.req.param('service'), c.req.param('keyName'))),
-    );
-    app.put('/v1/keys/:service/:keyName', sess, async (c) => {
-      const body = await bodyField(c, 'keyMaterial');
-      return c.json(await svc.putKeySlot(c.get('session').accountId, c.req.param('service'), c.req.param('keyName'), body.keyMaterial));
-    });
-    app.delete('/v1/keys/:service/:keyName', sess, async (c) => {
-      await svc.deleteKeySlot(c.get('session').accountId, c.req.param('service'), c.req.param('keyName'));
-      return c.json({ ok: true });
-    });
-  }
 
   return app;
 }

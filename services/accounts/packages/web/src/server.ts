@@ -10,7 +10,7 @@ export async function buildWebAssets(): Promise<WebAssets> {
   const assets: Record<string, string> = {};
   for (const file of Object.values(PAGE_ROUTES)) assets[`/${file}`] = readFileSync(join(publicDir, file), 'utf8');
   assets['/assets/styles.css'] = readFileSync(join(publicDir, 'styles.css'), 'utf8');
-  for (const name of [...browserModuleNames(), 'contracts']) assets[`/assets/${name}.js`] = (await compileBrowserModule(name))!;
+  for (const name of browserModuleNames()) assets[`/assets/${name}.js`] = (await compileBrowserModule(name))!;
   return assets;
 }
 

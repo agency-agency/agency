@@ -63,7 +63,7 @@ try {
     MOCK_GOOGLE_ISSUER: suppliedGoogle ?? mocks!.google.issuer,
     MOCK_GITHUB_URL: suppliedGithub ?? mocks!.github.url,
   };
-  for (const key of ['CA_SERVICES', 'CA_TRUSTED_ORIGINS', 'CA_SESSION_VERSION', 'CA_MIN_SESSION_VERSION', 'CA_SIGNIN_ALLOWLIST', 'CA_GOOGLE_SIGNIN']) if (process.env[key] !== undefined) vars[key] = process.env[key]!;
+  if (process.env.CA_TRUSTED_ORIGINS !== undefined) vars.CA_TRUSTED_ORIGINS = process.env.CA_TRUSTED_ORIGINS;
   for (const url of [vars.MOCK_GOOGLE_ISSUER, vars.MOCK_GITHUB_URL]) if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname)) throw new Error('Local mock providers must use loopback URLs');
   await writeFile(secrets, Object.entries(vars).map(([name, value]) => `${name}=${JSON.stringify(value)}`).join('\n') + '\n', { mode: 0o600 });
   const local = ['--local', '--persist-to', resolve(state, 'bindings'), '--config', config];

@@ -4,11 +4,13 @@ Both hosting variants use `createAuthOptions` with either `mockProviders` or
 `liveProviders`. Mock mode remains the measured provider mode. No real provider
 sign-in or provider registration has been performed.
 
+Anyone with a GitHub or a Google account may sign up: there is no allow-list and no waitlist.
+
 `liveProviders` reads these names from the variant's environment bindings:
 
 | Name | Purpose |
 | --- | --- |
-| `CA_GOOGLE_CLIENT_ID`, `CA_GOOGLE_CLIENT_SECRET` | Google Web OAuth client |
+| `CA_GOOGLE_CLIENT_ID`, `CA_GOOGLE_CLIENT_SECRET` | Google Web OAuth client; asks for the scopes `openid` and `profile` only |
 | `CA_GITHUB_CLIENT_ID`, `CA_GITHUB_CLIENT_SECRET` | GitHub App or OAuth App OAuth client |
 | `CA_GITHUB_APP_TYPE` | `github-app` (default) or `oauth-app` |
 

@@ -1,6 +1,5 @@
 // The self-hosted service: @cordis-accounts/app + @cordis-accounts/auth + @cordis-accounts/domain over
-// one Kysely database (Postgres, PGlite or node:sqlite), snapshot blobs in the database or on disk,
-// Brave-style deletion webhooks, and session list/revoke.
+// one Kysely database (node:sqlite), and session list/revoke.
 //
 // Better Auth owns sign-in, provider links and sessions. The domain mirrors them with the SAME ids:
 // the Better Auth user id (acct_…) is the domain account id, the Better Auth account row id
@@ -13,38 +12,25 @@ import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 import { sql, type Kysely } from 'kysely';
 import { createApp, type ResolvedSession, type SessionResolver } from '@cordis-accounts/app';
-import { createAuthOptions, isAdmittedProvider, OPEN_POLICY, signInOptions, type AuthProviders, type SignInPolicy } from '@cordis-accounts/auth';
-import { AccountDomain, DomainError, isDomainError, opaqueId, accountSnapshotValidator, ServiceFeatures, type ServiceConfig, type WebhookOptions, type DomainEvent, type DomainEventType, type EventSink, type SessionRevoker } from '@cordis-accounts/domain';
+import { createAuthOptions, isAdmittedProvider, type AuthProviders } from '@cordis-accounts/auth';
+import { AccountDomain, DomainError, isDomainError, opaqueId, type DomainEvent, type DomainEventType, type EventSink, type SessionRevoker } from '@cordis-accounts/domain';
 import { openDatabase, type DatabaseConfig, type OpenDatabase } from './db.ts';
-import { openBlobStore, type BlobConfig } from './blobs.ts';
 import { migrateDomain, type Database } from './schema.ts';
 import { KyselyAccountStore } from './store.ts';
-import { KyselyWaitlistStore } from './waitlist.ts';
 
 export const VARIANT = 'self-hosted';
 export const VERSION = '0.1.0';
 
 export interface SelfHostedConfig {
   database: DatabaseConfig;
-  blobs: BlobConfig;
   /** Public origin of this service (the Better Auth baseURL). */
   baseURL: string;
   /** Better Auth secret, at least 32 characters. Generated per run in tests; never committed. */
   secret: string;
   providers: AuthProviders;
-  /** Who may sign in and whether Google is live or on the waitlist (configFromEnv: parseSignInPolicy). Default OPEN_POLICY. */
-  policy?: SignInPolicy;
   trustedOrigins?: string[];
-  services?: ServiceConfig[];
-  webhooks?: WebhookOptions;
   /** Optional local JSONL event sink; never receives provider subjects or credentials. */
   events?: EventSink;
-  /** Explicit demo injection only. No environment variable enables unchecked snapshots. */
-  testHooks?: boolean;
-  sessionVersion?: number;
-  minSessionVersion?: number;
-  /** Background retry interval for webhooks; 0 disables the timer (tests call deliverDue()). Default 5000. */
-  webhookRetryIntervalMs?: number;
 }
 
 const iso = (d: Date | string): string => (d instanceof Date ? d : new Date(d)).toISOString();
@@ -70,7 +56,7 @@ class BetterAuthSessionRevoker implements SessionRevoker {
   }
 }
 
-/** Fans one domain event out to several sinks (webhooks today). */
+/** Fans one domain event out to several sinks. */
 class Sinks implements EventSink {
   readonly sinks: EventSink[];
   constructor(sinks: EventSink[]) {
@@ -83,16 +69,14 @@ class Sinks implements EventSink {
 
 export async function createSelfHostedService(cfg: SelfHostedConfig) {
   const opened: OpenDatabase = await openDatabase(cfg.database);
-  const { db, family } = opened;
-  await migrateDomain(db, family);
+  const { db } = opened;
+  await migrateDomain(db);
 
   const store = new KyselyAccountStore(db);
-  const blobs = openBlobStore(cfg.blobs, db);
   const sink = new Sinks(cfg.events ? [cfg.events] : []);
   const revoker = new BetterAuthSessionRevoker(db as Kysely<any>);
   const domain = new AccountDomain({
-    store, blobs, events: sink, sessionRevoker: revoker, validator: accountSnapshotValidator,
-    sessionVersion: cfg.sessionVersion, minSessionVersion: cfg.minSessionVersion,
+    store, events: sink, sessionRevoker: revoker,
     authLinkRemover: {
       async remove(link) {
         await db.transaction().execute(async (tx) => {
@@ -107,8 +91,6 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
       },
     },
   });
-  const services = await ServiceFeatures.create({ domain, services: cfg.services ?? [], issuer: new URL(cfg.baseURL).origin,
-    ...(cfg.webhooks ? { webhooks: cfg.webhooks } : {}) });
 
   async function emit(type: DomainEventType, accountId: string, data: DomainEvent['data']) {
     const e: DomainEvent = { id: opaqueId('evt'), type, accountId, at: new Date().toISOString(), data };
@@ -116,17 +98,15 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
     await sink.emit(e);
   }
 
-  const policy = cfg.policy ?? OPEN_POLICY;
   const options = createAuthOptions({
-    database: { db: db as Kysely<any>, type: family },
+    database: { db: db as Kysely<any>, type: 'sqlite' },
     baseURL: cfg.baseURL,
     secret: cfg.secret,
     providers: cfg.providers,
-    policy,
     ...(cfg.trustedOrigins ? { trustedOrigins: cfg.trustedOrigins } : {}),
     hooks: {
-      // Deletion cascade through the domain: devices, sessions (revoked), snapshots + blobs, links,
-      // then account.deleted -> per-service webhooks. Better Auth deletes its own rows afterwards.
+      // Deletion cascade through the domain: devices, sessions (revoked) and links, then
+      // account.deleted. Better Auth deletes its own rows afterwards.
       beforeDelete: async (user) => {
         if (await store.getAccount(user.id)) await domain.deleteAccount(user.id);
       },
@@ -228,8 +208,7 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
 
   const origin = new URL(cfg.baseURL).origin;
   const trusted = [origin, ...(cfg.trustedOrigins ?? [])];
-  const v1 = createApp({ domain, sessions, services, testHooks: cfg.testHooks, trustedOrigins: trusted, mode: cfg.providers.mode, version: VERSION,
-    signIn: signInOptions(policy), waitlist: new KyselyWaitlistStore(db as Kysely<Database>) });
+  const v1 = createApp({ domain, sessions, trustedOrigins: trusted, mode: cfg.providers.mode, version: VERSION });
   const trustedSet = new Set(trusted.map((o) => new URL(o).origin));
 
   /** sess + csrf for the routes this variant adds (same rules as the app's own middleware). */
@@ -269,29 +248,16 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
     return c.json({ ok: true, ...r });
   });
 
-  app.get('/v1/variant', (c) => c.json({ variant: VARIANT, database: opened.kind, blobs: cfg.blobs.kind, webhookServices: services.listServices().filter((s) => s.deletionWebhook).map((s) => s.name) }));
+  app.get('/v1/variant', (c) => c.json({ variant: VARIANT, database: 'sqlite' }));
   app.route('/', v1);
-
-  let retry: Promise<unknown> | undefined;
-  const interval = cfg.webhookRetryIntervalMs ?? 5_000;
-  const timer = interval > 0 ? setInterval(() => {
-    if (retry) return;
-    retry = services.deliverDue().catch((error) => console.error('deletion webhook delivery failed', error))
-      .finally(() => { retry = undefined; });
-  }, interval) : undefined;
-  timer?.unref();
 
   return {
     app,
     auth,
     domain,
     store,
-    blobs,
-    services,
     db: opened,
     async close() {
-      if (timer) clearInterval(timer);
-      await retry;
       await opened.close();
     },
   };

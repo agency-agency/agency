@@ -44,7 +44,7 @@ export function mockProviders(urls: MockProviderUrls): MockProviders {
     requireIdTokenVerification: true,
     clientId: MOCK_GOOGLE_CLIENT_ID,
     clientSecret: MOCK_CLIENT_SECRET,
-    scopes: ['openid', 'email', 'profile'],
+    scopes: ['openid', 'profile'],
     pkce: true,
     // Subject = verified id_token `sub`.
     accountSubject: ({ tokens, profile }) => {

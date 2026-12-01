@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { FOLLOWS, STAYS_LOCAL, STORAGE_NOTICE } from '@cordis-accounts/contracts';
 import { mountPage } from '../src/browser/main.ts';
 import { MOCK_BANNER_TEXT, UNREACHABLE_BANNER_TEXT } from '../src/browser/common.ts';
 import { CONFIRMATION_KEYWORD } from '../src/browser/deletion-dialog.ts';
@@ -126,20 +125,16 @@ describe('/device', () => {
     });
 
   it('sends a signed-out visitor to /signin with the full device URL as next', async () => {
-    const { navigations } = await open('device.html', '/device?user_code=ABCD-1234&platform=linux', signedOutRoutes());
-    expect(navigations).toEqual([`/signin?next=${encodeURIComponent('/device?user_code=ABCD-1234&platform=linux')}`]);
+    const { navigations } = await open('device.html', '/device?user_code=ABCD-1234', signedOutRoutes());
+    expect(navigations).toEqual([`/signin?next=${encodeURIComponent('/device?user_code=ABCD-1234')}`]);
   });
 
-  it('prefills ?user_code=, shows the declared linux platform with its explain lists, and Approve POSTs /api/auth/device/approve', async () => {
-    const { doc, calls } = await open('device.html', '/device?user_code=abcd-1234&platform=linux', approveRoutes());
+  it('prefills ?user_code= and Approve POSTs /api/auth/device/approve', async () => {
+    const { doc, calls } = await open('device.html', '/device?user_code=abcd-1234', approveRoutes());
     expect((doc.getElementById('user-code') as HTMLInputElement).value).toBe('abcd-1234');
     expect(calls.some((c) => c.path === '/api/auth/device?user_code=ABCD1234')).toBe(true);
-    expect(doc.querySelector('[data-role="declared-platform"]')!.textContent).toContain('Linux');
-    const groups = Object.fromEntries(
-      Array.from(doc.querySelectorAll('[data-explain]')).map((g) => [g.getAttribute('data-explain'), g.querySelectorAll('li').length]),
-    );
-    expect(groups).toEqual({ available: 6, domicile: 4, never: 0 });
-    expect(doc.querySelector('[data-explain="domicile"] h4')!.textContent).toBe('Needs Domicile (4)');
+    expect(doc.querySelector('[data-explain]')).toBeNull(); // no capability explanation on the approval page
+    expect(calls.some((c) => c.path.startsWith('/v1/capabilities'))).toBe(false);
     click(doc.querySelector('[data-action="approve"]'));
     await flush();
     const p = posts(calls, '/api/auth/device/approve');
@@ -149,31 +144,15 @@ describe('/device', () => {
     expect(posts(calls, '/api/auth/device/deny')).toHaveLength(0);
   });
 
-  it('darwin lists the four desktop capabilities under Not on this platform; Deny POSTs /api/auth/device/deny', async () => {
+  it('Deny POSTs /api/auth/device/deny; a declared platform in the address is ignored', async () => {
     const { doc, calls } = await open('device.html', '/device?user_code=ABCD1234&platform=darwin', approveRoutes());
-    expect(doc.querySelector('[data-explain="never"] h4')!.textContent).toBe('Not on this platform (4)');
-    expect(doc.querySelectorAll('[data-explain="domicile"] li')).toHaveLength(0);
-    expect(Array.from(doc.querySelectorAll('[data-explain="never"] li')).map((l) => l.getAttribute('data-capability'))).toEqual([
-      'desktop.window-manager',
-      'desktop.app-window',
-      'desktop.global-shortcuts',
-      'desktop.screen-capture',
-    ]);
+    expect(doc.querySelector('[data-role="declared-platform"]')).toBeNull();
+    expect(doc.querySelector('[data-explain]')).toBeNull();
     click(doc.querySelector('[data-action="deny"]'));
     await flush();
     expect(posts(calls, '/api/auth/device/deny')[0].body).toEqual({ userCode: 'ABCD1234' });
     expect(posts(calls, '/api/auth/device/approve')).toHaveLength(0);
     expect(doc.getElementById('device-result')!.dataset.outcome).toBe('denied');
-  });
-
-  it('falls back to the contract platform set when /v1/capabilities fails, and says when no platform was declared', async () => {
-    const routes = approveRoutes();
-    delete routes['GET /v1/capabilities/linux'];
-    const a = await open('device.html', '/device?user_code=ABCD1234&platform=linux', routes);
-    expect(a.doc.querySelectorAll('[data-explain="domicile"] li')).toHaveLength(4);
-    const b = await open('device.html', '/device?user_code=ABCD1234', approveRoutes());
-    expect(b.doc.querySelector('[data-role="no-platform"]')).not.toBeNull();
-    expect(b.doc.querySelector('[data-action="approve"]')).not.toBeNull();
   });
 
   it('reports an expired code and an already-used code without offering Approve', async () => {
@@ -207,25 +186,24 @@ describe('/ account details', () => {
     expect(calls.some((c) => c.path.startsWith('/v1/me'))).toBe(false);
   });
 
-  it('renders name, id hint, links, devices with explain lists, sessions, notices', async () => {
+  it('renders name, id hint, links, devices, sessions and no profile or capability sections', async () => {
     const { doc } = await open('index.html', '/', signedInRoutes());
     expect(doc.querySelector('[data-field="display-name"]')!.textContent).toBe('Ada Fixture');
     expect(doc.querySelector('[data-field="account-hint"]')!.textContent).toBe('aaaa');
     expect(doc.querySelectorAll('#links li[data-linked="true"]')).toHaveLength(2);
     expect(doc.querySelectorAll('#devices li[data-device]')).toHaveLength(3);
     const linux = doc.querySelector('li[data-device="dev_linuxadaaaaaaaaaaaaaaaa"]')!;
-    expect(linux.querySelector('[data-explain="domicile"] h4')!.textContent).toBe('Needs Domicile (4)');
-    expect(linux.querySelector('[data-explain="available"] h4')!.textContent).toBe('Available here (6)');
+    expect(linux.textContent).toContain('Linux x86_64');
     const mac = doc.querySelector('li[data-device="dev_darwinadaaaaaaaaaaaaaaa"]')!;
-    expect(mac.querySelector('[data-explain="never"] h4')!.textContent).toBe('Not on this platform (4)');
+    expect(mac.textContent).toContain('macOS aarch64');
     expect(mac.textContent).toContain('declared');
+    expect(doc.querySelector('[data-explain]')).toBeNull();
     expect(doc.querySelector('li[data-device="dev_oldadaaaaaaaaaaaaaaaaaa"] [data-action="revoke-device"]')).toBeNull();
     expect(doc.querySelector('li[data-session="sess-browser-ada-1"]')!.textContent).toContain('This browser');
     expect(doc.querySelector('li[data-session="sess-browser-ada-1"] [data-action="revoke-session"]')).toBeNull();
     expect(doc.querySelector('li[data-session="sess-device-a"]')!.textContent).toContain('Device quiet-otter-41');
-    expect(doc.querySelector('[data-notice="storage"]')!.textContent).toBe(STORAGE_NOTICE);
-    expect(Array.from(doc.querySelectorAll('[data-list="follows"] li')).map((l) => l.textContent)).toEqual([...FOLLOWS]);
-    expect(Array.from(doc.querySelectorAll('[data-list="stays-local"] li')).map((l) => l.textContent)).toEqual([...STAYS_LOCAL]);
+    expect(doc.getElementById('profile')).toBeNull();
+    expect(doc.querySelector('[data-notice]')).toBeNull();
   });
 
   it('account row toggles details with an accessible state', async () => {
@@ -307,7 +285,7 @@ describe('/ account details', () => {
     expect(navigations).toEqual(['/signin']);
   });
 
-  it('the deletion dialog lists device, snapshot, link and session counts and needs the keyword', async () => {
+  it('the deletion dialog lists device, link and session counts and needs the keyword', async () => {
     const { doc, calls, navigations, win } = await open(
       'index.html',
       '/',
@@ -320,7 +298,7 @@ describe('/ account details', () => {
     expect(dialog.getAttribute('role')).toBe('dialog');
     const counts = Object.fromEntries(Array.from(dialog.querySelectorAll('li[data-count]')).map((l) => [l.getAttribute('data-count'), l.textContent]));
     expect(counts.devices).toMatch(/^2 registered devices/); // the revoked one is already gone
-    expect(counts.snapshots).toBe('3 profile snapshots');
+    expect(Object.keys(counts).sort()).toEqual(['devices', 'links', 'sessions']);
     expect(counts.links).toMatch(/^2 sign-in methods/);
     expect(counts.sessions).toBe('3 browser or device sessions');
     const del = dialog.querySelector('.delete-account-button') as HTMLButtonElement;
@@ -360,27 +338,6 @@ describe('/ account details', () => {
   });
 });
 
-describe('/profile', () => {
-  it('lists snapshots with sizes, dates, device and head, and never fetches a snapshot body', async () => {
-    const { doc, calls } = await open('profile.html', '/profile', signedInRoutes());
-    const rows = Array.from(doc.querySelectorAll('tr[data-snapshot]'));
-    expect(rows.map((r) => r.getAttribute('data-snapshot'))).toEqual(['snap_thirdaaaaaaaaaaaaaaaaa', 'snap_secondaaaaaaaaaaaaaaaa', 'snap_firstaaaaaaaaaaaaaaaaa']);
-    expect(rows[0].getAttribute('data-head')).toBe('true');
-    expect(rows[0].textContent).toContain('a removed device');
-    expect(rows[1].textContent).toContain('quiet-otter-41');
-    expect(rows.map((r) => r.querySelector('[data-field="bytes"]')!.textContent)).toEqual(['512 B', '3.0 KB', '2.0 KB']);
-    expect(calls.filter((c) => /^\/v1\/profile\/snapshots\/./.test(c.path))).toEqual([]);
-    expect(doc.querySelector('[data-notice="storage"]')!.textContent).toBe(STORAGE_NOTICE);
-    expect(doc.querySelectorAll('[data-list="follows"] li')).toHaveLength(FOLLOWS.length);
-  });
-  it('signed out: offers sign-in; empty: says so', async () => {
-    const out = await open('profile.html', '/profile', signedOutRoutes());
-    expect(out.doc.querySelector('#snapshots a')!.getAttribute('href')).toBe('/signin?next=%2Fprofile');
-    const empty = await open('profile.html', '/profile', signedInRoutes({ 'GET /v1/profile/snapshots': { body: [] } }));
-    expect(empty.doc.querySelector('[data-role="empty"]')).not.toBeNull();
-  });
-});
-
 describe('/deleted', () => {
   it('renders the confirmation and a way back', async () => {
     const { doc } = await open('deleted.html', '/deleted', signedOutRoutes());
@@ -393,8 +350,7 @@ describe('privacy: no email outside the owner’s own details view', () => {
   // signedInRoutes() deliberately returns emails in get-session, /v1/me (even without ?reveal=1) and links.
   const pages: Array<[string, string]> = [
     ['signin.html', '/signin'],
-    ['device.html', '/device?user_code=ABCD1234&platform=linux'],
-    ['profile.html', '/profile'],
+    ['device.html', '/device?user_code=ABCD1234'],
     ['deleted.html', '/deleted'],
     ['index.html', '/'],
   ];

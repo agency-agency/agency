@@ -46,8 +46,8 @@ describe('createAuthOptions', () => {
     });
   });
 
-  it('plugins: generic-oauth, device-authorization, bearer, open-api', () => {
-    expect(o.plugins.map((p) => p.id)).toEqual(['generic-oauth', 'device-authorization', 'bearer', 'open-api']);
+  it('plugins: generic-oauth, device-authorization, bearer', () => {
+    expect(o.plugins.map((p) => p.id)).toEqual(['generic-oauth', 'device-authorization', 'bearer']);
   });
 
   it('deleteUser is enabled with the injected beforeDelete cascade', () => {
@@ -85,7 +85,7 @@ describe('createAuthOptions', () => {
 
   it('mock mode: no social providers; live mode: built-in google/github with the identity mapping', () => {
     expect(o.socialProviders).toEqual({});
-    const live = createAuthOptions(base({ providers: liveProviders({ CA_GOOGLE_CLIENT_ID: 'test-client-id', CA_GOOGLE_CLIENT_SECRET: 'test-secret', CA_GITHUB_CLIENT_ID: 'test-client-id', CA_GITHUB_CLIENT_SECRET: 'test-secret', CA_GOOGLE_SIGNIN: 'enabled' }) }));
+    const live = createAuthOptions(base({ providers: liveProviders({ CA_GOOGLE_CLIENT_ID: 'test-client-id', CA_GOOGLE_CLIENT_SECRET: 'test-secret', CA_GITHUB_CLIENT_ID: 'test-client-id', CA_GITHUB_CLIENT_SECRET: 'test-secret' }) }));
     const sp = live.socialProviders as Record<string, { clientId: string; mapProfileToUser?: (p: object) => { email: string } }>;
     expect(Object.keys(sp).sort()).toEqual(['github', 'google']);
     expect(isPlaceholderEmail(sp.google.mapProfileToUser!({ sub: '100000000000000000001' }).email)).toBe(true);
@@ -93,7 +93,7 @@ describe('createAuthOptions', () => {
   });
 
   it('always uses opaque email placeholders, even if an old caller passes userEmail', () => {
-    const env = { CA_GOOGLE_CLIENT_ID: 'test-client-id', CA_GOOGLE_CLIENT_SECRET: 'test-secret', CA_GITHUB_CLIENT_ID: 'test-client-id', CA_GITHUB_CLIENT_SECRET: 'test-secret', CA_GOOGLE_SIGNIN: 'enabled' };
+    const env = { CA_GOOGLE_CLIENT_ID: 'test-client-id', CA_GOOGLE_CLIENT_SECRET: 'test-secret', CA_GITHUB_CLIENT_ID: 'test-client-id', CA_GITHUB_CLIENT_SECRET: 'test-secret' };
     const p = createAuthOptions(base({ ...({ userEmail: 'provider' } as object), providers: liveProviders(env) }));
     const sp = p.socialProviders as Record<string, { mapProfileToUser: (p: object) => { email: string } }>;
     expect(isPlaceholderEmail(sp.google.mapProfileToUser({ sub: 'fixture-sub' }).email)).toBe(true);
@@ -119,7 +119,7 @@ describe('mockProviders', () => {
       discoveryUrl: 'http://127.0.0.1:4810/.well-known/openid-configuration',
       clientId: 'mock-google',
       clientSecret: 'mock',
-      scopes: ['openid', 'email', 'profile'],
+      scopes: ['openid', 'profile'],
       pkce: true,
       requireIdTokenVerification: true,
     });

@@ -27,7 +27,6 @@ try {
     CA_HOST: '127.0.0.1',
     CA_AUTH_SECRET: authSecret,
     CA_SQLITE_PATH: process.env.CA_SQLITE_PATH ?? resolve(root, 'accounts.sqlite'),
-    CA_PGLITE_DIR: process.env.CA_PGLITE_DIR ?? resolve(root, 'pglite'),
     CA_MOCK_GOOGLE_ISSUER: mocks.google.issuer,
     CA_MOCK_GITHUB_URL: mocks.github.url,
   }));
@@ -35,7 +34,7 @@ try {
   await mocks.stop();
   throw error;
 }
-console.log(JSON.stringify({ variant: 'self-hosted', mode: 'mock', url: running.url, database: running.service.db.kind,
+console.log(JSON.stringify({ variant: 'self-hosted', mode: 'mock', url: running.url, database: 'sqlite',
   google: mocks.google.issuer, github: mocks.github.url }));
 let stopping = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => {

@@ -3,14 +3,12 @@ import { mountBanner } from './common.ts';
 import { mountAccount } from './details.ts';
 import { mountDevice } from './device.ts';
 import type { PageEnv } from './dom.ts';
-import { mountProfile } from './profile.ts';
 import { mountSignIn } from './signin.ts';
 
 export const PAGES: Readonly<Record<string, (env: PageEnv) => Promise<void>>> = {
   account: mountAccount,
   signin: mountSignIn,
   device: mountDevice,
-  profile: mountProfile,
   deleted: async () => {},
 };
 

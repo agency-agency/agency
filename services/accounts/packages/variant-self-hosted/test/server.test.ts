@@ -1,12 +1,6 @@
-// The self-hosted server booted on 127.0.0.1:0 (node:sqlite here, and a PGlite boot below), driven
-// over real HTTP against the local mock providers: health, sign-in through mock Google, the same id
-// in Better Auth and the domain, the device flow, session list/revoke, and account deletion firing
-// the per-service deletion webhook to a local receiver. Nothing leaves loopback.
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+// The self-hosted server booted on 127.0.0.1:0 (node:sqlite), driven over real HTTP against the
+// local mock providers: health, sign-in through mock Google, the same id in Better Auth and the
+// domain, the device flow, session list/revoke, and account deletion. Nothing leaves loopback.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Account, Device, Session } from '@cordis-accounts/contracts';
 import { mockProviders } from '@cordis-accounts/auth';
@@ -35,10 +29,6 @@ class Jar {
 
 let mocks: Mocks;
 let srv: RunningServer;
-let receiver: Server;
-let receiverUrl = '';
-const hits: Array<{ headers: Record<string, string | string[] | undefined>; body: string }> = [];
-let blobDir = '';
 const seen = new Set<string>();
 
 async function call(path: string, init: { method?: string; body?: unknown; jar?: Jar; bearer?: string; origin?: boolean; headers?: Record<string, string> } = {}) {
@@ -79,35 +69,21 @@ async function signInWith(jar: Jar, provider: 'google' | 'github', user: string,
 
 beforeAll(async () => {
   mocks = await startMocks();
-  receiver = createServer(async (req, res) => {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
-    hits.push({ headers: req.headers, body: Buffer.concat(chunks).toString('utf8') });
-    res.writeHead(204).end();
-  });
-  await new Promise<void>((r) => receiver.listen(0, '127.0.0.1', () => r()));
-  receiverUrl = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}/hooks/account-deleted`;
-  blobDir = mkdtempSync(join(tmpdir(), 'ca-v1-srv-'));
   srv = await startServer({
     host: '127.0.0.1',
     port: 0,
-    database: { kind: 'sqlite', path: ':memory:' },
-    blobs: { kind: 'fs', dir: blobDir },
+    database: { path: ':memory:' },
     secret: secret(),
     providers: mockProviders({ googleIssuer: mocks.google.issuer, githubUrl: mocks.github.url }),
-    services: [{ name: 'sync', deletionWebhookUrl: receiverUrl }],
-    webhookRetryIntervalMs: 0,
   });
 }, 60_000);
 
 afterAll(async () => {
   await srv?.close();
   await mocks?.stop();
-  await new Promise((r) => receiver?.close(r));
-  if (blobDir) rmSync(blobDir, { recursive: true, force: true });
 });
 
-describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
+describe('self-hosted server on 127.0.0.1:0 (node:sqlite)', () => {
   it('binds loopback on an OS-assigned port and answers /v1/health', async () => {
     expect(srv.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(srv.port).toBeGreaterThan(0);
@@ -116,7 +92,7 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
     expect(await res.json()).toMatchObject({ ok: true, mode: 'mock', version: '0.1.0' });
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await (await call('/api/auth/ok')).json()).toEqual({ ok: true });
-    expect(await (await call('/v1/variant')).json()).toEqual({ variant: 'self-hosted', database: 'sqlite', blobs: 'fs', webhookServices: ['sync'] });
+    expect(await (await call('/v1/variant')).json()).toEqual({ variant: 'self-hosted', database: 'sqlite' });
   });
 
   const ada = new Jar();
@@ -166,14 +142,6 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
     expect(list.find((s) => s.kind === 'device')!.deviceId).toBe(device.id);
     const hb = await call(`/v1/devices/${device.id}/heartbeat`, { body: {}, bearer: deviceToken, origin: false });
     expect(hb.status).toBe(200);
-  });
-
-  it('snapshot put stores the blob on the filesystem', async () => {
-    const { buildSnapshotUpload } = await import('@cordis-accounts/domain');
-    const up = await buildSnapshotUpload({ accountId: adaId, deviceId: device.id, parentId: null, files: { 'profiles/default/package.json': '{"name":"p"}\n' } });
-    const put = await call('/v1/profile/snapshots', { method: 'PUT', body: up, bearer: deviceToken, origin: false, headers: { 'if-match': '""' } });
-    expect(put.status, await put.clone().text()).toBe(201);
-    expect(readdirSync(join(blobDir, adaId))).toHaveLength(1);
   });
 
   it('revoking the device session via /v1/sessions/:id/revoke revokes the device; its Bearer then hears device_revoked', async () => {
@@ -243,22 +211,15 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
     expect(Account.parse(await (await call('/v1/me', { jar: ada })).json()).links.map((l) => l.provider)).toEqual(['google']);
   });
 
-  it('delete-user cascades through the domain and fires the signed deletion webhook to the local receiver', async () => {
+  it('delete-user cascades through the domain', async () => {
     const del = await call('/api/auth/delete-user', { body: {}, jar: ada });
     expect(del.status, await del.clone().text()).toBe(200);
-    await srv.service.services.deliverDue();
-    expect(hits).toHaveLength(1);
-    const h = hits[0];
-    expect(await srv.service.services.verifyWebhookToken(String(h.headers.authorization).replace(/^Bearer /, ''), 'sync')).toMatchObject({ accountId: adaId, event: 'account.deleted' });
-    expect(JSON.parse(h.body)).toMatchObject({ type: 'account.deleted', accountId: adaId, service: 'sync' });
-    const rec = await srv.service.services.listDeliveries({ accountId: adaId });
-    expect(rec.map((r) => [r.service, r.state, r.attempts.length, r.attempts.at(-1)?.status])).toEqual([['sync', 'delivered', 1, 204]]);
     expect(await srv.service.store.getAccount(adaId)).toBeNull();
-    expect(readdirSync(join(blobDir, adaId))).toHaveLength(0);
+    expect((await srv.service.store.listEvents({ accountId: adaId, type: 'account.deleted' })).map((e) => e.data)).toEqual([{ devices: 1, links: 1 }]);
     expect((await call('/v1/me', { jar: ada })).status).toBe(401);
   });
 
-  it('DELETE /v1/me removes the domain account and the Better Auth user, and fires the webhook', async () => {
+  it('DELETE /v1/me removes the domain account and the Better Auth user', async () => {
     const bramId = Account.parse(await (await call('/v1/me', { jar: bram })).json()).id;
     const res = await call('/v1/me', { method: 'DELETE', jar: bram });
     expect(res.status, await res.clone().text()).toBe(200);
@@ -267,8 +228,6 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
     expect(await ctx.internalAdapter.findUserById(bramId)).toBeNull();
     expect((await call('/api/auth/get-session', { jar: bram })).status).toBe(200); // null body: no session
     expect((await call('/v1/me', { jar: bram })).status).toBe(401);
-    await srv.service.services.deliverDue();
-    expect(hits.map((h) => JSON.parse(h.body).accountId)).toContain(bramId);
   });
 
   it('every request this test made went to loopback', () => {
@@ -276,28 +235,13 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
   });
 });
 
-describe('self-hosted server boot on PGlite (Postgres) with database blobs', () => {
-  it('boots on 127.0.0.1:0, creates the Better Auth and ca_* tables, answers /v1/health', async () => {
-    const s = await startServer({
-      port: 0,
-      database: { kind: 'pglite' },
-      blobs: { kind: 'db' },
-      secret: secret(),
-      providers: mockProviders({ googleIssuer: mocks.google.issuer, githubUrl: mocks.github.url }),
-      webhookRetryIntervalMs: 0,
-    });
-    try {
-      expect(s.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-      const res = await fetch(`${s.url}/v1/health`);
-      expect(await res.json()).toMatchObject({ ok: true, mode: 'mock' });
-      const v = (await (await fetch(`${s.url}/v1/variant`)).json()) as { database: string };
-      expect(v.database).toBe('pglite');
-      const { sql } = await import('kysely');
-      const tables = await sql<{ table_name: string }>`select table_name from information_schema.tables where table_schema = 'public' order by table_name`.execute(s.service.db.db);
-      const names = tables.rows.map((r) => r.table_name);
-      for (const t of ['user', 'session', 'account', 'verification', 'deviceCode', 'ca_account', 'ca_link', 'ca_snapshot', 'ca_service_delivery']) expect(names).toContain(t);
-    } finally {
-      await s.close();
-    }
-  }, 60_000);
+describe('self-hosted server boot', () => {
+  it('creates the Better Auth and ca_* tables and has no route for the cut features', async () => {
+    const { sql } = await import('kysely');
+    const tables = await sql<{ name: string }>`select name from sqlite_master where type = 'table' order by name`.execute(srv.service.db.db);
+    const names = tables.rows.map((r) => r.name);
+    for (const t of ['user', 'session', 'account', 'verification', 'deviceCode', 'ca_account', 'ca_link', 'ca_revoked_token']) expect(names).toContain(t);
+    for (const t of ['ca_snapshot', 'ca_head', 'ca_blob', 'ca_waitlist', 'ca_signing_key', 'ca_service_delivery', 'ca_service_key_slot', 'ca_webhook_delivery']) expect(names).not.toContain(t);
+    for (const path of ['/v1/profile/head', '/v1/services', '/v1/keys', '/v1/signin-options', '/api/auth/reference']) expect((await call(path)).status, path).toBe(404);
+  });
 });

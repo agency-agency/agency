@@ -6,9 +6,8 @@
 // (Copyright (c) 2026 The Brave Authors): title + description, a text field that must equal a confirmation
 // keyword before the delete button enables, an empty field is not an error, a submitting guard, and
 // "reset only on failure" (on success the page leaves). Changes: plain DOM instead of Lit, and the dialog
-// lists what deletion removes from this service (device, snapshot, sign-in method and session counts).
+// lists what deletion removes from this service (device, sign-in method and session counts).
 import { deleteJson } from './api.ts';
-import { STAYS_LOCAL } from '@cordis-accounts/contracts';
 import { h, plural, showError, type PageEnv } from './dom.ts';
 
 export const CONFIRMATION_KEYWORD = 'DELETE';
@@ -19,7 +18,6 @@ export const DELETION_DESCRIPTION =
 
 export interface DeletionCounts {
   devices: number;
-  snapshots: number;
   links: number;
   sessions: number;
 }
@@ -27,7 +25,6 @@ export interface DeletionCounts {
 export function deletionItems(c: DeletionCounts): Array<{ key: keyof DeletionCounts; text: string }> {
   return [
     { key: 'devices', text: `${plural(c.devices, 'registered device', 'registered devices')} (each loses its sign-in)` },
-    { key: 'snapshots', text: plural(c.snapshots, 'profile snapshot', 'profile snapshots') },
     { key: 'links', text: `${plural(c.links, 'sign-in method', 'sign-in methods')} (Google, GitHub links)` },
     { key: 'sessions', text: plural(c.sessions, 'browser or device session', 'browser or device sessions') },
   ];
@@ -110,8 +107,6 @@ export function createDeletionDialog(env: PageEnv, root: HTMLElement): DeletionD
       h(doc, 'p', { class: 'description' }, DELETION_DESCRIPTION),
       h(doc, 'h3', {}, 'What goes'),
       list,
-      h(doc, 'h3', {}, 'What stays on each device'),
-      h(doc, 'ul', { 'data-list': 'deletion-stays-local' }, ...STAYS_LOCAL.map((item) => h(doc, 'li', {}, item))),
       h(doc, 'div', { class: 'inputs' }, label, input),
       error,
       h(doc, 'div', { class: 'buttons' }, deleteButton, cancelButton),

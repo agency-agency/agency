@@ -6,25 +6,22 @@
 // and brave_account_details{.ts,.html.ts} (Copyright (c) 2024-2026 The Brave Authors): a details list
 // followed by an "account actions" row with Log out and Delete account, the latter opening the deletion
 // dialog. Changes: plain DOM; the email + change-password details are replaced by display name, account id
-// hint, provider links (Link/Unlink), devices (Revoke, capability lists), sessions (Revoke), the storage
-// notice and what follows / stays local. Email addresses appear only here, and only after "Show email
+// hint, provider links (Link/Unlink), devices (Revoke) and sessions (Revoke). Email addresses appear only here, and only after "Show email
 // addresses" on the owner's own page.
-import type { Account, Device, Provider, ProviderLink, Session, SnapshotSummary } from '@cordis-accounts/contracts';
+import type { Account, Device, Platform, Provider, ProviderLink, Session } from '@cordis-accounts/contracts';
 import { ApiError, deleteJson, getJson, getSession, postJson, redirectTarget, type SessionView } from './api.ts';
-import { PLATFORM_LABELS, explainFromReport, renderExplain } from './capabilities.ts';
-import { renderFollows, renderStorageNotice } from './common.ts';
 import { createDeletionDialog } from './deletion-dialog.ts';
-import { byId, formatDate, h, idHint, plural, redactEmails, showError, type PageEnv } from './dom.ts';
+import { byId, formatDate, h, idHint, redactEmails, showError, type PageEnv } from './dom.ts';
 import { renderLoggedOutRow } from './signin.ts';
 
 export const PROVIDER_LABELS: Readonly<Record<Provider, string>> = { google: 'Google', github: 'GitHub' };
+const PLATFORM_LABELS: Readonly<Record<Platform, string>> = { linux: 'Linux', darwin: 'macOS' };
 
 export interface AccountData {
   session: SessionView;
   account: Account;
   devices: Device[];
   sessions: Session[];
-  snapshots: SnapshotSummary[];
 }
 
 /** Lists may come bare or wrapped (`{devices:[…]}`); accept both. */
@@ -35,13 +32,12 @@ export function asArray<T>(data: unknown, key: string): T[] {
 }
 
 export async function loadAccount(env: PageEnv, reveal: boolean, session: SessionView): Promise<AccountData> {
-  const [account, devices, sessions, snapshots] = await Promise.all([
+  const [account, devices, sessions] = await Promise.all([
     getJson<Account>(env, reveal ? '/v1/me?reveal=1' : '/v1/me'),
     getJson<unknown>(env, '/v1/devices').then((d) => asArray<Device>(d, 'devices')),
     getJson<unknown>(env, '/v1/sessions').then((d) => asArray<Session>(d, 'sessions')),
-    getJson<unknown>(env, '/v1/profile/snapshots').then((d) => asArray<SnapshotSummary>(d, 'snapshots')),
   ]);
-  return { session, account, devices, sessions, snapshots };
+  return { session, account, devices, sessions };
 }
 
 export async function mountAccount(env: PageEnv): Promise<void> {
@@ -92,7 +88,6 @@ export async function mountAccount(env: PageEnv): Promise<void> {
   const openDelete = (d: AccountData) =>
     dialog.open({
       devices: d.devices.filter((x) => !x.revokedAt).length,
-      snapshots: d.snapshots.length,
       links: d.account.links.length,
       sessions: d.sessions.length,
     });
@@ -218,7 +213,6 @@ export function renderDetails(env: PageEnv, d: AccountData, hd: Handlers): HTMLE
         revoked
           ? null
           : actionButton(env, 'Revoke', { 'data-action': 'revoke-device', 'data-device': dev.id }, () => postJson(env, `/v1/devices/${encodeURIComponent(dev.id)}/revoke`, {}), errEl, hd.onChange),
-        renderExplain(doc, explainFromReport(dev.report)),
       ),
     );
   }
@@ -256,19 +250,6 @@ export function renderDetails(env: PageEnv, d: AccountData, hd: Handlers): HTMLE
       others > 0
         ? actionButton(env, 'Sign out all other sessions', { 'data-action': 'revoke-other-sessions' }, () => postJson(env, '/v1/sessions/revoke-others', { includeDevices: true }), errEl, hd.onChange)
         : null,
-    ),
-  );
-
-  // Profile.
-  wrap.append(
-    h(
-      doc,
-      'section',
-      { id: 'profile', class: 'card' },
-      h(doc, 'h2', {}, 'Profile'),
-      h(doc, 'p', {}, `${plural(d.snapshots.length, 'snapshot', 'snapshots')} stored. `, h(doc, 'a', { href: '/profile' }, 'See snapshots')),
-      renderStorageNotice(doc),
-      renderFollows(doc),
     ),
   );
 

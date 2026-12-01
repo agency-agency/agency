@@ -97,7 +97,6 @@ export function account(links: 'google' | 'both' = 'both') {
     createdAt: '2026-11-04T22:10:00Z',
     displayName: 'Ada Fixture',
     links: links === 'both' ? [google, github] : [google],
-    e2eKeySlot: null,
   };
 }
 
@@ -138,12 +137,6 @@ export const sessions = [
   { id: 'sess-device-a', accountId: ACCT, kind: 'device', current: false, deviceId: 'dev_linuxadaaaaaaaaaaaaaaaa', createdAt: '2026-11-04T22:30:00Z', expiresAt: '2026-12-04T22:30:00Z' },
 ];
 
-export const snapshots = [
-  { id: 'snap_firstaaaaaaaaaaaaaaaaa', parentId: null, createdAt: '2026-11-04T22:40:00Z', bytes: 2048, createdByDeviceId: 'dev_linuxadaaaaaaaaaaaaaaaa' },
-  { id: 'snap_secondaaaaaaaaaaaaaaaa', parentId: 'snap_firstaaaaaaaaaaaaaaaaa', createdAt: '2026-11-04T22:45:00Z', bytes: 3100, createdByDeviceId: 'dev_linuxadaaaaaaaaaaaaaaaa' },
-  { id: 'snap_thirdaaaaaaaaaaaaaaaaa', parentId: 'snap_secondaaaaaaaaaaaaaaaa', createdAt: '2026-11-04T22:50:00Z', bytes: 512, createdByDeviceId: 'dev_goneaaaaaaaaaaaaaaaaaaa' },
-];
-
 /** A signed-in service that, deliberately, leaks emails everywhere it could, so the pages' filtering is tested. */
 export function signedInRoutes(extra: Record<string, Route> = {}): Record<string, Route> {
   return {
@@ -153,10 +146,6 @@ export function signedInRoutes(extra: Record<string, Route> = {}): Record<string
     'GET /v1/me?reveal=1': { body: account('both') },
     'GET /v1/devices': { body: devices },
     'GET /v1/sessions': { body: sessions },
-    'GET /v1/profile/snapshots': { body: snapshots },
-    'GET /v1/profile/head': { body: { snapshotId: 'snap_thirdaaaaaaaaaaaaaaaaa' } },
-    'GET /v1/capabilities/linux': { body: linuxReport },
-    'GET /v1/capabilities/darwin': { body: darwinReport },
     ...extra,
   };
 }

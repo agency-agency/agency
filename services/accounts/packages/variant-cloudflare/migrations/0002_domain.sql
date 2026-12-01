@@ -31,21 +31,6 @@ CREATE TABLE IF NOT EXISTS ca_sessions (
 );
 CREATE INDEX IF NOT EXISTS ca_sessions_account ON ca_sessions (account_id);
 
-CREATE TABLE IF NOT EXISTS ca_snapshots (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  id TEXT NOT NULL UNIQUE,
-  account_id TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  blob_key TEXT NOT NULL,
-  data TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS ca_snapshots_account ON ca_snapshots (account_id, created_at);
-
-CREATE TABLE IF NOT EXISTS ca_heads (
-  account_id TEXT PRIMARY KEY NOT NULL,
-  head TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS ca_events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   id TEXT NOT NULL UNIQUE,

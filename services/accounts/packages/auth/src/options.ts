@@ -1,20 +1,19 @@
 // The Better Auth 1.7.17 options factory, runtime-neutral.
-// The same factory serves node:sqlite, Postgres/PGlite (Kysely) and D1: `database` is passed in.
+// The same factory serves node:sqlite (Kysely) and D1: `database` is passed in.
 import type { BetterAuthOptions, User } from 'better-auth';
+import type { GoogleOptions } from 'better-auth/social-providers';
 import { bearer } from 'better-auth/plugins/bearer';
 import { deviceAuthorization } from 'better-auth/plugins/device-authorization';
 import { genericOAuth, type GenericOAuthConfig } from 'better-auth/plugins/generic-oauth';
-import { openAPI } from 'better-auth/plugins/open-api';
 import { generateId, isAdmittedProvider, placeholderEmail, subjectOf } from './identity.ts';
 import type { LiveProviders } from './live.ts';
 import type { MockProviders } from './mock.ts';
-import { isAllowed, NOT_INVITED, OPEN_POLICY, WAITLISTED_PROVIDER, type SignInPolicy } from './policy.ts';
 
 export type AuthDatabase = NonNullable<BetterAuthOptions['database']>;
 export type AuthProviders = MockProviders | LiveProviders;
 
 export interface AuthHooks {
-  /** The account-deletion cascade (devices, snapshots, link meta). Required: deletion must cascade. */
+  /** The account-deletion cascade (devices, sessions, link meta). Required: deletion must cascade. */
   beforeDelete: (user: User, request?: Request) => Promise<void>;
   afterDelete?: (user: User, request?: Request) => Promise<void>;
   databaseHooks?: BetterAuthOptions['databaseHooks'];
@@ -32,11 +31,6 @@ export interface CreateAuthOptionsInput {
   trustedOrigins?: string[];
   /** OAuth device clients admitted by /device/code. */
   deviceClientIds?: string[];
-  /**
-   * Who may sign in and which providers are live (src/policy.ts). Default OPEN_POLICY.
-   * Enforced in validateUserInfo for create-user, link-account and sign-in.
-   */
-  policy?: SignInPolicy;
 }
 
 export const DEVICE_CLIENT_ID = 'cordis-host';
@@ -49,7 +43,6 @@ export const UNKNOWN_PROVIDER = 'unknown_provider';
 
 export function createAuthOptions(input: CreateAuthOptionsInput) {
   const { database, providers, hooks } = input;
-  const policy = input.policy ?? OPEN_POLICY;
   if (!database) throw new Error('createAuthOptions: database is required');
   const baseURL = new URL(input.baseURL); // throws on a malformed baseURL
   if (baseURL.protocol !== 'http:' && baseURL.protocol !== 'https:') throw new Error('createAuthOptions: baseURL must be http(s)');
@@ -71,25 +64,19 @@ export function createAuthOptions(input: CreateAuthOptionsInput) {
     return { ...c, mapProfileToUser: (p) => map(p as Record<string, unknown>) };
   });
 
-  const googleLive = providers.mode === 'live' ? providers.socialProviders.google : undefined;
   const socialProviders =
     providers.mode === 'live'
       ? {
-          // Google is configured only while it is enabled (liveProviders omits it on the waitlist).
-          ...(googleLive
-            ? {
-                google: {
-                  ...googleLive,
-                  mapProfileToUser: (p: object) => mapFor('google')(p as Record<string, unknown>),
-                  // A custom getUserInfo replaces the provider's built-in mapping, so apply our
-                  // no-email-identity rule after the explicit JWKS verification in liveProviders.
-                  getUserInfo: async (tokens: Parameters<NonNullable<typeof googleLive.getUserInfo>>[0]) => {
-                    const result = await googleLive.getUserInfo!(tokens);
-                    return result ? { ...result, user: { ...result.user, ...mapFor('google')(result.data as unknown as Record<string, unknown>) } } : null;
-                  },
-                },
-              }
-            : {}),
+          google: {
+            ...providers.socialProviders.google,
+            mapProfileToUser: (p: object) => mapFor('google')(p as Record<string, unknown>),
+            // A custom getUserInfo replaces the provider's built-in mapping, so apply our
+            // no-email-identity rule after the explicit JWKS verification in liveProviders.
+            getUserInfo: async (tokens: Parameters<NonNullable<GoogleOptions['getUserInfo']>>[0]) => {
+              const result = await providers.socialProviders.google.getUserInfo!(tokens);
+              return result ? { ...result, user: { ...result.user, ...mapFor('google')(result.data as unknown as Record<string, unknown>) } } : null;
+            },
+          },
           github: { ...providers.socialProviders.github, mapProfileToUser: (p: object) => mapFor('github')(p as Record<string, unknown>) },
         }
       : {};
@@ -116,7 +103,6 @@ export function createAuthOptions(input: CreateAuthOptionsInput) {
         validateClient: (clientId: string) => deviceClients.has(clientId),
       }),
       bearer(),
-      openAPI(),
     ],
     account: {
       accountLinking: {
@@ -133,15 +119,6 @@ export function createAuthOptions(input: CreateAuthOptionsInput) {
         const provider = source.oauth?.providerId;
         if (source.method !== 'oauth' || !isAdmittedProvider(provider)) {
           return { error: UNKNOWN_PROVIDER, errorDescription: 'Only Google and GitHub sign-in is admitted.' };
-        }
-        // Sign-in policy: runs for create-user, link-account and sign-in.
-        if (provider === 'google' && policy.google === 'waitlist') {
-          return { error: WAITLISTED_PROVIDER, errorDescription: 'Google sign-in is on the waitlist.' };
-        }
-        // The subject (from the raw provider profile) is needed only to match a named allow-list.
-        const subject = policy.allow === 'open' ? '' : subjectOf(provider, source.oauth?.profile ?? {});
-        if (!isAllowed(policy, provider, subject)) {
-          return { error: NOT_INVITED, errorDescription: 'This identity is not on the allow-list.' };
         }
         return undefined;
       },

@@ -18,12 +18,10 @@ describe('worker routes', () => {
     expect(await res.json()).toEqual({ ok: true, mode: 'mock', version: '0.1.0', contracts: CONTRACTS_VERSION });
   });
 
-  it('GET /v1/capabilities/linux and darwin come from the contracts', async () => {
-    for (const p of ['linux', 'darwin']) {
-      const res = await SELF.fetch(`${BASE}/v1/capabilities/${p}`);
-      expect(res.status).toBe(200);
-      expect(((await res.json()) as { platform: string }).platform).toBe(p);
-    }
+  it('has no capability, sign-in options or waitlist routes, and no OpenAPI reference page', async () => {
+    for (const path of ['/v1/capabilities/linux', '/v1/signin-options']) expect((await SELF.fetch(`${BASE}${path}`)).status, path).toBe(404);
+    expect((await SELF.fetch(`${BASE}/v1/waitlist`, { method: 'POST', headers: { origin: BASE }, body: '{"email":"a@example.invalid"}' })).status).toBe(404);
+    expect((await SELF.fetch(`${BASE}/api/auth/reference`)).status).toBe(404);
   });
 
   it('/v1/me without a session is 401 unauthorized; unknown routes are JSON 404', async () => {

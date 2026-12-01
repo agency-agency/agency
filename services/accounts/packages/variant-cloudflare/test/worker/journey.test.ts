@@ -1,13 +1,11 @@
-// The account journey against the Worker in workerd, with D1, R2 and the Durable Object bound locally
+// The account journey against the Worker in workerd, with D1 and the Durable Object bound locally
 // and the faithful mock Google/GitHub (packages/mock-providers) on 127.0.0.1. A mock provider proves
 // the flow shape, not a live sign-in.
 import { SELF } from 'cloudflare:test';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { Account, Device, ProfileSnapshot, Session, SnapshotSummary } from '@cordis-accounts/contracts';
-import { buildSnapshotUpload } from '@cordis-accounts/domain';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Account, Device, Session } from '@cordis-accounts/contracts';
 import { LINUX_REPORT } from '@cordis-accounts/domain/conformance';
 import { freshDb, testEnv } from './helpers.ts';
-import { createService } from '../../src/service.ts';
 
 const BASE = 'http://127.0.0.1:8787';
 
@@ -68,13 +66,12 @@ async function json<T>(res: Response, status: number): Promise<T> {
   return JSON.parse(text) as T;
 }
 
-describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock providers)', () => {
+describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)', () => {
   const ada = new Jar();
   const bram = new Jar();
   let adaAccount: Account;
   let deviceToken = '';
   let device: Device;
-  let snapId = '';
 
   beforeAll(freshDb);
 
@@ -102,18 +99,17 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
 
   it('does not authenticate a selected bearer credential through a browser cookie', async () => {
     for (const authorization of ['Bearer invalid.signature', 'Bearer\tinvalid', 'Bearer  invalid']) {
-      const response = await call('/v1/keys/sync/confused', {
-        method: 'PUT', jar: ada, body: JSON.stringify({ keyMaterial: btoa('synthetic-key'.repeat(2)) }),
+      const response = await call('/v1/sessions/revoke-others', {
+        method: 'POST', jar: ada, body: '{}',
         headers: { authorization, origin: 'https://untrusted.example.invalid' },
       });
       expect(await json(response, 401)).toMatchObject({ error: 'unauthorized' });
     }
-    const cookieOnly = await call('/v1/keys/sync/confused', {
-      method: 'PUT', jar: ada, body: JSON.stringify({ keyMaterial: btoa('synthetic-key'.repeat(2)) }),
+    const cookieOnly = await call('/v1/sessions/revoke-others', {
+      method: 'POST', jar: ada, body: '{}',
       headers: { origin: 'https://untrusted.example.invalid' },
     });
     expect(await json(cookieOnly, 403)).toMatchObject({ error: 'csrf' });
-    expect(await json(await call('/v1/keys', { jar: ada }), 200)).toEqual([]);
   });
 
   it('bram links his GitHub identity; linking it is a domain link on the same account', async () => {
@@ -159,51 +155,7 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
     expect(sessions.map((s) => s.kind).sort()).toEqual(['browser', 'browser', 'device']);
   });
 
-  it('snapshot put from the device: 428 without If-Match, 201 with it, bytes in R2, read back intact', async () => {
-    const upload = await buildSnapshotUpload({
-      accountId: adaAccount.id,
-      deviceId: device.id,
-      parentId: null,
-      files: { 'profiles/default/package.json': '{"name":"fixture-profile","version":"1.0.0"}', 'profiles/default/cordis.patch.yml': '- id: theme\n  config:\n    value: dark\n' },
-    });
-    expect(await json(await call('/v1/profile/snapshots', { method: 'PUT', bearer: deviceToken, body: JSON.stringify(upload) }), 428)).toMatchObject({
-      error: 'precondition_required',
-    });
-    const put = await call('/v1/profile/snapshots', { method: 'PUT', bearer: deviceToken, headers: { 'if-match': '""' }, body: JSON.stringify(upload) });
-    const summary = SnapshotSummary.parse(await json(put, 201));
-    snapId = summary.id;
-    expect(put.headers.get('etag')).toBe(`"${snapId}"`);
-    const objects = await testEnv.BLOBS.list({ prefix: `snapshots/${adaAccount.id}/` });
-    expect(objects.objects.map((o) => o.key)).toEqual([`snapshots/${adaAccount.id}/${snapId}`]);
-    const back = ProfileSnapshot.parse(await json(await call(`/v1/profile/snapshots/${snapId}`, { jar: ada }), 200));
-    expect(back.files).toEqual(upload.files);
-    // a stale parent loses: 412, and no orphan blob is left behind
-    const stale = await call('/v1/profile/snapshots', { method: 'PUT', bearer: deviceToken, headers: { 'if-match': '"snap_00000000000000000000000000"' }, body: JSON.stringify({ ...upload, parentId: 'snap_00000000000000000000000000' }) });
-    expect(stale.status).toBe(412);
-    expect((await testEnv.BLOBS.list({ prefix: `snapshots/${adaAccount.id}/` })).objects).toHaveLength(1);
-
-    const canary = ['sk', 'test', 'syntheticcanary000000000000000000000'].join('-');
-    const unsafe = await buildSnapshotUpload({ accountId: adaAccount.id, deviceId: device.id, parentId: snapId, files: { 'profiles/default/package.json': '{"name":"fixture-profile","version":"1.0.0"}', 'profiles/default/cordis.patch.yml': `apiKey: ${canary}\n` } });
-    const reject = await call('/v1/profile/snapshots', { method: 'PUT', bearer: deviceToken, headers: { 'if-match': `"${snapId}"` }, body: JSON.stringify(unsafe) });
-    expect(await json(reject, 422)).toMatchObject({ error: 'snapshot_rejected', rule: expect.stringMatching(/^leak\./) });
-    expect((await testEnv.BLOBS.list({ prefix: `snapshots/${adaAccount.id}/` })).objects).toHaveLength(1);
-  });
-
-  it('service-token and key-slot routes persist between independent Worker requests', async () => {
-    const issued = await json<{ token: string }>(await call('/v1/service-tokens', { method: 'POST', jar: ada, origin: true, body: JSON.stringify({ service: 'sync' }) }), 201);
-    expect(await json(await call('/v1/service-tokens/verify', { method: 'POST', body: JSON.stringify({ service: 'sync', token: issued.token }) }), 200)).toMatchObject({ accountId: adaAccount.id, service: 'sync' });
-    const material = btoa('k'.repeat(24));
-    expect(await json(await call('/v1/keys/sync/primary', { method: 'PUT', jar: ada, origin: true, body: JSON.stringify({ keyMaterial: material }) }), 200)).toMatchObject({ serialNumber: 1 });
-    expect(await json(await call('/v1/keys/sync/primary', { jar: ada }), 200)).toMatchObject({ keyMaterial: material, serialNumber: 1 });
-    expect(await json(await call('/v1/keys/sync/primary', { jar: bram }), 404)).toMatchObject({ error: 'not_found' });
-    const keys = await json<{ keys: Array<{ kid: string; d?: string }> }>(await call('/v1/services/jwks.json'), 200);
-    expect(keys.keys).toHaveLength(1);
-    expect(keys.keys[0].d).toBeUndefined();
-  });
-
   it('cross-user: bram cannot read, list or revoke anything of ada (foreign ids are not_found)', async () => {
-    expect(await json(await call(`/v1/profile/snapshots/${snapId}`, { jar: bram }), 404)).toMatchObject({ error: 'not_found' });
-    expect(await json(await call('/v1/profile/snapshots', { jar: bram }), 200)).toEqual([]);
     expect(await json(await call('/v1/devices', { jar: bram }), 200)).toEqual([]);
     expect(await json(await call(`/v1/devices/${device.id}/revoke`, { method: 'POST', jar: bram, origin: true }), 404)).toMatchObject({ error: 'not_found' });
     // cookie writes without a trusted Origin are refused
@@ -231,13 +183,12 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
     expect(await json(await call(`/v1/devices/${second.id}/heartbeat`, { method: 'POST', bearer: token.access_token, body: '{}' }), 401)).toEqual({ error: 'device_revoked' });
   });
 
-  it('account deletion cascades through D1, R2 and Better Auth; bram is untouched; signing in again starts over', async () => {
-    const del = await json<{ ok: boolean; devices: number; snapshots: number; links: number }>(
+  it('account deletion cascades through D1 and Better Auth; bram is untouched; signing in again starts over', async () => {
+    const del = await json<{ ok: boolean; devices: number; links: number }>(
       await call('/v1/me', { method: 'DELETE', jar: ada, origin: true }),
       200,
     );
-    expect(del).toMatchObject({ ok: true, devices: 2, snapshots: 1, links: 1 });
-    expect((await testEnv.BLOBS.list({ prefix: `snapshots/${adaAccount.id}/` })).objects).toHaveLength(0);
+    expect(del).toMatchObject({ ok: true, devices: 2, links: 1 });
     expect((await call('/v1/me', { bearer: deviceToken })).status).toBe(401);
     expect((await call('/v1/me', { jar: ada })).status).toBe(401);
     const users = await testEnv.DB.prepare('select count(*) n from "user"').first<{ n: number }>();
@@ -278,25 +229,5 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
     expect(retained.links).toHaveLength(1);
     const authRows = await testEnv.DB.prepare('select "providerId" from account').all<{ providerId: string }>();
     expect(authRows.results.map((row) => row.providerId)).toEqual(retained.links.map((link) => link.provider));
-  });
-
-  it('Better Auth deletion queues its webhook on a fresh composition without a prior v1 request', async () => {
-    await freshDb();
-    const jar = new Jar();
-    await oauth(jar, 'github', 'ada');
-    const originalFetch = globalThis.fetch.bind(globalThis);
-    const outbound = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const request = new Request(input, init);
-      return request.url === 'http://127.0.0.1:4999/deleted' ? new Response(null, { status: 204 }) : originalFetch(input, init);
-    });
-    try {
-      const service = createService({ ...testEnv, CA_SERVICES: JSON.stringify([{ name: 'sync', deletionWebhookUrl: 'http://127.0.0.1:4999/deleted' }]) } as never);
-      const request = new Request(`${BASE}/api/auth/delete-user`, { method: 'POST', headers: { cookie: jar.header(), origin: BASE, 'content-type': 'application/json' }, body: '{}' });
-      expect((await service.router.fetch(request)).status).toBe(200);
-      expect(await service.store.listDeliveries()).toMatchObject([{ event: 'account.deleted', state: 'delivered', attempts: [{ status: 204 }] }]);
-      expect((await testEnv.DB.prepare('select count(*) n from ca_accounts').first<{ n: number }>())?.n).toBe(0);
-    } finally {
-      outbound.mockRestore();
-    }
   });
 });

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,10 +7,10 @@ import { expect, it } from 'vitest';
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 
-async function launch(database: 'sqlite' | 'pglite', root: string) {
+async function launch(root: string) {
   const child = spawn(process.execPath, ['src/dev.ts'], {
     cwd: packageRoot,
-    env: { ...process.env, CA_DATABASE: database, CA_RUN_DIR: root, CA_PORT: '0', CA_PROVIDERS: 'mock', CA_AUTH_SECRET: '' },
+    env: { ...process.env, CA_RUN_DIR: root, CA_PORT: '0', CA_PROVIDERS: 'mock', CA_AUTH_SECRET: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';
@@ -28,15 +28,13 @@ async function launch(database: 'sqlite' | 'pglite', root: string) {
         if (row) { clearTimeout(timeout); resolve(JSON.parse(row)); }
       });
     });
-    expect(ready.database).toBe(database);
+    expect(ready.database).toBe('sqlite');
     expect(ready.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(await (await fetch(`${ready.url}/v1/health`)).json()).toMatchObject({ ok: true, mode: 'mock' });
-    const jwks = await (await fetch(`${ready.url}/v1/services/jwks.json`)).json() as { keys: Array<{ kid: string; d?: string }> };
-    expect(jwks.keys).toHaveLength(1);
-    expect(jwks.keys[0].d).toBeUndefined();
     expect((await stat(join(root, 'mock-auth-secret'))).mode & 0o777).toBe(0o600);
-    if (database === 'sqlite') expect((await stat(join(root, 'accounts.sqlite'))).mode & 0o777).toBe(0o600);
-    return jwks.keys[0].kid;
+    expect((await stat(join(root, 'accounts.sqlite'))).mode & 0o777).toBe(0o600);
+    expect((await fetch(`${ready.url}/v1/services/jwks.json`)).status).toBe(404);
+    return (await readFile(join(root, 'mock-auth-secret'), 'utf8')).trim();
   } finally {
     child.kill('SIGTERM');
     const code = await exit;
@@ -44,8 +42,8 @@ async function launch(database: 'sqlite' | 'pglite', root: string) {
   }
 }
 
-for (const database of ['sqlite', 'pglite'] as const) it(`one-command ${database} mock stack restarts with the same signing key`, async () => {
+it('one-command SQLite mock stack restarts with the same auth secret and database', async () => {
   const root = await mkdtemp(join(tmpdir(), 'ca-launch-'));
-  try { expect(await launch(database, root)).toBe(await launch(database, root)); }
+  try { expect(await launch(root)).toBe(await launch(root)); }
   finally { await rm(root, { recursive: true, force: true }); }
 }, 60_000);

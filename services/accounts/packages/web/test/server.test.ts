@@ -7,20 +7,17 @@ import { pathToFileURL } from 'node:url';
 import { HtmlValidate } from 'html-validate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  BROWSER_CONTRACT_VALUES,
   CONTENT_SECURITY_POLICY,
   PAGE_ALIASES,
   PAGE_ROUTES,
   browserModuleNames,
   compileBrowserModule,
-  contractsModuleSource,
   publicDir,
   webHandler,
 } from '../src/index.ts';
 import { webHandler as workerWebHandler } from '../src/worker.ts';
 import { buildWebAssets } from '../src/server.ts';
 import { WEB_ASSETS } from '../src/generated-assets.ts';
-import * as contracts from '@cordis-accounts/contracts';
 
 const req = (path: string, method = 'GET') => new Request(`http://127.0.0.1:4800${path}`, { method });
 
@@ -47,7 +44,7 @@ describe('webHandler', () => {
   });
 
   it('leaves /v1/*, /api/auth/*, unknown paths and non-GET methods to the service', async () => {
-    for (const p of ['/v1/health', '/api/auth/get-session', '/nope', '/account-state/v1']) expect(await webHandler(req(p))).toBeNull();
+    for (const p of ['/v1/health', '/api/auth/get-session', '/nope', '/profile', '/account-state/v1']) expect(await webHandler(req(p))).toBeNull();
     expect(await webHandler(req('/signin', 'POST'))).toBeNull();
     expect(await webHandler(req('/api/auth/device/approve', 'POST'))).toBeNull();
   });
@@ -61,7 +58,7 @@ describe('webHandler', () => {
   it('serves styles and compiled modules; 404s unknown or traversal asset names', async () => {
     const css = await webHandler(req('/assets/styles.css'));
     expect(css!.headers.get('content-type')).toBe('text/css; charset=utf-8');
-    for (const name of [...browserModuleNames(), 'contracts']) {
+    for (const name of browserModuleNames()) {
       const res = await webHandler(req(`/assets/${name}.js`));
       expect(res!.status, name).toBe(200);
       expect(res!.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
@@ -80,6 +77,7 @@ describe('compiled browser modules', () => {
       expect(js).not.toMatch(/from\s*['"][^'"]+\.ts['"]/);
       expect(js).not.toMatch(/from\s*['"](?![./])/); // every import is relative
       expect(js).not.toMatch(/import type|: PageEnv|as const/);
+      expect(js).not.toContain('@cordis-accounts/contracts'); // types only, erased: no value reaches the page
     }
   });
 
@@ -99,33 +97,13 @@ describe('compiled browser modules', () => {
     expect(readFileSync(new URL('../../../LICENSES/MPL-2.0.txt', import.meta.url), 'utf8')).toMatch(/^Mozilla Public License Version 2\.0/);
   });
 
-  it('import from ./contracts.js only names the generated module exports', async () => {
-    for (const name of browserModuleNames()) {
-      const js = (await compileBrowserModule(name))!;
-      for (const m of js.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]\.\/contracts\.js['"]/g)) {
-        for (const n of m[1].split(',').map((s) => s.trim()).filter(Boolean)) {
-          expect(Object.keys(BROWSER_CONTRACT_VALUES), `${name} imports ${n}`).toContain(n);
-        }
-      }
-    }
-  });
-
-  it('the generated contracts module carries the real constant values', () => {
-    const src = contractsModuleSource();
-    expect(src).toContain(JSON.stringify(contracts.STORAGE_NOTICE));
-    for (const [k, v] of Object.entries(BROWSER_CONTRACT_VALUES)) expect(v).toEqual((contracts as Record<string, unknown>)[k]);
-  });
-
   it('the whole module graph links and evaluates in Node (written out as .mjs-equivalent files)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ca-web-assets-'));
     try {
       writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
-      for (const name of [...browserModuleNames(), 'contracts']) writeFileSync(join(dir, `${name}.js`), (await compileBrowserModule(name))!);
+      for (const name of browserModuleNames()) writeFileSync(join(dir, `${name}.js`), (await compileBrowserModule(name))!);
       const main = await import(pathToFileURL(join(dir, 'main.js')).href);
-      expect(Object.keys(main.PAGES).sort()).toEqual(['account', 'deleted', 'device', 'profile', 'signin']);
-      const c = await import(pathToFileURL(join(dir, 'contracts.js')).href);
-      expect(c.STORAGE_NOTICE).toBe(contracts.STORAGE_NOTICE);
-      expect(c.PLATFORM_CAPABILITIES).toEqual(contracts.PLATFORM_CAPABILITIES);
+      expect(Object.keys(main.PAGES).sort()).toEqual(['account', 'deleted', 'device', 'signin']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

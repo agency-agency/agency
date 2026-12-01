@@ -3,7 +3,6 @@ import type { D1Migration } from '@cloudflare/vitest-plugin';
 
 export interface TestEnv {
   DB: D1Database;
-  BLOBS: R2Bucket;
   DEVICE_POLL: DurableObjectNamespace;
   TEST_MIGRATIONS: D1Migration[];
   CA_AUTH_SECRET: string;

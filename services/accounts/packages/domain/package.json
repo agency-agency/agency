@@ -5,17 +5,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./conformance": "./src/conformance.ts",
-    "./service-conformance": "./src/service-conformance.ts"
+    "./conformance": "./src/conformance.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
-    "@cordis-accounts/contracts": "workspace:*",
-    "@cordis-accounts/core": "workspace:*",
-    "jose": "6.2.15"
+    "@cordis-accounts/contracts": "workspace:*"
   },
   "peerDependencies": {
     "vitest": "4.1.11"

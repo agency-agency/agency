@@ -1,18 +1,16 @@
-// Store conformance suite. Variants (Kysely Postgres / SQLite / D1, R2 blobs) call
-//   runStoreConformance('pglite', async () => ({ store, blobs }))
+// Store conformance suite. Variants (Kysely SQLite, D1) call
+//   runStoreConformance('sqlite', async () => ({ store }))
 // from their own vitest files. Covers the store primitives and the domain rules on top of them,
 // including the cross-user isolation matrix.
 import { describe, expect, it } from 'vitest';
 import type { DeviceCapabilityReport } from '@cordis-accounts/contracts';
 import { AccountDomain, type Principal, type ProviderIdentity } from './domain.ts';
 import { DomainError, type ErrorCode } from './errors.ts';
-import { buildSnapshotUpload } from './build.ts';
 import { newId, opaqueId } from './ids.ts';
-import type { AccountStore, BlobStore, DomainEvent, SnapshotRecord } from './store.ts';
+import type { AccountStore, DomainEvent } from './store.ts';
 
 export interface StoreUnderTest {
   store: AccountStore;
-  blobs: BlobStore;
   /** Optional teardown (close a database). */
   close?: () => Promise<void>;
 }
@@ -58,8 +56,6 @@ export async function accountFingerprint(store: AccountStore, accountId: string)
     links: sortById(await store.listLinks(accountId)),
     devices: sortById(await store.listDevices(accountId)),
     sessions: sortById(await store.listSessions(accountId)),
-    snapshots: sortById(await store.listSnapshots(accountId)),
-    head: await store.getHead(accountId),
   });
 }
 
@@ -70,7 +66,6 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
     const revoked: string[] = [];
     const domain = new AccountDomain({
       store: sut.store,
-      blobs: sut.blobs,
       events: { emit: async (e) => void events.push(e) },
       sessionRevoker: { revoke: async (id) => void revoked.push(id) },
     });
@@ -108,53 +103,6 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         expect(await store.insertLink({ ...link, id: newId('link'), provider: 'google' })).toBe(true);
         expect((await store.findLink('github', '4100001'))?.accountId).toBe(a);
         expect(await store.listLinks(b)).toEqual([]);
-        await close?.();
-      });
-
-      it('conditional head put: exactly one of two concurrent puts with the same expected head wins', async () => {
-        const { store, close } = await setup();
-        const acct = newId('acct');
-        await store.createAccount({ id: acct, createdAt: '2026-11-04T22:00:00.000Z', displayName: 'X' });
-        const snap = (id: string, parentId: string | null): SnapshotRecord => ({
-          id,
-          accountId: acct,
-          parentId,
-          manifest: {
-            format: 'accounts-tree/0',
-            accountId: acct,
-            dsh: { repo: 'https://github.com/deepseek-ai/deepseek-harness', commit: 'c', version: 'v' },
-            profiles: [],
-            inventory: [],
-            auth: { signature: null, keyList: null, migration: null },
-            createdAt: '2026-11-04T22:00:00.000Z',
-          },
-          createdByDeviceId: newId('dev'),
-          createdAt: '2026-11-04T22:00:00.000Z',
-          bytes: 0,
-          blobKey: `${acct}/${id}`,
-        });
-        const s1 = newId('snap');
-        expect(await store.putSnapshotIfHead(snap(s1, null), null)).toEqual({ ok: true });
-        expect(await store.getHead(acct)).toBe(s1);
-        const [x, y] = await Promise.all([
-          store.putSnapshotIfHead(snap(newId('snap'), s1), s1),
-          store.putSnapshotIfHead(snap(newId('snap'), s1), s1),
-        ]);
-        expect([x.ok, y.ok].filter(Boolean)).toHaveLength(1);
-        expect(await store.putSnapshotIfHead(snap(newId('snap'), null), null)).toEqual({ ok: false, head: await store.getHead(acct) });
-        expect(await store.listSnapshots(acct)).toHaveLength(2);
-        expect((await store.deleteSnapshots(acct)).sort()).toHaveLength(2);
-        expect(await store.getHead(acct)).toBeNull();
-        await close?.();
-      });
-
-      it('blob store keeps bytes opaque', async () => {
-        const { blobs, close } = await setup();
-        const bytes = new Uint8Array([0, 255, 1, 254]);
-        await blobs.put('k/1', bytes);
-        expect(await blobs.get('k/1')).toEqual(bytes);
-        await blobs.delete('k/1');
-        expect(await blobs.get('k/1')).toBeNull();
         await close?.();
       });
 
@@ -254,45 +202,6 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         const hb = await domain.heartbeat(dp, device.id);
         expect(hb.lastContactAt >= device.lastContactAt).toBe(true);
         await expectCode(domain.heartbeat(principal(account.id, 'browser'), device.id), 'forbidden');
-        await expectCode(domain.heartbeat(dp, device.id, { lastSnapshotApplied: newId('snap') }), 'invalid_request');
-        await close?.();
-      });
-
-      it('If-Match conditional snapshot put: 412 on mismatch, head unchanged', async () => {
-        const { domain, close } = await setup();
-        const { account, dp, device } = await withDevice(domain, ADA_GOOGLE);
-        const files = { 'profiles/default/package.json': '{"name":"p","dependencies":{}}\n' };
-        const up1 = await buildSnapshotUpload({ accountId: account.id, deviceId: device.id, parentId: null, files });
-        await expectCode(domain.putSnapshot(dp, up1, undefined), 'precondition_required');
-        const s1 = await domain.putSnapshot(dp, up1, '');
-        expect(s1.id).toMatch(/^snap_[a-z2-7]{22}$/);
-        expect(await domain.getHead(account.id)).toEqual({ snapshotId: s1.id });
-        await expectCode(domain.putSnapshot(dp, up1, ''), 'precondition_failed'); // stale If-Match
-        const up2 = await buildSnapshotUpload({ accountId: account.id, deviceId: device.id, parentId: s1.id, files });
-        await expectCode(domain.putSnapshot(dp, up2, ''), 'parent_mismatch');
-        const s2 = await domain.putSnapshot(dp, up2, `"${s1.id}"`);
-        expect(s2.parentId).toBe(s1.id);
-        await expectCode(domain.putSnapshot(dp, up2, s1.id), 'precondition_failed');
-        expect(await domain.getHead(account.id)).toEqual({ snapshotId: s2.id });
-        const full = await domain.getSnapshot(account.id, s1.id);
-        expect(full.files).toEqual(up1.files);
-        expect(full.bytes).toBe(new TextEncoder().encode(files['profiles/default/package.json']).byteLength);
-        expect((await domain.listSnapshots(account.id)).map((s) => s.id).sort()).toEqual([s1.id, s2.id].sort());
-        await close?.();
-      });
-
-      it('validation on upload refuses with {rule, path} only', async () => {
-        const { domain, close } = await setup();
-        const { account, dp, device } = await withDevice(domain, ADA_GOOGLE);
-        const up = await buildSnapshotUpload({ accountId: account.id, deviceId: device.id, parentId: null, files: { 'profiles/default/package.json': '{}' } });
-        const extra = { ...up, files: { ...up.files, '.credentials.yaml': btoa('token: CANARY-SECRET') } };
-        const e = await expectCode(domain.putSnapshot(dp, extra, ''), 'snapshot_rejected');
-        expect(e.toJSON()).toEqual({ error: 'snapshot_rejected', rule: 'inventory.closed', path: '.credentials.yaml' });
-        expect(JSON.stringify(e.toJSON())).not.toContain('CANARY');
-        const tampered = { ...up, files: { 'profiles/default/package.json': btoa('{"x":1}') } };
-        await expectCode(domain.putSnapshot(dp, tampered, ''), 'snapshot_rejected');
-        await expectCode(domain.putSnapshot(dp, { ...up, manifest: { ...up.manifest, accountId: newId('acct') } }, ''), 'manifest_account_mismatch');
-        expect(await domain.getHead(account.id)).toEqual({ snapshotId: null });
         await close?.();
       });
 
@@ -300,56 +209,36 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         const { domain, store, close } = await setup();
         const A = await withDevice(domain, ADA_GOOGLE);
         const B = await withDevice(domain, BRAM_GITHUB);
-        const upA = await buildSnapshotUpload({ accountId: A.account.id, deviceId: A.device.id, parentId: null, files: { 'profiles/default/package.json': '{}' } });
-        const snapA = await domain.putSnapshot(A.dp, upA, '');
         const before = await accountFingerprint(store, A.account.id);
         const [linkA] = await domain.listLinks(A.account.id);
         const bId = B.account.id;
         const bp = B.dp;
 
-        await expectCode(domain.getSnapshot(bId, snapA.id), 'not_found');
         await expectCode(domain.revokeDevice(bId, A.device.id), 'not_found');
         await expectCode(domain.heartbeat(bp, A.device.id), 'not_found');
-        await expectCode(domain.heartbeat(bp, B.device.id, { lastSnapshotApplied: snapA.id }), 'invalid_request');
         await expectCode(domain.unlinkProvider(bId, linkA.id), 'not_found');
         await expectCode(domain.linkProvider(bId, ADA_GOOGLE), 'link_conflict');
-        // B may not upload into A's tree or name A's device
-        const intoA = await buildSnapshotUpload({ accountId: A.account.id, deviceId: B.device.id, parentId: null, files: { 'profiles/default/package.json': '{}' } });
-        await expectCode(domain.putSnapshot(bp, intoA, ''), 'manifest_account_mismatch');
-        const withAdev = await buildSnapshotUpload({ accountId: bId, deviceId: A.device.id, parentId: null, files: { 'profiles/default/package.json': '{}' } });
-        await expectCode(domain.putSnapshot(bp, withAdev, ''), 'invalid_request');
         // A session presented with the wrong account is refused
         await expectCode(domain.observeSession({ ...A.dp, accountId: bId }), 'unauthorized');
 
         expect((await domain.listDevices(bId)).map((d) => d.id)).toEqual([B.device.id]);
-        expect(await domain.listSnapshots(bId)).toEqual([]);
-        expect(await domain.getHead(bId)).toEqual({ snapshotId: null });
-        await domain.deleteSnapshots(bId);
         expect(await accountFingerprint(store, A.account.id)).toBe(before);
         await close?.();
       });
 
       it('deletion cascade removes everything the account owns and nothing else', async () => {
-        const { domain, store, blobs, events, revoked, close } = await setup();
+        const { domain, store, events, revoked, close } = await setup();
         const A = await withDevice(domain, ADA_GOOGLE);
         const B = await withDevice(domain, BRAM_GITHUB);
         await domain.linkProvider(A.account.id, ADA_GITHUB);
-        const upA = await buildSnapshotUpload({ accountId: A.account.id, deviceId: A.device.id, parentId: null, files: { 'profiles/default/package.json': '{}' } });
-        const snapA = await domain.putSnapshot(A.dp, upA, '');
-        const upB = await buildSnapshotUpload({ accountId: B.account.id, deviceId: B.device.id, parentId: null, files: { 'profiles/default/package.json': '{"b":1}' } });
-        const snapB = await domain.putSnapshot(B.dp, upB, '');
         const bBefore = await accountFingerprint(store, B.account.id);
-        const blobA = (await store.getSnapshot(snapA.id))!.blobKey;
 
         const r = await domain.deleteAccount(A.account.id);
-        expect(r).toEqual({ devices: 1, snapshots: 1, links: 2, sessions: 1 });
+        expect(r).toEqual({ devices: 1, links: 2, sessions: 1 });
         expect(await store.getAccount(A.account.id)).toBeNull();
         expect(await store.listDevices(A.account.id)).toEqual([]);
-        expect(await store.listSnapshots(A.account.id)).toEqual([]);
         expect(await store.listLinks(A.account.id)).toEqual([]);
         expect(await store.listSessions(A.account.id)).toEqual([]);
-        expect(await store.getHead(A.account.id)).toBeNull();
-        expect(await blobs.get(blobA)).toBeNull();
         expect(revoked).toContain(A.dp.sessionId);
         expect(events.at(-1)).toMatchObject({ type: 'account.deleted', accountId: A.account.id });
         await expectCode(domain.observeSession(A.dp), 'unauthorized');
@@ -358,7 +247,6 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         expect(fresh.created).toBe(true);
         expect(fresh.account.id).not.toBe(A.account.id);
         expect(await accountFingerprint(store, B.account.id)).toBe(bBefore);
-        expect((await domain.getSnapshot(B.account.id, snapB.id)).files).toEqual(upB.files);
         await close?.();
       });
     });

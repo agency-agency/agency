@@ -51,13 +51,6 @@ export function formatDate(iso: string | undefined | null): string {
   return d.toISOString().replace('T', ' ').replace(/:\d\d(\.\d+)?Z$/, ' UTC');
 }
 
-export function formatBytes(n: number): string {
-  if (!Number.isFinite(n) || n < 0) return 'unknown size';
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 /** Last four characters of an opaque id, for "same account?" checks only. */
 export function idHint(id: string): string {
   return id.slice(-4);

@@ -8,7 +8,6 @@ export const PAGE_ROUTES: Readonly<Record<string, string>> = Object.freeze({
   '/': 'index.html',
   '/signin': 'signin.html',
   '/device': 'device.html',
-  '/profile': 'profile.html',
   '/deleted': 'deleted.html',
 });
 

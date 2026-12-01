@@ -26,7 +26,6 @@ export const Account = z
     displayName: z.string().min(1).max(80),
     avatarUrl: z.string().optional(),
     links: z.array(ProviderLink),
-    e2eKeySlot: z.null(),
   })
   .strict();
 export type Account = z.infer<typeof Account>;

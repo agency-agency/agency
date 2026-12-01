@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Capability, Platform } from './capabilities.ts';
-import { AccountId, DeviceId, IsoDateTime, SnapshotId } from './ids.ts';
+import { AccountId, DeviceId, IsoDateTime } from './ids.ts';
 
 export const DeviceCapabilityReport = z
   .object({
@@ -30,7 +30,6 @@ export const Device = z
     report: DeviceCapabilityReport,
     registeredAt: IsoDateTime,
     lastContactAt: IsoDateTime,
-    lastSnapshotApplied: SnapshotId.optional(),
     revokedAt: IsoDateTime.optional(),
   })
   .strict();

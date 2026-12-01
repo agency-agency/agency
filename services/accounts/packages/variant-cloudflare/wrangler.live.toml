@@ -15,21 +15,12 @@ routes = [
 [vars]
 CA_PROVIDERS = "live"
 CA_BASE_URL = "https://accounts.example.com"
-# Google stays on the waitlist: a GitHub account is required to sign in.
-CA_GOOGLE_SIGNIN = "waitlist"
-
-[triggers]
-crons = ["* * * * *"]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "cordis-accounts"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
-
-[[r2_buckets]]
-binding = "BLOBS"
-bucket_name = "cordis-accounts-snapshots"
 
 [[durable_objects.bindings]]
 name = "DEVICE_POLL"

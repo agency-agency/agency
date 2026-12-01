@@ -33,9 +33,6 @@ importers:
       '@hono/node-server':
         specifier: 2.1.6
         version: 2.1.6(hono@4.13.16)
-      jose:
-        specifier: 6.2.15
-        version: 6.2.15
       vitest:
         specifier: 4.1.11
         version: 4.1.11(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2))
@@ -69,126 +66,15 @@ importers:
         specifier: 3.0.1
         version: 3.0.1(ajv@8.20.0)
 
-  packages/core:
-    dependencies:
-      '@cordis-accounts/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-
-  packages/demo:
-    dependencies:
-      '@cordis-accounts/app':
-        specifier: workspace:*
-        version: link:../app
-      '@cordis-accounts/auth':
-        specifier: workspace:*
-        version: link:../auth
-      '@cordis-accounts/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@cordis-accounts/core':
-        specifier: workspace:*
-        version: link:../core
-      '@cordis-accounts/domain':
-        specifier: workspace:*
-        version: link:../domain
-      '@cordis-accounts/e2e':
-        specifier: workspace:*
-        version: link:../e2e
-      '@cordis-accounts/host-plugin':
-        specifier: workspace:*
-        version: link:../host-plugin
-      '@cordis-accounts/mock-providers':
-        specifier: workspace:*
-        version: link:../mock-providers
-      '@cordis-accounts/platform':
-        specifier: workspace:*
-        version: link:../platform
-      '@cordis-accounts/variant-self-hosted':
-        specifier: workspace:*
-        version: link:../variant-self-hosted
-      '@cordis-accounts/web':
-        specifier: workspace:*
-        version: link:../web
-      '@hono/node-server':
-        specifier: 2.1.6
-        version: 2.1.6(hono@4.13.16)
-      better-auth:
-        specifier: 1.7.17
-        version: 1.7.17(pg@8.23.1)(vitest@4.1.11(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)))
-      hono:
-        specifier: 4.13.16
-        version: 4.13.16
-    devDependencies:
-      vitest:
-        specifier: 4.1.11
-        version: 4.1.11(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2))
-      wrangler:
-        specifier: 4.156.0
-        version: 4.156.0(@cloudflare/workers-types@5.20261031.1)(@types/node@24.19.2)
-
-  packages/demo-plugin: {}
-
   packages/domain:
     dependencies:
       '@cordis-accounts/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@cordis-accounts/core':
-        specifier: workspace:*
-        version: link:../core
-      jose:
-        specifier: 6.2.15
-        version: 6.2.15
     devDependencies:
       vitest:
         specifier: 4.1.11
         version: 4.1.11(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2))
-
-  packages/e2e:
-    dependencies:
-      '@cordis-accounts/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      playwright:
-        specifier: 1.64.1
-        version: 1.64.1
-
-  packages/host-page:
-    devDependencies:
-      '@cordis-accounts/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@types/jsdom':
-        specifier: 30.0.0
-        version: 30.0.0
-      jsdom:
-        specifier: 30.1.3
-        version: 30.1.3(@noble/hashes@2.4.0)
-
-  packages/host-plugin:
-    devDependencies:
-      '@cordis-accounts/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@cordis-accounts/core':
-        specifier: workspace:*
-        version: link:../core
-      '@cordis-accounts/platform':
-        specifier: workspace:*
-        version: link:../platform
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
-      ajv-formats:
-        specifier: 3.0.1
-        version: 3.0.1(ajv@8.20.0)
-      rolldown:
-        specifier: 1.2.16
-        version: 1.2.16
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
 
   packages/mock-providers:
     dependencies:
@@ -207,12 +93,6 @@ importers:
       oauth2-mock-server:
         specifier: 9.3.0
         version: 9.3.0
-
-  packages/platform:
-    dependencies:
-      '@cordis-accounts/contracts':
-        specifier: workspace:*
-        version: link:../contracts
 
   packages/variant-cloudflare:
     dependencies:
@@ -277,9 +157,6 @@ importers:
       '@cordis-accounts/web':
         specifier: workspace:*
         version: link:../web
-      '@electric-sql/pglite':
-        specifier: 0.5.14
-        version: 0.5.14
       '@hono/node-server':
         specifier: 2.1.6
         version: 2.1.6(hono@4.13.16)
@@ -292,19 +169,10 @@ importers:
       kysely:
         specifier: 0.28.17
         version: 0.28.17
-      kysely-pglite-dialect:
-        specifier: 1.4.0
-        version: 1.4.0(@electric-sql/pglite@0.5.14)(kysely@0.28.17)
-      pg:
-        specifier: 8.23.1
-        version: 8.23.1
     devDependencies:
       '@cordis-accounts/mock-providers':
         specifier: workspace:*
         version: link:../mock-providers
-      '@types/pg':
-        specifier: 8.21.0
-        version: 8.21.0
       vitest:
         specifier: 4.1.11
         version: 4.1.11(@types/node@24.19.2)(jsdom@30.1.3(@noble/hashes@2.4.0))(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2))
@@ -508,9 +376,6 @@ packages:
   '@csstools/css-tokenizer@4.0.2':
     resolution: {integrity: sha512-OoKoR0f76dCY666JlcbhmVTs2drYj1GUXZTYTcbUgJjh9Nv41aFfZ21bPQTERm5+L5cBDo466NltB2lplS5GBw==}
     engines: {node: '>=20.19.0'}
-
-  '@electric-sql/pglite@0.5.14':
-    resolution: {integrity: sha512-aAQe7iArcFB2w1xtx91l3l9trxhMzD6aZf+WnosSHNhwgp70EJz80Igw/bHnW14fUEFYWPBoQ1sGom8Xc0Jttg==}
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -1012,9 +877,6 @@ packages:
   '@types/node@24.19.2':
     resolution: {integrity: sha512-93d49wCWJkCyN87MxLpNN6KXPCwFw7bVUg79mGUV1OS40JGWwVCr8n61DXCSqz7CV6/VfPkb7xec7uP2M+QHWQ==}
 
-  '@types/pg@8.21.0':
-    resolution: {integrity: sha512-AYdtudzabjLZgVgRZmAnU8bAnVUXzuJX2IYHeSIiIHm68olD+LgQYCGWdtcNYnP0uq9c4S4NibVG3Ni7VbKW7Q==}
-
   '@types/tough-cookie@4.0.5':
     resolution: {integrity: sha512-/Ad8+nIOV7Rl++6f1BdKxFSMgmoqEoYbHRpPcx3JEfv8VRsQe9Z4mCXeJBzxs7mbHY/XOZZuXlRNfhpVPbs6ZA==}
 
@@ -1269,12 +1131,6 @@ packages:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
     engines: {node: '>=6'}
 
-  kysely-pglite-dialect@1.4.0:
-    resolution: {integrity: sha512-nCCR5QFZDdIHxVOJAv2DllXn+2Ll+TStq7lwcjow+jkFPYNDe0RIz+8FTmb3Nwbj0trr8kOMFqI2BZ91zH/P+w==}
-    peerDependencies:
-      '@electric-sql/pglite': ^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0
-      kysely: '>=0.23.0'
-
   kysely@0.28.17:
     resolution: {integrity: sha512-nbD8lB9EB3wNdMhOCdx5Li8DxnLbvKByylRLcJ1h+4SkrowVeECAyZlyiKMThF7xFdRz0jSQ2MoJr+wXux2y0Q==}
     engines: {node: '>=20.0.0'}
@@ -1438,16 +1294,6 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
-
-  playwright-core@1.64.1:
-    resolution: {integrity: sha512-BC4s8y6SEVA6Q1rSxZTto8hI1KUI3xXlHGZgvGqP4IqPdI/a6FX9H29IDNz7vKo9l21b6LfYosScPL6M3xxyDQ==}
-    engines: {node: '>=20'}
-    hasBin: true
-
-  playwright@1.64.1:
-    resolution: {integrity: sha512-HCrVhHr5QQuwYoswEUGTb7gGp522yflbv/ST8nF4sFWGuLjQCt17Q/EubpGGSNKYn1tsTCPZxqHhHCfVURu7UA==}
-    engines: {node: '>=20'}
-    hasBin: true
 
   postcss@8.5.32:
     resolution: {integrity: sha512-LJlKCCAUFKOuZxipUdYw1NzIITEsPcgyOG9LkvRJvuKj/bRzbuRY0ARXvL0pWGpsZvn8jku+LMep2eU0seHp8g==}
@@ -1900,8 +1746,6 @@ snapshots:
 
   '@csstools/css-tokenizer@4.0.2': {}
 
-  '@electric-sql/pglite@0.5.14': {}
-
   '@emnapi/runtime@1.11.3':
     dependencies:
       tslib: 2.9.1
@@ -2205,12 +2049,6 @@ snapshots:
     dependencies:
       undici-types: 7.24.6
 
-  '@types/pg@8.21.0':
-    dependencies:
-      '@types/node': 24.19.2
-      pg-protocol: 1.16.1
-      pg-types: 2.2.0
-
   '@types/tough-cookie@4.0.5': {}
 
   '@vitest/expect@4.1.11':
@@ -2442,11 +2280,6 @@ snapshots:
 
   kleur@4.1.5: {}
 
-  kysely-pglite-dialect@1.4.0(@electric-sql/pglite@0.5.14)(kysely@0.28.17):
-    dependencies:
-      '@electric-sql/pglite': 0.5.14
-      kysely: 0.28.17
-
   kysely@0.28.17: {}
 
   kysely@0.29.8: {}
@@ -2543,15 +2376,19 @@ snapshots:
   pg-cloudflare@1.4.1:
     optional: true
 
-  pg-connection-string@2.14.1: {}
+  pg-connection-string@2.14.1:
+    optional: true
 
-  pg-int8@1.0.1: {}
+  pg-int8@1.0.1:
+    optional: true
 
   pg-pool@3.14.0(pg@8.23.1):
     dependencies:
       pg: 8.23.1
+    optional: true
 
-  pg-protocol@1.16.1: {}
+  pg-protocol@1.16.1:
+    optional: true
 
   pg-types@2.2.0:
     dependencies:
@@ -2560,6 +2397,7 @@ snapshots:
       postgres-bytea: 1.0.1
       postgres-date: 1.0.7
       postgres-interval: 1.2.0
+    optional: true
 
   pg@8.23.1:
     dependencies:
@@ -2570,20 +2408,16 @@ snapshots:
       pgpass: 1.0.5
     optionalDependencies:
       pg-cloudflare: 1.4.1
+    optional: true
 
   pgpass@1.0.5:
     dependencies:
       split2: 4.2.0
+    optional: true
 
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
-
-  playwright-core@1.64.1: {}
-
-  playwright@1.64.1:
-    dependencies:
-      playwright-core: 1.64.1
 
   postcss@8.5.32:
     dependencies:
@@ -2591,15 +2425,19 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  postgres-array@2.0.0: {}
+  postgres-array@2.0.0:
+    optional: true
 
-  postgres-bytea@1.0.1: {}
+  postgres-bytea@1.0.1:
+    optional: true
 
-  postgres-date@1.0.7: {}
+  postgres-date@1.0.7:
+    optional: true
 
   postgres-interval@1.2.0:
     dependencies:
       xtend: 4.0.2
+    optional: true
 
   prompts@2.4.2:
     dependencies:
@@ -2680,7 +2518,8 @@ snapshots:
 
   source-map-js@1.2.2: {}
 
-  split2@4.2.0: {}
+  split2@4.2.0:
+    optional: true
 
   stackback@0.0.2: {}
 
@@ -2823,7 +2662,8 @@ snapshots:
 
   xmlchars@2.2.0: {}
 
-  xtend@4.0.2: {}
+  xtend@4.0.2:
+    optional: true
 
   youch-core@0.3.3:
     dependencies:

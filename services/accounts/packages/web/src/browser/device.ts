@@ -1,18 +1,10 @@
-// /device: approve or deny a host's RFC 8628 device-code request. The host opens
-// /device?user_code=XXXX-XXXX[&platform=linux|darwin]; `platform` is what the requesting device declares
-// (the device-code request itself carries no platform), so the page labels it "declared".
-import type { Platform as PlatformT } from '@cordis-accounts/contracts';
+// /device: approve or deny a host's RFC 8628 device-code request. The host opens /device?user_code=XXXX-XXXX.
 import { ApiError, getJson, getSession, postJson } from './api.ts';
-import { PLATFORM_LABELS, explainFromAny, renderExplain } from './capabilities.ts';
 import { byId, h, redactEmails, showError, type PageEnv } from './dom.ts';
 
 /** Codes are shown to people as XXXX-XXXX; the service stores them without separators. */
 export function normalizeUserCode(raw: string): string {
   return raw.replace(/[\s-]/g, '').toUpperCase();
-}
-
-export function parsePlatform(raw: string | null): PlatformT | null {
-  return raw === 'linux' || raw === 'darwin' ? raw : null;
 }
 
 interface DeviceLookup {
@@ -23,7 +15,6 @@ interface DeviceLookup {
 export async function mountDevice(env: PageEnv): Promise<void> {
   const doc = env.document;
   const params = new URLSearchParams(env.location.search);
-  const platform = parsePlatform(params.get('platform'));
   const form = byId<HTMLFormElement>(doc, 'device-form');
   const input = byId<HTMLInputElement>(doc, 'user-code');
   const panel = byId(doc, 'device-request');
@@ -36,25 +27,6 @@ export async function mountDevice(env: PageEnv): Promise<void> {
     return;
   }
   byId(doc, 'device-account').textContent = `Signed in as ${redactEmails(session.user.name || 'your account')}.`;
-
-  const explain = async (): Promise<HTMLElement> => {
-    if (!platform) {
-      return h(doc, 'p', { class: 'muted', 'data-role': 'no-platform' }, 'The device did not declare its platform. It reports what it can do when it registers.');
-    }
-    let data: unknown = null;
-    try {
-      data = await getJson<unknown>(env, `/v1/capabilities/${platform}`);
-    } catch {
-      data = null; // fall back to the contract's platform set
-    }
-    return h(
-      doc,
-      'div',
-      {},
-      h(doc, 'p', { 'data-role': 'declared-platform' }, `Declared platform: ${PLATFORM_LABELS[platform]} (${platform}).`),
-      renderExplain(doc, explainFromAny(platform, data)),
-    );
-  };
 
   const decide = (code: string, approve: boolean) => async () => {
     for (const b of Array.from(panel.querySelectorAll('button'))) b.disabled = true;
@@ -101,7 +73,6 @@ export async function mountDevice(env: PageEnv): Promise<void> {
     panel.replaceChildren(
       h(doc, 'h2', {}, 'A device wants to join your account'),
       h(doc, 'p', {}, 'Code ', h(doc, 'code', { 'data-role': 'code' }, code), '. Approve only if this is the code on your own device.'),
-      await explain(),
       h(doc, 'div', { class: 'buttons' }, approve, deny),
     );
     panel.hidden = false;

@@ -15,18 +15,11 @@ CA_BASE_URL = "http://127.0.0.1:8787"
 MOCK_GOOGLE_ISSUER = "http://127.0.0.1:4810"
 MOCK_GITHUB_URL = "http://127.0.0.1:4811"
 
-[triggers]
-crons = ["* * * * *"]
-
 [[d1_databases]]
 binding = "DB"
 database_name = "cordis-accounts"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
-
-[[r2_buckets]]
-binding = "BLOBS"
-bucket_name = "cordis-accounts-snapshots"
 
 [[durable_objects.bindings]]
 name = "DEVICE_POLL"

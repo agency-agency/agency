@@ -11,7 +11,7 @@ export type GithubAppType = 'github-app' | 'oauth-app';
 export interface LiveProviders {
   mode: 'live';
   genericOAuth: [];
-  socialProviders: { google?: GoogleOptions; github: GithubOptions };
+  socialProviders: { google: GoogleOptions; github: GithubOptions };
   githubAppType: GithubAppType;
 }
 
@@ -26,10 +26,7 @@ export class LiveProvidersConfigError extends Error {
 }
 
 export function liveProviders(env: LiveEnv): LiveProviders {
-  // Google is configured only when CA_GOOGLE_SIGNIN is 'enabled'; unset or 'waitlist' needs the GitHub pair alone.
-  const googleOn = typeof env.CA_GOOGLE_SIGNIN === 'string' && env.CA_GOOGLE_SIGNIN.trim().toLowerCase() === 'enabled';
-  const needed = LIVE_ENV_KEYS.filter((k) => googleOn || !k.startsWith('CA_GOOGLE_'));
-  const missing = needed.filter((k) => {
+  const missing = LIVE_ENV_KEYS.filter((k) => {
     const v = env[k];
     return typeof v !== 'string' || v.trim() === '';
   });
@@ -47,7 +44,10 @@ export function liveProviders(env: LiveEnv): LiveProviders {
     socialProviders: {
       // Better Auth 1.7.17 verifies client-submitted id_tokens, but its authorization-code
       // callback only decodes them. Verify that path explicitly before trusting any claim.
-      ...(googleOn ? { google: {
+      google: {
+        // Only the scopes openid and profile: no e-mail address is asked for.
+        disableDefaultScope: true,
+        scope: ['openid', 'profile'],
         clientId: get('CA_GOOGLE_CLIENT_ID'),
         clientSecret: get('CA_GOOGLE_CLIENT_SECRET'),
         prompt: 'select_account',
@@ -65,7 +65,7 @@ export function liveProviders(env: LiveEnv): LiveProviders {
             data: claims as unknown as GoogleProfile,
           };
         },
-      } } : {}),
+      },
       // Subject: built-in accountSubject = numeric `id`, stored as String(id).
       // GitHub Apps use configured fine-grained permissions instead of OAuth scopes.
       github: { clientId: get('CA_GITHUB_CLIENT_ID'), clientSecret: get('CA_GITHUB_CLIENT_SECRET'), disableDefaultScope: githubAppType === 'github-app' },

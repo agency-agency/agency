@@ -12,8 +12,6 @@ const GOOGLEAPIS = ['googleapis', 'com'].join('.');
 const ENV = {
   CA_GOOGLE_CLIENT_ID: 'fixture-google-client', CA_GOOGLE_CLIENT_SECRET: 'fixture-google-secret',
   CA_GITHUB_CLIENT_ID: 'fixture-github-client', CA_GITHUB_CLIENT_SECRET: 'fixture-github-secret',
-  // Google is on the waitlist by default in live mode (src/policy.ts); these fixtures exercise it live.
-  CA_GOOGLE_SIGNIN: 'enabled',
 };
 const ISSUER = `https://accounts.${GOOGLE}`;
 

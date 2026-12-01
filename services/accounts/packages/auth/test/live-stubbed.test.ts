@@ -21,8 +21,7 @@ const CREDENTIALS = {
   CA_GITHUB_CLIENT_ID: 'test-github-client-id',
   CA_GITHUB_CLIENT_SECRET: 'test-github-client-secret',
 };
-// Google is on the waitlist by default in live mode (src/policy.ts); most fixtures here exercise it live.
-const ENV = { ...CREDENTIALS, CA_GOOGLE_SIGNIN: 'enabled' };
+const ENV = CREDENTIALS;
 const ADA_SUB = '100000000000000000001';
 const ADA_GH_ID = 4100001;
 
@@ -43,33 +42,27 @@ describe('liveProviders(env)', () => {
     }
   });
 
-  // With Google on the waitlist (the live default), only the GitHub pair is required.
-  it('with CA_GOOGLE_SIGNIN unset or waitlist, needs only the GitHub pair and configures no Google provider', () => {
+  it('needs the Google pair as well as the GitHub pair', () => {
     const github = { CA_GITHUB_CLIENT_ID: 'test-github-client-id', CA_GITHUB_CLIENT_SECRET: 'test-github-client-secret' };
-    for (const env of [github, { ...github, CA_GOOGLE_SIGNIN: 'waitlist' }, { ...CREDENTIALS }]) {
-      const p = liveProviders(env);
-      expect(p.socialProviders.github.clientId).toBe('test-github-client-id');
-      expect(p.socialProviders.google).toBeUndefined();
-    }
     try {
-      liveProviders({ CA_GITHUB_CLIENT_ID: 'x' });
-      expect.unreachable();
-    } catch (e) {
-      expect((e as LiveProvidersConfigError).missing).toEqual(['CA_GITHUB_CLIENT_SECRET']);
-    }
-    try {
-      liveProviders({ ...github, CA_GOOGLE_SIGNIN: 'enabled' });
+      liveProviders(github);
       expect.unreachable();
     } catch (e) {
       expect((e as LiveProvidersConfigError).missing).toEqual(['CA_GOOGLE_CLIENT_ID', 'CA_GOOGLE_CLIENT_SECRET']);
     }
   });
 
+  it('asks Google for the scopes openid and profile only', () => {
+    const google = liveProviders(ENV).socialProviders.google;
+    expect(google.disableDefaultScope).toBe(true);
+    expect(google.scope).toEqual(['openid', 'profile']);
+  });
+
   it('returns built-in google/github social provider options from env and no generic-oauth config', () => {
     const p = liveProviders(ENV);
     expect(p.mode).toBe('live');
     expect(p.genericOAuth).toEqual([]);
-    expect(p.socialProviders.google?.clientId).toBe('test-google-client-id');
+    expect(p.socialProviders.google.clientId).toBe('test-google-client-id');
     expect(p.socialProviders.github.clientId).toBe('test-github-client-id');
     expect(p.githubAppType).toBe('github-app');
     expect(p.socialProviders.github.disableDefaultScope).toBe(true);
@@ -175,7 +168,7 @@ describe('live providers in-process, stubbed fetch, no sockets', () => {
     expect(u.searchParams.get('redirect_uri')).toBe(`${BASE_URL}/api/auth/callback/google`);
     expect(u.searchParams.get('response_type')).toBe('code');
     expect(u.searchParams.get('code_challenge_method')).toBe('S256');
-    expect(u.searchParams.get('scope')?.split(' ')).toEqual(expect.arrayContaining(['openid', 'email', 'profile']));
+    expect(u.searchParams.get('scope')?.split(' ')).toEqual(['openid', 'profile']);
     const state = u.searchParams.get('state');
     expect(state).toBeTruthy();
 

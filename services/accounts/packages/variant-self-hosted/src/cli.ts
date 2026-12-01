@@ -3,7 +3,7 @@ import { configFromEnv } from './config.ts';
 import { startServer } from './server.ts';
 
 const running = await startServer(configFromEnv(process.env));
-process.stdout.write(`cordis-accounts (self-hosted) listening on ${running.url} [${running.service.db.kind}]\n`);
+process.stdout.write(`cordis-accounts (self-hosted) listening on ${running.url}\n`);
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.once(sig, () => {
     void running.close().then(() => process.exit(0));

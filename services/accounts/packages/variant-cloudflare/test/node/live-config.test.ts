@@ -30,12 +30,13 @@ describe('wrangler.live.toml', () => {
     expect(toml).not.toMatch(/^\s*account_id\s*=/m);
     expect(toml).not.toMatch(/zone_id\s*=/);
     for (const [, v] of toml.matchAll(/^\s*\w*_id\s*=\s*"([^"]*)"/gm)) expect(v).toMatch(/^[0-]+$/);
-    // No mock endpoints, no secrets, no allow-list in committed vars.
+    // No mock endpoints, no secrets in committed vars.
     expect(toml).not.toMatch(/MOCK_/);
-    expect(toml).not.toMatch(/CA_AUTH_SECRET\s*=|CLIENT_SECRET\s*=|CLIENT_ID\s*=|CA_SIGNIN_ALLOWLIST\s*=/);
-    expect(varOf(toml, 'CA_GOOGLE_SIGNIN')).toBe('waitlist');
+    expect(toml).not.toMatch(/CA_AUTH_SECRET\s*=|CLIENT_SECRET\s*=|CLIENT_ID\s*=/);
+    expect(toml).not.toMatch(/CA_GOOGLE_SIGNIN|CA_SIGNIN_ALLOWLIST/);
+    expect(toml).not.toMatch(/r2_buckets|\[triggers\]|crons/);
     // Same bindings as the local config, so the Worker code is unchanged.
-    for (const b of ['binding = "DB"', 'binding = "BLOBS"', 'name = "DEVICE_POLL"', 'migrations_dir = "migrations"']) expect(toml).toContain(b);
+    for (const b of ['binding = "DB"', 'name = "DEVICE_POLL"', 'migrations_dir = "migrations"']) expect(toml).toContain(b);
   });
 });
 
@@ -58,7 +59,7 @@ describe('deploy/github-app.json', () => {
 describe('deploy/secrets.names', () => {
   it('names exactly the secret bindings live mode needs, and nothing else', () => {
     const names = read('deploy/secrets.names').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-    expect(names).toEqual(['CA_AUTH_SECRET', 'CA_GITHUB_CLIENT_ID', 'CA_GITHUB_CLIENT_SECRET', 'CA_SIGNIN_ALLOWLIST']);
+    expect(names).toEqual(['CA_AUTH_SECRET', 'CA_GITHUB_CLIENT_ID', 'CA_GITHUB_CLIENT_SECRET']);
   });
 });
 
