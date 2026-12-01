@@ -47,7 +47,8 @@ agency list_bundles
 agency status
 ```
 
-`agency tree` lists every plugin entry with its phase and, for one that failed, its error. `agency --help` prints the
+`agency tree` lists every plugin entry the core has, with its phase and, for one that failed, its error; a bundle
+switched off has no entries, and `agency list_bundles` lists it with `"enabled": false`. `agency --help` prints the
 launcher's own usage and options, and no commands. `agency <command> --help`, for example `agency install_bundle --help`,
 prints that command's summary, arguments and flags; with no command, or one the core does not have, it prints the client's
 flags and the commands the running core has, each with its summary. An unknown command prints `agency: no command <name>`
