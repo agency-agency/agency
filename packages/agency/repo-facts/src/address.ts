@@ -1,5 +1,5 @@
 // Donors: Orca src/cli/specs/plugin-install.ts (the spellings `owner/repo[@ref]`, a Git URL; "Without a version Orca installs the newest version tag, else the default branch"); lazy.nvim's `"owner/repo"`; packages/boot/plugin-manager/src/install-spec.ts of deepseek-ai/deepseek-harness@841f76d3 (the spellings pnpm accepts: `github:owner/repo#ref`, `git+https://`, `git+ssh://`, and the pinned forms `pinnedGitOrigin` reads).
-// Changed: no donor splits an address into a Git address and a ref; this does, for the spellings of the store's scope, and refuses the rest of what pnpm would take (a `semver:` range, a `path:` directory, credentials, plain http); Git reads an https repository at the address its pin installs from (`.git` added, as a forge such as GitLab serves it without a redirect), and a `github:` owner and repository take only the characters `owner/repo` does.
+// Changed: no donor splits an address into a Git address and a ref; this does, for the spellings of the store's scope, and refuses the rest of what pnpm would take (a URL whose last segment carries the short form's `@ref`, with the `#ref` form it takes, a `semver:` range, a `path:` directory, credentials, plain http); Git reads an https repository at the address its pin installs from (`.git` added, as a forge such as GitLab serves it without a redirect), and a `github:` owner and repository take only the characters `owner/repo` does.
 import { RepoFactsError } from './error.ts'
 
 /** A repository the person pointed at: where Git reads it, the ref they named, and how a commit of it is spelled to install. */
@@ -64,6 +64,9 @@ export function parseAddress(text: string): RepositoryAddress | undefined {
   const path = parsed.pathname.replace(/\/+$/, '')
   // One path segment, or a file name that pnpm installs as a tarball, is not a repository.
   if (path.split('/').filter(part => part !== '').length < 2 || /\.(?:tgz|tar|tar\.gz)$/i.test(path)) return undefined
+  // `owner/repo@ref` is the short form's; a URL that ends so would be read as a repository named `repo@ref`.
+  const at = /^(.*\/[^/@]+)@([^/@]+)$/.exec(path)
+  if (at !== null && hash === -1) fail(trimmed, `a URL takes its ref after #, as in ${parsed.protocol}//${parsed.host}${at[1]}#${at[2]}`)
   if (parsed.protocol === 'ssh:') {
     return { url: location, ...ref === undefined ? {} : { ref }, pin: commit => `git+${location}#${commit}` }
   }

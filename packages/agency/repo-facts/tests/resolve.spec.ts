@@ -145,6 +145,12 @@ it('leaves registry names, tarballs and folders alone, and refuses the addresses
   }
 })
 
+it('says that a URL takes its ref after #, for a URL written with the short form\'s @ref', () => {
+  expect(() => parseAddress('https://git.example.invalid/acme/addon@v1.0.0')).toThrow('https://git.example.invalid/acme/addon@v1.0.0: a URL takes its ref after #, as in https://git.example.invalid/acme/addon#v1.0.0')
+  expect(() => parseAddress('git+https://github.com/o/r@main')).toThrow('a URL takes its ref after #, as in https://github.com/o/r#main')
+  expect(parseAddress('https://git.example.invalid/acme/addon#v1.0.0')).toMatchObject({ url: 'https://git.example.invalid/acme/addon.git', ref: 'v1.0.0' })
+})
+
 it('says a host that does not finish within the deadline did not, and stops Git there with the helper it started', GIT, async () => {
   // A host that takes the connection and never answers.
   const connections: net.Socket[] = []
