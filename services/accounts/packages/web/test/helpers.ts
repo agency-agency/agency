@@ -78,6 +78,7 @@ export function account(links: 'google' | 'both' = 'both') {
     provider: 'google',
     subject: '100000000000000000001',
     providerLogin: 'shared-person',
+    displayName: 'Ada Fixture',
     linkedAt: '2026-11-04T22:10:00Z',
     lastSeenAt: '2026-11-04T22:10:00Z',
   };
@@ -87,6 +88,7 @@ export function account(links: 'google' | 'both' = 'both') {
     provider: 'github',
     subject: '4100001',
     providerLogin: 'ada-gh',
+    displayName: 'Ada GH',
     linkedAt: '2026-11-04T22:20:00Z',
     lastSeenAt: '2026-11-04T22:20:00Z',
   };
@@ -129,11 +131,24 @@ export const devices = [
   },
 ];
 
+export const plugins = {
+  revision: 3,
+  plugins: [
+    { name: 'agency-plugin-notes', spec: '^1.2.0', source: 'registry', location: null, enabled: true },
+    { name: 'agency-plugin-calendar', spec: '0123456789abcdef0123456789abcdef01234567', source: 'git', location: 'https://git.example.invalid/calendar.git', enabled: false },
+  ],
+};
+
 export const sessions = [
   { id: SESSION_ID, accountId: ACCT, kind: 'browser', current: true, createdAt: '2026-11-04T22:10:00Z', expiresAt: '2026-12-04T22:10:00Z', userAgent: 'test' },
   { id: 'sess-browser-ada-2', accountId: ACCT, kind: 'browser', current: false, createdAt: '2026-11-04T22:12:00Z', expiresAt: '2026-12-04T22:12:00Z' },
   { id: 'sess-device-a', accountId: ACCT, kind: 'device', current: false, deviceId: 'dev_linuxadaaaaaaaaaaaaaaaa', createdAt: '2026-11-04T22:30:00Z', expiresAt: '2026-12-04T22:30:00Z' },
 ];
+
+/** What the page may print for an address: the support address and `login@github` are ours, nothing else has an @. */
+export function withoutOurAddresses(html: string): string {
+  return html.replaceAll('support@agency.agency', '').replace(/[A-Za-z0-9-]+@github\b/g, '');
+}
 
 /** A signed-in service that, deliberately, leaks emails everywhere it could, so the pages' filtering is tested. */
 export function signedInRoutes(extra: Record<string, Route> = {}): Record<string, Route> {
@@ -143,6 +158,7 @@ export function signedInRoutes(extra: Record<string, Route> = {}): Record<string
     'GET /v1/me': { body: account('both') },
     'GET /v1/devices': { body: devices },
     'GET /v1/sessions': { body: sessions },
+    'GET /v1/plugins': { body: plugins },
     ...extra,
   };
 }

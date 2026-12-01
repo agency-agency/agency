@@ -10,6 +10,7 @@ export const PAGES: Readonly<Record<string, (env: PageEnv) => Promise<void>>> = 
   signin: mountSignIn,
   device: mountDevice,
   deleted: async () => {},
+  privacy: async () => {},
 };
 
 export async function mountPage(env: PageEnv): Promise<void> {

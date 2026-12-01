@@ -104,7 +104,7 @@ describe('compiled browser modules', () => {
       writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
       for (const name of browserModuleNames()) writeFileSync(join(dir, `${name}.js`), (await compileBrowserModule(name))!);
       const main = await import(pathToFileURL(join(dir, 'main.js')).href);
-      expect(Object.keys(main.PAGES).sort()).toEqual(['account', 'deleted', 'device', 'signin']);
+      expect(Object.keys(main.PAGES).sort()).toEqual(['account', 'deleted', 'device', 'privacy', 'signin']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -131,7 +131,7 @@ describe('pages validate as HTML and fit the CSP', () => {
       expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
       expect(html).not.toMatch(/<style\b|\sstyle=|\son[a-z]+=/i);
       expect(html).toMatch(/<script type="module" src="\/assets\/main\.js"><\/script>/);
-      expect(html).not.toContain('@');
+      expect(html.replaceAll('support@agency.agency', '')).not.toContain('@');
     });
   }
 });

@@ -1,6 +1,7 @@
-// /device: approve or deny a host's RFC 8628 device-code request. The host opens /device?user_code=XXXX-XXXX.
+// /device: approve or deny a server's RFC 8628 device-code request. The CLI prints /device?user_code=XXXX-XXXX.
+import type { DeviceRequest } from '@cordis-accounts/contracts';
 import { ApiError, getJson, getSession, postJson } from './api.ts';
-import { byId, h, redactEmails, showError, type PageEnv } from './dom.ts';
+import { agoText, byId, h, redactEmails, showError, type PageEnv } from './dom.ts';
 
 /** Codes are shown to people as XXXX-XXXX; the service stores them without separators. */
 export function normalizeUserCode(raw: string): string {
@@ -10,6 +11,38 @@ export function normalizeUserCode(raw: string): string {
 interface DeviceLookup {
   user_code?: string;
   status?: string;
+  /** Which machine asked; null when the service kept nothing, or the code is not bound to this person. */
+  request?: DeviceRequest | null;
+}
+
+export const APPROVED_TEXT = 'Approved. Return to your terminal: it finishes signing in by itself. You can close this page.';
+export const DENIED_TEXT = 'Denied. The server was not signed in.';
+export const NO_DETAILS_TEXT = 'The service has no details about which machine asked.';
+export const APPROVE_WARNING = 'Approve only a request you started yourself, on the machine shown here. If you did not start it, choose Deny.';
+
+/** "City, Region, Country", whatever of it is known; null when none. */
+export function locationText(loc: DeviceRequest['location']): string | null {
+  const parts = [loc?.city, loc?.region, loc?.country].filter((x): x is string => typeof x === 'string' && x.length > 0);
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+function requestFacts(doc: Document, code: string, r: DeviceRequest | null | undefined): HTMLElement {
+  const fact = (label: string, field: string, value: string | null) => [
+    h(doc, 'dt', {}, label),
+    h(doc, 'dd', { 'data-field': field }, value === null ? 'unknown' : redactEmails(value)),
+  ];
+  return h(doc, 'dl', { class: 'facts' },
+    h(doc, 'dt', {}, 'Code'),
+    h(doc, 'dd', {}, h(doc, 'code', { 'data-role': 'code' }, code)),
+    ...(r
+      ? [
+          ...fact('Host name', 'hostname', r.hostname),
+          ...fact('IP address', 'ip', r.ip),
+          ...fact('Rough location', 'location', locationText(r.location)),
+          ...fact('Asked', 'asked', agoText(r.requestedAt)),
+        ]
+      : []),
+  );
 }
 
 export async function mountDevice(env: PageEnv): Promise<void> {
@@ -33,8 +66,8 @@ export async function mountDevice(env: PageEnv): Promise<void> {
     try {
       await postJson(env, approve ? '/api/auth/device/approve' : '/api/auth/device/deny', { userCode: code });
       result.textContent = approve
-        ? 'Approved. Go back to your device; it finishes signing in by itself.'
-        : 'Denied. The device was not signed in.';
+        ? APPROVED_TEXT
+        : DENIED_TEXT;
       result.dataset.outcome = approve ? 'approved' : 'denied';
       result.hidden = false;
       panel.hidden = true;
@@ -57,7 +90,14 @@ export async function mountDevice(env: PageEnv): Promise<void> {
     try {
       info = await getJson<DeviceLookup>(env, `/api/auth/device?user_code=${encodeURIComponent(code)}`);
     } catch (e) {
-      showError(errorEl, e instanceof ApiError && e.status < 500 ? 'That code is not valid or has expired. Start again on the device.' : 'The service could not check that code.');
+      showError(
+        errorEl,
+        e instanceof ApiError && e.status === 429
+          ? e.message
+          : e instanceof ApiError && e.status < 500
+            ? 'That code is not valid or has expired. Start again on the server.'
+            : 'The service could not check that code.',
+      );
       return;
     }
     if (info.status && info.status !== 'pending') {
@@ -71,8 +111,10 @@ export async function mountDevice(env: PageEnv): Promise<void> {
     approve.addEventListener('click', () => void decide(code, true)());
     deny.addEventListener('click', () => void decide(code, false)());
     panel.replaceChildren(
-      h(doc, 'h2', {}, 'A device wants to join your account'),
-      h(doc, 'p', {}, 'Code ', h(doc, 'code', { 'data-role': 'code' }, code), '. Approve only if this is the code on your own device.'),
+      h(doc, 'h2', {}, 'A server wants to join your account'),
+      requestFacts(doc, code, info.request),
+      ...(info.request ? [] : [h(doc, 'p', { class: 'muted', 'data-role': 'no-details' }, NO_DETAILS_TEXT)]),
+      h(doc, 'p', { class: 'warning', 'data-role': 'warning' }, APPROVE_WARNING),
       h(doc, 'div', { class: 'buttons' }, approve, deny),
     );
     panel.hidden = false;

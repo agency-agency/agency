@@ -7,14 +7,16 @@
 // keyword before the delete button enables, an empty field is not an error, a submitting guard, and
 // "reset only on failure" (on success the page leaves). Changes: plain DOM instead of Lit, and the dialog
 // lists what deletion removes from this service (device, sign-in method and session counts).
-import { deleteJson } from './api.ts';
+import type { Provider } from '@cordis-accounts/contracts';
+import { ApiError, deleteJson } from './api.ts';
 import { h, plural, showError, type PageEnv } from './dom.ts';
+import { renderFreshPrompt } from './signin.ts';
 
 export const CONFIRMATION_KEYWORD = 'DELETE';
-export const DELETION_TITLE = 'Delete your Agency account?';
+export const DELETION_TITLE = 'Are you sure you want to delete your account?';
 export const DELETION_DESCRIPTION =
-  'Deleting the account removes everything listed below from this service. Devices keep their local setup ' +
-  'and the first-party tools keep working without an account. This cannot be undone.';
+  'Deleting the account removes everything listed below from this service, and your plugin list with it. Servers keep ' +
+  'their local setup and the first-party tools keep working without an account. This cannot be undone.';
 
 export interface DeletionCounts {
   devices: number;
@@ -24,15 +26,15 @@ export interface DeletionCounts {
 
 export function deletionItems(c: DeletionCounts): Array<{ key: keyof DeletionCounts; text: string }> {
   return [
-    { key: 'devices', text: `${plural(c.devices, 'registered device', 'registered devices')} (each loses its sign-in)` },
-    { key: 'links', text: `${plural(c.links, 'sign-in method', 'sign-in methods')} (Google, GitHub links)` },
+    { key: 'devices', text: `${plural(c.devices, 'signed-in server', 'signed-in servers')} (each loses its sign-in)` },
+    { key: 'links', text: `${plural(c.links, 'sign-in method', 'sign-in methods')} (GitHub, Google)` },
     { key: 'sessions', text: plural(c.sessions, 'browser or device session', 'browser or device sessions') },
   ];
 }
 
 export interface DeletionDialog {
   root: HTMLElement;
-  open(counts: DeletionCounts): void;
+  open(counts: DeletionCounts, providers?: readonly Provider[]): void;
   close(): void;
 }
 
@@ -41,11 +43,12 @@ export function createDeletionDialog(env: PageEnv, root: HTMLElement): DeletionD
   let confirmation = '';
   let isSubmitting = false;
   let previousFocus: HTMLElement | null = null;
+  let providers: readonly Provider[] = [];
 
   const list = h(doc, 'ul', { class: 'deletion-list', 'data-role': 'deletion-list' });
   const label = h(doc, 'label', { class: 'label', for: 'delete-confirmation' }, `Type ${CONFIRMATION_KEYWORD} to enable account deletion`);
   const input = h(doc, 'input', { id: 'delete-confirmation', type: 'text', autocomplete: 'off', spellcheck: 'false' });
-  const error = h(doc, 'p', { class: 'error', role: 'alert', hidden: true, 'data-role': 'deletion-error' });
+  const error = h(doc, 'div', { class: 'error', role: 'alert', hidden: true, 'data-role': 'deletion-error' });
   const deleteButton = h(doc, 'button', { type: 'button', class: 'button danger delete-account-button', disabled: true }, 'Delete account');
   const cancelButton = h(doc, 'button', { type: 'button', class: 'button plain' }, 'Cancel');
 
@@ -72,7 +75,11 @@ export function createDeletionDialog(env: PageEnv, root: HTMLElement): DeletionD
       .then(() => env.navigate('/deleted'))
       .catch((e: unknown) => {
         // Reset only on failure: on success the page leaves.
-        showError(error, e instanceof Error ? e.message : 'The account could not be deleted.');
+        if (e instanceof ApiError && e.code === 'session_not_fresh') {
+          // Sign in again and come back: /#delete opens this dialog.
+          error.replaceChildren(renderFreshPrompt(env, providers, '/#delete'));
+          error.hidden = false;
+        } else showError(error, e instanceof Error ? e.message : 'The account could not be deleted.');
         isSubmitting = false;
         sync();
       });
@@ -116,7 +123,8 @@ export function createDeletionDialog(env: PageEnv, root: HTMLElement): DeletionD
 
   return {
     root,
-    open(counts) {
+    open(counts, signIns = []) {
+      providers = signIns;
       previousFocus = doc.activeElement as HTMLElement | null;
       list.replaceChildren(...deletionItems(counts).map((i) => h(doc, 'li', { 'data-count': i.key }, i.text)));
       confirmation = '';

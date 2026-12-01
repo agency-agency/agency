@@ -12,6 +12,7 @@ export const PAGE_ROUTES: Readonly<Record<string, string>> = Object.freeze({
   '/signin': 'signin.html',
   '/device': 'device.html',
   '/deleted': 'deleted.html',
+  '/privacy': 'privacy.html',
 });
 
 /** PLAN §3 lists /devices, /links and /delete as pages; they are sections of the account page. */

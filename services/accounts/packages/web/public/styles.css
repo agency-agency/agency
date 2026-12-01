@@ -78,3 +78,8 @@ code { font-size: 13px; }
   .facts { grid-template-columns: 1fr; gap: 0; }
   .facts dd { margin-bottom: 8px; }
 }
+.site-footer { max-width: 760px; margin: 0 auto; padding: 16px; font-size: 13px; color: var(--muted); }
+.site-footer a { color: inherit; }
+.warning { font-weight: 600; }
+.card ul { padding-left: 20px; }
+.card .rows { padding-left: 0; }

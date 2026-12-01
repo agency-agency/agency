@@ -56,6 +56,19 @@ export function idHint(id: string): string {
   return id.slice(-4);
 }
 
+/** "just now", "3 minutes ago", "2 hours ago": how long before `now` an ISO time was. */
+export function agoText(iso: string | undefined | null, now: number = Date.now()): string {
+  const t = iso ? Date.parse(iso) : Number.NaN;
+  if (Number.isNaN(t)) return 'at an unknown time';
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${plural(m, 'minute', 'minutes')} ago`;
+  const hr = Math.round(m / 60);
+  if (hr < 48) return `${plural(hr, 'hour', 'hours')} ago`;
+  return `${plural(Math.round(hr / 24), 'day', 'days')} ago`;
+}
+
 export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }

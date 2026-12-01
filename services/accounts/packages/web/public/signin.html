@@ -5,7 +5,7 @@
 <!-- Adapted from brave/brave-core commit 84e90897bda2c9ef179c108ebe735ff066d93cf6
    - components/brave_account/resources/brave_account_dialog.html.ts and brave_account_entry_dialog.html.ts
    - (Copyright (c) 2024-2026 The Brave Authors): a dialog with title, description and a stack of buttons.
-   - Changed: the buttons are Continue with Google / Continue with GitHub; no email or password fields. -->
+   - Changed: the buttons are Sign in with GitHub / Sign in with Google; no email or password fields; the card itself is built by signin.ts. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -18,16 +18,8 @@
 <div id="mode-banner" class="banner" role="status" hidden></div>
 <header class="top"><a class="brand" href="/">Agency account</a></header>
 <main>
-<section class="card dialog entry-dialog" aria-labelledby="signin-title">
-<h1 id="signin-title">Sign in to your Agency account</h1>
-<p class="description">One account for your devices. Sign in with Google or GitHub; your account is found by that provider’s own id, never by your email address.</p>
-<p id="signin-error" class="error" role="alert" hidden></p>
-<div id="signin-buttons" class="buttons stacked">
-<noscript><p>These pages need JavaScript to talk to the account service.</p></noscript>
-</div>
-<p id="signin-already" class="note" hidden></p>
-<p class="muted">You can keep using the first-party tools without an account.</p>
-</section>
+<div id="signin-root"><noscript><p>These pages need JavaScript to talk to the account service.</p></noscript></div>
 </main>
+<footer class="site-footer">agency.agency · run by Thomas Mecattaf · <a href="mailto:support@agency.agency">support@agency.agency</a> · <a href="https://github.com/agency-agency/agency">source on GitHub</a> · <a href="/privacy">privacy</a></footer>
 </body>
 </html>

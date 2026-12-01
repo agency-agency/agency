@@ -6,7 +6,7 @@
    - components/brave_account/resources/brave_account_page.html, brave_account_row.html.ts and
    - brave_account_deletion_dialog.html.ts (Copyright (c) 2024-2026 The Brave Authors): one page holding the
    - account row (details when signed in, the logged-out row otherwise) and the deletion dialog.
-   - Changed: plain HTML; sections for sign-in methods, devices and sessions. -->
+   - Changed: plain HTML; the account page for a signed-in visitor and the sign-in card for a signed-out one. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -19,8 +19,9 @@
 <div id="mode-banner" class="banner" role="status" hidden></div>
 <header class="top"><a class="brand" href="/">Agency account</a></header>
 <main>
-<div id="account-root" aria-live="polite"><p class="muted">Loading your account…</p></div>
+<div id="account-root" aria-live="polite"><p class="muted">Loading your account…</p><noscript><p>These pages need JavaScript to talk to the account service.</p></noscript></div>
 <div id="delete-dialog" class="dialog-backdrop" hidden></div>
 </main>
+<footer class="site-footer">agency.agency · run by Thomas Mecattaf · <a href="mailto:support@agency.agency">support@agency.agency</a> · <a href="https://github.com/agency-agency/agency">source on GitHub</a> · <a href="/privacy">privacy</a></footer>
 </body>
 </html>

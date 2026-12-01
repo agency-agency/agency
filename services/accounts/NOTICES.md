@@ -22,11 +22,11 @@ sign-in replaces email/password. Each file below is MPL-2.0 and carries the MPL 
 
 | Our file | Adapted from (donor path under `components/brave_account/resources/`) | What changed |
 |---|---|---|
-| `packages/web/public/signin.html` | `brave_account_dialog.html.ts`, `brave_account_entry_dialog.html.ts` | plain HTML; Continue with Google / Continue with GitHub instead of create / sign-in with email |
-| `packages/web/public/index.html` | `brave_account_page.html`, `brave_account_row.html.ts`, `brave_account_deletion_dialog.html.ts` | plain HTML; holds the account root and deletion dialog root |
-| `packages/web/src/browser/signin.ts` | `brave_account_entry_dialog.ts`, `brave_account_entry_dialog.html.ts`, `brave_account_logged_out_row.html.ts` | plain DOM; provider buttons POST `/api/auth/sign-in/social` |
-| `packages/web/src/browser/details.ts` | `brave_account_row.html.ts`, `brave_account_details.ts`, `brave_account_details.html.ts` | plain DOM; display name, id hint, links, devices and sessions instead of email + password |
-| `packages/web/src/browser/deletion-dialog.ts` | `brave_account_deletion_dialog.ts`, `brave_account_deletion_dialog.html.ts` | plain DOM; lists device / link / session counts |
+| `packages/web/public/signin.html` | `brave_account_dialog.html.ts`, `brave_account_entry_dialog.html.ts` | plain HTML; the card is built by `signin.ts`: Sign in with GitHub / Sign in with Google instead of create / sign-in with email |
+| `packages/web/public/index.html` | `brave_account_page.html`, `brave_account_row.html.ts`, `brave_account_deletion_dialog.html.ts` | plain HTML; holds the account root (the account page, or the sign-in card for a signed-out visitor) and the deletion dialog root |
+| `packages/web/src/browser/signin.ts` | `brave_account_entry_dialog.ts`, `brave_account_entry_dialog.html.ts`, `brave_account_logged_out_row.html.ts` | plain DOM; provider buttons POST `/api/auth/sign-in/social`; the sign-in card and the fresh sign-in prompt |
+| `packages/web/src/browser/details.ts` | `brave_account_row.html.ts`, `brave_account_details.ts`, `brave_account_details.html.ts` | plain DOM; name, linked identities, plugins (read-only), servers, sign-in methods with the takeover confirmation and browser sessions instead of email + password |
+| `packages/web/src/browser/deletion-dialog.ts` | `brave_account_deletion_dialog.ts`, `brave_account_deletion_dialog.html.ts` | plain DOM; lists server / link / session counts; asks for a recent sign-in when the service does |
 | `packages/web/public/styles.css` | `brave_account_row_common.css`, `brave_account_details.css`, `brave_account_dialog.css` | consolidated row, dialog and details layout with Agency colors |
 | `packages/web/src/generated-assets.ts` | compiled assets from the MPL-headed web files listed above | portable asset map generated from the same source for Workers; headers retained |
 
