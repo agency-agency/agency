@@ -89,6 +89,19 @@ describe('store verbs', () => {
     expect(market.search).toHaveBeenLastCalledWith('u', { text: '   ', sort: { kind: 'index' }, offset: 0, limit: 25 })
   })
 
+  it('list_plugins <word>, with no --query, looks for the word in agency\'s index: a first argument that is not an index address is the query', async () => {
+    const { ctx, market } = await core()
+    await run(ctx, 'plugin_market.list_plugins', { target: 'example' })
+    expect(market.search).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json', { text: 'example', sort: { kind: 'relevance' }, offset: 0, limit: 25 })
+    for (const url of ['https://x.example/index.json', 'git+https://x.example/o/r.git', 'git+ssh://git@x.example/o/r.git']) {
+      await run(ctx, 'plugin_market.list_plugins', { target: url })
+      expect(market.search).toHaveBeenLastCalledWith(url, { text: '', sort: { kind: 'index' }, offset: 0, limit: 25 })
+    }
+    // With --query the first argument is the index, whatever it looks like.
+    await run(ctx, 'plugin_market.list_plugins', { target: 'example', query: 'addon' })
+    expect(market.search).toHaveBeenLastCalledWith('example', { text: 'addon', sort: { kind: 'relevance' }, offset: 0, limit: 25 })
+  })
+
   it('list_versions returns the market\'s entry, each version with its install target', async () => {
     const { ctx, market } = await core()
     expect(await run(ctx, 'plugin_market.list_versions', { target: 'u', name: 'addon' }))
@@ -105,7 +118,7 @@ describe('store verbs', () => {
     const { ctx, market } = await core()
     const failure = Object.assign(new Error('Index fetch failed'), { code: 'plugin-market/fetch-failed' })
     market.search.mockRejectedValueOnce(failure)
-    await expect(run(ctx, 'plugin_market.list_plugins', { target: 'u' })).rejects.toBe(failure)
+    await expect(run(ctx, 'plugin_market.list_plugins', { target: 'http://127.0.0.1:1/index.json' })).rejects.toBe(failure)
   })
 
   it('list_plugins and list_versions without an index read agency\'s, and list_versions needs a name', async () => {

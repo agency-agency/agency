@@ -1,6 +1,6 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-market/src/tools.ts (93-169: the tool `plugin_market`, its three actions `list_indexes`, `list_plugins` and `list_versions`, their parameters `target` (an index URL), `name`, `query`, `offset`, `limit`, the page defaults offset 0 and limit 25 (`pageOf`, 59-65), the query's `sort` of `index` for an empty text and `relevance` otherwise, `canListIndex` (70-79) and its filter of `list_indexes` (101), and the refusal for a plugin the index does not list); packages/boot/plugin-market/src/index.ts (`listIndexes` 181, `search` 230, `entry` 265: the three public methods each verb calls, and what the market answers: `install: { spec, registry? }` on every listed version).
 // Donors added for the store: packages/boot/plugin-market/src/index.ts `readEntryDetail` (281: the long description of one listed version, the README or the locale `meta.detail` of the package at its pinned commit); packages/agency/repo-facts (`fetchAgencyIndex`, `standingOf`, `AGENCY_INDEX_URL`: agency's own index and the standing of a listed version); Orca's plugin page (stablyai/orca-community-plugins: publisher, licence, cover, screenshots, changelog and a plain sentence of where a plugin came from).
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the market's own answer, without the tool's English-only, truncated and per-field reshaping or its page of versions. The verbs keep DSH's tool name as the command prefix (`plugin_market.list_plugins`) because `list_plugins` is already the plugin manager's verb. There is no verb that changes the list of indexes (DSH: "Only the user can add or remove index sources"): that is `settings.update` on the store row. `plugin_market.install` is not DSH's (its tool installs nothing): it reads the version the index lists and hands the install target it carries to the command table's own `install_bundle` with `--registry` and `--expected`, so standing, expected and approval are whatever `install_bundle` makes them. `plugin_market.show` is not DSH's either: the market's entry, the standing of the shown version, the optional members of agency's index read from the raw file (the market's parser drops them) and the long description through `readEntryDetail`. Each verb that took the index as its first argument takes it as optional and defaults to agency's index: the constant in packages/agency/repo-facts, or the AGENCY_INDEX_URL environment variable through its `agencyIndexUrl`, read when the plugin starts, as plugin-commands reads it. `canListIndex` calls packages/util/plugin-market-index `parseGitMarketIndexSource` on the trimmed address where DSH calls the market's `normalizeIndexUrl`, which the market does not export; for a `git+` address that is the whole of what `normalizeIndexUrl` does (packages/boot/plugin-market/src/index-url.ts:12-14).
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the market's own answer, without the tool's English-only, truncated and per-field reshaping or its page of versions. The verbs keep DSH's tool name as the command prefix (`plugin_market.list_plugins`) because `list_plugins` is already the plugin manager's verb. There is no verb that changes the list of indexes (DSH: "Only the user can add or remove index sources"): that is `settings.update` on the store row. `plugin_market.install` is not DSH's (its tool installs nothing): it reads the version the index lists and hands the install target it carries to the command table's own `install_bundle` with `--registry` and `--expected`, so standing, expected and approval are whatever `install_bundle` makes them. `plugin_market.show` is not DSH's either: the market's entry, the standing of the shown version, the optional members of agency's index read from the raw file (the market's parser drops them) and the long description through `readEntryDetail`. Each verb that took the index as its first argument takes it as optional and defaults to agency's index, and a lone first argument that is not an index address is `list_versions`'s name and, without `--query`, `list_plugins`'s query: the constant in packages/agency/repo-facts, or the AGENCY_INDEX_URL environment variable through its `agencyIndexUrl`, read when the plugin starts, as plugin-commands reads it. `canListIndex` calls packages/util/plugin-market-index `parseGitMarketIndexSource` on the trimmed address where DSH calls the market's `normalizeIndexUrl`, which the market does not export; for a `git+` address that is the whole of what `normalizeIndexUrl` does (packages/boot/plugin-market/src/index-url.ts:12-14).
 import type { Context } from '@deepseek-ai/cordis'
 import { CommandError, type CommandCall, type CommandSpec } from '@agency-agency/commands'
 import type PluginMarket from '@agency-agency/plugin-market'
@@ -21,6 +21,9 @@ const FIRST_OFFSET = 0
 const PAGE_SIZE = 25
 
 const target = { type: 'string', description: 'An index URL from plugin_market.list_indexes; absent, agency\'s index.', positional: true } as const
+
+/** The start of an index address, as the market takes one; a first argument without it is a name or words, not an index. */
+const INDEX_ADDRESS = /^(?:https?|git\+(?:https|ssh)):\/\//u
 const index = { type: 'string', description: 'An index URL from plugin_market.list_indexes; absent, agency\'s index.' } as const
 
 /** An invalid Git address from a profile may contain credentials. Only Settings needs it for removal. */
@@ -96,7 +99,7 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
     },
     {
       name: 'plugin_market.list_plugins',
-      summary: 'List the plugins one index offers (agency\'s, when none is named), optionally matching a query.',
+      summary: 'List the plugins one index offers (agency\'s, when none is named), optionally matching a query: `list_plugins [<index>] [--query <words>]`, and a lone word that is not an index address is the query.',
       params: {
         target,
         query: { type: 'string', description: 'Words to match fuzzily against names, titles, descriptions, authors, keywords, categories and labels; absent, every plugin in index order.' },
@@ -104,8 +107,10 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
         limit: { type: 'number', description: 'Page size; defaults to 25.' },
       },
       handler: (params) => {
-        const words = params.query === undefined ? '' : text(params.query)
-        const url = indexOf(params)
+        // A person types the word to look for where the index goes: without --query, a first argument that is not an index address is the query.
+        const lone = params.query === undefined && params.target !== undefined && !INDEX_ADDRESS.test(text(params.target))
+        const words = lone ? text(params.target) : params.query === undefined ? '' : text(params.query)
+        const url = lone ? agencyIndex() : indexOf(params)
         return reading(url, () => market().search(url, {
           text: words, sort: { kind: words.trim() === '' ? 'index' : 'relevance' },
           offset: params.offset === undefined ? FIRST_OFFSET : Number(params.offset),
@@ -124,7 +129,7 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
         // Both arguments are positional and the first is optional: a lone argument is the name.
         let url = params.target === undefined ? undefined : text(params.target)
         let name = params.name === undefined ? undefined : text(params.name)
-        if (name === undefined && url !== undefined && !/^(?:https?|git\+(?:https|ssh)):\/\//u.test(url)) [url, name] = [undefined, url]
+        if (name === undefined && url !== undefined && !INDEX_ADDRESS.test(url)) [url, name] = [undefined, url]
         if (name === undefined) throw new CommandError('invalid_params', 'missing required parameter "name"')
         const from = url ?? agencyIndex()
         const found = await reading(from, () => market().entry(from, name))
