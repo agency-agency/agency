@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "title": "agency",
+  "description": "The plugins agency lists.",
+  "plugins": [
+    {
+      "name": "agency-example-plugin",
+      "title": "agency-example-plugin",
+      "description": "The smallest agency plugin: one row that registers one command.",
+      "repository": {
+        "url": "https://github.com/agency-agency/example-plugin"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1796150745,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/agency-agency/example-plugin",
+            "commit": "9437b7ea94b0330167e37bca0ae2f855606e00cf"
+          }
+        }
+      ],
+      "publisher": "agency-agency",
+      "license": "MIT",
+      "metadata": {
+        "labels": [
+          "first-party"
+        ]
+      }
+    }
+  ],
+  "metadata": {
+    "labels": {
+      "first-party": {
+        "title": "First-party"
+      }
+    }
+  }
+}

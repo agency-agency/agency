@@ -1,7 +1,7 @@
 {
   "//": "Donor: the package manifests of deepseek-ai/deepseek-harness@841f76d3 (for example packages/util/error/package.json): the same fields in the same order, without publishConfig and repository, version 0.1.0.",
   "name": "@agency-agency/store-verbs",
-  "description": "The store verbs of the agency command: list the configured plugin indexes, the plugins of one index and the versions of one plugin with their install targets, through the plugin market of a running core",
+  "description": "The store verbs of the agency command: list the configured plugin indexes, the plugins of one index and the versions of one plugin with their install targets, show one plugin and install one, through the plugin market of a running core; each defaults to agency's index",
   "version": "0.1.0",
   "type": "module",
   "main": "lib/index.js",
@@ -24,7 +24,9 @@
   "license": "MIT",
   "dependencies": {
     "@agency-agency/commands": "workspace:*",
-    "@agency-agency/plugin-market-index": "workspace:*"
+    "@agency-agency/plugin-market-index": "workspace:*",
+    "@agency-agency/repo-facts": "workspace:*",
+    "@deepseek-ai/schemastery": "workspace:~"
   },
   "peerDependencies": {
     "@agency-agency/plugin-market": "workspace:*",

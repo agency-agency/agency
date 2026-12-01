@@ -20,6 +20,7 @@ function standIn() {
     listIndexes: vi.fn(() => [{ url: 'http://127.0.0.1:1/index.json', title: { en: 'Stand-in' } }, { url: 'http://127.0.0.1:2/index.json', error: 'unreachable' }]),
     search: vi.fn(async (url: string) => ({ url, title: 'T', entries: [{ name: 'a', versions: [installable] }], total: 1, nextOffset: null })),
     entry: vi.fn(async (_url: string, name: string) => name === 'unlisted' ? undefined : { name, defaultVersion: '1.0.0', versions: [installable] }),
+    readEntryDetail: vi.fn(async () => ({ status: 'none' as const })),
   }
 }
 
@@ -37,9 +38,9 @@ async function core(market = standIn()) {
 const run = (ctx: Context, name: string, params: Record<string, unknown> = {}) => ctx.commands.dispatch(name, params, call())
 
 describe('store verbs', () => {
-  it('registers the three verbs, and they leave the table with the plugin', async () => {
+  it('registers the five verbs, and they leave the table with the plugin', async () => {
     const { ctx, verbs } = await core()
-    const names = ['plugin_market.list_indexes', 'plugin_market.list_plugins', 'plugin_market.list_versions']
+    const names = ['plugin_market.list_indexes', 'plugin_market.list_plugins', 'plugin_market.list_versions', 'plugin_market.show', 'plugin_market.install']
     for (const name of names) expect(ctx.commands.has(name), name).toBe(true)
     await verbs.dispose()
     for (const name of names) expect(ctx.commands.has(name), name).toBe(false)
@@ -52,9 +53,9 @@ describe('store verbs', () => {
     expect(ctx.commands.has('plugin_market.list_indexes')).toBe(false)
   })
 
-  it('registers none of the verbs that change the list or install: those are settings.update and install_bundle', async () => {
+  it('registers none of the verbs that change the list or install on their own: those are settings.update and install_bundle', async () => {
     const { ctx } = await core()
-    for (const name of ['plugin_market.set_indexes', 'plugin_market.install', 'plugin_market.install_bundle']) expect(ctx.commands.has(name), name).toBe(false)
+    for (const name of ['plugin_market.set_indexes', 'plugin_market.install_bundle']) expect(ctx.commands.has(name), name).toBe(false)
   })
 
   it('list_indexes returns what listIndexes answers', async () => {
@@ -107,11 +108,15 @@ describe('store verbs', () => {
     await expect(run(ctx, 'plugin_market.list_plugins', { target: 'u' })).rejects.toBe(failure)
   })
 
-  it('list_plugins and list_versions need the index', async () => {
+  it('list_plugins and list_versions without an index read agency\'s, and list_versions needs a name', async () => {
     const { ctx, market } = await core()
-    await expect(run(ctx, 'plugin_market.list_plugins')).rejects.toThrow(/target/)
-    await expect(run(ctx, 'plugin_market.list_versions', { target: 'u' })).rejects.toThrow(/name/)
-    expect(market.search).not.toHaveBeenCalled()
+    await run(ctx, 'plugin_market.list_plugins')
+    expect(market.search).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json', { text: '', sort: { kind: 'index' }, offset: 0, limit: 25 })
+    await run(ctx, 'plugin_market.list_versions', { name: 'addon' })
+    expect(market.entry).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json', 'addon')
+    market.entry.mockClear()
+    await expect(run(ctx, 'plugin_market.list_versions', { target: 'http://h/index.json' })).rejects.toThrow(/name/)
+    await expect(run(ctx, 'plugin_market.list_versions')).rejects.toThrow(/name/)
     expect(market.entry).not.toHaveBeenCalled()
   })
 })

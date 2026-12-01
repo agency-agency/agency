@@ -7,7 +7,11 @@ The store verbs of the agency command, registered on the command table of a runn
 | Command | Calls |
 |---|---|
 | `plugin_market.list_indexes` | `listIndexes()`, less an invalid `git+` address (dsh's `canListIndex`: it may hold credentials) |
-| `plugin_market.list_plugins <target> [--query] [--offset] [--limit]` | `search(target, { text, sort, offset, limit })` |
-| `plugin_market.list_versions <target> <name>` | `entry(target, name)` |
+| `plugin_market.list_plugins [<target>] [--query] [--offset] [--limit]` | `search(target, { text, sort, offset, limit })` |
+| `plugin_market.list_versions [<target>] <name>` | `entry(target, name)` |
+| `plugin_market.show <name> [--index] [--version]` | `entry`, `readEntryDetail`, agency's index (standing and the members the market's parser drops) |
+| `plugin_market.install <name> [--index] [--version]` | the command table's `install_bundle`, with the listed spec, `--registry` and `--expected` |
 
-The list of indexes is changed with `agency settings.update plugin-market --patch '{"indexes":["<url>"]}'`. A listed version carries `install: { spec, registry? }`; the install is `agency install_bundle <spec> [--registry <registry>] --expected '{"name":"<name>","version":"<version>"}'`, and a package that is not the one expected is undone and refused.
+Without an index, each verb reads agency's index (`AGENCY_INDEX_URL` of `@agency-agency/repo-facts`; the plugin's `agencyIndex` config overrides it). See `docs/store.md`.
+
+The list of indexes is changed with `agency settings.update plugin-market --patch '{"indexes":["<url>"]}'`. A listed version carries `install: { spec, registry? }`; `plugin_market.install` does `agency install_bundle <spec> [--registry <registry>] --expected '{"name":"<name>","version":"<version>"}'`, and a package that is not the one expected is undone and refused.

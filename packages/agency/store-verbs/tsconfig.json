@@ -16,6 +16,9 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../../vendor/schemastery"
+    },
+    {
       "path": "../../boot/plugin-market"
     },
     {
@@ -23,6 +26,9 @@
     },
     {
       "path": "../commands"
+    },
+    {
+      "path": "../repo-facts"
     }
   ]
 }
