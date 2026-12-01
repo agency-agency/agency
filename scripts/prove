@@ -10,7 +10,7 @@
 // cover, and exits 1 when any is Not done or the run itself failed. A line is Done only when every one of its cases passed: a case
 // that was skipped or did not run makes it Not done. Line 8 is scripts/check-boundary, and line 12 is its suite together with
 // scripts/lineage-check (its first half); both run only when no vitest arguments narrow the run.
-// Line 10 proves the account verbs against a fake of the service, and has one skipped case, for the integration step: two homes and the plugin list, which starts the account service of services/accounts (installed first with `pnpm install --frozen-lockfile --dir services/accounts`). A skipped case makes the line Not done, which says so until that step is filled in.
+// Line 10 has two suites: the account verbs against a fake of the service, and the plugin list (two homes, the mock providers and the mock registry) against the real account service of services/accounts, which the second suite starts and which is installed first with `pnpm install --frozen-lockfile --dir services/accounts`.
 // It runs on macOS with plain Node: no bash, no pnpm. On Linux it wraps itself in ~/.local/bin/runtime-test, and refuses to run without
 // it, as ./check-runtime does: the suites start cores, which must not share the live session's runtime folder.
 import { spawnSync } from 'node:child_process'

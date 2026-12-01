@@ -1,8 +1,8 @@
 // Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts ("unsigned use makes no outbound request" 259-283 and the device-code sign-in 285-310)
 // with its `fakeService` (packages/agency/account/tests/helpers.ts), packages/agency/account/tests/account.expected.e2e.ts (the verbs through the launcher); tailscale's
 // `login`, `status` and `logout` as the account verbs print them (where the donor and tailscale differ, tailscale's way, exit codes included).
-// Proof line 10 (README.md, "What is proved"): sign-in from the CLI the way `tailscale login` works, sign-out, and status; the core works signed out and with the account service unreachable; a second home signed in with the same account gets the plugins on the account.
-// The service is the donor's fakeService, started by this suite on loopback. The step with two homes and plugins on the account needs the new service (GET and PUT /v1/plugins, the real one of services/accounts, with the mock registry of ../service.ts): it is a skipped case below, for the integration step to fill in once the branches are merged. The store client with the service unreachable uses the loopback
+// Proof line 10 (README.md, "What is proved"), the verbs half: sign-in from the CLI the way `tailscale login` works, sign-out, and status; the core works signed out and with the account service unreachable.
+// The service is the donor's fakeService, started by this suite on loopback. The other half, line-10-sync.expected.e2e.ts, runs the same verbs against the real service of services/accounts with the mock registry of ../service.ts, and proves what a second home signed in with the same account gets. The store client with the service unreachable uses the loopback
 // stand-in index of packages/agency/store-verbs/tests/stand-in.ts, as line-09-store.expected.e2e.ts does.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -74,9 +74,6 @@ describe('line 10: login, status and logout against the account service, and the
     expect([again.stdout, again.stderr, again.status]).toEqual(['', 'Already signed in as ada@github.\n', 0])
     expect(svc.log.slice(asked).map(entry => entry.path)).not.toContain('/api/auth/device/code')
   })
-
-  // Not run until the integration step. It needs the new service (the real one of services/accounts with GET and PUT /v1/plugins, from the service branch) and the mock registry of ../service.ts, which this suite does not start: a plugin installed in this home reaches the account, and a second scratch home that signs in with the same account has it installed and loaded with no command and no restart.
-  it.skip('integration step: a plugin installed in one home is installed and loaded in a second home signed in with the same account, with no command and no restart', () => {})
 
   describe('the service stopped', () => {
     beforeAll(async () => {

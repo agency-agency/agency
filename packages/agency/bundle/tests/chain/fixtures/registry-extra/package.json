@@ -1,0 +1,9 @@
+{
+  "//": "Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/hmr/tests/package-reload.spec.ts (the addon fixture's package.json); a second package for the registry of line-10-sync.expected.e2e.ts, one the second home has before it signs in. Served by the account service's mock npm registry (cordis-accounts@bf7414f packages/mock-providers) as a tarball the suite packs.",
+  "name": "@cordis-accounts/chain-extra",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.mjs",
+  "peerDependencies": { "@deepseek-ai/cordis": "*" },
+  "agency": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

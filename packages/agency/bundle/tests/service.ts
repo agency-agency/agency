@@ -1,7 +1,7 @@
-// Donors: cordis-accounts@bf7414f packages/variant-self-hosted/src/dev.ts (the self-hosted service with the mock providers, started as a child process on loopback port 0, which prints one JSON line with its address) and packages/mock-providers/src/cli.ts (the mock npm registry serving one package tarball); packages/demo/src/flows.ts `social` and `approveDevice` (the person's half of the device sign-in over HTTP with a cookie jar and no browser); packages/agency/bundle/tests/helper.ts for the sandbox and the way a child is killed when the suite ends.
-// Changed: new file. It starts the real account service of services/accounts (not the fake of packages/agency/account/tests/helpers.ts) and the mock registry, in a scratch folder, and gives a suite the person's half of `agency login`. No suite starts it now: the restore suite of proof line 10, which did, went with the restore; it stays for a runtime suite of the plugin list against the real service and the mock registry. Nothing is deployed and no real provider is contacted: the sign-in goes through the mock GitHub the service starts, as the fixture person `ada`.
+// Donors: cordis-accounts@bf7414f packages/variant-self-hosted/src/dev.ts (the self-hosted service with the mock providers, started as a child process on loopback port 0, which prints one JSON line with its address) and packages/mock-providers/src/cli.ts (the mock npm registry serving package tarballs); packages/demo/src/flows.ts `social` and `approveDevice` (the person's half of the device sign-in over HTTP with a cookie jar and no browser); packages/agency/bundle/tests/helper.ts for the sandbox and the way a child is killed when the suite ends.
+// Changed: new file. It starts the real account service of services/accounts (not the fake of packages/agency/account/tests/helpers.ts) and the mock registry, in a scratch folder, and gives a suite what a person does in a browser: sign in with the mock GitHub or the mock Google (as a fixture person such as `ada`), approve a device code, link the other provider, take over an empty account, remove a server, delete the account. Used by the line 10 sync suite. Nothing is deployed and no real provider is contacted.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -11,7 +11,7 @@ const service = join(root, 'services', 'accounts')
 export interface Stack {
   /** The account service's address. */
   url: string
-  /** The mock npm registry's address; it serves `@cordis-accounts/chain-greeter` 1.0.0. */
+  /** The mock npm registry's address; it serves one tarball of each fixture handed to `startStack`. */
   registry: string
   scratch: string
   stop(): Promise<void>
@@ -45,10 +45,10 @@ async function end(child: ChildProcess): Promise<void> {
 
 /**
  * The account service (self-hosted variant, SQLite, the mock GitHub and Google) and the mock registry, both on loopback.
- * @param fixture - the folder of the one package the registry serves.
+ * @param fixtures - the folders of the packages the registry serves, each packed as npm packs.
  * @returns the stack; `stop` ends both and removes the scratch folder.
  */
-export async function startStack(fixture: string): Promise<Stack> {
+export async function startStack(...fixtures: string[]): Promise<Stack> {
   if (!existsSync(join(service, 'node_modules'))) {
     throw new Error('the account service is not installed: run `pnpm install --frozen-lockfile` in services/accounts (./check-runtime does)')
   }
@@ -56,11 +56,14 @@ export async function startStack(fixture: string): Promise<Stack> {
   const run = join(scratch, 'run')
   const home = join(scratch, 'home')
   for (const dir of [run, home]) mkdirSync(dir, { recursive: true, mode: 0o700 })
-  // The registry's package is a tarball of the fixture, packed as npm packs: one `package/` folder.
-  const stage = join(scratch, 'pack')
-  cpSync(fixture, join(stage, 'package'), { recursive: true })
-  const tarball = join(scratch, 'chain-greeter-1.0.0.tgz')
-  execFileSync('tar', ['-czf', tarball, '-C', stage, 'package'])
+  const tarballs: string[] = []
+  fixtures.forEach((fixture, i) => {
+    const stage = join(scratch, `pack-${String(i)}`)
+    cpSync(fixture, join(stage, 'package'), { recursive: true })
+    const tarball = join(scratch, `package-${String(i)}.tgz`)
+    execFileSync('tar', ['-czf', tarball, '-C', stage, 'package'])
+    tarballs.push(tarball)
+  })
   const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local', 'share'), XDG_STATE_HOME: join(home, '.local', 'state'), XDG_CACHE_HOME: join(home, '.cache') }
   const children: ChildProcess[] = []
   const stop = async (): Promise<void> => {
@@ -68,23 +71,24 @@ export async function startStack(fixture: string): Promise<Stack> {
     rmSync(scratch, { recursive: true, force: true })
   }
   try {
-    const mocks = spawn(process.execPath, [join(service, 'packages', 'mock-providers', 'src', 'cli.ts'), '--registry-port', '0', '--package', tarball], { cwd: join(service, 'packages', 'mock-providers'), env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const mocks = spawn(process.execPath, [join(service, 'packages', 'mock-providers', 'src', 'cli.ts'), '--registry-port', '0', ...tarballs.flatMap(tarball => ['--package', tarball])], { cwd: join(service, 'packages', 'mock-providers'), env, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(mocks)
     const registry = ((await firstJson(mocks, 'the mock registry')).registry as { url: string }).url
     const dev = spawn(process.execPath, [join(service, 'packages', 'variant-self-hosted', 'src', 'dev.ts')], {
       cwd: join(service, 'packages', 'variant-self-hosted'),
-      env: { ...env, CA_PROVIDERS: 'mock', CA_HOST: '127.0.0.1', CA_PORT: '0', CA_MOCK_GITHUB_PORT: '0', CA_MOCK_GOOGLE_PORT: '0', CA_DATABASE: 'sqlite', CA_BLOBS: 'db', CA_RUN_DIR: run, CA_SIGNIN_ALLOWLIST: 'open', CA_GOOGLE_SIGNIN: 'waitlist' },
+      env: { ...env, CA_PROVIDERS: 'mock', CA_HOST: '127.0.0.1', CA_PORT: '0', CA_MOCK_GITHUB_PORT: '0', CA_MOCK_GOOGLE_PORT: '0', CA_RUN_DIR: run },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     children.push(dev)
     const url = (await firstJson(dev, 'the account service')).url as string
-    writeFileSync(join(scratch, 'stack.json'), JSON.stringify({ url, registry }))
     return { url, registry, scratch, stop }
   } catch (error) {
     await stop()
     throw error
   }
 }
+
+const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']
 
 /** Cookies, as a browser keeps them. */
 class Jar {
@@ -102,42 +106,89 @@ class Jar {
   header(): string { return [...this.cookies].map(([key, value]) => `${key}=${value}`).join('; ') }
 }
 
-async function call(base: string, path: string, jar: Jar, body?: unknown): Promise<{ status: number; location: string; body: any }> {
-  const headers = new Headers({ origin: base })
-  if (jar.cookies.size > 0) headers.set('cookie', jar.header())
-  if (body !== undefined) headers.set('content-type', 'application/json')
-  const res = await fetch(new URL(path, base), { method: body === undefined ? 'GET' : 'POST', headers, ...body === undefined ? {} : { body: JSON.stringify(body) }, redirect: 'manual' })
-  jar.store(res)
-  const text = await res.text()
-  let json: any = text
-  try { json = text === '' ? null : JSON.parse(text) } catch { /* not JSON */ }
-  return { status: res.status, location: res.headers.get('location') ?? '', body: json }
-}
+export interface Answer { status: number; location: string; body: any; headers: Headers }
 
 /**
- * What a person does in a browser when `agency login` prints an address: sign in to the service through GitHub (the mock one, as the
- * fixture person `person`), open the address, and approve the code.
- * @param address - the address `agency login` printed; it carries the user code.
+ * A person's browser: one cookie jar and the requests a page of the account service makes. Every request carries the service's own
+ * origin, as a page of the service sends it.
  */
-export async function approveInBrowser(address: string, person = 'ada'): Promise<void> {
+export class Browser {
+  private readonly jar = new Jar()
+  constructor(readonly base: string) {}
+
+  /** One request with this browser's cookies. */
+  async send(method: string, path: string, body?: unknown): Promise<Answer> {
+    const headers = new Headers({ origin: this.base })
+    if (this.jar.cookies.size > 0) headers.set('cookie', this.jar.header())
+    if (body !== undefined) headers.set('content-type', 'application/json')
+    const res = await fetch(new URL(path, this.base), { method, headers, ...body === undefined ? {} : { body: JSON.stringify(body) }, redirect: 'manual' })
+    this.jar.store(res)
+    const text = await res.text()
+    let json: any = text
+    try { json = text === '' ? null : JSON.parse(text) } catch { /* not JSON */ }
+    return { status: res.status, location: res.headers.get('location') ?? '', body: json, headers: res.headers }
+  }
+  get(path: string): Promise<Answer> { return this.send('GET', path) }
+  post(path: string, body: unknown = {}): Promise<Answer> { return this.send('POST', path, body) }
+  delete(path: string): Promise<Answer> { return this.send('DELETE', path) }
+
+  /**
+   * Sign in through a provider's page (the mock one, as the fixture person `person`), as the sign-in page and the account page do it.
+   * @param start - the path that starts it: the sign-in, or the link of another provider.
+   * @returns where the service sent the browser at the end (a path of the service, with `?error=` when it refused).
+   */
+  private async throughProvider(start: string, provider: 'github' | 'google', person: string): Promise<string> {
+    const began = await this.post(start, { provider, callbackURL: '/', errorCallbackURL: '/' })
+    if (began.status !== 200 || typeof began.body?.url !== 'string') throw new Error(`${start} did not start: ${String(began.status)} ${JSON.stringify(began.body)}`)
+    const authorize = new URL(began.body.url as string)
+    if (!LOOPBACK.includes(authorize.hostname)) throw new Error(`the provider is not on loopback: ${authorize.origin}`)
+    authorize.searchParams.set('user', person)
+    const picked = await fetch(authorize, { redirect: 'manual' })
+    await picked.arrayBuffer()
+    const back = new URL(picked.headers.get('location') ?? '', this.base)
+    if (back.origin !== this.base) throw new Error(`the callback left the service: ${back.origin}`)
+    const done = await this.get(back.pathname + back.search)
+    if (done.status < 300 || done.status >= 400) throw new Error(`the provider callback answered ${String(done.status)}`)
+    return done.location
+  }
+
+  /** Sign in with GitHub or Google; throws unless the service let the person in. */
+  async signIn(provider: 'github' | 'google', person: string): Promise<void> {
+    const end = await this.throughProvider('/api/auth/sign-in/social', provider, person)
+    if (/error=/.test(end)) throw new Error(`the sign-in was refused: ${end}`)
+  }
+
+  /** The account page's "link": the signed-in person joins another provider. Returns where the service sent the browser. */
+  link(provider: 'github' | 'google', person: string): Promise<string> {
+    return this.throughProvider('/api/auth/link-social', provider, person)
+  }
+
+  /** The approval page: look the code up (what the page shows), then approve it. Returns what the lookup showed. */
+  async approve(userCode: string): Promise<Record<string, any>> {
+    const shown = await this.get(`/api/auth/device?user_code=${encodeURIComponent(userCode)}`)
+    if (shown.status !== 200) throw new Error(`the code was not found: ${String(shown.status)}`)
+    const approved = await this.post('/api/auth/device/approve', { userCode })
+    if (approved.status !== 200) throw new Error(`the approval was refused: ${String(approved.status)}`)
+    return shown.body as Record<string, any>
+  }
+}
+
+/** The user code in the address `agency login` printed, on loopback only. */
+export function userCodeOf(address: string): string {
   const url = new URL(address)
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw new Error(`not a loopback address: ${address}`)
-  const userCode = url.searchParams.get('user_code')
-  if (userCode === null) throw new Error(`no user code in ${address}`)
-  const base = url.origin
-  const jar = new Jar()
-  const start = await call(base, '/api/auth/sign-in/social', jar, { provider: 'github', callbackURL: '/' })
-  if (start.status !== 200 || typeof start.body?.url !== 'string') throw new Error(`the sign-in did not start: ${String(start.status)}`)
-  const authorize = new URL(start.body.url as string)
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(authorize.hostname)) throw new Error(`the provider is not on loopback: ${authorize.origin}`)
-  authorize.searchParams.set('user', person)
-  const picked = await fetch(authorize, { redirect: 'manual' })
-  await picked.arrayBuffer()
-  const back = new URL(picked.headers.get('location') ?? '', base)
-  if (back.origin !== base) throw new Error(`the callback left the service: ${back.origin}`)
-  const done = await call(base, back.pathname + back.search, jar)
-  if (done.status < 300 || done.status >= 400 || /error=/.test(done.location)) throw new Error(`the provider callback was refused: ${String(done.status)} ${done.location}`)
-  await call(base, `/api/auth/device?user_code=${encodeURIComponent(userCode)}`, jar)
-  const approved = await call(base, '/api/auth/device/approve', jar, { userCode })
-  if (approved.status !== 200) throw new Error(`the approval was refused: ${String(approved.status)}`)
+  if (!LOOPBACK.includes(url.hostname)) throw new Error(`not a loopback address: ${address}`)
+  const code = url.searchParams.get('user_code')
+  if (code === null) throw new Error(`no user code in ${address}`)
+  return code
+}
+
+/** A server that is not agency: the device-code sign-in over HTTP, to give an account a server and its credential without a core. */
+export async function httpDevice(base: string, browser: Browser, hostname: string): Promise<{ token: string; deviceId: string }> {
+  const code = await (await fetch(new URL('/api/auth/device/code', base), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: 'cordis-host', scope: 'device', hostname }) })).json() as { device_code: string; user_code: string }
+  await browser.approve(code.user_code)
+  const token = await (await fetch(new URL('/api/auth/device/token', base), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: code.device_code, client_id: 'cordis-host' }) })).json() as { access_token: string }
+  const registered = await fetch(new URL('/v1/devices/register', base), { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token.access_token}` }, body: JSON.stringify({ schema: 'device-capability/1', platform: 'linux', arch: 'x86_64', dshVersion: 'test', nodeVersion: process.version, capabilities: ['plugins.install', 'device-code.signin'], requiresDomicile: [], unavailableOnPlatform: [], reportedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), provenance: 'declared' }) })
+  const device = await registered.json() as { id: string }
+  if (registered.status !== 201) throw new Error(`the device was not registered: ${String(registered.status)}`)
+  return { token: token.access_token, deviceId: device.id }
 }
