@@ -430,6 +430,33 @@ describe('failures', () => {
     expect(pm.bundles.has('a-plugin')).toBe(true);
   });
 
+  it('a start whose record has no device registers this server before it reads the list, and applies the list at once', async () => {
+    const svc = await service();
+    // A sign-in whose registration got no answer leaves a record with no device.
+    svc.fault = (_method, path) => (path === '/v1/devices/register' ? { status: 503, body: '{"error":"internal"}', contentType: 'application/json' } : null);
+    const first = rig(svc, fakePluginManager());
+    const ended = first.ctx.call('login');
+    await until(() => first.host.state.signin !== null);
+    svc.approve(first.host.state.signin!.userCode);
+    await ended;
+    await settled(first);
+    const record = first.ctx.records.get(CREDENTIAL_KEY)!;
+    expect((record as { payload: { deviceId: string | null } }).payload.deviceId).toBeNull();
+    await first.ctx.dispose();
+    rigs.splice(rigs.indexOf(first), 1);
+    svc.fault = null;
+    svc.plugins = { revision: 1, plugins: [entry('a-plugin')] };
+    svc.log.length = 0;
+    const pm = fakePluginManager();
+    const r = rig(svc, pm, { record });
+    await until(() => pm.bundles.has('a-plugin'));
+    await settled(r);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null });
+    const asked = svc.log.map((call) => `${call.method} ${call.path}`);
+    expect(asked.indexOf('POST /v1/devices/register')).toBeGreaterThanOrEqual(0);
+    expect(asked.indexOf('POST /v1/devices/register')).toBeLessThan(asked.indexOf('GET /v1/plugins'));
+  });
+
   it('signed out, nothing syncs: a change asks the service for nothing', async () => {
     const svc = await service();
     const pm = fakePluginManager();
