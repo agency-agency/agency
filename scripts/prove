@@ -90,7 +90,8 @@ try {
       for (const [line, script] of SCRIPTS) {
         const check = spawnSync(process.execPath, [join(root, script)], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
         if (verbose) process.stderr.write(`${check.stdout}${check.stderr}`)
-        const said = `${check.stdout}${check.stderr}`.trim().split('\n').at(-1) ?? ''
+        // A script that throws ends with its stack and Node's version line; the line that says why is the last one before them.
+        const said = `${check.stdout}${check.stderr}`.split('\n').findLast(text => text.trim() !== '' && !/^\s+at |^Node\.js v/.test(text)) ?? ''
         const cases = byLine.get(line) ?? []
         byLine.set(line, cases)
         cases.push({ title: script, status: check.status === 0 ? 'passed' : 'failed', message: said })
