@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
-// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, an entry carrying credentials never sent, a plugin of the account that does not install here, the service unreachable or failing, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), and the host name sent with the device-code request.
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, an entry carrying credentials never sent, a plugin of the account that does not install here, the service unreachable or failing, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
@@ -469,6 +469,41 @@ describe('sign-out and a refused credential', () => {
     await settled(r);
     expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null, plugins: { pending: [] } });
     expect(names(svc.plugins)).toEqual(['h-plugin', 'j-plugin']);
+  });
+});
+
+describe('the session record', () => {
+  it('a field this build cannot read does not sign the server out: the token and the account are enough, and each other field takes its default', async () => {
+    const svc = await service();
+    const signed = await signedRecord(svc);
+    const payload = (signed as { payload: Record<string, unknown> }).payload;
+    for (const damage of [
+      { displayName: 'x'.repeat(300) },
+      { platform: 'plan9' },
+      { alias: 'y'.repeat(200) },
+      { identity: 5 },
+      { since: undefined },
+      { synced: [{ name: 'e-plugin' }] },
+      { deviceId: 'not-a-device' },
+    ]) {
+      svc.plugins = { revision: svc.plugins.revision + 1, plugins: [entry('a-plugin')] };
+      const pm = fakePluginManager();
+      const r = rig(svc, pm, { record: { kind: 'grant', payload: { ...payload, ...damage } } });
+      await until(() => r.host.state.plugins?.revision === svc.plugins.revision);
+      expect(r.host.state, JSON.stringify(damage)).toMatchObject({ state: 'device-registered', account: { id: svc.accountId } });
+      expect(pm.bundles.has('a-plugin')).toBe(true);
+    }
+  });
+
+  it('a record without the token or the account is no sign-in at all', async () => {
+    const svc = await service();
+    const signed = await signedRecord(svc);
+    const payload = (signed as { payload: Record<string, unknown> }).payload;
+    for (const damage of [{ sessionToken: undefined }, { accountId: 'someone' }, { schema: 'cordis-accounts/session/2' }]) {
+      const r = rig(svc, fakePluginManager(), { record: { kind: 'grant', payload: { ...payload, ...damage } } });
+      await r.host.start();
+      expect(r.host.state.state).toBe('signed-out');
+    }
   });
 });
 
