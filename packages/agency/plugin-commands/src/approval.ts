@@ -1,5 +1,5 @@
 // Donors: Orca src/cli/specs/plugin-install.ts:13-14 and skill-guides/orca-cli/references/plugins.md:158-180 ("fails with approval_required before anything is written; it lists ... the publisher and repository, and the exact command to re-run with --approve <fingerprint>"; a fingerprint that no longer matches is `approval_stale` "with the new grants and a new fingerprint"; the fingerprint is the first 32 hex characters of the SHA-256 of a JSON array that starts with a versioned literal, written `ap1-<hex>`; "The same data is in the JSON error.data ... so a program need not parse prose"; the message lines `Source: <repo> (<ref>) at commit <c>.` and `Publisher: <owner>.`); deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/locales.ts:192 (`installTrust`, printed verbatim) and src/client/DiscoverSection.tsx `ConfirmDialog` (the facts shown before an install: title, version, author, source facts, the trust notice); packages/boot/plugin-manager/src/build-approval.ts (agency's own two steps for build scripts: `pendingBuilds`, then the same install with `approvedBuilds`, and `stale-approval` for a name no longer pending).
-// Changed: the fingerprint binds the source (the repository, or the registry, or the tarball), the commit, the name and the version, which is what a person approves here; nothing is stored, so the same facts give the same token on any run. The error codes are the plugin manager's style: `approval-required`, and its own `stale-approval`. The ref a commit was read from follows the commit, and is not named for a commit given in full, so the stale answer to the printed command states the same facts in the same words as the first answer. Every text read from the package, the repository or the registry is shown through repo-facts' `printable`, in the lines and in the facts the answer carries, so none of it moves the cursor, hides or reorders text, or forges a line; the token is made from the facts as read.
+// Changed: the fingerprint binds the source (the repository, or the registry, or the tarball), the commit, the name and the version, which is what a person approves here; nothing is stored, so the same facts give the same token on any run. The error codes are the plugin manager's style: `approval-required`, and its own `stale-approval`. The publisher of a repository on a host other than GitHub is named with its host, since an owner's name proves nothing elsewhere. The ref a commit was read from follows the commit, and is not named for a commit given in full, so the stale answer to the printed command states the same facts in the same words as the first answer. Every text read from the package, the repository or the registry is shown through repo-facts' `printable`, in the lines and in the facts the answer carries, so none of it moves the cursor, hides or reorders text, or forges a line; the token is made from the facts as read.
 import { createHash } from 'node:crypto'
 import { pinnedGitOrigin } from '@agency-agency/plugin-manager'
 import { printable } from '@agency-agency/repo-facts'
@@ -53,6 +53,12 @@ function refWords(facts: Facts): string {
   return ` (${facts.refKind === 'head' ? 'default branch' : facts.refKind} ${facts.ref ?? ''})`
 }
 
+/** The host after a publisher's name, for a repository on a host other than GitHub: anyone can own `agency-agency` there. */
+function publisherHost(facts: Facts): string {
+  const host = pinnedGitOrigin(facts.spec)?.split('/')[0]
+  return host === undefined || host === 'github.com' ? '' : ` on ${host}`
+}
+
 /** The lines a person reads: what the package is, where it comes from, what it adds, the trust sentence and the command. */
 function lines(facts: Facts, index: IndexRead | undefined, command: string): string[] {
   const named = facts.name === undefined ? facts.file ?? facts.spec : `${facts.name}${facts.version === undefined ? '' : `@${facts.version}`}`
@@ -64,7 +70,7 @@ function lines(facts: Facts, index: IndexRead | undefined, command: string): str
   return [
     ...facts.description === undefined ? [] : [`${named}: ${facts.description}`],
     where,
-    ...facts.publisher === undefined ? [] : [`Publisher: ${facts.publisher}.`],
+    ...facts.publisher === undefined ? [] : [`Publisher: ${facts.publisher}${publisherHost(facts)}.`],
     ...facts.kind === 'registry' && facts.repository !== undefined ? [`Repository, as the package declares it: ${facts.repository}.`] : [],
     ...facts.license === undefined ? [] : [`License: ${facts.license}.`],
     facts.bundle === null ? 'Whether it declares agency.bundle is read when pnpm installs it.' : `Declares agency.bundle: ${facts.bundle ? 'yes' : 'no'}.`,

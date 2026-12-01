@@ -133,7 +133,7 @@ describe('install_bundle of a repository', () => {
     const lines = diagnostic.split('\n')
     expect(lines[0]).toBe('acme-addon@1.0.0 is third-party: agency\'s index does not list it, so it is installed only once you approve it. Nothing was written.')
     expect(lines).toContain(`Source: ${ORIGIN}.git at commit ${commit} (default branch main).`)
-    expect(lines).toContain('Publisher: acme.')
+    expect(lines).toContain('Publisher: acme on git.example.invalid.')
     expect(lines).toContain('Rows its patch adds: acme-addon (acme-addon).')
     expect(lines).toContain('Scripts pnpm could ask to run: postinstall: node setup.mjs.')
     expect(lines).toContain('Plugins run on this machine with your permissions. Make sure you trust where this one comes from.')
@@ -161,6 +161,15 @@ describe('install_bundle of a repository', () => {
     // The pinned spec the first answer named still reads as it did, so its token still installs that commit.
     await run(ctx, 'install_bundle', { target: pinned(commit), approve: approval.token })
     expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(pinned(commit), { expected: { name: 'acme-addon', version: '1.0.0' } })
+  })
+
+  it('names the publisher of a repository on a host other than GitHub with its host, so an owner\'s name alone claims nothing', async () => {
+    const { fixture } = addon()
+    routeAddresses({ 'https://github.com/agency-agency/addon': fixture, 'https://git.example.invalid/agency-agency/addon': fixture }, FILE_ROUTES)
+    const { ctx } = await core((await agencyIndex([])).url)
+    const publisher = async (target: string) => approvalIn(await run(ctx, 'install_bundle', { target })).diagnostic.split('\n').find(line => line.startsWith('Publisher:'))
+    expect(await publisher('agency-agency/addon')).toBe('Publisher: agency-agency.')
+    expect(await publisher('https://git.example.invalid/agency-agency/addon')).toBe('Publisher: agency-agency on git.example.invalid.')
   })
 
   it('the stale answer to the printed command states the facts in the first answer\'s words; only the ref the commit was read from is not named again', async () => {
