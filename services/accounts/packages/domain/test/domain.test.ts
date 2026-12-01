@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AccountDomain, MemoryStore } from '../src/index.ts';
-import { ADA_GOOGLE, ADA_GITHUB, expectCode, principal, runStoreConformance } from '../src/conformance.ts';
+import { ADA_GOOGLE, ADA_GITHUB, LINUX_REPORT, REGISTRY_PLUGIN, expectCode, principal, runStoreConformance } from '../src/conformance.ts';
+import { newId } from '../src/ids.ts';
 
 runStoreConformance('MemoryStore', async () => ({ store: new MemoryStore() }));
 
@@ -77,6 +78,35 @@ describe('AccountDomain over MemoryStore', () => {
     expect(calls).toEqual(Array(3).fill('1 links, 1 sessions, account there'));
     // The auth layer removes every session itself: no session is revoked one by one.
     expect(revoked).toEqual([]);
+  });
+  it('a takeover deletes the other account only if it is still empty then: a server that registered or wrote meanwhile keeps it', async () => {
+    /** A store in which the other account's server acts just after the takeover check looked at that account's devices. */
+    class RacingStore extends MemoryStore {
+      meanwhile: (() => Promise<void>) | null = null;
+      override async listDevices(accountId: string) {
+        const out = await super.listDevices(accountId);
+        const act = this.meanwhile;
+        this.meanwhile = null;
+        await act?.();
+        return out;
+      }
+    }
+    for (const what of ['registers', 'writes the list'] as const) {
+      const store = new RacingStore();
+      const d = new AccountDomain({ store });
+      const { account: mine } = await d.signIn(ADA_GOOGLE);
+      const { account: other } = await d.signIn(ADA_GITHUB);
+      const at = '2026-11-04T22:00:00.000Z';
+      store.meanwhile = async () => {
+        if (what === 'registers') await store.putDevice({ id: newId('dev'), accountId: other.id, alias: 'linux-server-1', sessionId: 'sess_x', report: LINUX_REPORT, registeredAt: at, lastContactAt: at });
+        else await store.putPluginListIfRevision({ accountId: other.id, revision: 1, plugins: [REGISTRY_PLUGIN], updatedAt: at }, 0);
+      };
+      const refused = await expectCode(d.takeOver(mine.id, 'github', ADA_GITHUB.subject), 'account_not_empty');
+      expect(refused.detail, what).toEqual(what === 'registers' ? { plugins: 0, devices: 1 } : { plugins: 1, devices: 0 });
+      expect(await store.getAccount(other.id), what).not.toBeNull();
+      expect(await store.findLink('github', ADA_GITHUB.subject), what).toMatchObject({ accountId: other.id });
+      expect((await d.listLinks(mine.id)).map((l) => l.provider), what).toEqual(['google']);
+    }
   });
   it('refuses an expired session', async () => {
     const d = new AccountDomain({ store: new MemoryStore() });

@@ -58,7 +58,7 @@ interface AuthTables {
   account: { id: string; userId: string; providerId: string; accountId: string; createdAt: string };
   session: { id: string; userId: string; token: string };
   deviceCode: { id: string; userCode: string; userId: string | null };
-  verification: { id: string; identifier: string };
+  verification: { id: string; identifier: string; value: string };
   ca_revoked_tokens: { token_hash: string; session_id: string; revoked_at: string };
   ca_sessions: { id: string; account_id: string };
 }
@@ -124,8 +124,9 @@ export function createService(env: Env) {
     authAccounts: {
       // The Better Auth user behind the account, its provider rows, sessions and device codes, the records kept for
       // its device codes and its takeover offer, and the revoked-token rows of its sessions: one batch, so all or none.
-      // The domain's rows are still there (they go after this), so the sessions and codes are named by subqueries:
-      // a list of them as bound values would pass D1's 100 bound parameters per statement on a long-used account.
+      // For a deletion the domain's rows are still there (they go after this), so the sessions and codes are named by
+      // subqueries: a list of them as bound values would pass D1's 100 bound parameters per statement on a long-used
+      // account.
       remove: async (accountId, owned) => {
         const users = new Set<string>();
         for (const l of owned.links) {
@@ -136,7 +137,11 @@ export function createService(env: Env) {
         const codesOf = authDb.selectFrom('deviceCode').select(sql<string>`'device-request:' || "userCode"`.as('identifier')).where('userId', 'in', ids);
         await runBatch(env.DB, [
           authDb.deleteFrom('verification').where((eb) => eb.or([eb('identifier', '=', `takeover:${accountId}`), ...(ids.length ? [eb('identifier', 'in', codesOf)] : [])])).compile(),
+          // The record tying each of its device codes (kept hashed) to its user code.
+          ...(ids.length ? [authDb.deleteFrom('verification').where('identifier', 'like', 'device-code:%').where('value', 'in', authDb.selectFrom('deviceCode').select('userCode').where('userId', 'in', ids)).compile()] : []),
           authDb.deleteFrom('ca_revoked_tokens').where('session_id', 'in', authDb.selectFrom('ca_sessions').select('id').where('account_id', '=', accountId)).compile(),
+          // A takeover removes these after the store's rows went, so there the sessions are named, a statement per 90.
+          ...piecesOf(owned.sessions, 90).map((piece) => authDb.deleteFrom('ca_revoked_tokens').where('session_id', 'in', piece).compile()),
           ...(ids.length
             ? [
                 authDb.deleteFrom('deviceCode').where('userId', 'in', ids).compile(),
@@ -385,6 +390,13 @@ export function createService(env: Env) {
 }
 
 export type Service = ReturnType<typeof createService>;
+
+/** `values` in consecutive pieces of at most `size`. */
+function piecesOf<T>(values: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
+  return out;
+}
 
 async function sha256(s: string): Promise<string> {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));

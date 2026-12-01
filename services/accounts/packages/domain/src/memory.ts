@@ -34,6 +34,15 @@ export class MemoryStore implements AccountStore {
     if (this.#accounts.has(account.id)) this.#accounts.set(account.id, clone(account));
   }
   async deleteAccountCascade(id: string): Promise<CascadeResult> {
+    return this.#cascade(id);
+  }
+  async deleteEmptyAccountCascade(id: string): Promise<CascadeResult | null> {
+    if (!this.#accounts.has(id)) return null;
+    if ((this.#plugins.get(id)?.plugins.length ?? 0) > 0) return null;
+    for (const d of this.#devices.values()) if (d.accountId === id && !d.revokedAt) return null;
+    return this.#cascade(id);
+  }
+  #cascade(id: string): CascadeResult {
     const out: CascadeResult = { links: 0, devices: 0, sessions: [] };
     for (const [k, l] of this.#links) if (l.accountId === id) (this.#links.delete(k), out.links++);
     for (const [k, d] of this.#devices) if (d.accountId === id) (this.#devices.delete(k), out.devices++);

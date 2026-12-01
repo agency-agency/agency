@@ -72,6 +72,12 @@ export interface AccountStore {
   updateAccount(account: AccountRecord): Promise<void>;
   /** Removes the account and every row it owns: links, devices, sessions view, plugin list and its events. */
   deleteAccountCascade(id: string): Promise<CascadeResult>;
+  /**
+   * The same, only if the account holds no plugin entry and no signed-in device, decided and done in one step: a
+   * server that registers or writes the list meanwhile keeps the account. null, with nothing removed, otherwise and
+   * when there is no such account.
+   */
+  deleteEmptyAccountCascade(id: string): Promise<CascadeResult | null>;
 
   // provider links (+ display meta)
   /** Atomic: fails with `false` if (provider, subject) is already linked to any account. */

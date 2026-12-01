@@ -1,6 +1,6 @@
 // AccountStore over D1 through Kysely (the D1Dialect). The account cascade runs as one D1 batch, since D1 has no interactive transactions.
 import type { D1Database } from '@cloudflare/workers-types';
-import { Kysely, sql } from 'kysely';
+import { Kysely, sql, type RawBuilder } from 'kysely';
 import type { Provider } from '@cordis-accounts/contracts';
 import type {
   AccountRecord,
@@ -51,15 +51,27 @@ export class D1AccountStore implements AccountStore {
     await this.db.updateTable('ca_accounts').set({ data: JSON.stringify(account) }).where('id', '=', account.id).execute();
   }
   async deleteAccountCascade(id: string): Promise<CascadeResult> {
+    return (await this.#cascade(id, null))!;
+  }
+  async deleteEmptyAccountCascade(id: string): Promise<CascadeResult | null> {
+    // One batch, every statement under the same condition: it holds for all of them or for none, since the batch only
+    // removes revoked devices and an empty list when it holds.
+    const empty = sql<boolean>`NOT EXISTS (SELECT 1 FROM ca_plugin_lists WHERE account_id = ${id} AND json_array_length(data) > 0)
+      AND NOT EXISTS (SELECT 1 FROM ca_devices WHERE account_id = ${id} AND json_extract(data, '$.revokedAt') IS NULL)`;
+    return this.#cascade(id, empty);
+  }
+  async #cascade(id: string, only: RawBuilder<boolean> | null): Promise<CascadeResult | null> {
     const db = this.db;
-    const [links, devices, sessions] = await runBatch(this.#d1, [
-      db.deleteFrom('ca_links').where('account_id', '=', id).returning('id').compile(),
-      db.deleteFrom('ca_devices').where('account_id', '=', id).returning('id').compile(),
-      db.deleteFrom('ca_sessions').where('account_id', '=', id).returning('id').compile(),
-      db.deleteFrom('ca_plugin_lists').where('account_id', '=', id).compile(),
-      db.deleteFrom('ca_events').where('account_id', '=', id).compile(),
-      db.deleteFrom('ca_accounts').where('id', '=', id).compile(),
+    const when = only ?? sql<boolean>`1`;
+    const [links, devices, sessions, , , account] = await runBatch(this.#d1, [
+      db.deleteFrom('ca_links').where('account_id', '=', id).where(when).returning('id').compile(),
+      db.deleteFrom('ca_devices').where('account_id', '=', id).where(when).returning('id').compile(),
+      db.deleteFrom('ca_sessions').where('account_id', '=', id).where(when).returning('id').compile(),
+      db.deleteFrom('ca_plugin_lists').where('account_id', '=', id).where(when).compile(),
+      db.deleteFrom('ca_events').where('account_id', '=', id).where(when).compile(),
+      db.deleteFrom('ca_accounts').where('id', '=', id).where(when).returning('id').compile(),
     ]);
+    if (only && account.rows.length === 0) return null;
     return {
       links: links.rows.length,
       devices: devices.rows.length,

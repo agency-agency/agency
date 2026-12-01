@@ -59,6 +59,12 @@ type Env = { Variables: { session: ResolvedSession } };
 
 const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+/**
+ * All a server's credential may do before the server registers: learn whose account it joined, and register. Until
+ * then the server is not on the account page, so the person could not remove it.
+ */
+export const UNREGISTERED_DEVICE_ROUTES: ReadonlySet<string> = new Set(['GET /v1/me', 'POST /v1/devices/register']);
+
 /** On every response of the API and the auth routes: HTTPS only from now on (a year), and no type sniffing. */
 export const STRICT_TRANSPORT_SECURITY = 'max-age=31536000; includeSubDomains';
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
@@ -131,7 +137,8 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const sess: MiddlewareHandler<Env> = async (c, next) => {
     const s = await deps.sessions.resolve(c.req.raw);
     if (!s) fail('unauthorized');
-    await domain.observeSession(s); // throws device_revoked / session_revoked / unauthorized
+    const rec = await domain.observeSession(s); // throws device_revoked / session_revoked / unauthorized
+    if (s.kind === 'device' && !rec.deviceId && !UNREGISTERED_DEVICE_ROUTES.has(`${c.req.method} ${c.req.path}`)) fail('forbidden', { reason: 'device_not_registered' });
     if (STATE_CHANGING.has(c.req.method) && s.via !== 'bearer') {
       const origin = c.req.header('origin');
       if (!origin || !trusted.has(origin)) fail('csrf');
@@ -382,10 +389,10 @@ export function hostnameOf(v: unknown): string | null {
   return t.length > 0 && t.length <= DEVICE_HOSTNAME_MAX && /^[\x20-\x7e]+$/.test(t) ? t : null;
 }
 
-/** A form-encoded or JSON request body as a plain record, read from a copy. */
+/** A form-encoded or JSON request body as a plain record, read from a copy. The media type is read as Better Auth reads it: in any case. */
 async function bodyFields(request: Request): Promise<Record<string, unknown>> {
   const text = await request.clone().text();
-  if ((request.headers.get('content-type') ?? '').includes('application/x-www-form-urlencoded')) return Object.fromEntries(new URLSearchParams(text));
+  if ((request.headers.get('content-type') ?? '').toLowerCase().includes('application/x-www-form-urlencoded')) return Object.fromEntries(new URLSearchParams(text));
   try {
     const v: unknown = JSON.parse(text);
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -394,13 +401,37 @@ async function bodyFields(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
+/**
+ * What a rate limit counts a client by: an IPv4 address whole, an IPv6 address by its /64 (the block one subscriber
+ * is given, inside which a client may pick any address), an IPv4-mapped IPv6 address as its IPv4 address.
+ */
+export function rateLimitAddress(ip: string | null): string {
+  if (!ip) return 'unknown';
+  const addr = ip.trim().toLowerCase().replace(/%.*$/, '');
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(addr);
+  if (mapped) return mapped[1];
+  if (!addr.includes(':')) return addr;
+  const halves = addr.split('::');
+  if (halves.length > 2) return addr;
+  const groups = (part: string) => (part ? part.split(':') : []).flatMap((g) => (g.includes('.') ? ['0', '0'] : [g]));
+  const head = groups(halves[0]);
+  const tail = halves.length === 2 ? groups(halves[1]) : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  const all = [...head, ...Array<string>(Math.max(0, fill)).fill('0'), ...tail];
+  if (fill < 0 || (halves.length === 2 && fill === 0) || all.length !== 8 || !all.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return addr;
+  return `${all.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
+
+/** On every /api/auth response: the security headers, and never cached (sessions, a code's asking machine, sign-in starts). */
+const AUTH_HEADERS: Readonly<Record<string, string>> = Object.freeze({ ...SECURITY_HEADERS, 'cache-control': 'no-store' });
+
 export function createAuthRoutes(deps: AuthRoutesDeps): Hono {
   const app = new Hono();
   const forward = (c: Context) => deps.handler(c.req.raw);
 
   const limit = (kind: LimitedRequest): MiddlewareHandler => async (c, next) => {
     const { ip } = deps.client(c);
-    if (!(await deps.limiter.limit({ key: `${kind}:${ip ?? 'unknown'}` })).success) {
+    if (!(await deps.limiter.limit({ key: `${kind}:${rateLimitAddress(ip)}` })).success) {
       return c.json({ error: 'too_many_requests' }, 429, { 'retry-after': '60', 'cache-control': 'no-store' });
     }
     await next();
@@ -412,11 +443,16 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono {
   });
 
   app.use('/api/auth/*', async (c, next) => {
-    if (/^Bearer\s/i.test(c.req.header('authorization') ?? '') && !BEARER_AUTH_PATHS.has(c.req.path)) {
-      return withHeaders(c.json({ error: 'browser_session_required' }, 403), SECURITY_HEADERS);
+    if (!BEARER_AUTH_PATHS.has(c.req.path)) {
+      // A server's credential is held to those paths however it arrives: as a bearer, or as the session cookie Better
+      // Auth hands back with a renewal (the bearer plugin answers a renewed session with a signed cookie).
+      const serverCredential =
+        /^Bearer\s/i.test(c.req.header('authorization') ?? '') ||
+        (c.req.header('cookie') !== undefined && (await deps.sessions.resolve(c.req.raw).catch(() => null))?.kind === 'device');
+      if (serverCredential) return withHeaders(c.json({ error: 'browser_session_required' }, 403), AUTH_HEADERS);
     }
     await next();
-    c.res = withHeaders(c.res, SECURITY_HEADERS);
+    c.res = withHeaders(c.res, AUTH_HEADERS);
   });
 
   // The device asks for a code: keep the host name it sends, where it asked from and when, for the approval page.
@@ -467,7 +503,13 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono {
     headers.delete('content-length');
     return new Response(JSON.stringify({ ...body, request }), { status: 200, headers });
   });
-  app.post('/api/auth/device/approve', limit('user-code'), forward);
+  // Approving needs the request's details: without them the page offers Deny only, and the service refuses the same.
+  app.post('/api/auth/device/approve', limit('user-code'), async (c) => {
+    const { userCode } = await bodyFields(c.req.raw);
+    const details = typeof userCode === 'string' ? await deps.verifications.find(deviceRequestKey(normalUserCode(userCode))) : null;
+    if (!details) fail('invalid_request', { reason: 'request_details' });
+    return forward(c);
+  });
   app.post('/api/auth/device/deny', limit('user-code'), forward);
 
   app.post('/api/auth/sign-in/social', limit('sign-in'), forward);

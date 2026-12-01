@@ -8,9 +8,11 @@ import { ADA_GITHUB, ADA_GOOGLE, BRAM_GITHUB, GIT_PLUGIN, LINUX_REPORT, REGISTRY
 import {
   BEARER_AUTH_PATHS,
   MemoryRateLimiter,
+  UNREGISTERED_DEVICE_ROUTES,
   createApp,
   createAuthRoutes,
   hostnameOf,
+  rateLimitAddress,
   recordTakeoverOffer,
   type ResolvedSession,
   type SessionResolver,
@@ -262,6 +264,33 @@ describe("a server's credential", () => {
     expect([after.status, await after.json()]).toEqual([401, { error: 'device_revoked' }]);
   });
 
+  it('before it registers, it may only read whose account it joined and register: it is not on the account page yet', async () => {
+    const t = setup();
+    const a = await signedIn(t);
+    const fresh = t.sessions.issue(a.account.id, 'device');
+    expect([...UNREGISTERED_DEVICE_ROUTES].sort()).toEqual(['GET /v1/me', 'POST /v1/devices/register']);
+    const refused: Array<[string, string, unknown?, Record<string, string>?]> = [
+      ['GET', '/v1/plugins'],
+      ['PUT', '/v1/plugins', { plugins: [REGISTRY_PLUGIN] }, { 'if-match': '"0"' }],
+      ['GET', '/v1/me/links'],
+      ['GET', '/v1/devices'],
+      ['GET', '/v1/sessions'],
+      ['POST', `/v1/devices/${a.device.id}/heartbeat`, {}],
+    ];
+    for (const [method, path, body, extra] of refused) {
+      const r = await t.app.request(path, t.bearer(fresh, { method, ...(body === undefined ? {} : t.json(body, extra)) }));
+      expect(r.status, `${method} ${path}`).toBe(403);
+      expect(await r.json(), `${method} ${path}`).toEqual({ error: 'forbidden', reason: 'device_not_registered' });
+    }
+    expect(await t.store.getPluginList(a.account.id)).toBeNull();
+    expect(Account.parse(await (await t.app.request('/v1/me', t.bearer(fresh))).json()).id).toBe(a.account.id);
+    const reg = await t.app.request('/v1/devices/register', t.bearer(fresh, { method: 'POST', ...t.json(LINUX_REPORT) }));
+    expect(reg.status).toBe(201);
+    // Registered, it is listed (and so can be removed), and from then on it does what a server does.
+    expect((await t.domain.listDevices(a.account.id)).map((d) => d.sessionId)).toContain(t.sessions.session(fresh).sessionId);
+    expect((await t.app.request('/v1/plugins', t.bearer(fresh, { method: 'PUT', ...t.json({ plugins: [REGISTRY_PLUGIN] }, { 'if-match': '"0"' }) }))).status).toBe(200);
+  });
+
   it('may end its own session (that removes the server), not another', async () => {
     const t = setup();
     const a = await signedIn(t);
@@ -350,8 +379,12 @@ describe('/v1/me/takeover', () => {
     for (const holds of ['plugin', 'server'] as const) {
       const { t, a, b } = await twoAccounts();
       const bDev = t.sessions.issue(b.id, 'device');
-      if (holds === 'server') await t.app.request('/v1/devices/register', t.bearer(bDev, { method: 'POST', ...t.json(LINUX_REPORT) }));
-      else await t.app.request('/v1/plugins', t.bearer(bDev, { method: 'PUT', ...t.json({ plugins: [GIT_PLUGIN] }, { 'if-match': '"0"' }) }));
+      const bDevice = Device.parse(await (await t.app.request('/v1/devices/register', t.bearer(bDev, { method: 'POST', ...t.json(LINUX_REPORT) }))).json());
+      if (holds === 'plugin') {
+        // The plugin entry stays on the account after the server that wrote it signed out.
+        expect((await t.app.request('/v1/plugins', t.bearer(bDev, { method: 'PUT', ...t.json({ plugins: [GIT_PLUGIN] }, { 'if-match': '"0"' }) }))).status).toBe(200);
+        expect((await t.app.request(`/v1/devices/${bDevice.id}/revoke`, t.bearer(bDev, { method: 'POST' }))).status).toBe(200);
+      }
       await recordTakeoverOffer(t.verifications, a.account.id, BRAM_GITHUB);
       const offer = TakeoverOffer.parse(await (await t.app.request('/v1/me/takeover', t.browser(a.web))).json());
       expect(offer.refusal, holds).toBe('account_not_empty');
@@ -559,6 +592,26 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     expect(t.seen).toEqual(['GET /api/auth/get-session', 'POST /api/auth/sign-out', 'POST /api/auth/device/token']);
   });
 
+  it("a server's credential presented as the session cookie is held to the same paths", async () => {
+    const t = authSetup();
+    const a = await signedIn(t);
+    for (const path of ['/api/auth/link-social', '/api/auth/oauth2/link', '/api/auth/device/approve', '/api/auth/device/deny', '/api/auth/update-user', '/api/auth/list-accounts', '/api/auth/unlink-account']) {
+      const r = await t.routes.request(path, t.browser(a.dev, post({ provider: 'github', userCode: USER_CODE })));
+      expect(r.status, path).toBe(403);
+      expect(await r.json(), path).toEqual({ error: 'browser_session_required' });
+    }
+    const lookup = await t.routes.request(`/api/auth/device?user_code=${USER_CODE}`, t.browser(a.dev));
+    expect(lookup.status).toBe(403);
+    expect(t.seen).toEqual([]);
+    expect((await t.routes.request('/api/auth/get-session', t.browser(a.dev))).status).toBe(200);
+    expect((await t.routes.request('/api/auth/sign-out', t.browser(a.dev, post({})))).status).toBe(200);
+    // A browser's cookie, a cookie that names no session, and no cookie at all go on to Better Auth.
+    expect((await t.routes.request('/api/auth/list-accounts', t.browser(a.web))).status).toBe(200);
+    expect((await t.routes.request('/api/auth/list-accounts', t.browser('nope'))).status).toBe(200);
+    expect((await t.routes.request('/api/auth/ok')).status).toBe(200);
+    expect(t.seen).toEqual(['GET /api/auth/get-session', 'POST /api/auth/sign-out', 'GET /api/auth/list-accounts', 'GET /api/auth/list-accounts', 'GET /api/auth/ok']);
+  });
+
   it('device code: keeps the host name, address, location and time; the approver sees them on lookup', async () => {
     const t = authSetup();
     const a = await signedIn(t);
@@ -582,6 +635,26 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     expect([...t.verifications.rows.keys()]).toEqual([]);
   });
 
+  it('approving needs the request details: without them the approval is refused and never reaches Better Auth', async () => {
+    const t = authSetup();
+    const a = await signedIn(t);
+    expect((await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host', hostname: 'build-box' }))).status).toBe(200);
+    t.seen.length = 0;
+    // With the details kept, in any spelling of the code Better Auth accepts: passed on.
+    expect((await t.routes.request('/api/auth/device/approve', t.browser(a.web, post({ userCode: 'abcd-efgh' })))).status).toBe(200);
+    expect(t.seen).toEqual(['POST /api/auth/device/approve']);
+    // The details gone (expired, removed, or never written), or no code named: refused here.
+    await t.verifications.remove(`device-request:${USER_CODE}`);
+    for (const body of [{ userCode: USER_CODE }, { userCode: 'ZZZZZZZZ' }, {}, { userCode: 42 }]) {
+      const r = await t.routes.request('/api/auth/device/approve', t.browser(a.web, post(body)));
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect(await r.json()).toEqual({ error: 'invalid_request', reason: 'request_details' });
+    }
+    // Deny stays open, so the person can still turn the request down.
+    expect((await t.routes.request('/api/auth/device/deny', t.browser(a.web, post({ userCode: USER_CODE })))).status).toBe(200);
+    expect(t.seen).toEqual(['POST /api/auth/device/approve', 'POST /api/auth/device/deny']);
+  });
+
   it('device code: a form body works, an unusable host name is kept as null, and a caller-named user_id is refused', async () => {
     const t = authSetup();
     const form = (fields: Record<string, string>) => ({ method: 'POST', body: new URLSearchParams(fields).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
@@ -590,6 +663,12 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     const bound = await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host', user_id: 'acct_aaaaaaaaaaaaaaaaaaaaaa' }));
     expect(bound.status).toBe(400);
     expect(await bound.json()).toEqual({ error: 'invalid_request', reason: 'user_id' });
+    // Better Auth reads the media type in any case, so the wrapper does too.
+    for (const type of ['Application/X-WWW-Form-Urlencoded', 'APPLICATION/X-WWW-FORM-URLENCODED; charset=utf-8']) {
+      const r = await t.routes.request('/api/auth/device/code', { ...form({ client_id: 'cordis-host', user_id: 'acct_aaaaaaaaaaaaaaaaaaaaaa' }), headers: { 'content-type': type } });
+      expect(r.status, type).toBe(400);
+      expect(await r.json(), type).toEqual({ error: 'invalid_request', reason: 'user_id' });
+    }
     expect(t.seen).toEqual(['POST /api/auth/device/code']);
     expect(hostnameOf(' build-box ')).toBe('build-box');
     for (const bad of ['', '   ', 'a\nb', 'ä', 'x'.repeat(254), 42, null]) expect(hostnameOf(bad), String(bad)).toBeNull();
@@ -619,6 +698,26 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     expect((await tries('/api/auth/device/token', () => post({ device_code: 'dc' }, ip)))).toEqual([200, 200, 200]);
   });
 
+  it('an IPv6 client is counted by its /64, so it cannot step around the limit by changing address', async () => {
+    const t = authSetup({ limit: 2 });
+    const from = (addr: string) => post({ client_id: 'cordis-host' }, { 'x-test-ip': addr });
+    const statuses: number[] = [];
+    for (const addr of ['2001:db8:1:2::1', '2001:DB8:1:2:ffff:ffff:ffff:fffe', '2001:0db8:0001:0002:0:0:0:3']) {
+      statuses.push((await t.routes.request('/api/auth/device/code', from(addr))).status);
+    }
+    expect(statuses).toEqual([200, 200, 429]);
+    expect((await t.routes.request('/api/auth/device/code', from('2001:db8:1:3::1'))).status).toBe(200);
+    expect(rateLimitAddress('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2::/64');
+    expect(rateLimitAddress('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(rateLimitAddress('::1')).toBe('0:0:0:0::/64');
+    expect(rateLimitAddress('64:ff9b::192.0.2.1')).toBe('64:ff9b:0:0::/64');
+    expect(rateLimitAddress('::ffff:198.51.100.7')).toBe('198.51.100.7');
+    expect(rateLimitAddress('198.51.100.7')).toBe('198.51.100.7');
+    expect(rateLimitAddress(null)).toBe('unknown');
+    // Not an address: counted as given, never thrown on.
+    for (const odd of ['1::2::3', 'zz::1', '1:2:3:4:5:6:7:8:9', 'unknown']) expect(rateLimitAddress(odd), odd).toBe(odd);
+  });
+
   it('linking another sign-in needs a browser sign-in within the last 10 minutes', async () => {
     const t = authSetup();
     const a = await signedIn(t);
@@ -633,17 +732,29 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     expect(t.seen).toEqual(['POST /api/auth/link-social']);
   });
 
-  it('auth responses carry HSTS and nosniff; unlink-account is answered by the /v1 app', async () => {
+  it('auth responses carry HSTS and nosniff and are never cached; unlink-account is answered by the /v1 app', async () => {
     const t = authSetup();
     const a = await signedIn(t);
-    for (const r of [await t.routes.request('/api/auth/ok'), await t.routes.request('/api/auth/link-social', t.bearer(a.dev, post({})))]) {
-      expect(r.headers.get('strict-transport-security')).toBe('max-age=31536000; includeSubDomains');
-      expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+    await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host', hostname: 'build-box' }));
+    t.seen.length = 0;
+    const answers = {
+      forwarded: await t.routes.request('/api/auth/ok'),
+      'server credential refused': await t.routes.request('/api/auth/link-social', t.bearer(a.dev, post({}))),
+      'lookup with the asking machine': await t.routes.request(`/api/auth/device?user_code=${USER_CODE}`, t.browser(a.web)),
+      'domain error': await t.routes.request('/api/auth/device/approve', t.browser(a.web, post({}))),
+      'sign-in start': await t.routes.request('/api/auth/sign-in/social', post({ provider: 'github' })),
+    };
+    for (const [what, r] of Object.entries(answers)) {
+      expect(r.headers.get('strict-transport-security'), what).toBe('max-age=31536000; includeSubDomains');
+      expect(r.headers.get('x-content-type-options'), what).toBe('nosniff');
+      expect(r.headers.get('cache-control'), what).toBe('no-store');
     }
+    expect(t.seen).toEqual(['GET /api/auth/ok', 'GET /api/auth/device', 'POST /api/auth/sign-in/social']);
+    t.seen.length = 0;
     const [google] = await t.domain.listLinks(a.account.id);
     const last = await t.routes.request('/api/auth/unlink-account', t.browser(a.web, post({ accountId: google.id })));
     expect([last.status, await last.json()]).toEqual([409, { error: 'last_link' }]);
-    expect(t.seen).toEqual(['GET /api/auth/ok']);
+    expect(t.seen).toEqual([]);
   });
 });
 

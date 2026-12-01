@@ -255,6 +255,41 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         await close?.();
       });
 
+      it('an empty account is deleted only while it holds no plugin entry and no signed-in device', async () => {
+        const { store, close } = await setup();
+        const at = '2026-11-04T22:00:00.000Z';
+        const make = async () => {
+          const id = newId('acct');
+          await store.createAccount({ id, createdAt: at, displayName: 'X' });
+          await store.insertLink({ id: newId('link'), accountId: id, provider: 'github', subject: String(Math.floor(Math.random() * 1e9)), linkedAt: at, lastSeenAt: at });
+          return id;
+        };
+        const device = (accountId: string, revokedAt?: string) => ({
+          id: newId('dev'), accountId, alias: 'linux-server-1', sessionId: opaqueId('sess'), report: LINUX_REPORT,
+          registeredAt: at, lastContactAt: at, ...(revokedAt ? { revokedAt } : {}),
+        });
+        const withEntry = await make();
+        expect(await store.putPluginListIfRevision({ accountId: withEntry, revision: 1, plugins: [REGISTRY_PLUGIN], updatedAt: at }, 0)).toBe(true);
+        const withServer = await make();
+        await store.putDevice(device(withServer));
+        for (const id of [withEntry, withServer]) {
+          const before = await accountFingerprint(store, id);
+          expect(await store.deleteEmptyAccountCascade(id)).toBeNull();
+          expect(await accountFingerprint(store, id)).toBe(before);
+          expect(await store.getAccount(id)).not.toBeNull();
+        }
+        // An emptied list and a signed-out server do not hold the account.
+        const emptied = await make();
+        expect(await store.putPluginListIfRevision({ accountId: emptied, revision: 1, plugins: [], updatedAt: at }, 0)).toBe(true);
+        await store.putDevice(device(emptied, at));
+        expect(await store.deleteEmptyAccountCascade(emptied)).toEqual({ links: 1, devices: 1, sessions: [] });
+        expect(await store.getAccount(emptied)).toBeNull();
+        expect(await store.getPluginList(emptied)).toBeNull();
+        expect(await store.listDevices(emptied)).toEqual([]);
+        expect(await store.deleteEmptyAccountCascade(emptied)).toBeNull();
+        await close?.();
+      });
+
       it('event log filters by account and type', async () => {
         const { store, close } = await setup();
         const a = newId('acct');

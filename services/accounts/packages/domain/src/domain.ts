@@ -16,7 +16,7 @@ import {
 } from '@cordis-accounts/contracts';
 import { DomainError } from './errors.ts';
 import { deviceAlias, newId, opaqueId } from './ids.ts';
-import type { AccountStore, DomainEvent, DomainEventType, LinkRecord, SessionRecord } from './store.ts';
+import type { AccountStore, CascadeResult, DomainEvent, DomainEventType, LinkRecord, SessionRecord } from './store.ts';
 
 /** Receives every domain event after it is written to the store's event log (files, queues). */
 export interface EventSink {
@@ -250,9 +250,18 @@ export class AccountDomain {
     if (!(await this.store.getAccount(accountId))) throw new DomainError('not_found');
     const links = await this.store.listLinks(accountId);
     const sessions = (await this.store.listSessions(accountId)).map((s) => s.id);
+    await this.#removeAuth(accountId, links, sessions);
+    return this.#deleted(accountId, await this.store.deleteAccountCascade(accountId));
+  }
+
+  /** The auth layer's rows of an account: its user, provider rows and every session; without an auth layer, each session revoked. */
+  async #removeAuth(accountId: string, links: LinkRecord[], sessions: string[]): Promise<void> {
     if (this.#authAccounts) await this.#authAccounts.remove(accountId, { links, sessions });
     else for (const sid of sessions) await this.#revoker?.revoke(sid);
-    const r = await this.store.deleteAccountCascade(accountId);
+  }
+
+  /** What follows the store's cascade: the sinks hear of it. */
+  async #deleted(accountId: string, r: CascadeResult): Promise<{ devices: number; links: number; sessions: number }> {
     await this.#emit('account.deleted', accountId, { devices: r.devices, links: r.links }, { keep: false });
     return { devices: r.devices, links: r.links, sessions: r.sessions.length };
   }
@@ -296,7 +305,17 @@ export class AccountDomain {
       ...(held.avatarUrl ? { avatarUrl: held.avatarUrl } : {}),
       ...(held.providerLogin ? { providerLogin: held.providerLogin } : {}),
     };
-    await this.deleteAccount(check.account.id);
+    // The check above is advice; the store decides again as it deletes, so a server that registered or wrote the list
+    // since keeps that account.
+    const links = await this.store.listLinks(check.account.id);
+    const gone = await this.store.deleteEmptyAccountCascade(check.account.id);
+    if (!gone) {
+      const now = await this.takeoverCheck(accountId, provider, subject);
+      throw new DomainError('account_not_empty', { plugins: now.account.plugins, devices: now.account.devices });
+    }
+    // Here the store decides first, so an account a server holds meanwhile keeps its sign-ins; the auth rows follow.
+    await this.#removeAuth(check.account.id, links, gone.sessions);
+    await this.#deleted(check.account.id, gone);
     if (this.#authAccounts) await this.#authAccounts.add(accountId, identity);
     else await this.linkProvider(accountId, identity);
     const link = await this.store.findLink(provider, subject);
