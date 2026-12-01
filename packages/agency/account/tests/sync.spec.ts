@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
-// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, an entry carrying credentials never sent, a plugin of the account that does not install here, the service unreachable or failing, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, and the host name sent with the device-code request.
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an update with hot reload written once (the account never loses the plugin), an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, a removal the list as last read already lacks while another server put the plugin back, an update made as the core starts (not read half done), a removal made while the start's merge installs (sent, not undone), the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here or does not start, the replace at sign-in when the account's copy does not start or this server's does not come back, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
@@ -44,11 +44,11 @@ const fastSleep = (_ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', () => (clearTimeout(t), reject(signal.reason)), { once: true });
   });
 
-function rig(svc: FakeService, pm: FakePluginManager, opts: { record?: CredentialRecord; hostname?: string; settings?: SettingsSeam } = {}): Rig {
+function rig(svc: FakeService, pm: FakePluginManager, opts: { record?: CredentialRecord; hostname?: string; settings?: SettingsSeam; requestTimeoutMs?: number } = {}): Rig {
   const ctx = fakeCtx({ home: tmpHome(), pluginManager: pm, ...(opts.settings ? { settings: opts.settings } : {}) });
   if (opts.record) ctx.records.set(CREDENTIAL_KEY, opts.record);
   let host!: AccountHost;
-  createPlugin({ sleep: fastSleep, onHost: (h) => (host = h), ...(opts.hostname ? { hostname: opts.hostname } : {}) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0, hostVersion: '0.1.0' });
+  createPlugin({ sleep: fastSleep, onHost: (h) => (host = h), ...(opts.hostname ? { hostname: opts.hostname } : {}) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0, hostVersion: '0.1.0', ...(opts.requestTimeoutMs ? { requestTimeoutMs: opts.requestTimeoutMs } : {}) });
   const r = { ctx, svc, pm, host };
   rigs.push(r);
   return r;
@@ -215,6 +215,21 @@ describe('a change while signed in', () => {
     expect(svc.plugins).toEqual({ revision: 4, plugins: [entry('e-plugin', '^1.2.0', false, 'https://npm.example.com/')] });
   });
 
+  it('an update with hot reload (the old version removed, then the new one installed) is one write of the new version where the old stood: the account never loses the plugin', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    await pm.installBundle('e-plugin@^1.0.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(r);
+    const before = svc.puts.length;
+    pm.installDelayMs = 20;
+    await pm.update('e-plugin', 'e-plugin@^2.0.0');
+    await settled(r);
+    expect(svc.puts.slice(before).map((p) => (p.body as { plugins: PluginEntry[] }).plugins)).toEqual([[entry('e-plugin', '^2.0.0'), entry('h-plugin')]]);
+  });
+
   it('a 412 answers the current list: this server\'s change is written onto it and sent again, never over it', async () => {
     const svc = await service();
     const pm = fakePluginManager();
@@ -244,6 +259,63 @@ describe('a change while signed in', () => {
   });
 });
 
+describe('a list over the account\'s limits (413)', () => {
+  it('the plugin that would take the list over 1000 entries stays off it and status says why in plain words; the heartbeat does not send the list again, and the next change made here (a removal that makes room) sends it', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: Array.from({ length: 999 }, (_, i) => entry(`p-${i}`)) };
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(svc.puts.length).toBe(0);
+    await pm.installBundle('x-plugin@^1.0.0');
+    await settled(r);
+    expect(svc.plugins.plugins.length).toBe(1000);
+    await pm.installBundle('y-plugin@^1.0.0');
+    await settled(r);
+    expect(svc.puts.map((p) => p.status)).toEqual([200, 413]);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null, plugins: { pending: [], notListed: [{ name: 'y-plugin', reason: 'refused: the account keeps at most 1000 plugins' }] } });
+    await r.host.beat();
+    await r.host.beat();
+    await settled(r);
+    expect(svc.puts.length).toBe(2);
+    expect(pm.bundles.has('y-plugin')).toBe(true);
+    await pm.removeBundle('p-3');
+    await settled(r);
+    expect(svc.puts.map((p) => p.status)).toEqual([200, 413, 200]);
+    expect(names(svc.plugins)).toContain('y-plugin');
+    expect(names(svc.plugins)).not.toContain('p-3');
+    expect(r.host.state.plugins).toMatchObject({ pending: [], notListed: [] });
+  });
+
+  it('a list over 256 KB: the plugin that takes it over stays off it, with the limit in plain words', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    await pm.installBundle('big-plugin@^1.0.0', { registry: `https://npm.example.com/${'a'.repeat(300 * 1024)}/` });
+    await settled(r);
+    expect(svc.puts.map((p) => p.status)).toEqual([413]);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null, plugins: { pending: [], notListed: [{ name: 'big-plugin', reason: 'refused: the account keeps a list of at most 256 KB' }] } });
+  });
+
+  it('at sign-in, this server\'s own plugins that would take the list over the limit stay off it, and the account\'s are installed', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: Array.from({ length: 999 }, (_, i) => entry(`p-${i}`)) };
+    const pm = fakePluginManager();
+    pm.add({ name: 'mine-1', source: 'mine-1@^1.0.0' });
+    pm.add({ name: 'mine-2', source: 'mine-2@^1.0.0' });
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(svc.puts.map((p) => p.status)).toEqual([413]);
+    expect(svc.plugins.revision).toBe(1);
+    expect(pm.bundles.has('p-998')).toBe(true);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null, plugins: { revision: 1, pending: [], notListed: [{ name: 'mine-1', reason: 'refused: the account keeps at most 1000 plugins' }, { name: 'mine-2', reason: 'refused: the account keeps at most 1000 plugins' }] } });
+    await r.host.beat();
+    await settled(r);
+    expect(svc.puts.length).toBe(1);
+  });
+});
+
 describe('failures', () => {
   it('a plugin of the account that does not install is reported in status and the log, does not stop the others, and stays on the account', async () => {
     const svc = await service();
@@ -260,6 +332,48 @@ describe('failures', () => {
     await pm.installBundle('h-plugin@^1.0.0');
     await settled(r);
     expect(names(svc.plugins)).toEqual(['x-plugin', 'y-plugin', 'h-plugin']);
+  });
+
+  it('at sign-in, the account\'s copy that installs but does not start is taken out again and this server\'s own copy comes back, as the plugin manager\'s update does', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('d-plugin', '^2.0.0')] };
+    const pm = fakePluginManager();
+    pm.add({ name: 'd-plugin', source: 'd-plugin@^1.0.0' });
+    pm.failStart.add('d-plugin@^2.0.0');
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(pm.bundles.get('d-plugin')).toMatchObject({ installed: true, source: 'd-plugin@^1.0.0' });
+    expect(pm.calls).toEqual(['installBundle d-plugin@^2.0.0', 'removeBundle d-plugin', 'installBundle d-plugin@^2.0.0', 'removeBundle d-plugin', 'installBundle d-plugin@^1.0.0']);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'd-plugin', reason: 'did not replace this server\'s copy: operation-error' }]);
+    expect(svc.plugins.plugins).toEqual([entry('d-plugin', '^2.0.0')]);
+  });
+
+  it('at sign-in, when neither the account\'s copy nor this server\'s comes back, status says both, and the account keeps its entry', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('d-plugin', '^2.0.0')] };
+    const pm = fakePluginManager();
+    pm.add({ name: 'd-plugin', source: 'd-plugin@^1.0.0' });
+    pm.failInstall.add('d-plugin@^2.0.0');
+    pm.failInstall.add('d-plugin@^1.0.0');
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'd-plugin', reason: 'did not replace this server\'s copy: network; this server\'s copy did not come back: network' }]);
+    expect(svc.plugins.plugins).toEqual([entry('d-plugin', '^2.0.0')]);
+  });
+
+  it('a plugin of the account that installs but does not start is said so; it stays installed, as a person\'s own install would, and on the account', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('s-plugin')] };
+    const pm = fakePluginManager();
+    pm.failStart.add('s-plugin');
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 's-plugin', reason: 'did not start: operation-error' }]);
+    expect(pm.bundles.has('s-plugin')).toBe(true);
+    await r.host.beat();
+    await settled(r);
+    expect(pm.calls).toEqual(['installBundle s-plugin@^1.0.0']);
+    expect(svc.plugins.plugins).toEqual([entry('s-plugin')]);
   });
 
   it('with the service unreachable the core works as signed out: the change waits, and the heartbeat sends it once the service answers', async () => {
@@ -293,6 +407,27 @@ describe('failures', () => {
     await settled(r);
     expect(pm.bundles.has('a-plugin')).toBe(true);
     expect(r.host.state.plugins?.revision).toBe(1);
+  });
+
+  it('a sign-in whose device registration got no answer registers this server at the next heartbeat the service answers', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('a-plugin')] };
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    svc.fault = (_method, path) => (path === '/v1/devices/register' ? { status: 503, body: '{"error":"internal"}', contentType: 'application/json' } : null);
+    const ended = r.ctx.call('login');
+    await until(() => r.host.state.signin !== null);
+    svc.approve(r.host.state.signin!.userCode);
+    await ended;
+    await settled(r);
+    expect(r.host.state).toMatchObject({ state: 'error', account: { id: svc.accountId }, device: null, lastError: { code: 'service-unreachable' } });
+    svc.fault = null;
+    await r.host.beat();
+    await settled(r);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null });
+    expect(svc.devices.size).toBe(1);
+    expect((r.ctx.records.get(CREDENTIAL_KEY) as { payload: { deviceId: string | null } }).payload.deviceId).toBe([...svc.devices.keys()][0]);
+    expect(pm.bundles.has('a-plugin')).toBe(true);
   });
 
   it('signed out, nothing syncs: a change asks the service for nothing', async () => {
@@ -333,6 +468,32 @@ describe('an entry of the account is taken off only by a removal', () => {
     expect(svc.puts.length).toBe(1);
   });
 
+  it('a plugin on the account that this server no longer lists (re-pinned to a branch) and then removes is taken off the account, and not installed again at the next start', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const first = rig(svc, pm);
+    await signIn(first);
+    await pm.installBundle('e-plugin@^1.2.0');
+    await settled(first);
+    pm.bundles.set('e-plugin', { ...pm.bundles.get('e-plugin')!, source: 'github:o/e#main' });
+    await pm.setBundleEnabled('e-plugin', true);
+    await settled(first);
+    expect(names(svc.plugins)).toEqual(['e-plugin']);
+    await pm.removeBundle('e-plugin');
+    await settled(first);
+    expect(names(svc.plugins)).toEqual([]);
+    await pm.installBundle('x-plugin@^1.0.0');
+    await settled(first);
+    const record = first.ctx.records.get(CREDENTIAL_KEY)!;
+    await first.ctx.dispose();
+    rigs.splice(rigs.indexOf(first), 1);
+    const again = rig(svc, pm, { record });
+    await until(() => again.host.state.plugins?.revision !== null && again.host.state.plugins?.revision !== undefined);
+    await settled(again);
+    expect(pm.bundles.has('e-plugin')).toBe(false);
+    expect(names(svc.plugins)).toEqual(['x-plugin']);
+  });
+
   it('keeps the names this server holds in its session record, and drops one once the removal reached the account', async () => {
     const svc = await service();
     const pm = fakePluginManager();
@@ -370,6 +531,105 @@ describe('an entry of the account is taken off only by a removal', () => {
     expect(pm.bundles.has('h-plugin')).toBe(false);
     expect(pm.calls.filter((c) => c.startsWith('installBundle'))).toEqual(['installBundle e-plugin@^1.2.0', 'installBundle h-plugin@^1.0.0']);
     expect(names(svc.plugins)).toEqual(['e-plugin']);
+  });
+
+  it('a removal made while a write is on its way, and not sent before the core stops, is still sent at the next start, not undone', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const first = rig(svc, pm);
+    await signIn(first);
+    await pm.installBundle('e-plugin@^1.2.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(first);
+    // While the write that adds x-plugin is on its way, h-plugin is removed here and the service stops answering.
+    svc.beforePut = () => {
+      void pm.removeBundle('h-plugin');
+      svc.pluginsDown = true;
+    };
+    await pm.installBundle('x-plugin@^1.0.0');
+    await settled(first);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'h-plugin', 'x-plugin']);
+    expect(first.host.state.plugins?.pending).toEqual(['h-plugin']);
+    const record = first.ctx.records.get(CREDENTIAL_KEY)!;
+    await first.ctx.dispose();
+    rigs.splice(rigs.indexOf(first), 1);
+    svc.pluginsDown = false;
+    const again = rig(svc, pm, { record });
+    await until(() => !!again.host.state.plugins && again.host.state.plugins.revision !== null && again.host.state.plugins.pending.length === 0);
+    await settled(again);
+    expect(pm.bundles.has('h-plugin')).toBe(false);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'x-plugin']);
+  });
+
+  it('an update made as the core starts is not read half done: the account never loses the plugin', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const first = rig(svc, pm);
+    await signIn(first);
+    await pm.installBundle('e-plugin@^1.0.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(first);
+    const record = first.ctx.records.get(CREDENTIAL_KEY)!;
+    await first.ctx.dispose();
+    rigs.splice(rigs.indexOf(first), 1);
+    const before = svc.puts.length;
+    pm.installDelayMs = 20;
+    const again = rig(svc, pm, { record });
+    await pm.update('e-plugin', 'e-plugin@^2.0.0');
+    await until(() => again.host.state.plugins?.revision !== null && again.host.state.plugins?.revision !== undefined);
+    await settled(again);
+    expect(svc.puts.slice(before).map((put) => (put.body as { plugins: PluginEntry[] }).plugins.map((p) => p.name).sort())).toEqual([['e-plugin', 'h-plugin']]);
+    expect(svc.plugins.plugins).toEqual([entry('e-plugin', '^2.0.0'), entry('h-plugin')]);
+  });
+
+  it('a removal made while the start\'s merge installs the account\'s plugins is sent, and not undone at the next start', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const first = rig(svc, pm);
+    await signIn(first);
+    await pm.installBundle('e-plugin@^1.0.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(first);
+    const record = first.ctx.records.get(CREDENTIAL_KEY)!;
+    await first.ctx.dispose();
+    rigs.splice(rigs.indexOf(first), 1);
+    // Another server added two plugins; while this one installs them at its start, a person removes h-plugin here.
+    svc.plugins = { revision: svc.plugins.revision + 1, plugins: [...svc.plugins.plugins, entry('a-plugin'), entry('b-plugin')] };
+    pm.installDelayMs = 10;
+    pm.beforeInstall = () => void pm.removeBundle('h-plugin');
+    const again = rig(svc, pm, { record });
+    await until(() => pm.bundles.has('b-plugin'));
+    await settled(again);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'a-plugin', 'b-plugin']);
+    const later = again.ctx.records.get(CREDENTIAL_KEY)!;
+    await again.ctx.dispose();
+    rigs.splice(rigs.indexOf(again), 1);
+    const third = rig(svc, pm, { record: later });
+    await until(() => third.host.state.plugins?.revision !== null && third.host.state.plugins?.revision !== undefined);
+    await settled(third);
+    expect(pm.bundles.has('h-plugin')).toBe(false);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'a-plugin', 'b-plugin']);
+  });
+
+  it('a removal is sent even when the list as this server last read it already lacks the plugin: another server may have put it back since', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    await pm.installBundle('e-plugin@^1.0.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(r);
+    // Another server takes h-plugin off; this server's next write learns it from the 412.
+    svc.plugins = { revision: svc.plugins.revision + 1, plugins: [entry('e-plugin')] };
+    await pm.installBundle('x-plugin@^1.0.0');
+    await settled(r);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'x-plugin']);
+    // Another server installs h-plugin again; then a person removes it here.
+    svc.plugins = { revision: svc.plugins.revision + 1, plugins: [...svc.plugins.plugins, entry('h-plugin')] };
+    await pm.removeBundle('h-plugin');
+    await settled(r);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'x-plugin']);
+    expect(synced(r)).toEqual(['e-plugin', 'x-plugin']);
   });
 
   it('a plugin another server took off the account is not written back by this one at its next start', async () => {
@@ -445,6 +705,65 @@ describe('sign-out and a refused credential', () => {
     await settled(r);
     expect(r.host.state).toMatchObject({ state: 'signed-out', lastError: { code: 'revoked', message: 'The account service no longer accepts this server\'s sign-in. Log in again.' }, plugins: null });
     expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
+  });
+
+  it('a 401 that is not the service\'s own word (a page from something in between, or a code the service does not send) keeps the credential: the service did not answer, and the next heartbeat it answers picks up again', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    const record = JSON.stringify(r.ctx.records.get(CREDENTIAL_KEY));
+    for (const answer of [
+      { status: 401, body: '<html><body><h1>401 Authorization Required</h1></body></html>' },
+      { status: 401, body: JSON.stringify({ error: 'invalid_token' }), contentType: 'application/json' },
+    ]) {
+      svc.fault = () => answer;
+      await r.host.beat();
+      await pm.installBundle(`${answer.contentType ? 'j' : 'h'}-plugin@^1.0.0`);
+      await settled(r);
+      expect(r.host.state).toMatchObject({ state: 'error', account: { displayName: 'Ada Fixture' }, lastError: { code: 'service-unreachable' } });
+      expect(JSON.stringify(r.ctx.records.get(CREDENTIAL_KEY))).toBe(record);
+    }
+    svc.fault = null;
+    await r.host.beat();
+    await settled(r);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null, plugins: { pending: [] } });
+    expect(names(svc.plugins)).toEqual(['h-plugin', 'j-plugin']);
+  });
+});
+
+describe('the session record', () => {
+  it('a field this build cannot read does not sign the server out: the token and the account are enough, and each other field takes its default', async () => {
+    const svc = await service();
+    const signed = await signedRecord(svc);
+    const payload = (signed as { payload: Record<string, unknown> }).payload;
+    for (const damage of [
+      { displayName: 'x'.repeat(300) },
+      { platform: 'plan9' },
+      { alias: 'y'.repeat(200) },
+      { identity: 5 },
+      { since: undefined },
+      { synced: [{ name: 'e-plugin' }] },
+      { deviceId: 'not-a-device' },
+    ]) {
+      svc.plugins = { revision: svc.plugins.revision + 1, plugins: [entry('a-plugin')] };
+      const pm = fakePluginManager();
+      const r = rig(svc, pm, { record: { kind: 'grant', payload: { ...payload, ...damage } } });
+      await until(() => r.host.state.plugins?.revision === svc.plugins.revision);
+      expect(r.host.state, JSON.stringify(damage)).toMatchObject({ state: 'device-registered', account: { id: svc.accountId } });
+      expect(pm.bundles.has('a-plugin')).toBe(true);
+    }
+  });
+
+  it('a record without the token or the account is no sign-in at all', async () => {
+    const svc = await service();
+    const signed = await signedRecord(svc);
+    const payload = (signed as { payload: Record<string, unknown> }).payload;
+    for (const damage of [{ sessionToken: undefined }, { accountId: 'someone' }, { schema: 'cordis-accounts/session/2' }]) {
+      const r = rig(svc, fakePluginManager(), { record: { kind: 'grant', payload: { ...payload, ...damage } } });
+      await r.host.start();
+      expect(r.host.state.state).toBe('signed-out');
+    }
   });
 });
 

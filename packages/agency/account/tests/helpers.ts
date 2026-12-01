@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/helpers.ts.
-// Changed: `fakeService` and `until` are as written, but for the profile endpoints (`/v1/profile/head`, `/v1/profile/snapshots/:id`), which the service no longer has and the plugin no longer asks, and the heartbeat's `lastSnapshotApplied`; `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web); `snapshotDir` is not carried (nothing restores). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`. New: `fakeService` keeps the account's plugin list as the wire contract says (`GET /v1/plugins` with its revision and ETag; `PUT /v1/plugins` with If-Match: 428 without it, 412 with the current list when it is stale, 422 naming the entry and the check it fails, the revision counted up), records each write and the host name each device-code request carries, and can be made to drop (`pluginsDown`) or fail (`pluginsStatus`) the plugin list calls, or to take another server's write just before the next one (`beforePut`), and `lapseAll` makes every sign-in lapse without revoking a device; `fakePluginManager` is the plugin manager's methods the sync calls, over a map of bundles, emitting `plugin-manager/changed` and the last `plugin-manager/install-log` chunk of an install as the plugin manager does; `fakeCtx` takes one and hands it to `inject(['pluginManager'], ...)`, and collects what `ctx.logger.warn` is given. The fake service's `/v1/me` carries the account's GitHub link (`githubLogin`, default `ada`; null for none). `fakeCtx` takes a settings service (`settings`) for `ctx.get('settings')`, and a fake bundle can name its rows (`rows`).
+// Changed: `fakeService` and `until` are as written, but for the profile endpoints (`/v1/profile/head`, `/v1/profile/snapshots/:id`), which the service no longer has and the plugin no longer asks, and the heartbeat's `lastSnapshotApplied`; `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web); `snapshotDir` is not carried (nothing restores). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`. New: `fakeService` keeps the account's plugin list as the wire contract says (`GET /v1/plugins` with its revision and ETag; `PUT /v1/plugins` with If-Match: 428 without it, 412 with the current list when it is stale, checked after the list as the service does, 422 naming the entry and the check it fails, 413 naming the limit for a list over 1000 entries or a body over 256 KB, as the service answers, the revision counted up), records each write (who wrote it, when, and the names the list held before one it saved) and the host name each device-code request carries, and can be made to drop (`pluginsDown`) or fail (`pluginsStatus`) the plugin list calls, or to take another server's write just before the next one (`beforePut`), and `fault` makes any request be dropped, left without an answer, delayed or answered by something that is not the service, and `lapseAll` makes every sign-in lapse without revoking a device; `fakePluginManager` is the plugin manager's methods the sync calls, over a map of bundles, emitting `plugin-manager/changed` and the last `plugin-manager/install-log` chunk of an install as the plugin manager does, with installs that fail (`failInstall`) or install and fail to start (`failStart`), each change reported as a `plugin-manager/operation` started and settled around it, an install that takes time (`installDelayMs`), a hook run when the next install starts (`beforeInstall`), and `update`, which removes and installs as the plugin manager's update does with hot reload; `fakeCtx` takes one and hands it to `inject(['pluginManager'], ...)`, and collects what `ctx.logger.warn` is given. The fake service's `/v1/me` carries the account's GitHub link (`githubLogin`, default `ada`; null for none). `fakeCtx` takes a settings service (`settings`) for `ctx.get('settings')`, and a fake bundle can name its rows (`rows`).
 // Fake Cordis ctx and a small fake account service, both on 127.0.0.1 port 0.
 // The fake ctx models the contracts of the DSH seams it stands for (credentials records, authorization flows
 // with NOT_COMMITTED) and the command table; it is not DSH.
@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { CommandCall, CommandSpec } from '@agency-agency/commands';
-import type { BundleInfo, ChangeResult, InstallBundleOptions, PluginInstallLogChunk } from '@agency-agency/plugin-manager';
+import type { BundleInfo, ChangeResult, InstallBundleOptions, PluginChange, PluginInstallLogChunk, PluginOperation, PluginOperationId } from '@agency-agency/plugin-manager';
 import { newId } from '../src/contracts-ids.ts';
 import type { SettingsSeam } from '../src/keys.ts';
 import type { DeviceCapabilityReport } from '../src/contracts-device.ts';
@@ -186,16 +186,18 @@ export interface FakeService {
   hostnames: (string | undefined)[];
   /** The account's plugin list. */
   plugins: { revision: number; plugins: PluginEntry[] };
-  /** Each `PUT /v1/plugins`: its If-Match, its body and the status answered. */
-  puts: { ifMatch: string | undefined; body: unknown; status: number }[];
+  /** Each `PUT /v1/plugins`: its If-Match, its body, the status answered, the credential it came with, when it came (`performance.now()`), and the names the list held before (a saved one). */
+  puts: { ifMatch: string | undefined; body: unknown; status: number; auth: string | null; at: number; before?: string[] }[];
   /** Names the service refuses in a write (422, check `refused-by-test`). */
   refuse: Set<string>;
   /** Drop every plugin list request without an answer (the client sees the service unreachable). */
   pluginsDown: boolean;
   /** Answer every plugin list request with this status instead (a 5xx). */
   pluginsStatus: number | null;
-  /** Run once, just before the next write is checked: another server's write. */
-  beforePut: (() => void) | null;
+  /** Run once, just before the next write is checked: another server's write, or anything a test does then. It is given the writer's credential. */
+  beforePut: ((auth: string | null) => void) | null;
+  /** Asked first for every request: drop it, leave it without an answer, delay it, or answer as something that is not the service would. */
+  fault: ((method: string, path: string) => Fault | null) | null;
   approve(userCode: string): void;
   deny(userCode: string): void;
   revokeAll(): void;
@@ -204,6 +206,9 @@ export interface FakeService {
   slowDownOnce: boolean;
   close(): Promise<void>;
 }
+
+/** What `fault` does to a request: drop the connection, never answer, answer after a delay, or answer with this status and body. */
+export type Fault = { drop: true } | { hang: true } | { delayMs: number } | { status: number; body: string; contentType?: string };
 
 export async function fakeService(opts: { displayName?: string; githubLogin?: string | null } = {}): Promise<FakeService> {
   const accountId = newId('acct');
@@ -224,6 +229,7 @@ export async function fakeService(opts: { displayName?: string; githubLogin?: st
     pluginsDown: false,
     pluginsStatus: null,
     beforePut: null,
+    fault: null,
     slowDownOnce: false,
     approve(userCode) {
       for (const c of codes.values()) if (c.userCode === userCode) c.status = 'approved';
@@ -250,6 +256,16 @@ export async function fakeService(opts: { displayName?: string; githubLogin?: st
     const p = new URL(req.url ?? '/', 'http://x').pathname;
     const auth = (req.headers.authorization ?? '').replace(/^Bearer /, '') || null;
     svc.log.push({ method: req.method ?? '', path: p, auth });
+    const fault = svc.fault?.(req.method ?? '', p) ?? null;
+    if (fault !== null) {
+      if ('drop' in fault) return void req.socket.destroy();
+      if ('hang' in fault) return;
+      if ('delayMs' in fault) await new Promise((resolve) => setTimeout(resolve, fault.delayMs));
+      else {
+        res.writeHead(fault.status, { 'content-type': fault.contentType ?? 'text/html' });
+        return void res.end(fault.body);
+      }
+    }
     const send = (status: number, v: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(v));
@@ -317,18 +333,20 @@ export async function fakeService(opts: { displayName?: string; githubLogin?: st
       };
       if (req.method === 'GET') return answer(200);
       const ifMatch = req.headers['if-match'];
-      const put = { ifMatch, body, status: 0 };
+      const put: FakeService['puts'][number] = { ifMatch, body, status: 0, auth, at: performance.now() };
       svc.puts.push(put);
       const refuse = (status: number, v: unknown) => ((put.status = status), send(status, v));
       if (svc.beforePut) {
         const other = svc.beforePut;
         svc.beforePut = null;
-        other();
+        other(auth);
       }
       if (ifMatch === undefined) return refuse(428, { error: 'precondition_required' });
-      if (ifMatch !== `"${svc.plugins.revision}"`) return ((put.status = 412), answer(412));
       const entries: unknown = body.plugins;
-      if (!Array.isArray(entries) || entries.length > 1000) return refuse(422, { error: 'invalid_plugins', entry: null, check: 'list' });
+      // As the service: the list is checked before its revision; a body over 256 KB or a list over 1000 entries is 413.
+      if (Buffer.byteLength(raw) > 256 * 1024) return refuse(413, { error: 'payload_too_large', limit: 'bytes', max: 256 * 1024 });
+      if (!Array.isArray(entries)) return refuse(422, { error: 'invalid_plugins', entry: null, check: 'list' });
+      if (entries.length > 1000) return refuse(413, { error: 'payload_too_large', limit: 'entries', max: 1000 });
       const seen = new Set<string>();
       for (const [index, e] of entries.entries()) {
         const entry = e as Record<string, unknown>;
@@ -346,6 +364,8 @@ export async function fakeService(opts: { displayName?: string; githubLogin?: st
         seen.add(entry.name);
         if (svc.refuse.has(entry.name)) return refuse(422, { error: 'invalid_plugins', entry: name, check: 'refused-by-test' });
       }
+      if (ifMatch !== `"${svc.plugins.revision}"`) return ((put.status = 412), answer(412));
+      put.before = svc.plugins.plugins.map((entry) => entry.name);
       svc.plugins = { revision: svc.plugins.revision + 1, plugins: entries as PluginEntry[] };
       put.status = 200;
       return answer(200);
@@ -392,14 +412,22 @@ export interface FakePluginManager extends PluginManagerSeam {
   calls: string[];
   /** Package names (or specs) whose install fails as a network failure. */
   failInstall: Set<string>;
+  /** Package names (or specs) that install but fail to start: the plugin manager keeps the package and reports the failure at the `enable` stage. */
+  failStart: Set<string>;
   /** With hot reload, an installed package is refused (`already-installed`) and a running one can be removed. */
   hmr: boolean;
+  /** How long an install's package manager run takes before the profile changes (pnpm's run). */
+  installDelayMs: number;
+  /** Run once, when the next install starts. */
+  beforeInstall: ((spec: string) => void) | null;
   /** The registry an install asks when none is named, and its fallbacks. */
   configured: { registry: string | null; fallbackRegistries: string[] };
   /** The package a Git repository declares, by its address. */
   gitNames: Map<string, string>;
   /** A plugin installed before the core started. */
   add(bundle: FakeBundle): void;
+  /** The plugin manager's update with hot reload: the installed version is removed, the target installed, and the removed one installed again when the target fails. */
+  update(name: string, spec: string): Promise<ChangeResult>;
   listen<K extends keyof PluginManagerEvents>(name: K, listener: PluginManagerEvents[K]): () => void;
 }
 
@@ -425,16 +453,38 @@ export function fakePluginManager(): FakePluginManager {
     for (const fn of listeners.get(name) ?? []) (fn as (...a: unknown[]) => void)(...args);
   };
   const applied = (stage: ChangeResult['stage'], target: string, extra: Partial<ChangeResult> = {}): ChangeResult => ({ changed: true, application: 'applied', stage, target, ...extra });
+  let operations = 0;
+  // As the plugin manager's `change`: the operation is reported started, it runs (and announces the change), then it is reported settled.
+  const operation = async (reason: PluginChange['reason'], stage: ChangeResult['stage'], target: string, run: () => Promise<ChangeResult>): Promise<ChangeResult> => {
+    const facts = { id: `op-${++operations}` as PluginOperationId, reason, stage, target };
+    emit('plugin-manager/operation', { ...facts, time: new Date().toISOString(), phase: 'started' } satisfies PluginOperation);
+    const result = await run();
+    emit('plugin-manager/operation', { ...facts, time: new Date().toISOString(), phase: 'settled', application: result.application, changed: result.changed } satisfies PluginOperation);
+    return result;
+  };
   const pm: FakePluginManager = {
     bundles: new Map(),
     installs: [],
     calls: [],
     failInstall: new Set(),
+    failStart: new Set(),
     hmr: true,
+    installDelayMs: 0,
+    beforeInstall: null,
     configured: { registry: null, fallbackRegistries: ['https://registry.npmmirror.com/'] },
     gitNames: new Map(),
     add(bundle) {
       pm.bundles.set(bundle.name, bundleInfo(bundle));
+    },
+    async update(name, spec) {
+      const previous = pm.bundles.get(name);
+      const removed = await pm.removeBundle(name);
+      if (removed.application === 'failed' || previous?.source === undefined) return removed;
+      const result = await pm.installBundle(spec, { enabled: previous.enabled });
+      if (result.application !== 'failed') return result;
+      if (result.stage === 'enable') await pm.removeBundle(name);
+      await pm.installBundle(previous.source, { enabled: previous.enabled });
+      return result;
     },
     listen(name, listener) {
       const set = listeners.get(name) ?? new Set();
@@ -448,47 +498,61 @@ export function fakePluginManager(): FakePluginManager {
     async registries() {
       return { ...pm.configured, resolved: null };
     },
-    async installBundle(spec, options) {
-      pm.calls.push(`installBundle ${spec}`);
-      pm.installs.push({ spec, options });
-      const hash = spec.indexOf('#');
-      const git = hash !== -1;
-      const at = spec.indexOf('@', 1);
-      const name = git ? pm.gitNames.get(spec.slice(0, hash)) ?? 'unknown-package' : at === -1 ? spec : spec.slice(0, at);
-      const registry = options?.registry !== undefined ? options.registry : pm.configured.registry;
-      const argv = ['pnpm', 'add', spec, ...(registry === null || git ? [] : [`--registry=${registry}`])];
-      if (pm.hmr && pm.bundles.get(name)?.installed) return { changed: false, application: 'failed', stage: 'install', target: spec, error: { code: 'already-installed' } };
-      if (pm.failInstall.has(name) || pm.failInstall.has(spec)) {
-        const chunk: PluginInstallLogChunk = { jobId: 'job', argv, cwd: '/profile', stream: 'stderr', text: 'ECONNREFUSED', exitCode: 1 };
-        emit('plugin-manager/install-log', chunk);
-        return {
-          changed: false, application: 'failed', stage: 'install', target: spec, error: { code: 'operation-error' },
-          packageResult: { exitCode: 1, output: 'ECONNREFUSED', truncated: false, logPath: '/profile/install.log', kind: 'network' },
-        };
-      }
-      emit('plugin-manager/install-log', { jobId: 'job', argv, cwd: '/profile', stream: 'stdout', text: '', exitCode: 0 } satisfies PluginInstallLogChunk);
-      const source = git ? spec : at === -1 ? `${spec}@^1.0.0` : spec;
-      const enabled = options?.enabled ?? true;
-      pm.bundles.set(name, bundleInfo({ name, source, enabled }));
-      emit('plugin-manager/changed', { reason: 'install' });
-      return applied('install', spec, { bundle: name, enabled });
+    installBundle(spec, options) {
+      return operation('install', 'install', spec, () => install(spec, options));
     },
-    async setBundleEnabled(name, enabled) {
-      pm.calls.push(`setBundleEnabled ${name} ${enabled}`);
-      const b = pm.bundles.get(name);
-      if (!b) return { changed: false, application: 'failed', stage: 'enable', target: name, error: { code: 'unknown-plugin' } };
-      pm.bundles.set(name, { ...b, enabled });
-      emit('plugin-manager/changed', { reason: 'enable' });
-      return applied('enable', name, { enabled });
+    setBundleEnabled(name, enabled) {
+      return operation('bundle', 'enable', name, () => setEnabled(name, enabled));
     },
-    async removeBundle(name) {
-      pm.calls.push(`removeBundle ${name}`);
-      if (!pm.bundles.get(name)?.removable) return { changed: false, application: 'failed', stage: 'remove', target: name, error: { code: 'not-removable' } };
-      if (!pm.hmr) return { changed: false, application: 'failed', stage: 'remove', target: name, error: { code: 'stop-profile' } };
-      pm.bundles.delete(name);
-      emit('plugin-manager/changed', { reason: 'remove' });
-      return applied('remove', name);
+    removeBundle(name) {
+      return operation('remove', 'remove', name, () => remove(name));
     },
+  };
+  const install = async (spec: string, options: InstallBundleOptions | undefined): Promise<ChangeResult> => {
+    const hook = pm.beforeInstall;
+    pm.beforeInstall = null;
+    hook?.(spec);
+    pm.calls.push(`installBundle ${spec}`);
+    pm.installs.push({ spec, options });
+    const hash = spec.indexOf('#');
+    const git = hash !== -1;
+    const at = spec.indexOf('@', 1);
+    const name = git ? pm.gitNames.get(spec.slice(0, hash)) ?? 'unknown-package' : at === -1 ? spec : spec.slice(0, at);
+    const registry = options?.registry !== undefined ? options.registry : pm.configured.registry;
+    const argv = ['pnpm', 'add', spec, ...(registry === null || git ? [] : [`--registry=${registry}`])];
+    if (pm.hmr && pm.bundles.get(name)?.installed) return { changed: false, application: 'failed', stage: 'install', target: spec, error: { code: 'already-installed' } };
+    if (pm.installDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, pm.installDelayMs));
+    if (pm.failInstall.has(name) || pm.failInstall.has(spec)) {
+      const chunk: PluginInstallLogChunk = { jobId: 'job', argv, cwd: '/profile', stream: 'stderr', text: 'ECONNREFUSED', exitCode: 1 };
+      emit('plugin-manager/install-log', chunk);
+      return {
+        changed: false, application: 'failed', stage: 'install', target: spec, error: { code: 'operation-error' },
+        packageResult: { exitCode: 1, output: 'ECONNREFUSED', truncated: false, logPath: '/profile/install.log', kind: 'network' },
+      };
+    }
+    emit('plugin-manager/install-log', { jobId: 'job', argv, cwd: '/profile', stream: 'stdout', text: '', exitCode: 0 } satisfies PluginInstallLogChunk);
+    const source = git ? spec : at === -1 ? `${spec}@^1.0.0` : spec;
+    const enabled = options?.enabled ?? true;
+    pm.bundles.set(name, bundleInfo({ name, source, enabled }));
+    emit('plugin-manager/changed', { reason: 'install' });
+    if (pm.failStart.has(name) || pm.failStart.has(spec)) return { changed: true, application: 'failed', stage: 'enable', target: name, bundle: name, enabled, error: { code: 'operation-error' } };
+    return applied('install', spec, { bundle: name, enabled });
+  };
+  const setEnabled = async (name: string, enabled: boolean): Promise<ChangeResult> => {
+    pm.calls.push(`setBundleEnabled ${name} ${enabled}`);
+    const b = pm.bundles.get(name);
+    if (!b) return { changed: false, application: 'failed', stage: 'enable', target: name, error: { code: 'unknown-plugin' } };
+    pm.bundles.set(name, { ...b, enabled });
+    emit('plugin-manager/changed', { reason: 'enable' });
+    return applied('enable', name, { enabled });
+  };
+  const remove = async (name: string): Promise<ChangeResult> => {
+    pm.calls.push(`removeBundle ${name}`);
+    if (!pm.bundles.get(name)?.removable) return { changed: false, application: 'failed', stage: 'remove', target: name, error: { code: 'not-removable' } };
+    if (!pm.hmr) return { changed: false, application: 'failed', stage: 'remove', target: name, error: { code: 'stop-profile' } };
+    pm.bundles.delete(name);
+    emit('plugin-manager/changed', { reason: 'remove' });
+    return applied('remove', name);
   };
   return pm;
 }

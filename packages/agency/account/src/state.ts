@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/state.ts.
-// Changed: everything from `sections` on (`toAccountState`, `unavailableState`, `etagOf`: the account-state/v1 projection of the browser-extension seam) and its imports left out; the "only on the admitted host page" remark left out; the imports of `@cordis-accounts/contracts` point at the contracts files beside this one; the comment on `SessionPayload` names the agency home; `SessionPayload.synced` (the names the plugin list held when it last matched the account's, which a record written before does not have). The restore parts left out with the restore: `SessionPayload` has no `lastSnapshotApplied` and is not strict, so a record the donor wrote (with that field) still reads and loses the field at its next write; the state has no `restartRequired`, `pendingRestore` or `lastSnapshotApplied`. Added: the state's `plugins`, what the plugin list sync shows (`PluginSyncView`); the session record's and the state account's `identity` (`<login>@github`, for `status` and `login`), and `identityOf`, which reads it off the service's `/v1/me`. The `revoked` message names this server and the account, where the donor's named another device; `lapsedMessage` is the same error said of a sign-in the service no longer accepts (lapsed, or signed out elsewhere), where the server was not removed. The session record's schema, `CREDENTIAL_KEY`, the other messages and `safeDisplayName` are as written. The message for `too-many-requests` (the service's rate limit refused the sign-in) is new.
+// Changed: everything from `sections` on (`toAccountState`, `unavailableState`, `etagOf`: the account-state/v1 projection of the browser-extension seam) and its imports left out; the "only on the admitted host page" remark left out; the imports of `@cordis-accounts/contracts` point at the contracts files beside this one; the comment on `SessionPayload` names the agency home; `SessionPayload.synced` (the names the plugin list held when it last matched the account's, which a record written before does not have). The restore parts left out with the restore: `SessionPayload` has no `lastSnapshotApplied` and is not strict, so a record the donor wrote (with that field) still reads and loses the field at its next write; the state has no `restartRequired`, `pendingRestore` or `lastSnapshotApplied`. Added: the state's `plugins`, what the plugin list sync shows (`PluginSyncView`); the session record's and the state account's `identity` (`<login>@github`, for `status` and `login`), and `identityOf`, which reads it off the service's `/v1/me`. The `revoked` message names this server and the account, where the donor's named another device; `lapsedMessage` is the same error said of a sign-in the service no longer accepts (lapsed, or signed out elsewhere), where the server was not removed. `readSession` reads the record at start field by field when the whole does not parse: only the schema, the token and the account are needed, and any other field takes its default, so a field this build cannot read never signs the server out. The session record's schema, `CREDENTIAL_KEY`, the other messages and `safeDisplayName` are as written. The message for `too-many-requests` (the service's rate limit refused the sign-in) is new.
 // Host account state.
 import { type AccountStateErrorCode, type AccountStateName } from './contracts-account-state.ts';
 import { type Platform } from './contracts-capabilities.ts';
@@ -24,6 +24,47 @@ export const SessionPayload = z
     synced: z.array(z.string()).optional().catch(undefined),
   });
 export type SessionPayload = z.infer<typeof SessionPayload>;
+
+/**
+ * The session record as the start reads it. The schema, the token and the account are needed; any other field this build
+ * cannot read (written by another build, or by hand) takes its default instead of signing the server out: the display name
+ * from the account id, no identity, no device (registered again, which the service answers with this session's device), no
+ * alias, this machine's platform, the time read as `since`, no `synced`.
+ * @param payload The record's payload.
+ * @param platform This machine's platform.
+ * @param now The time.
+ * @returns The session, or null when the record is no sign-in.
+ */
+export function readSession(payload: unknown, platform: Platform, now: Date): SessionPayload | null {
+  const whole = SessionPayload.safeParse(payload);
+  if (whole.success) return whole.data;
+  if (payload === null || typeof payload !== 'object') return null;
+  const raw = payload as Record<string, unknown>;
+  const shape = SessionPayload.shape;
+  const read = <T>(schema: z.ZodType<T>, value: unknown): T | undefined => {
+    const r = schema.safeParse(value);
+    return r.success ? r.data : undefined;
+  };
+  const schema = read(shape.schema, raw.schema);
+  const sessionToken = read(shape.sessionToken, raw.sessionToken);
+  const accountId = read(shape.accountId, raw.accountId);
+  if (schema === undefined || sessionToken === undefined || accountId === undefined) return null;
+  const identity = read(shape.identity, raw.identity);
+  const synced = read(shape.synced, raw.synced);
+  const deviceId = read(shape.deviceId, raw.deviceId) ?? null;
+  return {
+    schema,
+    sessionToken,
+    accountId,
+    displayName: read(shape.displayName, raw.displayName) ?? safeDisplayName(typeof raw.displayName === 'string' ? raw.displayName : '', accountId),
+    ...(identity !== undefined ? { identity } : {}),
+    deviceId,
+    alias: deviceId === null ? null : read(shape.alias, raw.alias) ?? null,
+    platform: read(shape.platform, raw.platform) ?? platform,
+    since: read(shape.since, raw.since) ?? isoSeconds(now),
+    ...(synced !== undefined ? { synced } : {}),
+  };
+}
 
 export interface HostStateError {
   code: AccountStateErrorCode;
