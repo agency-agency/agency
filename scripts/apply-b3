@@ -7,7 +7,7 @@
 //
 // In every tsconfig.json under apps/ and packages/ it removes a `references` entry when its path
 // names a project that is not in this repository (a dsh package that is not lifted, or one that was
-// cut). References into vendor/ stay: the Cordis set is lifted from dsh's vendor/ (DECISIONS).
+// cut). References into vendor/ stay: the Cordis set is lifted from dsh's vendor/ (VENDORED.md).
 // The rule itself is scripts/b3.mjs, which scripts/lineage-check also uses. A file with nothing
 // to drop is not written, so a second run changes nothing.
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'

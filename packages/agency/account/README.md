@@ -2,7 +2,7 @@
 
 The agency account plugin. It registers three verbs on the command table of a running core: `login`, `logout` and `status`. The client prints what `tailscale login`, `tailscale logout` and `tailscale status` print (the printing is in `packages/agency/cli/src/account.ts`). Everything works without an account; the plugin makes no outbound request until a person runs `login`.
 
-Donor: Tom's `cordis-accounts` host plugin at `8072e55` (`packages/host-plugin/src`), with the web routes, the browser-extension seam, the restore engine and the dsh probe cut, plus the files of its `contracts` and `platform` packages the plugin needs. Every file says in its first lines which donor file it is, and what changed.
+Donor: the maintainer's `cordis-accounts` host plugin at `8072e55` (`packages/host-plugin/src`), with the web routes, the browser-extension seam, the restore engine and the dsh probe cut, plus the files of its `contracts` and `platform` packages the plugin needs. Every file says in its first lines which donor file it is, and what changed.
 
 | Verb | What it asks of the host | Streamed | Answer |
 |---|---|---|---|

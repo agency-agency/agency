@@ -1,13 +1,15 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/cli/tests/plugin-compatibility.expected.e2e.ts (a launcher started as a
 // child process with a scratch AGENCY_HOME, its exit code and output asserted); agency-agency/agency@0c1631b (nov-spike)
-// scripts/lib/ (the proof's scratch root). The start-and-stop helper is the one core.expected.e2e.ts used, moved here
-// unchanged in behaviour and extended: the binary under test comes from AGENCY_BIN, one scratch root holds HOME, the XDG
-// folders and TMPDIR so every write can be listed, and a core leaves nothing running when its test ends.
+// scripts/lib/ (the proof's scratch root); ../tests/core.expected.e2e.ts (the start-and-stop helper); cordis-accounts@8072e55
+// packages/host-plugin/test/host-plugin.test.ts:285-310 (the device-code sign-in, `login` below). Here the binary under
+// test comes from AGENCY_BIN, one scratch root holds HOME, the XDG folders and TMPDIR so every write can be listed, the core's
+// standard output and error are kept, and a core leaves nothing running when its test ends.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { onTestFinished } from 'vitest'
+import type { FakeService } from '../../account/tests/helpers.ts'
 
 /** The repository root, for the default binary and the fixtures. */
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
@@ -59,7 +61,6 @@ export function sandbox(extra: NodeJS.ProcessEnv = {}): Sandbox & { destroy(): v
     mkdirSync(dir, { recursive: true, mode: 0o700 })
   }
   const env: NodeJS.ProcessEnv = { ...process.env }
-  delete env.DSH_HOME
   delete env.AGENCY_CORE_SOCKET
   delete env.AGENCY_HOME
   Object.assign(env, {
@@ -99,7 +100,7 @@ export async function ask(box: Sandbox, ...args: string[]): Promise<{ json: unkn
   return { json, result }
 }
 
-export interface Core { child: ChildProcess; exit: Promise<number | null>; stderr: () => string; pid: number }
+export interface Core { child: ChildProcess; exit: Promise<number | null>; stdout: () => string; stderr: () => string; pid: number }
 
 /**
  * Bare `agency` in the background, in its own process group; resolves once its socket exists.
@@ -109,17 +110,19 @@ export interface Core { child: ChildProcess; exit: Promise<number | null>; stder
  */
 export async function startCore(box: Sandbox, ...args: string[]): Promise<Core> {
   const bin = binary()
-  const child = spawn(bin.command, [...bin.args, ...args], { env: box.env, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
+  const child = spawn(bin.command, [...bin.args, ...args], { env: box.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+  let stdout = ''
   let stderr = ''
+  child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
   child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
   const exit = new Promise<number | null>(resolve => child.once('exit', code => { resolve(code) }))
   let exited = false
   void exit.then(() => { exited = true })
   while (!existsSync(box.socket)) {
-    if (exited) throw new Error(`the core exited before listening:\n${stderr}`)
+    if (exited) throw new Error(`the core exited before listening:\n${stdout}${stderr}`)
     await new Promise(resolve => setTimeout(resolve, 100))
   }
-  return { child, exit, stderr: () => stderr, pid: child.pid! }
+  return { child, exit, stdout: () => stdout, stderr: () => stderr, pid: child.pid! }
 }
 
 /**
@@ -222,4 +225,28 @@ export const pause = (ms: number): Promise<void> => new Promise(resolve => setTi
 /** The hand-edited overlay at the root of the core's home. */
 export function overlayPath(box: Sandbox): string {
   return join(box.agencyHome, 'cordis.patch.yml')
+}
+
+/**
+ * `agency login` as a person runs it, approved on the account service's `fakeService`: the address it prints, then
+ * its output and exit code once the device is registered.
+ */
+export async function login(box: Sandbox, svc: Pick<FakeService, 'approve'>): Promise<{ address: string; stdout: string; stderr: string; status: number | null }> {
+  const bin = binary()
+  const child = spawn(bin.command, [...bin.args, 'login'], { env: box.env, stdio: ['ignore', 'pipe', 'pipe'] })
+  onTestFinished(() => { child.kill('SIGKILL') })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
+  const ended = new Promise<number | null>(resolve => child.once('close', code => { resolve(code) }))
+  const address = await new Promise<string>((resolve) => {
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8')
+      const found = /\nTo authenticate, visit:\n\n\t(\S+)\n\n/.exec(stderr)
+      if (found) resolve(found[1]!)
+    })
+  })
+  svc.approve(new URL(address).searchParams.get('user_code')!)
+  const status = await ended
+  return { address, stdout, stderr, status }
 }

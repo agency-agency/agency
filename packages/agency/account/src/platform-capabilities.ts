@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/platform/src/capabilities.ts.
-// Changed: the import of `@cordis-accounts/contracts` split over the contracts files beside this one; the rest is as written.
+// Changed: the import of `@cordis-accounts/contracts` split over the contracts files beside this one; the comment of `declareCapabilities` says "for example" where the donor named its own test night; the rest is as written.
 // Capability probes (docs/PLAN.md P09). Every input is explicit so tests are deterministic;
 // `measureCapabilitiesFromProcess` is the thin wrapper that fills them from the running process.
 import { type Capability, PLATFORM_CAPABILITIES, type Platform } from './contracts-capabilities.ts';
@@ -95,7 +95,7 @@ export function measureCapabilities(inputs: MeasureInputs): DeviceCapabilityRepo
   );
 }
 
-/** Declared report for a simulated device (tonight: the `darwin` second device). pnpm is assumed present. */
+/** Declared report for a simulated device (for example a `darwin` second device). pnpm is assumed present. */
 export function declareCapabilities(platform: Platform, inputs: DeclareInputs): DeviceCapabilityReport {
   return build(
     toPlatform(platform),

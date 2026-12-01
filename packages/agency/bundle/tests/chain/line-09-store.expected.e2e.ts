@@ -1,37 +1,18 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-market/tests/market.spec.ts (what the market lists and says of a failed read), packages/boot/plugin-manager/tests/operations.spec.ts:418-436
 // (a run that installs another package than the caller expects is undone and refused with `unexpected-package`) and packages/boot/plugin-manager/tests/manager.spec.ts:320-345 (a Git package in a scratch repository reached
 // by `url.<file URL>.insteadOf`); cordis-accounts@8072e55 packages/host-plugin/test/host-plugin.test.ts (the device-code sign-in against `fakeService`), as line-10-account.expected.e2e.ts runs it.
-// RULES Done line 9: the store client lists and installs from an index in DSH's index format served by a local stand-in, signed out and signed in; a package that is not the one expected is refused.
-// DECISIONS "Store verbs": the list of indexes is changed with `settings.update` on the store row, and the install is `install_bundle` with the listed target, `--registry` and `--expected`; "nothing differs between signed in and signed out".
-import { spawn } from 'node:child_process'
+// Proof line 9 (README.md, "What is proved"): the store client lists and installs from an index in DSH's index format served by a local stand-in, signed out and signed in; a package that is not the one expected is refused.
+// The list of indexes is changed with `settings.update` on the store row (dsh: "Only the user can add or remove index sources"), and the install is `install_bundle` with the listed target, `--registry` and `--expected`; nothing differs between signed in and signed out.
 import { createServer } from 'node:net'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { fakeService, type FakeService } from '../../../account/tests/helpers.ts'
 import { commitFixture, indexDocument, insteadOf, listing, serveIndex, type IndexServer } from '../../../store-verbs/tests/stand-in.ts'
-import { agency, alive, ask, binary, fixtures, sandbox, startCore, stopCore, tree, verb, type Core, type Sandbox } from '../helper.ts'
+import { SETTINGS_FILE } from '@agency-agency/account'
+import { agency, alive, ask, fixtures, login, sandbox, startCore, stopCore, tree, verb, type Core } from '../helper.ts'
 
 const origin = 'https://git.example.invalid/acme/addon'
-const SETTINGS_FILE = 'cordis-accounts.settings.json'
-
-/** `agency login` as a person runs it, approved on the fake service; resolves once the device is registered. */
-async function signIn(box: Sandbox, svc: FakeService): Promise<number | null> {
-  const bin = binary()
-  const child = spawn(bin.command, [...bin.args, 'login'], { env: box.env, stdio: ['ignore', 'pipe', 'pipe'] })
-  onTestFinished(() => { child.kill('SIGKILL') })
-  const ended = new Promise<number | null>(resolve => child.once('close', code => { resolve(code) }))
-  let stderr = ''
-  const address = await new Promise<string>((resolve) => {
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8')
-      const found = /\nTo authenticate, visit:\n\n\t(\S+)\n\n/.exec(stderr)
-      if (found) resolve(found[1]!)
-    })
-  })
-  svc.approve(new URL(address).searchParams.get('user_code')!)
-  return await ended
-}
 
 /** A loopback port nothing listens on: bound, then released. */
 async function closedPort(): Promise<number> {
@@ -85,7 +66,7 @@ function store(mode: 'signed out' | 'signed in'): void {
 
     if (mode === 'signed in') {
       it('the account is signed in first: login succeeds and status names the device', async () => {
-        expect(await signIn(box, svc!)).toBe(0)
+        expect((await login(box, svc!)).status).toBe(0)
         expect((await agency(box, 'status')).status).toBe(0)
       })
     } else {

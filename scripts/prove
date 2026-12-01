@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scripts/prove: the proof chain, run against one agency binary, one line per Done line of RULES.md.
+// scripts/prove: the proof chain, run against one agency binary, one result per proof line (the numbered lines of README.md's "What is proved", which the suite files are named after).
 // Donors: ./check-runtime in this repository (the runtime-test wrapper on Linux, and running vitest on the expected configuration
 // vitest.expected.config.ts), ./check (its lineage and boundary steps, run here for lines 12 and 8), and vitest's own JSON reporter for
 // the result of each case. No dsh donor: dsh has no such script.
@@ -10,7 +10,8 @@
 // cover, and exits 1 when any is Not done or the run itself failed. A line is Done only when every one of its cases passed: a case
 // that was skipped or did not run makes it Not done. Line 8 is scripts/check-boundary, and line 12 is its suite together with
 // scripts/lineage-check (its first half); both run only when no vitest arguments narrow the run.
-// It runs on macOS with plain Node: no bash, no pnpm. On Linux it wraps itself in ~/.local/bin/runtime-test when that exists.
+// It runs on macOS with plain Node: no bash, no pnpm. On Linux it wraps itself in ~/.local/bin/runtime-test, and refuses to run without
+// it, as ./check-runtime does: the suites start cores, which must not share the live session's runtime folder.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -19,9 +20,9 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const suites = 'packages/agency/bundle/tests/chain'
-/** The Done lines of RULES.md the suites prove, as the suite files name them (`line-NN-<what>.expected.e2e.ts`). */
+/** The proof lines the suites prove, as the suite files name them (`line-NN-<what>.expected.e2e.ts`). */
 const LINES = [1, 2, 3, 4, 5, 6, 7, 9, 10, 12]
-/** Done lines proved by a check script of this repository, alone (8) or with the line's suite (12). */
+/** Proof lines proved by a check script of this repository, alone (8) or with the line's suite (12). */
 const SCRIPTS = new Map([[8, 'scripts/check-boundary'], [12, 'scripts/lineage-check']])
 
 const args = process.argv.slice(2)
@@ -38,7 +39,11 @@ for (let i = 0; i < args.length; i++) {
 
 // On Linux, run inside runtime-test, which gives the run a private /run/user and PID/IPC namespaces.
 const wrapper = join(homedir(), '.local', 'bin', 'runtime-test')
-if (process.platform === 'linux' && existsSync(wrapper) && process.env.AGENCY_PROVE_WRAPPED !== '1') {
+if (process.platform === 'linux' && process.env.AGENCY_PROVE_WRAPPED !== '1' && !existsSync(wrapper)) {
+  console.error(`prove: ${wrapper} is missing; refusing to run runtime specs without it`)
+  process.exit(1)
+}
+if (process.platform === 'linux' && process.env.AGENCY_PROVE_WRAPPED !== '1') {
   const again = spawnSync(wrapper, ['--', process.execPath, fileURLToPath(import.meta.url), ...args], {
     stdio: 'inherit', env: { ...process.env, AGENCY_PROVE_WRAPPED: '1' },
   })

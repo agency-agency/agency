@@ -1,7 +1,7 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/hmr/tests/package-reload.spec.ts:286 ("reports an entry left waiting for a service the replacement no longer provides
 // as a warning") and 511-540 (an entry that waits for a dependency starts when it arrives), packages/boot/plugin-manager/tests/manager.spec.ts (install, off, on and remove
-// of a bundle); the 30 Nov harness plugins pprov and pcons (N1 case 4e: a provider and a consumer, reload, off, on, remove) and the S3 read-in's "proof-plugin fixture".
-// RULES Done line 12, second half: a second plugin that uses a service provided by a first survives install, reload of the provider, off, on and remove.
+// of a bundle).
+// Proof line 12 (README.md, "What is proved"), second half: a second plugin that uses a service provided by a first survives install, reload of the provider, off, on and remove.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'

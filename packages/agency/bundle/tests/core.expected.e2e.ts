@@ -1,8 +1,8 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/cli/tests/plugin-compatibility.expected.e2e.ts (the built launcher
 // started as `node --expose-internals lib/bin.js` with a scratch AGENCY_HOME, its exit code and output asserted).
 // The cases: bare `agency` starts a core on the profile `default` that a second `agency` call reaches over the socket
-// (RULES Done line 1), `agency tree` (line 2), the protected rows (line 5), and the second core, the unknown verb, the
-// stopped core and the two stop signals of the command map. The socket path is rpc's rule under XDG_RUNTIME_DIR.
+// (proof line 1 in README.md), `agency tree` (line 2), the protected rows (line 5), and the second core, the unknown verb, the
+// stopped core and the two stop signals, SIGINT and SIGTERM. The socket path is rpc's rule under XDG_RUNTIME_DIR.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,7 +15,6 @@ const scratch = mkdtempSync(join(realpathSync('/tmp'), 'agency-core-e2e-'))
 const runtime = join(scratch, 'run')
 const socket = join(runtime, 'agency-core', 'default.sock')
 const env: NodeJS.ProcessEnv = { ...process.env }
-delete env.DSH_HOME
 delete env.AGENCY_CORE_SOCKET
 Object.assign(env, {
   HOME: join(scratch, 'home'), AGENCY_HOME: join(scratch, 'home', '.agency', 'core'), XDG_RUNTIME_DIR: runtime,

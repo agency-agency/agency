@@ -1,8 +1,8 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/tests/manager.spec.ts (setBundleEnabled, setPluginEnabled, removeBundle and the
 // management-required refusal; 344: a package installed from a Git repository in a scratch directory reached by `url.<base>.insteadOf`, which updateBundle
 // then replaces with a later commit) and packages/boot/plugin-manager/src/index.ts `updateBundle` (656: it applies to a registry install and to a Git
-// install pinned to a full commit); the 30 Nov harness plugin devplug (N1 case 4c: off and on).
-// RULES Done line 5: the plugin is switched off, switched on, updated and removed, each without a restart; the protected rows cannot be switched off or removed.
+// install pinned to a full commit).
+// Proof line 5 (README.md, "What is proved"): the plugin is switched off, switched on, updated and removed, each without a restart; the protected rows cannot be switched off or removed.
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

@@ -1,40 +1,18 @@
 // Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts ("unsigned use makes no outbound request" 259-283 and the device-code sign-in 285-310)
 // with its `fakeService` (packages/agency/account/tests/helpers.ts), packages/agency/account/tests/account.expected.e2e.ts (the verbs through the launcher); tailscale's
-// `login`, `status` and `logout` as the account verbs print them (DECISIONS "Account verbs follow tailscale").
-// RULES Done line 10: sign-in from the CLI the way `tailscale login` works, sign-out, and status; the core works signed out and with the account service unreachable.
+// `login`, `status` and `logout` as the account verbs print them (where the donor and tailscale differ, tailscale's way, exit codes included).
+// Proof line 10 (README.md, "What is proved"): sign-in from the CLI the way `tailscale login` works, sign-out, and status; the core works signed out and with the account service unreachable.
 // The service is the donor's fakeService, started by this suite on loopback. The store client with the service unreachable uses the loopback
 // stand-in index of packages/agency/store-verbs/tests/stand-in.ts, as line-09-store.expected.e2e.ts does.
-import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { fakeService, type FakeService } from '../../../account/tests/helpers.ts'
 import { indexDocument, listing, serveIndex } from '../../../store-verbs/tests/stand-in.ts'
-import { agency, alive, binary, sandbox, startCore, stopCore, tree, type Core } from '../helper.ts'
+import { SETTINGS_FILE } from '@agency-agency/account'
+import { agency, alive, login, sandbox, startCore, stopCore, tree, type Core } from '../helper.ts'
 
-const SETTINGS_FILE = 'cordis-accounts.settings.json'
 const box = sandbox()
-
-/** `agency login` as a person runs it: the address it prints, then the exit code once the device is registered. */
-async function login(svc: FakeService): Promise<{ address: string; stdout: string; stderr: string; status: number | null }> {
-  const bin = binary()
-  const child = spawn(bin.command, [...bin.args, 'login'], { env: box.env, stdio: ['ignore', 'pipe', 'pipe'] })
-  onTestFinished(() => { child.kill('SIGKILL') })
-  let stdout = ''
-  let stderr = ''
-  child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
-  const ended = new Promise<number | null>(resolve => child.once('close', code => { resolve(code) }))
-  const address = await new Promise<string>((resolve) => {
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8')
-      const found = /\nTo authenticate, visit:\n\n\t(\S+)\n\n/.exec(stderr)
-      if (found) resolve(found[1]!)
-    })
-  })
-  svc.approve(new URL(address).searchParams.get('user_code')!)
-  const status = await ended
-  return { address, stdout, stderr, status }
-}
 
 describe('line 10: login, status and logout against the account service, and the core without it', () => {
   let svc: FakeService
@@ -58,7 +36,7 @@ describe('line 10: login, status and logout against the account service, and the
   })
 
   it('login prints an address on the service, waits for the approval, and ends with Success. on exit 0', async () => {
-    const done = await login(svc)
+    const done = await login(box, svc)
     expect(done.address).toMatch(new RegExp(`^${svc.url}/device\\?user_code=`))
     expect(done.status).toBe(0)
     expect(done.stderr).toMatch(/Success\.\n$/)
@@ -95,7 +73,7 @@ describe('line 10: login, status and logout against the account service, and the
       expect(status.stdout).toContain('# Health check:\n#     - The account service did not answer. This host keeps working without it.\n')
     })
 
-    // DECISIONS "Account verbs follow tailscale ... signed in with a health warning exits 0" (tailscale's status.go:246-249).
+    // Signed in with a health warning exits 0, as tailscale's status of a running node with health lines does (status.go:246-249).
     it('status signed in with a health warning exits 0', async () => {
       expect((await agency(box, 'status')).status).toBe(0)
     })

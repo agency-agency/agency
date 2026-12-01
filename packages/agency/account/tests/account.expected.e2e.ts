@@ -18,7 +18,6 @@ const scratch = mkdtempSync(join(realpathSync('/tmp'), 'agency-account-e2e-'))
 const runtime = join(scratch, 'run')
 const socket = join(runtime, 'agency-core', 'default.sock')
 const env: NodeJS.ProcessEnv = { ...process.env }
-delete env.DSH_HOME
 delete env.AGENCY_CORE_SOCKET
 Object.assign(env, {
   HOME: join(scratch, 'home'), AGENCY_HOME: join(scratch, 'home', '.agency', 'core'), XDG_RUNTIME_DIR: runtime,
@@ -87,7 +86,7 @@ it('loads signed out with no outbound request; login, status and logout work thr
 
   const signedIn = await agency('status')
   expect(signedIn.status).toBe(0)
-  expect(signedIn.stdout).toMatch(/^quiet-otter-41 {2,}Ada Fixture {2,}linux/m)
+  expect(signedIn.stdout).toMatch(/^quiet-otter-41 {2,}Ada Fixture {2,}\S+/m)
 
   const logout = await agency('logout')
   expect([logout.stdout, logout.stderr, logout.status]).toEqual(['', '', 0])

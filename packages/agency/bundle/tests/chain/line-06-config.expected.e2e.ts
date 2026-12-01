@@ -1,7 +1,7 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/src/index.ts `update` (348: a change to a volatile field of a row, merged into the
 // profile's patch and applied to the running plugin), packages/boot/app-boot/src/profile-resolution (the profile's cordis.patch.yml and the overlay
 // `$AGENCY_HOME/cordis.patch.yml`, PROFILE_PATCH_FILENAME) and apps/cli/tests/profile-initialization.spec.ts (what a first start writes).
-// RULES Done line 6: a config change made through the plugin manager or the settings verb applies while running; the hand-edited overlay at the root
+// Proof line 6 (README.md, "What is proved"): a config change made through the plugin manager or the settings verb applies while running; the hand-edited overlay at the root
 // of the core's home is honoured; a fresh home holds no prepared config.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

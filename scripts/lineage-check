@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/lineage-check: the lineage rule as a check, "every lifted file equals dsh's file at the pin
 // except for the name table and the recorded edits".
-// Donors: the reverse-substitution proof the build used for B1 (scripts/names/reverse.pl, then
+// Donors: the reverse-substitution proof of B1 (scripts/names/reverse.pl, then
 // `diff -r` against `git archive upstream/dsh`), and the shape of the prototype's lineage gate
 // (agency-agency/agency@0c1631b scripts/lib/lineage-check.ts: markdown tables read as data, one
 // problem per line, exit 1 on any). dsh itself has no such check.
@@ -21,7 +21,7 @@
 // not define or lines that no longer differ.
 // agency's own code: a package directory (packages/<tier>/<name>/, apps/<name>/, vendor/<name>/) that
 // holds no lifted file is agency's own, and every file in it must name its donor in its first lines
-// (RULES "No invention": "Every new file names its donor file and pin in its first lines"): a line
+// (every new file names its donor file and pin in its first lines): a line
 // that starts with `Donor:` or `Donors:`, bare (Markdown), after a comment leader, or as the "//"
 // key of a package.json. The window is the prototype gate's (HEADER_LINES = 5 in its scripts/lib/lineage-check.ts).
 // Usage: scripts/lineage-check   (exit 0: ok; 1: problems, one per line on stderr)

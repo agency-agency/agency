@@ -1,14 +1,14 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/cli/tests/profile-initialization.spec.ts (what a start writes into a scratch home) and packages/boot/hmr/tests/package-manifest-temporary.spec.ts
-// (here, agency's own: a start that leaves the temporary folder empty); N1 case 4f and J-launcher "Files written only under the home" (the lists of what a run writes).
-// RULES Done line 7: everything the core writes is inside its home, `~/.agency/core` by default; nothing is written elsewhere in `~/.agency` or into the checkouts.
-// DECISIONS: the one exception is the socket and its lock, in the runtime folder. pnpm's own store, cache and state stay where pnpm puts them, as with dsh.
+// (here, agency's own: a start that leaves the temporary folder empty).
+// Proof line 7 (README.md, "What is proved"): everything the core writes is inside its home, `~/.agency/core` by default; nothing is written elsewhere in `~/.agency` or into the checkouts.
+// The one exception is the socket and its lock, in the runtime folder (packages/agency/rpc's path rule). pnpm's own store, cache and state stay where pnpm puts them, as with dsh.
 // The run: a start, an install by path, a root and a source edit, a settings change, off, on, remove, a Git install, an update and a remove, then a stop.
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { agency, checkout, fixtures, overlayPath, pause, QUIET, sandbox, snapshot, startCore, stopCore, until, verb, written, type Core } from '../helper.ts'
+import { agency, alive, checkout, fixtures, overlayPath, pause, QUIET, sandbox, snapshot, startCore, stopCore, until, verb, written, type Core } from '../helper.ts'
 
 const box = sandbox()
 const gitConfig = join(box.work, 'git.config')
@@ -27,6 +27,7 @@ describe('line 7: everything written during a whole run is inside the home, exce
   const before = snapshot(box.root)
   let after: Map<string, number>
   let outside: string[]
+  let pid = 0
   let inputs: Set<string>
 
   beforeAll(async () => {
@@ -59,6 +60,7 @@ describe('line 7: everything written during a whole run is inside the home, exce
     writeFileSync(gitConfig, `[url "${pathToFileURL(repository).href}"]\n insteadOf = ${origin}\n insteadOf = ${origin.replace('git+', '')}\n`)
 
     const core: Core = await startCore(box)
+    pid = core.pid
     try {
       await agency(box, 'install_bundle', probe)
       writeFileSync(overlayPath(box), `- insert:\n    - id: chain-loose\n      name: ${pathToFileURL(join(loose, 'index.mjs')).href}\n- id: hmr\n  config:\n    root:\n      - ${box.work}\n`)
@@ -79,8 +81,6 @@ describe('line 7: everything written during a whole run is inside the home, exce
     }
     after = snapshot(box.root)
     outside = written(before, after).filter(path => path !== 'home' && !path.startsWith('home/.agency/core') && !path.startsWith('work/'))
-    // eslint-disable-next-line no-console
-    console.info(`line 7: written outside the core's home (${String(outside.length)} paths):\n${outside.join('\n')}`)
   })
   afterAll(() => { box.destroy() })
 
@@ -109,5 +109,6 @@ describe('line 7: everything written during a whole run is inside the home, exce
 
   it('after the stop the socket is gone and nothing of the core is left running', () => {
     expect([...after.keys()].filter(path => path.endsWith('.sock'))).toEqual([])
+    expect(alive(pid)).toBe(false)
   })
 })

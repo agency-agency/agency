@@ -1,8 +1,8 @@
 # scripts/names/forward.pl: VENDORED.md B1, the name table, dsh -> agency, literal for literal.
-# No dsh donor (dsh has no name table): this is the substitution the build used to apply B1 and
-# prove it, kept here so scripts/lineage-check and every roll-in use the same table.
+# No dsh donor (dsh has no name table): this is the substitution that applies B1, kept here so
+# scripts/lineage-check and every roll-in use the same table.
 # Usage: perl -pi scripts/names/forward.pl <files...>   (rules keyed on $ARGV need the file path)
-# DECISIONS "Names" items 2 and 3: the flag and the peer prefix.
+# B1's last two rows: the flag a person types, and the peer prefix agency plugins declare peers with.
 s{--dsh-version}{--agency-version}g;
 s{'\@deepseek-ai/dsh-'}{'\@agency-agency/'}g;
 s{\@deepseek-ai/dsh-\*}{\@agency-agency/*}g;

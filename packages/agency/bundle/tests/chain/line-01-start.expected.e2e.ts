@@ -1,7 +1,7 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/cli/tests/plugin-compatibility.expected.e2e.ts (the built launcher started as a
 // child process with a scratch home, its exit code and output asserted) and packages/agency/bundle/tests/core.expected.e2e.ts (the
 // start-and-stop helper, now in ../helper.ts).
-// RULES Done line 1: `agency`, from the binary under test, starts a core, and a second `agency` call reaches it over the socket.
+// Proof line 1 (README.md, "What is proved"): `agency`, from the binary under test, starts a core, and a second `agency` call reaches it over the socket.
 // A second core on the same profile is refused. Only what a person types is used: bare `agency`, then `agency <verb>` from a second process.
 import { existsSync, statSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'

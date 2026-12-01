@@ -1,4 +1,4 @@
-// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/hmr/tests/package-reload.spec.ts (the `addon` fixture: a package with `agency.bundle.patch`, one row, a plugin with name and apply whose source holds its version) and packages/boot/plugin-manager/tests/manager.spec.ts (a bundle fixture); the 30 Nov harness plugin devplug (the check that a plugin's Context is the launcher's).
+// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/hmr/tests/package-reload.spec.ts (the `addon` fixture: a package with `agency.bundle.patch`, one row, a plugin with name and apply whose source holds its version) and packages/boot/plugin-manager/tests/manager.spec.ts (a bundle fixture); it also reports whether its Context is the launcher's (`ctx instanceof Context`).
 import { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import manifest from './package.json' with { type: 'json' }

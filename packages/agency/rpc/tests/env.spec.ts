@@ -52,7 +52,7 @@ describe('controlSocketPath', () => {
     expect(controlSocketPath({ profile: 'main', uid, platform, env: { TMPDIR: '/var/folders/q2/T/' } })).toBe(want)
   })
 
-  it('never names the folder of the running floor', () => {
+  it('never names the prototype\'s socket folder', () => {
     expect(controlSocketPath({ profile: 'main', uid, env: {} })).not.toContain('agency-floor')
     expect(socketDirectory(uid)).toBe('/tmp/agency-core-1000')
   })

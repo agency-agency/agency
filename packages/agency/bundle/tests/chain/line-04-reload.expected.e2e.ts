@@ -1,13 +1,13 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/hmr/tests/package-reload.spec.ts (a source edit replaces a plugin in place),
 // packages/boot/hmr/tests/package-manifest-dispatch.spec.ts (94: "does not reload for a manifest alone and resolves the new entry when the Loader
 // entry restarts"; 114: a plugin that imports its changed manifest as a JSON module is reloaded; 176: the entry a moved `main` names is selected on
-// restart; 333: "retains the prior namespace after replacement import or activation fails and can reload again"); the 30 Nov harness plugin devplug
-// and N1 cases 4a and 4b (package.json edit, an edit that throws, then the fix).
-// RULES Done line 4: an edit to the plugin's source reloads it in place. An edit that throws leaves the core running, and the fix recovers it.
-// DECISIONS: the shipped hot reload row has `root: []`; a checkout becomes a root through a config change, and an edit then reloads. DSH's settings
+// restart; 333: "retains the prior namespace after replacement import or activation fails and can reload again").
+// Proof line 4 (README.md, "What is proved"): an edit to the plugin's source reloads it in place. An edit that throws leaves the core running,
+// the failure shows in the core's output, and the fix recovers it.
+// The shipped hot reload row has dsh's `root: []`; a checkout becomes a root through a config change, and an edit then reloads. DSH's settings
 // service refuses that change (`root` is not a volatile field of hmr's schema: `Plugin entry "hmr" has no volatile fields`), so the config change
 // here is DSH's other one, the hand-edited overlay at the root of the core's home. A checkout installed by path is not reloaded on an edit until a
-// root covers it (seen: with the root over the loose plugin's folder only, an edit to the installed checkout was not reloaded in 120 s).
+// root covers it. The failed reload is printed by the console logger row of agency's bundle, on the core's standard output.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'

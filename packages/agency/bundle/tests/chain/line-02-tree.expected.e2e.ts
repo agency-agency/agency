@@ -1,7 +1,6 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/hmr/tests/package-manifest-dispatch.spec.ts:340 (a plugin whose apply throws) and
-// packages/boot/hmr/tests/package-reload.spec.ts (a plugin whose import fails), as the install-time fixtures ./fixtures/throws and ./fixtures/broken-import;
-// the 30 Nov harness plugin pf (N1 case 4d: a plugin that fails at load, its cause shown).
-// RULES Done line 2: `agency tree` shows what is loaded. A plugin that fails to load is shown as failed with its cause, and the core keeps running.
+// packages/boot/hmr/tests/package-reload.spec.ts (a plugin whose import fails), as the install-time fixtures ./fixtures/throws and ./fixtures/broken-import.
+// Proof line 2 (README.md, "What is proved"): `agency tree` shows what is loaded. A plugin that fails to load is shown as failed with its cause, and the core keeps running.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { agency, alive, checkout, sandbox, startCore, stopCore, tree, type Core } from '../helper.ts'
 

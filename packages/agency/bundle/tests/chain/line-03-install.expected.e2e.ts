@@ -1,7 +1,7 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/tests/manager.spec.ts (a bundle fixture installed through the manager) and
-// packages/boot/hmr/tests/package-reload.spec.ts (the addon fixture); the 30 Nov harness plugin devplug (install by path, and the check that the
-// plugin's Context is the launcher's: `ctx instanceof Context`).
-// RULES Done line 3: a plugin in a checkout is installed with one `agency` verb and loads without a restart, on the launcher's one Cordis.
+// packages/boot/hmr/tests/package-reload.spec.ts (the addon fixture); the suite also checks that the
+// plugin's Context is the launcher's: `ctx instanceof Context`.
+// Proof line 3 (README.md, "What is proved"): a plugin in a checkout is installed with one `agency` verb and loads without a restart, on the launcher's one Cordis.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { agency, alive, ask, checkout, sandbox, startCore, stopCore, tree, verb, type Core } from '../helper.ts'
 

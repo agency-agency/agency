@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Derived from agency-agency/agency@0c1631b (nov-spike) ./check-runtime.
 # ./check-runtime [VITEST ARGS...]: the runtime specs inside ~/.local/bin/runtime-test, which gives
-# them a private /run/user tree and PID/IPC namespaces. The runtime specs are the suites DSH runs as
-# `test:expected` (vitest.expected.config.ts: *.expected.e2e.ts), which start the built launcher, so
-# the workspace is built first. HOME, AGENCY_HOME and the XDG folders point into a fresh scratch
-# folder under ${TMPDIR:-/tmp}. The proof chain (packages/agency/bundle/tests/chain, one suite per Done line)
-# is among the expected suites and runs here; scripts/prove runs the same suites against any binary. Without the wrapper nothing runs: runtime specs never touch the live
-# session.
+# them a private /run/user tree and PID/IPC namespaces. Without the wrapper nothing runs, so runtime
+# specs never touch the live session.
+#
+# The runtime specs are the suites DSH runs as `test:expected` (vitest.expected.config.ts:
+# *.expected.e2e.ts). They start the built launcher, so the workspace is built first. HOME,
+# AGENCY_HOME and the XDG folders point into a fresh scratch folder under ${TMPDIR:-/tmp}.
+#
+# The proof suites (packages/agency/bundle/tests/chain, one per line of README.md's "What is
+# proved") are among them; scripts/prove runs the same suites against any binary.
 set -euo pipefail
 root="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 cd "$root"
@@ -19,7 +22,7 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/agency-check-runtime.XXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir -p "$scratch/home" "$scratch/config" "$scratch/data" "$scratch/state" "$scratch/cache"
 scripts/with-node pnpm -s run build
-scripts/with-node "$rt" -- env -u DSH_HOME HOME="$scratch/home" AGENCY_HOME="$scratch/home/.agency/core" \
+scripts/with-node "$rt" -- env HOME="$scratch/home" AGENCY_HOME="$scratch/home/.agency/core" \
   XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" \
   XDG_STATE_HOME="$scratch/state" XDG_CACHE_HOME="$scratch/cache" \
   pnpm -s run test:expected "$@"

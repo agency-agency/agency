@@ -36,7 +36,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 
 unit() {
   mkdir -p "$scratch/home" "$scratch/config" "$scratch/data" "$scratch/state" "$scratch/cache"
-  env -u DSH_HOME HOME="$scratch/home" AGENCY_HOME="$scratch/home/.agency/core" \
+  env HOME="$scratch/home" AGENCY_HOME="$scratch/home/.agency/core" \
     XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" \
     XDG_STATE_HOME="$scratch/state" XDG_CACHE_HOME="$scratch/cache" \
     pnpm -s exec vitest run
