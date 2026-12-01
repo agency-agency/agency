@@ -1,5 +1,5 @@
 // Donors: Orca src/cli/specs/plugin-install.ts:13-14 and skill-guides/orca-cli/references/plugins.md:158-180 ("fails with approval_required before anything is written; it lists ... the publisher and repository, and the exact command to re-run with --approve <fingerprint>"; a fingerprint that no longer matches is `approval_stale` "with the new grants and a new fingerprint"; the fingerprint is the first 32 hex characters of the SHA-256 of a JSON array that starts with a versioned literal, written `ap1-<hex>`; "The same data is in the JSON error.data ... so a program need not parse prose"; the message lines `Source: <repo> (<ref>) at commit <c>.` and `Publisher: <owner>.`); deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/locales.ts:192 (`installTrust`, printed verbatim) and src/client/DiscoverSection.tsx `ConfirmDialog` (the facts shown before an install: title, version, author, source facts, the trust notice); packages/boot/plugin-manager/src/build-approval.ts (agency's own two steps for build scripts: `pendingBuilds`, then the same install with `approvedBuilds`, and `stale-approval` for a name no longer pending).
-// Changed: the fingerprint binds the source (the repository, or the registry, or the tarball), the commit, the name and the version, which is what a person approves here; nothing is stored, so the same facts give the same token on any run. The error codes are the plugin manager's style: `approval-required`, and its own `stale-approval`. The publisher of a repository on a host other than GitHub is named with its host, since an owner's name proves nothing elsewhere. The ref a commit was read from follows the commit, and is not named for a commit given in full, so the stale answer to the printed command states the same facts in the same words as the first answer. Every text read from the package, the repository or the registry is shown through repo-facts' `printable`, in the lines and in the facts the answer carries, so none of it moves the cursor, hides or reorders text, or forges a line; the token is made from the facts as read.
+// Changed: the fingerprint binds the source (the repository, or the registry, or the tarball), the commit, the name and the version, which is what a person approves here; nothing is stored, so the same facts give the same token on any run. The error codes are the plugin manager's style: `approval-required`, and its own `stale-approval`. The publisher of a repository on a host other than GitHub is named with its host, since an owner's name proves nothing elsewhere. The ref a commit was read from follows the commit, and is not named for a commit given in full, so the stale answer to the printed command states the same facts in the same words as the first answer. Every text read from the package, the repository or the registry is shown through repo-facts' `printable`, in the lines and in the facts the answer carries, so none of it moves the cursor, hides or reorders text, or forges a line; the token is made from the facts as read. A token given that is not of the form agency gives (`ap1-` and 32 hexadecimal digits) keeps the code `stale-approval` and is said to be no approval agency gives, since it was mistyped, not made stale.
 import { createHash } from 'node:crypto'
 import { pinnedGitOrigin } from '@agency-agency/plugin-manager'
 import { printable } from '@agency-agency/repo-facts'
@@ -109,15 +109,20 @@ export function shown<T>(value: T): T {
   return value
 }
 
+/** The form of a token `approvalToken` makes. */
+const TOKEN = /^ap1-[0-9a-f]{32}$/u
+
 /**
  * The error a third-party install or update answers with: `approval-required` when no token was given, `stale-approval`
- * when the token given does not match what was read now. Its `approval` holds the facts and the new second command.
+ * when the token given does not match what was read now (a token of another form is said to be none agency gives). Its `approval` holds the facts and the new second command.
  */
 export function approvalError(approval: Approval, given: string | undefined): { code: 'approval-required' | 'stale-approval'; diagnostic: string; approval: Approval } {
   const named = approval.name === undefined ? approval.file ?? approval.spec : `${approval.name}${approval.version === undefined ? '' : `@${approval.version}`}`
   const head = given === undefined
     ? `${named} is third-party: agency's index does not list it, so it is installed only once you approve it. Nothing was written.`
-    : `The approval ${given} is stale: it is not the one for ${named} as it reads now. Nothing was written.`
+    : !TOKEN.test(given)
+      ? `${printable(given)} is not an approval agency gives (ap1- and 32 hexadecimal digits); the one for ${named} is in the command below. Nothing was written.`
+      : `The approval ${given} is stale: it is not the one for ${named} as it reads now. Nothing was written.`
   return {
     code: given === undefined ? 'approval-required' : 'stale-approval',
     diagnostic: [head, ...lines(approval, approval.index, approval.command)].join('\n'),
