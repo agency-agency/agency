@@ -17,13 +17,12 @@
   lib,
   stdenv,
   nodejs_24,
-  pnpm_11,
+  pnpm,
   fetchPnpmDeps,
   pnpmConfigHook,
   makeWrapper,
 }:
 let
-  pnpm = pnpm_11;
   node = nodejs_24;
   root = ../.;
 
@@ -71,11 +70,11 @@ stdenv.mkDerivation (finalAttrs: {
     src = manifests;
     inherit pnpm;
     fetcherVersion = 5;
-    hash = "sha256-7J61lhlBfzYmfLsAysTp0d5Z7y3+3UIS4PtZnH+1EHE=";
+    hash = "sha256-wu+ZUTtRSNCu91nqpDM83uxRME/YRHTWJ4FzItqEeXA=";
   };
 
-  # The lockfile's packageManager names pnpm 11.17.0 and nixpkgs has 11.27.0: pnpm must not fetch or switch to
-  # another one (pnpm 11 reads pm-on-fail from pnpm_config_pm_on_fail; the older npm_config name is kept as the donor
+  # The pnpm given (the flake overrides nixpkgs' pnpm_11 to the packageManager's 11.28.5) is the one that runs:
+  # pnpm must not fetch or switch to another one (pnpm 11 reads pm-on-fail from pnpm_config_pm_on_fail; the older npm_config name is kept as the donor
   # had it).
   env = {
     pnpm_config_pm_on_fail = "ignore";
