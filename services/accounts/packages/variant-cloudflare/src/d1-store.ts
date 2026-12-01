@@ -57,6 +57,7 @@ export class D1AccountStore implements AccountStore {
       db.deleteFrom('ca_devices').where('account_id', '=', id).returning('id').compile(),
       db.deleteFrom('ca_sessions').where('account_id', '=', id).returning('id').compile(),
       db.deleteFrom('ca_plugin_lists').where('account_id', '=', id).compile(),
+      db.deleteFrom('ca_events').where('account_id', '=', id).compile(),
       db.deleteFrom('ca_accounts').where('id', '=', id).compile(),
     ]);
     return {
@@ -123,6 +124,9 @@ export class D1AccountStore implements AccountStore {
       .values({ id: session.id, account_id: session.accountId, data: JSON.stringify(session) })
       .onConflict((oc) => oc.column('id').doUpdateSet({ account_id: session.accountId, data: JSON.stringify(session) }))
       .execute();
+  }
+  async setSessionExpiry(id: string, expiresAt: string): Promise<void> {
+    await this.db.updateTable('ca_sessions').set({ data: sql<string>`json_set(data, '$.expiresAt', ${expiresAt})` }).where('id', '=', id).execute();
   }
   async getSession(id: string): Promise<SessionRecord | null> {
     return parse(await this.db.selectFrom('ca_sessions').select('data').where('id', '=', id).executeTakeFirst());

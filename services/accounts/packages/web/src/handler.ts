@@ -3,6 +3,9 @@
 export const CONTENT_SECURITY_POLICY =
   "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'";
 
+/** HTTPS only from now on, for a year, subdomains too (the same value the API and auth routes send). */
+export const STRICT_TRANSPORT_SECURITY = 'max-age=31536000; includeSubDomains';
+
 /** Page path -> file in public/. */
 export const PAGE_ROUTES: Readonly<Record<string, string>> = Object.freeze({
   '/': 'index.html',
@@ -24,6 +27,7 @@ function baseHeaders(type: string, cache: string): Headers {
     'content-security-policy': CONTENT_SECURITY_POLICY,
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
+    'strict-transport-security': STRICT_TRANSPORT_SECURITY,
     'cache-control': cache,
   });
 }

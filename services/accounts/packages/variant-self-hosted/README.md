@@ -44,7 +44,18 @@ Any GitHub user and any Google user can sign up. An account is keyed on Google's
 GitHub's numeric id, never an email. An unlink removes the auth identity before its domain
 projection. The last link is refused. A newly signed-in unlinked identity creates a separate
 account. Auth-initiated sign-out/revocation updates the domain's device/session projection.
-The account deletion cascade removes its links, devices and sessions. Other accounts remain untouched.
+`DELETE /v1/me` is the one deletion route: it removes the account's links, devices, sessions, plugin list and
+events, and Better Auth's user, provider rows, sessions and device codes. Other accounts remain untouched.
+
+A server's credential (the device-code grant's bearer) reads the account, reads and writes the plugin list,
+heartbeats and signs its own server out; every other change needs a browser session, and deleting the account,
+linking or unlinking a sign-in or removing a server needs a browser sign-in within the last 10 minutes
+(`session_not_fresh` otherwise). Sessions renew once a day while used and lapse after 180 days without use; device
+codes live 15 minutes. A link that proves a sign-in another account holds offers to take that account over
+(`/v1/me/takeover`) only when it holds no plugin entries and no devices. Provider tokens are not stored.
+`createSelfHostedService` limits nothing unless given a `rateLimiter` (behind a proxy every request has the proxy's
+address); `MemoryRateLimiter` from `@cordis-accounts/app` is the in-memory one. `startServer` runs the clean-up of
+expired device codes and old revoked-token rows once a day.
 `CA_EVENTS_PATH` optionally appends opaque-id events as private JSONL evidence.
 
 ## Live adapter configuration

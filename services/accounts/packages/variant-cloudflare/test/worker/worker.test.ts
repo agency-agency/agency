@@ -1,9 +1,10 @@
 // The Worker as wrangler.toml builds it (main = src/worker.ts), called through SELF inside workerd:
 // /v1/health, Better Auth on D1, and the Durable Object device-code polling limit.
-import { SELF, runInDurableObject } from 'cloudflare:test';
+import { SELF, createExecutionContext, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
 import { DevicePollLimiter } from '../../src/poll-limiter.ts';
+import worker from '../../src/worker.ts';
 import { freshDb, testEnv } from './helpers.ts';
 
 const BASE = 'http://127.0.0.1:8787';
@@ -58,6 +59,51 @@ describe('worker routes', () => {
       body: JSON.stringify({ client_id: 'someone-else' }),
     });
     expect(bad.status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe('rate limits, headers and the daily clean-up', () => {
+  it('the RATE_LIMIT binding: 20 device-code requests a minute per client address, then 429; another address is counted alone', async () => {
+    const ask = (ip: string) =>
+      SELF.fetch(`${BASE}/api/auth/device/code`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip }, body: JSON.stringify({ client_id: 'cordis-host' }) });
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i++) statuses.push((await ask('192.0.2.77')).status);
+    expect(statuses.slice(0, 20).every((s) => s === 200)).toBe(true);
+    expect(statuses[20]).toBe(429);
+    const refused = await ask('192.0.2.77');
+    expect(refused.headers.get('retry-after')).toBe('60');
+    expect(await refused.json()).toEqual({ error: 'too_many_requests' });
+    expect((await ask('192.0.2.78')).status).toBe(200);
+    // User-code lookups and sign-in starts are counted apart from device-code requests.
+    const lookup = await SELF.fetch(`${BASE}/api/auth/device?user_code=ABCDEFGH`, { headers: { 'cf-connecting-ip': '192.0.2.77' } });
+    expect(lookup.status).not.toBe(429);
+  });
+
+  it('pages, API and auth responses carry HSTS and nosniff', async () => {
+    for (const path of ['/signin', '/v1/health', '/api/auth/ok', '/v1/me']) {
+      const res = await SELF.fetch(`${BASE}${path}`);
+      expect(res.headers.get('strict-transport-security'), path).toBe('max-age=31536000; includeSubDomains');
+      expect(res.headers.get('x-content-type-options'), path).toBe('nosniff');
+    }
+  });
+
+  it('the scheduled handler removes expired device codes and records, and revoked-token rows older than a session lives', async () => {
+    const day = 86_400_000;
+    const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+    await testEnv.DB.batch([
+      testEnv.DB.prepare('insert into "deviceCode" (id, "deviceCode", "userCode", status, "expiresAt", "pollingInterval", "clientId") values (?, ?, ?, ?, ?, ?, ?)').bind('dc-old', 'dc-old', 'OLDCODE1', 'pending', iso(-60_000), 5000, 'cordis-host'),
+      testEnv.DB.prepare('insert into "deviceCode" (id, "deviceCode", "userCode", status, "expiresAt", "pollingInterval", "clientId") values (?, ?, ?, ?, ?, ?, ?)').bind('dc-new', 'dc-new', 'NEWCODE1', 'pending', iso(600_000), 5000, 'cordis-host'),
+      testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind('v-old', 'device-request:OLDCODE1', '{}', iso(-60_000), iso(-day), iso(-day)),
+      testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind('v-new', 'device-request:NEWCODE1', '{}', iso(600_000), iso(0), iso(0)),
+      testEnv.DB.prepare('insert into ca_revoked_tokens (token_hash, session_id, revoked_at) values (?, ?, ?)').bind('h-old', 's-old', iso(-181 * day)),
+      testEnv.DB.prepare('insert into ca_revoked_tokens (token_hash, session_id, revoked_at) values (?, ?, ?)').bind('h-new', 's-new', iso(-179 * day)),
+    ]);
+    const ctx = createExecutionContext();
+    await worker.scheduled({ cron: '0 4 * * *', scheduledTime: Date.now(), noRetry() {} } as never, testEnv as never, ctx);
+    await waitOnExecutionContext(ctx);
+    expect((await testEnv.DB.prepare('select id from "deviceCode"').all()).results).toEqual([{ id: 'dc-new' }]);
+    expect((await testEnv.DB.prepare('select id from verification').all()).results).toEqual([{ id: 'v-new' }]);
+    expect((await testEnv.DB.prepare('select token_hash from ca_revoked_tokens').all()).results).toEqual([{ token_hash: 'h-new' }]);
   });
 });
 

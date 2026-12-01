@@ -7,12 +7,23 @@
 // kept by Better Auth database hooks that run after commit.
 import { createHash } from 'node:crypto';
 import { Hono, type Context } from 'hono';
+import type { HttpBindings } from '@hono/node-server';
 import { webHandler } from '@cordis-accounts/web';
 import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 import { sql, type Kysely } from 'kysely';
-import { createApp, type ResolvedSession, type SessionResolver } from '@cordis-accounts/app';
-import { PendingIdentities, createAuthOptions, isAdmittedProvider, type AuthProviders } from '@cordis-accounts/auth';
+import {
+  NO_RATE_LIMIT,
+  createApp,
+  createAuthRoutes,
+  recordTakeoverOffer,
+  type ClientInfo,
+  type RateLimiter,
+  type ResolvedSession,
+  type SessionResolver,
+  type Verifications,
+} from '@cordis-accounts/app';
+import { PendingIdentities, SESSION_EXPIRES_IN, createAuthOptions, isAdmittedProvider, type AuthProviders } from '@cordis-accounts/auth';
 import { AccountDomain, DomainError, isDomainError, opaqueId, type DomainEvent, type DomainEventType, type EventSink, type SessionRevoker } from '@cordis-accounts/domain';
 import { openDatabase, type DatabaseConfig, type OpenDatabase } from './db.ts';
 import { migrateDomain, type Database } from './schema.ts';
@@ -31,6 +42,17 @@ export interface SelfHostedConfig {
   trustedOrigins?: string[];
   /** Optional local JSONL event sink; never receives provider subjects or credentials. */
   events?: EventSink;
+  /**
+   * Limits device-code requests, user-code lookups and sign-in starts per client address. None by default: behind a
+   * proxy every request has the proxy's address. A MemoryRateLimiter from @cordis-accounts/app is the in-memory one.
+   */
+  rateLimiter?: RateLimiter;
+}
+
+/** The socket's address (the node server's); a request handed to `app.fetch` without one has none. */
+export function socketClient(c: Context): ClientInfo {
+  const ip = (c.env as Partial<HttpBindings> | undefined)?.incoming?.socket?.remoteAddress ?? null;
+  return { ip, location: null };
 }
 
 const iso = (d: Date | string): string => (d instanceof Date ? d : new Date(d)).toISOString();
@@ -75,8 +97,36 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
   const store = new KyselyAccountStore(db);
   const sink = new Sinks(cfg.events ? [cfg.events] : []);
   const revoker = new BetterAuthSessionRevoker(db as Kysely<any>);
+  const authDb = db as Kysely<any>;
+  // Identities a provider callback proved before their first link (see onProfile below).
+  const pending = new PendingIdentities();
+
   const domain = new AccountDomain({
     store, events: sink, sessionRevoker: revoker,
+    authAccounts: {
+      // The Better Auth user (same id), its provider rows, sessions and device codes, the records kept for its device
+      // codes and its takeover offer, and the revoked-token rows of its sessions.
+      async remove(accountId, owned) {
+        await db.transaction().execute(async (tx) => {
+          const t = tx as Kysely<any>;
+          const codes = (await t.selectFrom('deviceCode').select('userCode').where('userId', '=', accountId).execute()) as Array<{ userCode: string }>;
+          const records = [`takeover:${accountId}`, ...codes.map((c) => `device-request:${c.userCode}`)];
+          await t.deleteFrom('verification').where('identifier', 'in', records).execute();
+          if (owned.sessions.length) await t.deleteFrom('ca_revoked_token').where('session_id', 'in', owned.sessions).execute();
+          await t.deleteFrom('deviceCode').where('userId', '=', accountId).execute();
+          await t.deleteFrom('session').where('userId', '=', accountId).execute();
+          await t.deleteFrom('account').where('userId', '=', accountId).execute();
+          await t.deleteFrom('user').where('id', '=', accountId).execute();
+        });
+      },
+      // A sign-in taken over from an emptied account: a new provider row on this user, which the account.create
+      // hook below links in the domain with the identity held here.
+      async add(accountId, identity) {
+        pending.hold(identity);
+        const ctx = await auth.$context;
+        await ctx.internalAdapter.createAccount({ userId: accountId, providerId: identity.provider, accountId: identity.subject });
+      },
+    },
     authLinkRemover: {
       async remove(link) {
         await db.transaction().execute(async (tx) => {
@@ -98,8 +148,23 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
     await sink.emit(e);
   }
 
-  // Identities a provider callback proved before their first link (see onProfile below).
-  const pending = new PendingIdentities();
+  /** Better Auth's verification rows, for the records the service keeps briefly. */
+  const verifications: Verifications = {
+    put: async (identifier, value, expiresAt) => {
+      await (await auth.$context).internalAdapter.createVerificationValue({ identifier, value, expiresAt });
+    },
+    find: async (identifier) => {
+      const v = await (await auth.$context).internalAdapter.findVerificationValue(identifier);
+      return v && new Date(v.expiresAt).getTime() > Date.now() ? { value: v.value, expiresAt: new Date(v.expiresAt) } : null;
+    },
+    consume: async (identifier) => {
+      const v = await (await auth.$context).internalAdapter.consumeVerificationValue(identifier);
+      return v ? { value: v.value, expiresAt: new Date(v.expiresAt) } : null;
+    },
+    remove: async (identifier) => {
+      await (await auth.$context).internalAdapter.deleteVerificationByIdentifier(identifier);
+    },
+  };
 
   const options = createAuthOptions({
     database: { db: db as Kysely<any>, type: 'sqlite' },
@@ -108,10 +173,10 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
     providers: cfg.providers,
     ...(cfg.trustedOrigins ? { trustedOrigins: cfg.trustedOrigins } : {}),
     hooks: {
-      // Deletion cascade through the domain: devices, sessions (revoked) and links, then
-      // account.deleted. Better Auth deletes its own rows afterwards.
-      beforeDelete: async (user) => {
-        if (await store.getAccount(user.id)) await domain.deleteAccount(user.id);
+      // A link that proved a sign-in another account holds: offer to take that account over.
+      onLink: async (userId, identity) => {
+        const held = await store.findLink(identity.provider, identity.subject);
+        if (held && held.accountId !== userId && (await store.getAccount(userId))) await recordTakeoverOffer(verifications, userId, identity);
       },
       // Each sign-in refreshes a linked identity's login, name and avatar; a new one waits for its link.
       onProfile: async (identity) => {
@@ -226,20 +291,15 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
 
   const origin = new URL(cfg.baseURL).origin;
   const trusted = [origin, ...(cfg.trustedOrigins ?? [])];
-  const v1 = createApp({ domain, sessions, trustedOrigins: trusted, mode: cfg.providers.mode, version: VERSION });
-  const trustedSet = new Set(trusted.map((o) => new URL(o).origin));
-
-  /** sess + csrf for the routes this variant adds (same rules as the app's own middleware). */
-  async function caller(c: Context): Promise<ResolvedSession> {
-    const s = await sessions.resolve(c.req.raw);
-    if (!s) throw new DomainError('unauthorized');
-    await domain.observeSession(s);
-    if (c.req.method !== 'GET' && s.via !== 'bearer') {
-      const o = c.req.header('origin');
-      if (!o || !trustedSet.has(o)) throw new DomainError('csrf');
-    }
-    return s;
-  }
+  const v1 = createApp({ domain, sessions, trustedOrigins: trusted, mode: cfg.providers.mode, version: VERSION, verifications });
+  const authRoutes = createAuthRoutes({
+    handler: (r) => auth.handler(r),
+    sessions,
+    verifications,
+    limiter: cfg.rateLimiter ?? NO_RATE_LIMIT,
+    client: socketClient,
+    v1,
+  });
 
   const app = new Hono();
   app.use('*', async (c, next) => {
@@ -253,27 +313,31 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
   });
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
-  app.post('/api/auth/unlink-account', (c) => v1.fetch(c.req.raw));
-  app.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw));
-
-  // Account deletion from /v1 must also remove the Better Auth user, its links and sessions.
-  app.delete('/v1/me', async (c) => {
-    const s = await caller(c);
-    const r = await domain.deleteAccount(s.accountId);
-    const ctx = await auth.$context;
-    await ctx.internalAdapter.deleteUser(s.accountId);
-    c.header('cache-control', 'no-store');
-    return c.json({ ok: true, ...r });
-  });
+  // Better Auth behind the shared auth routes; `POST /api/auth/unlink-account` is answered by the /v1 app there.
+  app.route('/', authRoutes);
 
   app.get('/v1/variant', (c) => c.json({ variant: VARIANT, database: 'sqlite' }));
   app.route('/', v1);
+
+  /**
+   * The daily clean-up: expired device codes and short-lived records, and revoked-token rows older than a session
+   * could have lived (past that, the token would have lapsed anyway).
+   */
+  async function cleanup(now = new Date()): Promise<void> {
+    const ctx = await auth.$context;
+    for (const model of ['deviceCode', 'verification']) {
+      await ctx.adapter.deleteMany({ model, where: [{ field: 'expiresAt', operator: 'lt', value: now }] });
+    }
+    const cutoff = new Date(now.getTime() - SESSION_EXPIRES_IN * 1000).toISOString();
+    await db.deleteFrom('ca_revoked_token').where('revoked_at', '<', cutoff).execute();
+  }
 
   return {
     app,
     auth,
     domain,
     store,
+    cleanup,
     db: opened,
     async close() {
       await opened.close();

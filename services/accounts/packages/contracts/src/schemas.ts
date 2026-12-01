@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { Account, ProviderLink } from './account.ts';
-import { Device, DeviceCapabilityReport, Session } from './device.ts';
+import { Account, ProviderLink, TakeoverOffer } from './account.ts';
+import { Device, DeviceCapabilityReport, DeviceRequest, Session } from './device.ts';
 import { PluginEntry, PluginList, PluginListPut } from './plugins.ts';
 import { SyntheticUsers } from './users.ts';
 
@@ -13,6 +13,8 @@ export const ZOD_SCHEMAS = {
   'device-capability': DeviceCapabilityReport,
   device: Device,
   session: Session,
+  'device-request': DeviceRequest,
+  'takeover-offer': TakeoverOffer,
   'plugin-entry': PluginEntry,
   'plugin-list': PluginList,
   'plugin-list-put': PluginListPut,

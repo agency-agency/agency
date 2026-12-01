@@ -29,12 +29,18 @@ describe('wrangler.live.toml', () => {
     expect(toml).not.toMatch(/zone_id\s*=|zone_name\s*=/);
     expect(toml).toMatch(/^\[observability\]\nenabled = true$/m);
     expect(toml).toMatch(/^database_name = "agency-accounts"$/m);
-    expect([...toml.matchAll(/^\s*(\w*_id)\s*=\s*"([^"]*)"/gm)].map((m) => [m[1], m[2]])).toEqual([['database_id', '8239e457-6f21-4a7a-8b58-a6ae6c83b727']]);
+    expect([...toml.matchAll(/^\s*(\w*_id)\s*=\s*"([^"]*)"/gm)].map((m) => [m[1], m[2]])).toEqual([
+      ['database_id', '8239e457-6f21-4a7a-8b58-a6ae6c83b727'],
+      ['namespace_id', '1001'],
+    ]);
     // No mock endpoints, no secrets in committed vars.
     expect(toml).not.toMatch(/MOCK_/);
     expect(toml).not.toMatch(/CA_AUTH_SECRET\s*=|CLIENT_SECRET\s*=|CLIENT_ID\s*=/);
     expect(toml).not.toMatch(/CA_GOOGLE_SIGNIN|CA_SIGNIN_ALLOWLIST/);
-    expect(toml).not.toMatch(/r2_buckets|\[triggers\]|crons/);
+    expect(toml).not.toMatch(/r2_buckets/);
+    // The rate-limit binding (client address keys) and the daily clean-up cron.
+    expect(toml).toMatch(/^\[\[ratelimits\]\]\nname = "RATE_LIMIT"\nnamespace_id = "1001"\nsimple = \{ limit = 20, period = 60 \}$/m);
+    expect(toml).toMatch(/^\[triggers\]\ncrons = \["0 4 \* \* \*"\]$/m);
     // Same bindings as the local config, so the Worker code is unchanged.
     for (const b of ['binding = "DB"', 'name = "DEVICE_POLL"', 'migrations_dir = "migrations"']) expect(toml).toContain(b);
   });

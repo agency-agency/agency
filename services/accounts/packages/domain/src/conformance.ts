@@ -65,7 +65,7 @@ export async function accountFingerprint(store: AccountStore, accountId: string)
 }
 
 export function runStoreConformance(name: string, make: () => Promise<StoreUnderTest>): void {
-  async function setup() {
+  async function setup(opts: { clock?: () => Date } = {}) {
     const sut = await make();
     const events: DomainEvent[] = [];
     const revoked: string[] = [];
@@ -73,6 +73,7 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
       store: sut.store,
       events: { emit: async (e) => void events.push(e) },
       sessionRevoker: { revoke: async (id) => void revoked.push(id) },
+      ...(opts.clock ? { clock: opts.clock } : {}),
     });
     return { ...sut, domain, events, revoked };
   }
@@ -248,6 +249,45 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         await close?.();
       });
 
+      it('a server signs itself out; its credential cannot remove another server', async () => {
+        const { domain, store, close } = await setup();
+        const { account, dp, device } = await withDevice(domain, ADA_GOOGLE);
+        const other = principal(account.id, 'device');
+        await domain.observeSession(other);
+        const second = await domain.registerDevice(other, { ...LINUX_REPORT, arch: 'aarch64' });
+        await expectCode(domain.signOutDevice(dp, second.id), 'browser_session_required');
+        await expectCode(domain.signOutDevice(principal(account.id, 'browser'), device.id), 'browser_session_required');
+        expect((await store.getDevice(second.id))?.revokedAt).toBeUndefined();
+        expect((await domain.signOutDevice(dp, device.id)).revokedAt).toBeDefined();
+        await expectCode(domain.observeSession(dp), 'device_revoked');
+        await domain.observeSession(other); // the other server is still signed in
+        await close?.();
+      });
+
+      it('a renewed session keeps its place in the session list past its first expiry', async () => {
+        let now = Date.parse('2026-11-04T22:00:00.000Z');
+        const { domain, close } = await setup({ clock: () => new Date(now) });
+        const { account } = await domain.signIn(ADA_GOOGLE);
+        const day = 86_400_000;
+        const dp: Principal = { ...principal(account.id, 'device'), createdAt: new Date(now).toISOString(), expiresAt: new Date(now + day).toISOString() };
+        await domain.observeSession(dp);
+        const device = await domain.registerDevice(dp, LINUX_REPORT);
+        // Used again on the next days: the auth layer moves its expiry on each time.
+        now += day / 2;
+        await domain.observeSession({ ...dp, expiresAt: new Date(now + day).toISOString() });
+        now += day;
+        await domain.observeSession({ ...dp, expiresAt: new Date(now + day).toISOString() });
+        const listed = await domain.listSessions(account.id);
+        expect(listed.map((x) => [x.id, x.deviceId, x.expiresAt])).toEqual([[dp.sessionId, device.id, new Date(now + day).toISOString()]]);
+        // An older expiry never moves it back; a revocation is not undone by a later renewal.
+        await domain.observeSession({ ...dp, expiresAt: new Date(now + day / 2).toISOString() });
+        expect((await domain.listSessions(account.id))[0].expiresAt).toBe(new Date(now + day).toISOString());
+        await domain.revokeDevice(account.id, device.id);
+        await expectCode(domain.observeSession({ ...dp, expiresAt: new Date(now + 2 * day).toISOString() }), 'device_revoked');
+        expect(await domain.listSessions(account.id)).toEqual([]);
+        await close?.();
+      });
+
       it('heartbeat only from the device session itself', async () => {
         const { domain, close } = await setup();
         const { account, dp, device } = await withDevice(domain, ADA_GOOGLE);
@@ -323,13 +363,65 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         expect(await store.listSessions(A.account.id)).toEqual([]);
         expect(await store.getPluginList(A.account.id)).toBeNull();
         expect(revoked).toContain(A.dp.sessionId);
+        // account.deleted goes to the sinks; the store keeps none of the account's events, B's stay.
         expect(events.at(-1)).toMatchObject({ type: 'account.deleted', accountId: A.account.id });
+        expect(await store.listEvents({ accountId: A.account.id })).toEqual([]);
+        expect((await store.listEvents({ accountId: B.account.id })).length).toBeGreaterThan(0);
         await expectCode(domain.observeSession(A.dp), 'unauthorized');
         // The google subject is free again: a new sign-in is a brand-new account.
         const fresh = await domain.signIn(ADA_GOOGLE);
         expect(fresh.created).toBe(true);
         expect(fresh.account.id).not.toBe(A.account.id);
         expect(await accountFingerprint(store, B.account.id)).toBe(bBefore);
+        await close?.();
+      });
+
+      it('takeover: an empty account holding the sign-in is deleted and the sign-in attached', async () => {
+        const { domain, store, events, close } = await setup();
+        const { account: a } = await domain.signIn(ADA_GOOGLE);
+        const { account: b } = await domain.signIn(BRAM_GITHUB);
+        const check = await domain.takeoverCheck(a.id, 'github', BRAM_GITHUB.subject);
+        expect(check).toMatchObject({ refusal: null, identity: { provider: 'github', subject: BRAM_GITHUB.subject, accountId: b.id }, account: { id: b.id, plugins: 0, devices: 0 } });
+        const link = await domain.takeOver(a.id, 'github', BRAM_GITHUB.subject);
+        expect(link).toMatchObject({ accountId: a.id, provider: 'github', subject: BRAM_GITHUB.subject, providerLogin: 'bram-gh' });
+        expect(await store.getAccount(b.id)).toBeNull();
+        expect((await domain.listLinks(a.id)).map((l) => l.provider).sort()).toEqual(['github', 'google']);
+        expect(events.filter((e) => e.type === 'account.deleted').map((e) => e.accountId)).toEqual([b.id]);
+        await close?.();
+      });
+
+      it('takeover: refused when the other account holds a plugin entry or a server, and nothing changes', async () => {
+        const { domain, store, close } = await setup();
+        const { account: a } = await domain.signIn(ADA_GOOGLE);
+        const B = await withDevice(domain, BRAM_GITHUB);
+        const aBefore = await accountFingerprint(store, a.id);
+        // A server only.
+        let bBefore = await accountFingerprint(store, B.account.id);
+        expect((await domain.takeoverCheck(a.id, 'github', BRAM_GITHUB.subject)).refusal).toBe('account_not_empty');
+        let err = await expectCode(domain.takeOver(a.id, 'github', BRAM_GITHUB.subject), 'account_not_empty');
+        expect(err.detail).toEqual({ plugins: 0, devices: 1 });
+        expect(await accountFingerprint(store, B.account.id)).toBe(bBefore);
+        // A plugin entry only (the server removed: a removed server does not count).
+        await domain.putPluginList(B.dp, '"0"', { plugins: [REGISTRY_PLUGIN] });
+        await domain.revokeDevice(B.account.id, B.device.id);
+        bBefore = await accountFingerprint(store, B.account.id);
+        err = await expectCode(domain.takeOver(a.id, 'github', BRAM_GITHUB.subject), 'account_not_empty');
+        expect(err.detail).toEqual({ plugins: 1, devices: 0 });
+        expect(await accountFingerprint(store, B.account.id)).toBe(bBefore);
+        expect(await accountFingerprint(store, a.id)).toBe(aBefore);
+        await close?.();
+      });
+
+      it('takeover: refused when this account already has that provider; nothing to take over is not_found', async () => {
+        const { domain, store, close } = await setup();
+        const { account: a } = await domain.signIn(ADA_GOOGLE);
+        await domain.linkProvider(a.id, ADA_GITHUB);
+        const { account: b } = await domain.signIn(BRAM_GITHUB);
+        expect((await domain.takeoverCheck(a.id, 'github', BRAM_GITHUB.subject)).refusal).toBe('provider_already_linked');
+        await expectCode(domain.takeOver(a.id, 'github', BRAM_GITHUB.subject), 'provider_already_linked');
+        expect(await store.getAccount(b.id)).not.toBeNull();
+        await expectCode(domain.takeoverCheck(a.id, 'github', ADA_GITHUB.subject), 'not_found'); // already this account's
+        await expectCode(domain.takeoverCheck(a.id, 'google', '100000000000000000099'), 'not_found'); // nobody's
         await close?.();
       });
     });

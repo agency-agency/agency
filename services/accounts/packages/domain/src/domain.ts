@@ -12,6 +12,7 @@ import {
   type Provider,
   type ProviderLink,
   type Session,
+  type TakeoverOffer,
 } from '@cordis-accounts/contracts';
 import { DomainError } from './errors.ts';
 import { deviceAlias, newId, opaqueId } from './ids.ts';
@@ -32,11 +33,23 @@ export interface AuthLinkRemover {
   remove(link: LinkRecord): Promise<void>;
 }
 
+/** The auth layer's own rows of an account (Better Auth's user, provider rows, sessions and device codes). */
+export interface AuthAccounts {
+  /**
+   * Deletes all of them when the account is deleted. `links` and `sessions` are the account's, read before the domain
+   * removed its own rows, so the auth layer can find its user and forget the sessions' revoked tokens.
+   */
+  remove(accountId: string, owned: { links: LinkRecord[]; sessions: string[] }): Promise<void>;
+  /** Gives the account `identity` as a sign-in in the auth layer, whose hooks then link it in the domain. */
+  add(accountId: string, identity: ProviderIdentity): Promise<void>;
+}
+
 export interface DomainDeps {
   store: AccountStore;
   events?: EventSink;
   sessionRevoker?: SessionRevoker;
   authLinkRemover?: AuthLinkRemover;
+  authAccounts?: AuthAccounts;
   clock?: () => Date;
 }
 
@@ -74,6 +87,7 @@ export class AccountDomain {
   readonly #events: EventSink[];
   readonly #revoker?: SessionRevoker;
   readonly #linkRemover?: AuthLinkRemover;
+  readonly #authAccounts?: AuthAccounts;
   readonly #unlinkTails = new Map<string, Promise<void>>();
   readonly #clock: () => Date;
 
@@ -82,6 +96,7 @@ export class AccountDomain {
     this.#events = deps.events ? [deps.events] : [];
     this.#revoker = deps.sessionRevoker;
     this.#linkRemover = deps.authLinkRemover;
+    this.#authAccounts = deps.authAccounts;
     this.#clock = deps.clock ?? (() => new Date());
   }
 
@@ -89,9 +104,9 @@ export class AccountDomain {
     return this.#clock().toISOString();
   }
 
-  async #emit(type: DomainEventType, accountId: string, data: DomainEvent['data'] = {}): Promise<void> {
+  async #emit(type: DomainEventType, accountId: string, data: DomainEvent['data'] = {}, opts: { keep?: boolean } = {}): Promise<void> {
     const event: DomainEvent = { id: opaqueId('evt'), type, accountId, at: this.#now(), data };
-    await this.store.appendEvent(event);
+    if (opts.keep !== false) await this.store.appendEvent(event);
     for (const sink of this.#events) await sink.emit(event);
   }
 
@@ -224,13 +239,66 @@ export class AccountDomain {
     await this.#emit('account.unlinked', accountId, { provider: link.provider, linkId });
   }
 
-  /** Deletion cascade: links, devices, sessions (revoked in the auth layer too) and the plugin list. */
+  /**
+   * Deletion cascade: links, devices, sessions (revoked in the auth layer too), the plugin list and the account's
+   * events, then the auth layer's own rows. `account.deleted` goes to the event sinks only: nothing of the account
+   * stays in the store.
+   */
   async deleteAccount(accountId: string): Promise<{ devices: number; links: number; sessions: number }> {
     if (!(await this.store.getAccount(accountId))) throw new DomainError('not_found');
+    const links = await this.store.listLinks(accountId);
     const r = await this.store.deleteAccountCascade(accountId);
     for (const sid of r.sessions) await this.#revoker?.revoke(sid);
-    await this.#emit('account.deleted', accountId, { devices: r.devices, links: r.links });
+    await this.#authAccounts?.remove(accountId, { links, sessions: r.sessions });
+    await this.#emit('account.deleted', accountId, { devices: r.devices, links: r.links }, { keep: false });
     return { devices: r.devices, links: r.links, sessions: r.sessions.length };
+  }
+
+  // ---------------------------------------------------------------- taking over an empty account
+
+  /**
+   * A sign-in this account proved while linking, which another account holds: that account, what it holds, and
+   * whether the link may take it over. It may only when the other account holds no plugin entries and no devices,
+   * and when this account has no sign-in of that provider yet. not_found when no other account holds it.
+   */
+  async takeoverCheck(accountId: string, provider: Provider, subject: string): Promise<Omit<TakeoverOffer, 'expiresAt'>> {
+    const identity = await this.store.findLink(provider, subject);
+    if (!identity || identity.accountId === accountId) throw new DomainError('not_found');
+    const other = await this.getAccount(identity.accountId);
+    const plugins = (await this.store.getPluginList(other.id))?.plugins.length ?? 0;
+    const devices = (await this.store.listDevices(other.id)).filter((d) => !d.revokedAt).length; // signed-in devices only
+    const mine = await this.store.listLinks(accountId);
+    const refusal = mine.some((l) => l.provider === provider) ? 'provider_already_linked' : plugins > 0 || devices > 0 ? 'account_not_empty' : null;
+    return {
+      identity,
+      account: { id: other.id, createdAt: other.createdAt, displayName: other.displayName, links: other.links, plugins, devices },
+      refusal,
+    };
+  }
+
+  /**
+   * Takes over the other account that holds `provider`/`subject`, after the person confirmed it: deletes that account
+   * (it must hold nothing) and gives this account the sign-in. Two accounts that both hold something never merge.
+   */
+  async takeOver(accountId: string, provider: Provider, subject: string): Promise<ProviderLink> {
+    if (!(await this.store.getAccount(accountId))) throw new DomainError('not_found');
+    const check = await this.takeoverCheck(accountId, provider, subject);
+    if (check.refusal === 'account_not_empty') throw new DomainError('account_not_empty', { plugins: check.account.plugins, devices: check.account.devices });
+    if (check.refusal) throw new DomainError(check.refusal);
+    const { identity: held } = check;
+    const identity: ProviderIdentity = {
+      provider,
+      subject,
+      displayName: held.displayName ?? check.account.displayName,
+      ...(held.avatarUrl ? { avatarUrl: held.avatarUrl } : {}),
+      ...(held.providerLogin ? { providerLogin: held.providerLogin } : {}),
+    };
+    await this.deleteAccount(check.account.id);
+    if (this.#authAccounts) await this.#authAccounts.add(accountId, identity);
+    else await this.linkProvider(accountId, identity);
+    const link = await this.store.findLink(provider, subject);
+    if (!link || link.accountId !== accountId) throw new DomainError('link_conflict');
+    return link;
   }
 
   // ---------------------------------------------------------------- sessions view
@@ -255,6 +323,11 @@ export class AccountDomain {
         ...(p.userAgent ? { userAgent: p.userAgent.slice(0, 512) } : {}),
       };
       await this.store.putSession(rec);
+    } else if (Date.parse(p.expiresAt) > Date.parse(rec.expiresAt)) {
+      // The auth layer renewed the session (each use does): keep the view's expiry with it, so the session list
+      // never drops a session that is still in use. Only the expiry is written: a revocation racing this stays.
+      await this.store.setSessionExpiry(rec.id, p.expiresAt);
+      rec = { ...rec, expiresAt: p.expiresAt };
     }
     if (rec.deviceId) {
       const d = await this.store.getDevice(rec.deviceId);
@@ -279,6 +352,13 @@ export class AccountDomain {
         ...(s.userAgent ? { userAgent: s.userAgent } : {}),
         current: s.id === currentSessionId,
       }));
+  }
+
+  /** One of the account's sessions that is not revoked; a foreign, unknown or revoked id is not_found. */
+  async getSession(accountId: string, sessionId: string): Promise<SessionRecord> {
+    const s = await this.store.getSession(sessionId);
+    if (!s || s.accountId !== accountId || s.revokedAt) throw new DomainError('not_found');
+    return s;
   }
 
   /**
@@ -372,6 +452,16 @@ export class AccountDomain {
     await this.#revokeSession(d.sessionId);
     await this.#emit('device.revoked', accountId, { deviceId });
     return revoked;
+  }
+
+  /**
+   * A device signing itself out: it removes itself from the account. A device's credential cannot remove another
+   * device; that needs a browser session.
+   */
+  async signOutDevice(p: Principal, deviceId: string): Promise<Device> {
+    const d = await this.#ownDevice(p.accountId, deviceId);
+    if (p.kind !== 'device' || d.sessionId !== p.sessionId) throw new DomainError('browser_session_required');
+    return this.revokeDevice(p.accountId, deviceId);
   }
 
   /** Device heartbeat: only the device's own session may call it. */

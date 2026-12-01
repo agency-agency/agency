@@ -9,14 +9,18 @@ export const ERROR_STATUS = {
   forbidden: 403,
   csrf: 403,
   device_session_required: 403,
+  browser_session_required: 403,
+  session_not_fresh: 403,
   not_found: 404,
   link_conflict: 409,
   provider_already_linked: 409,
   last_link: 409,
+  account_not_empty: 409,
   precondition_failed: 412,
   payload_too_large: 413,
   plugin_rejected: 422,
   precondition_required: 428,
+  too_many_requests: 429,
 } as const;
 export type ErrorCode = keyof typeof ERROR_STATUS;
 

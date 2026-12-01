@@ -39,6 +39,7 @@ export class MemoryStore implements AccountStore {
     for (const [k, d] of this.#devices) if (d.accountId === id) (this.#devices.delete(k), out.devices++);
     for (const [k, s] of this.#sessions) if (s.accountId === id) (this.#sessions.delete(k), out.sessions.push(k));
     this.#plugins.delete(id);
+    this.#events = this.#events.filter((e) => e.accountId !== id);
     this.#accounts.delete(id);
     return out;
   }
@@ -79,6 +80,10 @@ export class MemoryStore implements AccountStore {
 
   async putSession(session: SessionRecord): Promise<void> {
     this.#sessions.set(session.id, clone(session));
+  }
+  async setSessionExpiry(id: string, expiresAt: string): Promise<void> {
+    const s = this.#sessions.get(id);
+    if (s) s.expiresAt = expiresAt;
   }
   async getSession(id: string): Promise<SessionRecord | null> {
     const s = this.#sessions.get(id);

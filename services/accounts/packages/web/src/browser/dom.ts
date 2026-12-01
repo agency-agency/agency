@@ -60,10 +60,24 @@ export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Only same-origin absolute paths are accepted as a post-sign-in destination. */
+const NEXT_BASE = 'https://service.invalid';
+
+/**
+ * Only same-origin absolute paths are accepted as a post-sign-in destination. The value is parsed the way a browser
+ * would resolve it (which drops tabs and newlines, reads `\\` as `/` and folds `/..//` into `//`) and must still name
+ * a path on this origin; control characters and backslashes are refused before parsing.
+ */
 export function safeNext(raw: string | null): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return '/';
-  return raw;
+  if (!raw || !raw.startsWith('/') || /[\u0000-\u001f\u007f\\]/.test(raw)) return '/';
+  let url: URL;
+  try {
+    url = new URL(raw, NEXT_BASE);
+  } catch {
+    return '/';
+  }
+  const path = url.pathname + url.search + url.hash;
+  if (url.origin !== NEXT_BASE || !path.startsWith('/') || path.startsWith('//')) return '/';
+  return path;
 }
 
 export function showError(el: HTMLElement, message: string): void {

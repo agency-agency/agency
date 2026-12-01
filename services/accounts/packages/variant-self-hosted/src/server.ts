@@ -12,6 +12,8 @@ export interface StartServerOptions extends Omit<SelfHostedConfig, 'baseURL'> {
   baseURL?: string;
 }
 
+export const CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 export interface RunningServer {
   url: string;
   port: number;
@@ -41,11 +43,15 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     throw e;
   }
   listener = getRequestListener(service.app.fetch);
+  // The daily clean-up (the Cloudflare variant runs it from a cron): expired device codes, old revoked-token rows.
+  const cleanup = setInterval(() => void service.cleanup().catch(() => {}), CLEANUP_INTERVAL_MS);
+  cleanup.unref();
   return {
     url,
     port,
     service,
     async close() {
+      clearInterval(cleanup);
       server.closeAllConnections?.();
       await new Promise<void>((r) => server.close(() => r()));
       await service.close();

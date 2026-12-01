@@ -28,3 +28,10 @@ class_name = "DevicePollLimiter"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DevicePollLimiter"]
+
+# Rate limits on device-code requests, user-code lookups and sign-in starts, keyed on the client address
+# (the same values as wrangler.live.toml). namespace_id is an identifier chosen for this account, not a secret.
+[[ratelimits]]
+name = "RATE_LIMIT"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }

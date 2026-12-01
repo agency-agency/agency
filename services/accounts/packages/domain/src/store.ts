@@ -70,7 +70,7 @@ export interface AccountStore {
   getAccount(id: string): Promise<AccountRecord | null>;
   /** Replaces the display name and avatar of an existing account; a missing account is left missing. */
   updateAccount(account: AccountRecord): Promise<void>;
-  /** Removes the account and every row it owns (links, devices, sessions view, plugin list). Events stay. */
+  /** Removes the account and every row it owns: links, devices, sessions view, plugin list and its events. */
   deleteAccountCascade(id: string): Promise<CascadeResult>;
 
   // provider links (+ display meta)
@@ -89,6 +89,8 @@ export interface AccountStore {
 
   // sessions view
   putSession(session: SessionRecord): Promise<void>;
+  /** Sets one session's expiry and nothing else (a revocation written meanwhile stays). No-op for an unknown id. */
+  setSessionExpiry(id: string, expiresAt: string): Promise<void>;
   getSession(id: string): Promise<SessionRecord | null>;
   listSessions(accountId: string): Promise<SessionRecord[]>;
 

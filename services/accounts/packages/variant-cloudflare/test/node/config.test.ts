@@ -26,7 +26,9 @@ describe('cloudflare variant config', () => {
     const toml = readFileSync(pkg('wrangler.toml'), 'utf8');
     expect(toml).toContain('database_id = "00000000-0000-0000-0000-000000000000"');
     const ids = [...toml.matchAll(/^\s*(\w*id)\s*=\s*"([^"]*)"/gm)].map((m) => [m[1], m[2]]);
-    for (const [, v] of ids) expect(v).toMatch(/^[0-]+$/);
+    // The rate-limit namespace is a number this account picks, not a Cloudflare resource id: the live one.
+    for (const [k, v] of ids) expect(v).toMatch(k === 'namespace_id' ? /^1001$/ : /^[0-]+$/);
+    expect(toml).toMatch(/^\[\[ratelimits\]\]\nname = "RATE_LIMIT"\nnamespace_id = "1001"\nsimple = \{ limit = 20, period = 60 \}$/m);
     expect(toml).not.toMatch(/^\s*account_id\s*=/m);
     expect(toml).not.toMatch(/^\s*(routes?|route)\s*=/m);
     expect(toml).toMatch(/^workers_dev = false$/m);

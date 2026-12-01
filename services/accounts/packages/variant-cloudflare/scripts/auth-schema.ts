@@ -25,7 +25,6 @@ export async function authSchemaSql(): Promise<string> {
     baseURL: 'http://127.0.0.1:8787',
     secret: 'schema-only-not-a-secret-0123456789abcdef',
     providers: mockProviders({ googleIssuer: 'http://127.0.0.1:4810', githubUrl: 'http://127.0.0.1:4811' }),
-    hooks: { beforeDelete: async () => {} },
   });
   const { compileMigrations } = await getMigrations(options);
   const body = (await compileMigrations()).trim();

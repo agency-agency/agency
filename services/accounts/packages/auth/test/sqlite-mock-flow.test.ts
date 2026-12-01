@@ -1,7 +1,7 @@
 // In-process Better Auth over node:sqlite (test only), built by createAuthOptions with
 // mockProviders() pointed at loopback stand-ins. Proves /api/auth/ok, acct_/link_ ids, the
-// subject rule (sub / numeric id), no email-match merge, explicit linking, unlink-last refusal
-// and the injected deletion cascade.
+// subject rule (sub / numeric id), no email-match merge, explicit linking, unlink-last refusal,
+// the link hook, no stored provider tokens and the Better Auth routes the service does not serve.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { SyntheticUsers, idPattern } from '@cordis-accounts/contracts';
@@ -17,10 +17,16 @@ const bram = users.find((u) => u.key === 'bram')!;
 let mocks: MiniProviders;
 let ctx: Awaited<ReturnType<typeof makeAuth>>;
 const h = (r: Request) => ctx.auth.handler(r);
+/** onLink calls: [user id, provider, subject]. */
+const linked: string[][] = [];
 
 beforeAll(async () => {
   mocks = await startMiniProviders();
-  ctx = await makeAuth(mockProviders({ googleIssuer: mocks.googleIssuer, githubUrl: mocks.githubUrl }));
+  ctx = await makeAuth(mockProviders({ googleIssuer: mocks.googleIssuer, githubUrl: mocks.githubUrl }), {
+    onLink: async (userId, identity) => {
+      linked.push([userId, identity.provider, identity.subject]);
+    },
+  });
 });
 afterAll(async () => {
   await mocks?.close();
@@ -140,10 +146,24 @@ describe('in-process Better Auth over node:sqlite with mock providers', () => {
     expect(rows('select count(*) n from account where userId = ?', adaId)[0].n).toBe(2);
   });
 
-  it("linking bram's GitHub identity to ada is refused (no merge)", async () => {
+  it("linking bram's GitHub identity to ada is refused (no merge), after onLink saw it", async () => {
+    linked.length = 0;
     const { res } = await signIn(adaJar, 'github', bram, '/api/auth/link-social');
-    expect(res.headers.get('location') ?? '').toMatch(/error=/);
+    expect(res.headers.get('location') ?? '').toMatch(/error=account_already_linked_to_different_user/);
     expect(rows('select userId from account where accountId = ?', String(bram.github!.id))).toEqual([{ userId: bramId }]);
+    expect(linked).toEqual([[adaId, 'github', String(bram.github!.id)]]);
+  });
+
+  it('stores no provider access, refresh or ID token, on sign-in, repeat sign-in or link', () => {
+    const tokens = rows('select accessToken, refreshToken, idToken, accessTokenExpiresAt, refreshTokenExpiresAt from account');
+    expect(tokens.length).toBeGreaterThanOrEqual(3);
+    for (const t of tokens) expect(t).toEqual({ accessToken: null, refreshToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null });
+  });
+
+  it('a session lasts 180 days from its last renewal', () => {
+    const [s] = rows('select createdAt, expiresAt from session order by createdAt desc limit 1');
+    const days = (Date.parse(String(s.expiresAt)) - Date.parse(String(s.createdAt))) / 86_400_000;
+    expect(Math.round(days)).toBe(180);
   });
 
   it('unlink one of two is ok; unlinking the last is refused', async () => {
@@ -164,17 +184,24 @@ describe('in-process Better Auth over node:sqlite with mock providers', () => {
     expect(g.user_code.replace(/-/g, '')).toHaveLength(8);
     expect(g.verification_uri).toContain('/device');
     expect(g.interval).toBe(5);
-    expect(g.expires_in).toBe(1800);
+    expect(g.expires_in).toBe(900);
     const bad = await call(h, new Jar(), '/api/auth/device/code', { body: { client_id: 'someone-else' } });
     expect(bad.status).toBe(400);
   });
 
-  it('delete-user runs the injected cascade and removes only ada', async () => {
-    const res = await call(h, adaJar, '/api/auth/delete-user', { body: {} });
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect(ctx.deleted).toEqual([adaId]);
-    expect(rows('select id from user')).toEqual([{ id: bramId }]);
-    expect(rows('select userId from account')).toEqual([{ userId: bramId }]);
+  it("Better Auth's own deletion, session-list, session-revoke and provider-token routes are not served", async () => {
+    for (const [path, body] of [
+      ['/api/auth/delete-user', {}],
+      ['/api/auth/revoke-session', { token: 'x' }],
+      ['/api/auth/revoke-sessions', {}],
+      ['/api/auth/revoke-other-sessions', {}],
+      ['/api/auth/get-access-token', { providerId: 'google' }],
+      ['/api/auth/refresh-token', { providerId: 'google' }],
+    ] as const) {
+      expect((await call(h, adaJar, path, { body })).status, path).toBe(404);
+    }
+    for (const path of ['/api/auth/list-sessions', '/api/auth/account-info']) expect((await call(h, adaJar, path)).status, path).toBe(404);
+    expect(rows('select id from user order by id')).toEqual([{ id: adaId }, { id: bramId }].sort((a, b) => a.id.localeCompare(b.id)));
   });
 
   it('the stand-ins served every provider call (loopback only)', () => {

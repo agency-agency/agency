@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { mountPage } from '../src/browser/main.ts';
 import { MOCK_BANNER_TEXT, UNREACHABLE_BANNER_TEXT } from '../src/browser/common.ts';
 import { CONFIRMATION_KEYWORD } from '../src/browser/deletion-dialog.ts';
+import { safeNext } from '../src/browser/dom.ts';
+import { SIGNIN_ERROR_UNKNOWN } from '../src/browser/signin.ts';
 import {
   EMAIL,
   account,
@@ -99,6 +101,46 @@ describe('/signin', () => {
     click(bad.doc.querySelector('button[data-provider="google"]'));
     await flush();
     expect(posts(bad.calls, '/api/auth/sign-in/social')[0].body).toMatchObject({ callbackURL: '/' });
+  });
+
+  it('?next= keeps only a path on this origin, whatever a browser would make of it', () => {
+    for (const [raw, kept] of [
+      ['/device?user_code=ABCD1234', '/device?user_code=ABCD1234'],
+      ['/#links', '/#links'],
+      ['/a/../b?x=1', '/b?x=1'],
+      ['/%09/elsewhere.invalid', '/%09/elsewhere.invalid'], // an encoded tab stays a path segment
+      ['/../elsewhere.invalid', '/elsewhere.invalid'], // a path on this origin
+    ] as const) expect(safeNext(raw), raw).toBe(kept);
+    const bypasses = [
+      null,
+      '',
+      'https://elsewhere.invalid/x',
+      '//elsewhere.invalid/x',
+      '/\\elsewhere.invalid/x',
+      '/\telsewhere.invalid',
+      '/\t/elsewhere.invalid/x',
+      '/\n/elsewhere.invalid/x',
+      '/\r\n/elsewhere.invalid',
+      '/\u0000/elsewhere.invalid',
+      '/\u007f/elsewhere.invalid',
+      '/..//elsewhere.invalid/x',
+      '/.//elsewhere.invalid',
+      'javascript:alert(1)',
+      ' /x',
+      '\t//elsewhere.invalid',
+    ];
+    for (const raw of bypasses) expect(safeNext(raw), JSON.stringify(raw)).toBe('/');
+  });
+
+  it('shows only known ?error= codes; an unknown one gets a fixed message and is never echoed', async () => {
+    const { doc } = await open('signin.html', `/signin?error=${encodeURIComponent('<b>Call 555-0100 to restore access</b>')}`, signedOutRoutes({}));
+    const text = doc.getElementById('signin-error')!.textContent!;
+    expect(text).toBe(SIGNIN_ERROR_UNKNOWN);
+    expect(text).not.toContain('555');
+    for (const code of ['toString', '__proto__', 'constructor']) {
+      const page = await open('signin.html', `/signin?error=${code}`, signedOutRoutes({}));
+      expect(page.doc.getElementById('signin-error')!.textContent, code).toBe(SIGNIN_ERROR_UNKNOWN);
+    }
   });
 
   it('shows a callback error and re-enables buttons after a failed start', async () => {

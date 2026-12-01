@@ -207,18 +207,29 @@ describe('HTTP account security', () => {
     }
   });
 
-  it('both account-deletion routes remove auth and domain rows while preserving the other user', async () => {
+  it('one deletion route: delete-user is not served; DELETE /v1/me removes every auth and domain row while preserving the other user', async () => {
     const bramBefore = await fingerprint(bram.accountId);
-    for (const [browser, host, path, method] of [[ada, adaHost, '/v1/me', 'DELETE'], [bram, bramHost, '/api/auth/delete-user', 'POST']] as const) {
-      const deleted = await request(path, browser, { method, ...(method === 'POST' ? { body: {} } : {}) });
+    expect((await request('/api/auth/delete-user', bram, { body: {} })).status).toBe(404);
+    expect(await fingerprint(bram.accountId)).toBe(bramBefore);
+    for (const [browser, host] of [[ada, adaHost], [bram, bramHost]] as const) {
+      const sql = server.service.db.db as any;
+      const sessionIds = (await server.service.store.listSessions(browser.accountId)).map((s) => s.id);
+      // A code this person opened but did not approve: bound to them, its details kept until it is used or lapses.
+      const opened = await json('/api/auth/device/code', browser, { body: { client_id: 'cordis-host', hostname: 'later-box' } }) as { user_code: string };
+      await json(`/api/auth/device?user_code=${opened.user_code}`, browser);
+      const codes = (await sql.selectFrom('deviceCode').select('userCode').where('userId', '=', browser.accountId).execute()).map((r: { userCode: string }) => `device-request:${r.userCode}`);
+      expect(codes).toContain(`device-request:${opened.user_code}`);
+      const deleted = await request('/v1/me', browser, { method: 'DELETE' });
       expect(deleted.status, await deleted.clone().text()).toBe(200);
       const { store, auth } = server.service;
       expect(await store.getAccount(browser.accountId)).toBeNull();
-      for (const rows of [await store.listLinks(browser.accountId), await store.listDevices(browser.accountId), await store.listSessions(browser.accountId)]) expect(rows).toEqual([]);
+      for (const rows of [await store.listLinks(browser.accountId), await store.listDevices(browser.accountId), await store.listSessions(browser.accountId), await store.listEvents({ accountId: browser.accountId })]) expect(rows).toEqual([]);
       const context = await auth.$context;
       expect(await context.internalAdapter.findUserById(browser.accountId)).toBeNull();
       expect(await context.internalAdapter.findAccounts(browser.accountId)).toEqual([]);
-      expect(await (server.service.db.db as any).selectFrom('session').select('id').where('userId', '=', browser.accountId).execute()).toEqual([]);
+      for (const table of ['session', 'deviceCode']) expect(await sql.selectFrom(table).select('id').where('userId', '=', browser.accountId).execute(), table).toEqual([]);
+      expect(await sql.selectFrom('verification').select('id').where('identifier', 'in', [...codes, `takeover:${browser.accountId}`]).execute()).toEqual([]);
+      expect(await sql.selectFrom('ca_revoked_token').select('session_id').where('session_id', 'in', sessionIds).execute()).toEqual([]);
       expect((await request('/v1/me', browser)).status).toBe(401);
       expect((await request('/v1/me', host.token)).status).toBe(401);
       if (browser === ada) {

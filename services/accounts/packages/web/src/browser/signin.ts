@@ -24,6 +24,9 @@ export const SIGNIN_ERRORS: Readonly<Record<string, string>> = {
   access_denied: 'The provider did not approve the sign-in.',
 };
 
+/** What an `?error=` code that is not one of SIGNIN_ERRORS shows: the code itself is never echoed. */
+export const SIGNIN_ERROR_UNKNOWN = 'The sign-in did not complete. Try again.';
+
 export async function startSignIn(env: PageEnv, provider: Provider, next: string): Promise<void> {
   const data = await postJson<unknown>(env, '/api/auth/sign-in/social', {
     provider,
@@ -67,7 +70,7 @@ export async function mountSignIn(env: PageEnv): Promise<void> {
   const already = byId(doc, 'signin-already');
 
   const err = params.get('error');
-  if (err) showError(errorEl, SIGNIN_ERRORS[err] ?? `The sign-in did not complete (${err}).`);
+  if (err) showError(errorEl, Object.hasOwn(SIGNIN_ERRORS, err) ? SIGNIN_ERRORS[err] : SIGNIN_ERROR_UNKNOWN);
 
   let busy = false;
   const setDisabled = (value: boolean) => {

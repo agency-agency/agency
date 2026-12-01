@@ -104,6 +104,7 @@ export class KyselyAccountStore implements AccountStore {
       const devices = await trx.deleteFrom('ca_device').where('account_id', '=', id).returning('id').execute();
       const sessions = await trx.deleteFrom('ca_session').where('account_id', '=', id).returning('id').execute();
       await trx.deleteFrom('ca_plugin_list').where('account_id', '=', id).execute();
+      await trx.deleteFrom('ca_event').where('account_id', '=', id).execute();
       await trx.deleteFrom('ca_account').where('id', '=', id).execute();
       return {
         links: links.length,
@@ -181,6 +182,10 @@ export class KyselyAccountStore implements AccountStore {
     const row = fromSession(s);
     const { id: _id, ...rest } = row;
     await this.db.insertInto('ca_session').values(row).onConflict((oc) => oc.column('id').doUpdateSet(rest)).execute();
+  }
+
+  async setSessionExpiry(id: string, expiresAt: string): Promise<void> {
+    await this.db.updateTable('ca_session').set({ expires_at: expiresAt }).where('id', '=', id).execute();
   }
 
   async getSession(id: string): Promise<SessionRecord | null> {

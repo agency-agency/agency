@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { idPattern } from '@cordis-accounts/contracts';
 import {
   createAuthOptions,
+  DISABLED_AUTH_PATHS,
   generateId,
   identityOf,
   isPlaceholderEmail,
@@ -18,7 +19,6 @@ import {
 } from '../src/index.ts';
 
 const SECRET = 'x'.repeat(32);
-const cascade = async () => {};
 const mocks = mockProviders({ googleIssuer: 'http://127.0.0.1:4810', githubUrl: 'http://127.0.0.1:4811/' });
 const fakeDialect = { createAdapter() {}, createDriver() {}, createIntrospector() {}, createQueryCompiler() {} };
 const base = (over: Partial<CreateAuthOptionsInput> = {}): CreateAuthOptionsInput => ({
@@ -26,7 +26,6 @@ const base = (over: Partial<CreateAuthOptionsInput> = {}): CreateAuthOptionsInpu
   baseURL: 'http://127.0.0.1:4800',
   secret: SECRET,
   providers: mocks,
-  hooks: { beforeDelete: cascade },
   ...over,
 });
 
@@ -53,18 +52,42 @@ describe('createAuthOptions', () => {
     expect(o.plugins.map((p) => p.id)).toEqual(['generic-oauth', 'device-authorization', 'bearer']);
   });
 
-  it('deleteUser is enabled with the injected beforeDelete cascade', () => {
-    expect(o.user.deleteUser.enabled).toBe(true);
-    expect(o.user.deleteUser.beforeDelete).toBe(cascade);
+  it("Better Auth's own deletion is off and its session-list/revoke and provider-token routes are disabled", () => {
+    expect(o.user.deleteUser).toEqual({ enabled: false });
+    expect(o.disabledPaths).toEqual([...DISABLED_AUTH_PATHS]);
+    expect(DISABLED_AUTH_PATHS).toEqual(
+      expect.arrayContaining(['/delete-user', '/delete-user/callback', '/list-sessions', '/revoke-session', '/revoke-sessions', '/revoke-other-sessions', '/get-access-token', '/refresh-token']),
+    );
   });
 
-  it('validateUserInfo admits google/github OAuth only', () => {
+  it('provider tokens are dropped before any account row is written or updated, keeping the caller hooks', async () => {
+    const after = async () => {};
+    const p = createAuthOptions(base({ hooks: { databaseHooks: { account: { create: { after } } } } }));
+    const row = { userId: 'u', providerId: 'google', accountId: 's', accessToken: 'at', refreshToken: 'rt', idToken: 'it', accessTokenExpiresAt: new Date(), refreshTokenExpiresAt: new Date(), scope: 'openid' };
+    const dropped = { accessToken: null, refreshToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null };
+    const hooks = p.databaseHooks.account;
+    expect(await hooks.create.before(row as never)).toEqual({ data: { ...row, ...dropped } });
+    expect(await hooks.update.before({ accessToken: 'at2', idToken: 'it2' } as never)).toEqual({ data: dropped });
+    expect((hooks.create as { after?: unknown }).after).toBe(after);
+  });
+
+  it('a link callback hands the proved identity and the linking user to onLink; a sign-in does not', async () => {
+    const seen: unknown[] = [];
+    const p = createAuthOptions(base({ hooks: { onLink: async (userId, identity) => void seen.push([userId, identity.provider, identity.subject]) } }));
+    const v = p.user.validateUserInfo;
+    const oauth = { providerId: 'github', profile: { id: 4100001, login: 'bram-gh' } };
+    expect(await v({ user: { id: 'acct_x' }, source: { action: 'link-account', method: 'oauth', oauth } })).toBeUndefined();
+    expect(await v({ user: { id: 'acct_x' }, source: { method: 'oauth', oauth } })).toBeUndefined();
+    expect(seen).toEqual([['acct_x', 'github', '4100001']]);
+  });
+
+  it('validateUserInfo admits google/github OAuth only', async () => {
     const v = o.user.validateUserInfo;
-    expect(v({ source: { method: 'oauth', oauth: { providerId: 'google' } } })).toBeUndefined();
-    expect(v({ source: { method: 'oauth', oauth: { providerId: 'github' } } })).toBeUndefined();
-    expect(v({ source: { method: 'oauth', oauth: { providerId: 'gitlab' } } })).toMatchObject({ error: UNKNOWN_PROVIDER });
-    expect(v({ source: { method: 'email-password' } })).toMatchObject({ error: UNKNOWN_PROVIDER });
-    expect(v({ source: { method: 'anonymous' } })).toMatchObject({ error: UNKNOWN_PROVIDER });
+    expect(await v({ source: { method: 'oauth', oauth: { providerId: 'google' } } })).toBeUndefined();
+    expect(await v({ source: { method: 'oauth', oauth: { providerId: 'github' } } })).toBeUndefined();
+    expect(await v({ source: { method: 'oauth', oauth: { providerId: 'gitlab' } } })).toMatchObject({ error: UNKNOWN_PROVIDER });
+    expect(await v({ source: { method: 'email-password' } })).toMatchObject({ error: UNKNOWN_PROVIDER });
+    expect(await v({ source: { method: 'anonymous' } })).toMatchObject({ error: UNKNOWN_PROVIDER });
   });
 
   it('acct_ ids for users, link_ ids for provider links, opaque ids otherwise', () => {
@@ -78,7 +101,10 @@ describe('createAuthOptions', () => {
 
   it('cookie prefix, session lifetime, no email/password, telemetry off, base path', () => {
     expect(o.advanced.cookiePrefix).toBe('ca');
-    expect(o.session).toEqual({ expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 });
+    // Renewed once a day while used; lapses after 180 days unused; sensitive Better Auth routes need a 10-minute-old sign-in.
+    expect(o.session).toEqual({ expiresIn: 60 * 60 * 24 * 180, updateAge: 60 * 60 * 24, freshAge: 600 });
+    expect(o.advanced).not.toHaveProperty('ipAddress');
+    expect(createAuthOptions(base({ ipAddressHeaders: ['cf-connecting-ip'] })).advanced.ipAddress).toEqual({ ipAddressHeaders: ['cf-connecting-ip'] });
     expect(o.emailAndPassword).toEqual({ enabled: false });
     expect(o.telemetry).toEqual({ enabled: false });
     expect(o.basePath).toBe('/api/auth');
@@ -103,11 +129,10 @@ describe('createAuthOptions', () => {
     expect(isPlaceholderEmail((await sp.github.mapProfileToUser({ id: 4100001 })).email)).toBe(true);
   });
 
-  it('refuses a short secret, a bad baseURL, a missing cascade, a foreign provider', () => {
+  it('refuses a short secret, a bad baseURL, a foreign provider', () => {
     expect(() => createAuthOptions(base({ secret: 'short' }))).toThrow(/secret/);
     expect(() => createAuthOptions(base({ baseURL: 'ftp://127.0.0.1' }))).toThrow(/baseURL/);
     expect(() => createAuthOptions(base({ baseURL: 'not a url' }))).toThrow();
-    expect(() => createAuthOptions(base({ hooks: {} as never }))).toThrow(/beforeDelete/);
     const foreign = { ...mocks, genericOAuth: [{ ...mocks.genericOAuth[0], providerId: 'gitlab' }] } as never;
     expect(() => createAuthOptions(base({ providers: foreign }))).toThrow(/not admitted/);
   });

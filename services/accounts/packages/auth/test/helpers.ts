@@ -18,25 +18,19 @@ export function testSecret(): string {
   return Buffer.from(b).toString('base64url');
 }
 
-export async function makeAuth(providers: AuthProviders, hooks?: Partial<AuthHooks>) {
+export async function makeAuth(providers: AuthProviders, hooks?: AuthHooks) {
   const db = new DatabaseSync(':memory:');
-  const deleted: string[] = [];
   const options = createAuthOptions({
     database: db,
     baseURL: BASE_URL,
     secret: testSecret(),
     providers,
-    hooks: {
-      beforeDelete: async (user) => {
-        deleted.push(user.id);
-      },
-      ...hooks,
-    },
+    ...(hooks ? { hooks } : {}),
   });
   const { runMigrations } = await getMigrations(options);
   await runMigrations();
   const auth = betterAuth(options);
-  return { auth, db, options, deleted };
+  return { auth, db, options };
 }
 
 export class Jar {

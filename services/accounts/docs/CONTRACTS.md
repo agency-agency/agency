@@ -11,6 +11,8 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-11-04.1`) by `pnpm 
 | device-capability | `packages/contracts/schema/device-capability.schema.json` | `https://schemas.cordis-accounts.invalid/device-capability` |
 | device | `packages/contracts/schema/device.schema.json` | `https://schemas.cordis-accounts.invalid/device` |
 | session | `packages/contracts/schema/session.schema.json` | `https://schemas.cordis-accounts.invalid/session` |
+| device-request | `packages/contracts/schema/device-request.schema.json` | `https://schemas.cordis-accounts.invalid/device-request` |
+| takeover-offer | `packages/contracts/schema/takeover-offer.schema.json` | `https://schemas.cordis-accounts.invalid/takeover-offer` |
 | plugin-entry | `packages/contracts/schema/plugin-entry.schema.json` | `https://schemas.cordis-accounts.invalid/plugin-entry` |
 | plugin-list | `packages/contracts/schema/plugin-list.schema.json` | `https://schemas.cordis-accounts.invalid/plugin-list` |
 | plugin-list-put | `packages/contracts/schema/plugin-list-put.schema.json` | `https://schemas.cordis-accounts.invalid/plugin-list-put` |
@@ -499,6 +501,271 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-11-04.1`) by `pnpm 
     "createdAt",
     "expiresAt",
     "current"
+  ],
+  "additionalProperties": false
+}
+```
+
+## device-request
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/device-request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "hostname": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ip": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "location": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "region": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "country": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "requestedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    }
+  },
+  "required": [
+    "hostname",
+    "ip",
+    "location",
+    "requestedAt"
+  ],
+  "additionalProperties": false
+}
+```
+
+## takeover-offer
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/takeover-offer",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "identity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^link_[A-Za-z0-9]{16,40}$"
+        },
+        "accountId": {
+          "type": "string",
+          "pattern": "^acct_[A-Za-z0-9]{16,40}$"
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "google",
+            "github"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^@]+$"
+        },
+        "providerLogin": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "avatarUrl": {
+          "type": "string"
+        },
+        "linkedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      },
+      "required": [
+        "id",
+        "accountId",
+        "provider",
+        "subject",
+        "linkedAt",
+        "lastSeenAt"
+      ],
+      "additionalProperties": false
+    },
+    "account": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^acct_[A-Za-z0-9]{16,40}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^link_[A-Za-z0-9]{16,40}$"
+              },
+              "accountId": {
+                "type": "string",
+                "pattern": "^acct_[A-Za-z0-9]{16,40}$"
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "google",
+                  "github"
+                ]
+              },
+              "subject": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^@]+$"
+              },
+              "providerLogin": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "avatarUrl": {
+                "type": "string"
+              },
+              "linkedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "lastSeenAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "required": [
+              "id",
+              "accountId",
+              "provider",
+              "subject",
+              "linkedAt",
+              "lastSeenAt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "plugins": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "devices": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "createdAt",
+        "displayName",
+        "links",
+        "plugins",
+        "devices"
+      ],
+      "additionalProperties": false
+    },
+    "refusal": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "account_not_empty",
+            "provider_already_linked"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    }
+  },
+  "required": [
+    "identity",
+    "account",
+    "refusal",
+    "expiresAt"
   ],
   "additionalProperties": false
 }

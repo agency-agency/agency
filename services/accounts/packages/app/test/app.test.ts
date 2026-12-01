@@ -2,10 +2,20 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { describe, expect, it } from 'vitest';
-import { Account, Device, PLUGIN_LIST_MAX_BYTES, PluginList, ProviderLink, Session } from '@cordis-accounts/contracts';
-import { AccountDomain, MemoryStore, opaqueId } from '@cordis-accounts/domain';
+import { Account, Device, PLUGIN_LIST_MAX_BYTES, PluginList, ProviderLink, Session, TakeoverOffer } from '@cordis-accounts/contracts';
+import { AccountDomain, MemoryStore, opaqueId, type DomainEvent } from '@cordis-accounts/domain';
 import { ADA_GITHUB, ADA_GOOGLE, BRAM_GITHUB, GIT_PLUGIN, LINUX_REPORT, REGISTRY_PLUGIN } from '@cordis-accounts/domain/conformance';
-import { createApp, type ResolvedSession, type SessionResolver } from '../src/index.ts';
+import {
+  BEARER_AUTH_PATHS,
+  MemoryRateLimiter,
+  createApp,
+  createAuthRoutes,
+  hostnameOf,
+  recordTakeoverOffer,
+  type ResolvedSession,
+  type SessionResolver,
+  type Verifications,
+} from '../src/index.ts';
 
 const ORIGIN = 'http://127.0.0.1:4800';
 
@@ -13,10 +23,14 @@ const ORIGIN = 'http://127.0.0.1:4800';
 class FakeSessions implements SessionResolver {
   tokens = new Map<string, Omit<ResolvedSession, 'via'>>();
   dropped = new Set<string>(); // session ids the auth layer deleted
-  issue(accountId: string, kind: 'browser' | 'device'): string {
+  issue(accountId: string, kind: 'browser' | 'device', signedInSecondsAgo = 0): string {
     const token = opaqueId('tok');
-    this.tokens.set(token, { sessionId: opaqueId('sess'), accountId, kind, createdAt: new Date().toISOString(), expiresAt: '2099-01-01T00:00:00.000Z' });
+    const createdAt = new Date(Date.now() - signedInSecondsAgo * 1000).toISOString();
+    this.tokens.set(token, { sessionId: opaqueId('sess'), accountId, kind, createdAt, expiresAt: '2099-01-01T00:00:00.000Z' });
     return token;
+  }
+  session(token: string) {
+    return this.tokens.get(token)!;
   }
   async resolve(req: Request): Promise<ResolvedSession | null> {
     const auth = req.headers.get('authorization');
@@ -29,18 +43,41 @@ class FakeSessions implements SessionResolver {
   }
 }
 
+/** Better Auth's verification rows, in memory. */
+class MemoryVerifications implements Verifications {
+  rows = new Map<string, { value: string; expiresAt: Date }>();
+  async put(identifier: string, value: string, expiresAt: Date) {
+    this.rows.set(identifier, { value, expiresAt });
+  }
+  async find(identifier: string) {
+    const v = this.rows.get(identifier);
+    return v && v.expiresAt.getTime() > Date.now() ? v : null;
+  }
+  async consume(identifier: string) {
+    const v = await this.find(identifier);
+    this.rows.delete(identifier);
+    return v;
+  }
+  async remove(identifier: string) {
+    this.rows.delete(identifier);
+  }
+}
+
 function setup(opts: { dropOnRevoke?: boolean } = {}) {
   const store = new MemoryStore();
   const sessions = new FakeSessions();
+  const events: DomainEvent[] = [];
   const domain = new AccountDomain({
     store,
+    events: { emit: async (e) => void events.push(e) },
     sessionRevoker: { revoke: async (id) => void (opts.dropOnRevoke && sessions.dropped.add(id)) },
   });
-  const app = createApp({ domain, sessions, trustedOrigins: [ORIGIN], mode: 'mock', version: '0.1.0-test' });
+  const verifications = new MemoryVerifications();
+  const app = createApp({ domain, sessions, trustedOrigins: [ORIGIN], mode: 'mock', version: '0.1.0-test', verifications });
   const browser = (token: string, init: RequestInit = {}) => ({ ...init, headers: { cookie: `ca.session_token=${token}`, origin: ORIGIN, ...(init.headers as object) } });
   const bearer = (token: string, init: RequestInit = {}) => ({ ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers as object) } });
   const json = (body: unknown, extra: Record<string, string> = {}) => ({ body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...extra } });
-  return { app, domain, store, sessions, browser, bearer, json };
+  return { app, domain, store, sessions, events, verifications, browser, bearer, json };
 }
 
 async function signedIn(t: ReturnType<typeof setup>, identity = ADA_GOOGLE) {
@@ -159,7 +196,181 @@ describe('createApp /v1 over MemoryStore (app.request)', () => {
     expect((await t.app.request('/v1/me', t.browser(a.web))).status).toBe(401);
     expect((await t.app.request('/v1/devices', t.bearer(a.dev))).status).toBe(401);
     expect(await (await t.app.request('/v1/me', t.browser(b.web))).text()).toBe(bMe);
-    expect((await t.store.listEvents({ type: 'account.deleted' })).map((e) => e.accountId)).toEqual([a.account.id]);
+    // Nothing of the account stays: not even its events. account.deleted went to the event sinks.
+    expect(await t.store.listEvents({ accountId: a.account.id })).toEqual([]);
+    expect(t.events.filter((e) => e.type === 'account.deleted').map((e) => e.accountId)).toEqual([a.account.id]);
+  });
+
+  it('API responses carry HSTS and nosniff', async () => {
+    const t = setup();
+    for (const path of ['/v1/health', '/v1/me', '/v1/nope']) {
+      const r = await t.app.request(path);
+      expect(r.headers.get('strict-transport-security'), path).toBe('max-age=31536000; includeSubDomains');
+      expect(r.headers.get('x-content-type-options'), path).toBe('nosniff');
+    }
+  });
+});
+
+describe("a server's credential", () => {
+  it('cannot delete the account, link or unlink a sign-in, remove another server or end another session, or take over', async () => {
+    const t = setup();
+    const a = await signedIn(t);
+    await t.domain.linkProvider(a.account.id, ADA_GITHUB);
+    const [gh] = (await t.domain.listLinks(a.account.id)).filter((l) => l.provider === 'github');
+    const dev2 = t.sessions.issue(a.account.id, 'device');
+    const second = Device.parse(await (await t.app.request('/v1/devices/register', t.bearer(dev2, { method: 'POST', ...t.json({ ...LINUX_REPORT, arch: 'aarch64' }) }))).json());
+    const webSession = t.sessions.session(a.web).sessionId;
+    await t.app.request('/v1/me', t.browser(a.web)); // the browser session is in the list
+    await recordTakeoverOffer(t.verifications, a.account.id, BRAM_GITHUB);
+    const before = JSON.stringify([await t.domain.getAccount(a.account.id), await t.domain.listDevices(a.account.id), await t.domain.listSessions(a.account.id)]);
+
+    const forbidden: Array<[string, string, unknown?]> = [
+      ['DELETE', '/v1/me'],
+      ['POST', `/v1/me/links/${gh.id}/unlink`],
+      ['POST', '/api/auth/unlink-account', { accountId: gh.id }],
+      ['POST', `/v1/devices/${second.id}/revoke`],
+      ['DELETE', `/v1/sessions/${t.sessions.session(dev2).sessionId}`],
+      ['POST', `/v1/sessions/${webSession}/revoke`],
+      ['POST', '/v1/sessions/revoke-others', { includeDevices: true }],
+      ['POST', '/v1/me/takeover'],
+      ['GET', '/v1/me/takeover'],
+      ['DELETE', '/v1/me/takeover'],
+    ];
+    for (const [method, path, body] of forbidden) {
+      const r = await t.app.request(path, t.bearer(a.dev, { method, ...(body === undefined ? {} : t.json(body)) }));
+      expect(r.status, `${method} ${path}`).toBe(403);
+      expect(await r.json(), `${method} ${path}`).toEqual({ error: 'browser_session_required' });
+    }
+    // A browser session's token presented as a bearer is no browser either.
+    const asBearer = await t.app.request('/v1/me', t.bearer(a.web, { method: 'DELETE' }));
+    expect([asBearer.status, await asBearer.json()]).toEqual([403, { error: 'browser_session_required' }]);
+    expect(JSON.stringify([await t.domain.getAccount(a.account.id), await t.domain.listDevices(a.account.id), await t.domain.listSessions(a.account.id)])).toBe(before);
+    expect(t.verifications.rows.has(`takeover:${a.account.id}`)).toBe(true);
+  });
+
+  it('can read the account, read and write the plugin list, heartbeat, and sign itself out', async () => {
+    const t = setup();
+    const a = await signedIn(t);
+    for (const path of ['/v1/me', '/v1/me/links', '/v1/devices', '/v1/sessions', '/v1/plugins']) expect((await t.app.request(path, t.bearer(a.dev))).status, path).toBe(200);
+    expect((await t.app.request('/v1/plugins', t.bearer(a.dev, { method: 'PUT', ...t.json({ plugins: [REGISTRY_PLUGIN] }, { 'if-match': '"0"' }) }))).status).toBe(200);
+    expect((await t.app.request(`/v1/devices/${a.device.id}/heartbeat`, t.bearer(a.dev, { method: 'POST' }))).status).toBe(200);
+    const out = await t.app.request(`/v1/devices/${a.device.id}/revoke`, t.bearer(a.dev, { method: 'POST' }));
+    expect(out.status).toBe(200);
+    expect(Device.parse(await out.json()).revokedAt).toBeDefined();
+    // From then on it is refused with the signed-out answer.
+    const after = await t.app.request('/v1/me', t.bearer(a.dev));
+    expect([after.status, await after.json()]).toEqual([401, { error: 'device_revoked' }]);
+  });
+
+  it('may end its own session (that removes the server), not another', async () => {
+    const t = setup();
+    const a = await signedIn(t);
+    const own = t.sessions.session(a.dev).sessionId;
+    const r = await t.app.request(`/v1/sessions/${own}`, t.bearer(a.dev, { method: 'DELETE' }));
+    expect(r.status).toBe(200);
+    expect((await t.domain.listDevices(a.account.id))[0].revokedAt).toBeDefined();
+    expect(await (await t.app.request('/v1/me', t.bearer(a.dev))).json()).toEqual({ error: 'device_revoked' });
+  });
+});
+
+describe('a browser sign-in older than 10 minutes', () => {
+  it('cannot delete the account, link-related changes or remove a server: session_not_fresh, nothing changes', async () => {
+    const t = setup();
+    const a = await signedIn(t);
+    await t.domain.linkProvider(a.account.id, ADA_GITHUB);
+    const [gh] = (await t.domain.listLinks(a.account.id)).filter((l) => l.provider === 'github');
+    const stale = t.sessions.issue(a.account.id, 'browser', 601);
+    await t.domain.signIn(BRAM_GITHUB);
+    await t.app.request('/v1/me', t.browser(a.web)); // the other browser session is in the list
+    await recordTakeoverOffer(t.verifications, a.account.id, BRAM_GITHUB);
+    const before = JSON.stringify([await t.domain.getAccount(a.account.id), await t.domain.listDevices(a.account.id)]);
+    const refused: Array<[string, string, unknown?]> = [
+      ['DELETE', '/v1/me'],
+      ['POST', `/v1/me/links/${gh.id}/unlink`],
+      ['POST', '/api/auth/unlink-account', { accountId: gh.id }],
+      ['POST', `/v1/devices/${a.device.id}/revoke`],
+      ['DELETE', `/v1/sessions/${t.sessions.session(a.dev).sessionId}`],
+      ['POST', `/v1/sessions/${t.sessions.session(a.dev).sessionId}/revoke`],
+      ['POST', '/v1/sessions/revoke-others', { includeDevices: true }],
+      ['POST', '/v1/me/takeover'],
+    ];
+    for (const [method, path, body] of refused) {
+      const r = await t.app.request(path, t.browser(stale, { method, ...(body === undefined ? {} : t.json(body)) }));
+      expect(r.status, `${method} ${path}`).toBe(403);
+      expect(await r.json(), `${method} ${path}`).toEqual({ error: 'session_not_fresh', maxAge: 600 });
+    }
+    expect(JSON.stringify([await t.domain.getAccount(a.account.id), await t.domain.listDevices(a.account.id)])).toBe(before);
+    expect(t.verifications.rows.has(`takeover:${a.account.id}`)).toBe(true);
+    // Reading, and ending other browser sessions, need no fresh sign-in.
+    expect((await t.app.request('/v1/me/takeover', t.browser(stale))).status).toBe(200);
+    expect((await t.app.request(`/v1/sessions/${t.sessions.session(a.web).sessionId}`, t.browser(stale, { method: 'DELETE' }))).status).toBe(200);
+    expect((await t.app.request('/v1/sessions/revoke-others', t.browser(stale, { method: 'POST', ...t.json({}) }))).status).toBe(200);
+    // The same requests from a sign-in 9 minutes old go through.
+    const fresh = t.sessions.issue(a.account.id, 'browser', 540);
+    expect((await t.app.request(`/v1/me/links/${gh.id}/unlink`, t.browser(fresh, { method: 'POST' }))).status).toBe(200);
+    expect((await t.app.request(`/v1/devices/${a.device.id}/revoke`, t.browser(fresh, { method: 'POST' }))).status).toBe(200);
+    expect((await t.app.request('/v1/me', t.browser(fresh, { method: 'DELETE' }))).status).toBe(200);
+  });
+});
+
+describe('/v1/me/takeover', () => {
+  async function twoAccounts() {
+    const t = setup();
+    const a = await signedIn(t, ADA_GOOGLE);
+    const { account: b } = await t.domain.signIn(BRAM_GITHUB);
+    return { t, a, b };
+  }
+
+  it('no offer: GET and POST are not_found', async () => {
+    const { t, a } = await twoAccounts();
+    expect((await t.app.request('/v1/me/takeover', t.browser(a.web))).status).toBe(404);
+    expect((await t.app.request('/v1/me/takeover', t.browser(a.web, { method: 'POST' }))).status).toBe(404);
+  });
+
+  it('an empty account: GET describes it, POST (fresh, after confirming) deletes it and attaches the sign-in', async () => {
+    const { t, a, b } = await twoAccounts();
+    await recordTakeoverOffer(t.verifications, a.account.id, BRAM_GITHUB);
+    const got = await t.app.request('/v1/me/takeover', t.browser(a.web));
+    expect(got.status).toBe(200);
+    expect(got.headers.get('cache-control')).toBe('no-store');
+    const offer = TakeoverOffer.parse(await got.json());
+    expect(offer).toMatchObject({ refusal: null, identity: { provider: 'github', providerLogin: 'bram-gh' }, account: { id: b.id, plugins: 0, devices: 0 } });
+    expect(offer.account.links.map((l) => l.provider)).toEqual(['github']);
+    const done = await t.app.request('/v1/me/takeover', t.browser(a.web, { method: 'POST' }));
+    expect(done.status).toBe(200);
+    const body = (await done.json()) as { ok: boolean; link: unknown };
+    expect(ProviderLink.parse(body.link)).toMatchObject({ provider: 'github', accountId: a.account.id });
+    expect(await t.store.getAccount(b.id)).toBeNull();
+    expect((await t.domain.listLinks(a.account.id)).map((l) => l.provider).sort()).toEqual(['github', 'google']);
+    // Single use.
+    expect((await t.app.request('/v1/me/takeover', t.browser(a.web, { method: 'POST' }))).status).toBe(404);
+  });
+
+  it('refused with a plain reason when the other account holds a plugin entry, or a server', async () => {
+    for (const holds of ['plugin', 'server'] as const) {
+      const { t, a, b } = await twoAccounts();
+      const bDev = t.sessions.issue(b.id, 'device');
+      if (holds === 'server') await t.app.request('/v1/devices/register', t.bearer(bDev, { method: 'POST', ...t.json(LINUX_REPORT) }));
+      else await t.app.request('/v1/plugins', t.bearer(bDev, { method: 'PUT', ...t.json({ plugins: [GIT_PLUGIN] }, { 'if-match': '"0"' }) }));
+      await recordTakeoverOffer(t.verifications, a.account.id, BRAM_GITHUB);
+      const offer = TakeoverOffer.parse(await (await t.app.request('/v1/me/takeover', t.browser(a.web))).json());
+      expect(offer.refusal, holds).toBe('account_not_empty');
+      const r = await t.app.request('/v1/me/takeover', t.browser(a.web, { method: 'POST' }));
+      expect(r.status, holds).toBe(409);
+      expect(await r.json(), holds).toEqual({ error: 'account_not_empty', plugins: holds === 'plugin' ? 1 : 0, devices: holds === 'server' ? 1 : 0 });
+      expect(await t.store.getAccount(b.id), holds).not.toBeNull();
+      expect((await t.domain.listLinks(a.account.id)).map((l) => l.provider), holds).toEqual(['google']);
+    }
+  });
+
+  it('DELETE cancels the offer; an expired offer is gone', async () => {
+    const { t, a } = await twoAccounts();
+    await recordTakeoverOffer(t.verifications, a.account.id, BRAM_GITHUB);
+    expect((await t.app.request('/v1/me/takeover', t.browser(a.web, { method: 'DELETE' }))).status).toBe(200);
+    expect((await t.app.request('/v1/me/takeover', t.browser(a.web))).status).toBe(404);
+    await recordTakeoverOffer(t.verifications, a.account.id, BRAM_GITHUB);
+    t.verifications.rows.get(`takeover:${a.account.id}`)!.expiresAt = new Date(Date.now() - 1);
+    expect((await t.app.request('/v1/me/takeover', t.browser(a.web, { method: 'POST' }))).status).toBe(404);
   });
 });
 
@@ -294,6 +505,145 @@ describe('GET and PUT /v1/plugins', () => {
     expect((await t.app.request('/v1/me', t.browser(a.web, { method: 'DELETE' }))).status).toBe(200);
     expect(await t.store.getPluginList(a.account.id)).toBeNull();
     expect((await get(t, t.bearer(a.dev))).status).toBe(401);
+  });
+});
+
+describe('createAuthRoutes (in front of Better Auth)', () => {
+  const USER_CODE = 'ABCDEFGH';
+  function authSetup(opts: { limit?: number } = {}) {
+    const t = setup();
+    const seen: string[] = [];
+    let now = 1_800_000_000_000;
+    const limiter = new MemoryRateLimiter({ limit: opts.limit ?? 1000, periodSeconds: 60, clock: () => now });
+    // A stand-in for Better Auth's handler: the shapes of the routes the wrapper reads.
+    const handler = async (req: Request) => {
+      const { pathname } = new URL(req.url);
+      seen.push(`${req.method} ${pathname}`);
+      if (pathname === '/api/auth/device/token') return Response.json({ access_token: 'tok', token_type: 'Bearer' });
+      if (pathname === '/api/auth/device/code') {
+        return Response.json({ device_code: 'dc', user_code: USER_CODE, verification_uri: `${ORIGIN}/device`, verification_uri_complete: `${ORIGIN}/device?user_code=${USER_CODE}`, expires_in: 900, interval: 5 });
+      }
+      if (pathname === '/api/auth/device') {
+        const bound = (req.headers.get('cookie') ?? '').includes('ca.session_token=');
+        return Response.json(bound ? { user_code: USER_CODE, status: 'pending', client_id: 'cordis-host', scope: null } : { user_code: USER_CODE, status: 'pending' });
+      }
+      return Response.json({ ok: true });
+    };
+    const routes = createAuthRoutes({
+      handler,
+      sessions: t.sessions,
+      verifications: t.verifications,
+      limiter,
+      client: (c) => ({ ip: c.req.header('x-test-ip') ?? null, location: c.req.header('x-test-city') ? { city: c.req.header('x-test-city')!, country: 'NL' } : null }),
+      v1: t.app,
+    });
+    return { ...t, routes, seen, tick: (ms: number) => void (now += ms) };
+  }
+  const post = (body: unknown, headers: Record<string, string> = {}) => ({ method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } });
+
+  it("a bearer credential reaches only get-session, sign-out and the device sign-in's own two steps", async () => {
+    const t = authSetup();
+    const a = await signedIn(t);
+    expect([...BEARER_AUTH_PATHS].sort()).toEqual(['/api/auth/device/code', '/api/auth/device/token', '/api/auth/get-session', '/api/auth/sign-out']);
+    for (const path of ['/api/auth/link-social', '/api/auth/oauth2/link', '/api/auth/device/approve', '/api/auth/device/deny', '/api/auth/revoke-session', '/api/auth/revoke-other-sessions', '/api/auth/update-user', '/api/auth/unlink-account', '/api/auth/delete-user']) {
+      const r = await t.routes.request(path, t.bearer(a.dev, post({ provider: 'github', userCode: USER_CODE })));
+      expect(r.status, path).toBe(403);
+      expect(await r.json(), path).toEqual({ error: 'browser_session_required' });
+    }
+    const lookup = await t.routes.request(`/api/auth/device?user_code=${USER_CODE}`, t.bearer(a.dev));
+    expect(lookup.status).toBe(403);
+    expect(t.seen).toEqual([]);
+    expect((await t.routes.request('/api/auth/get-session', t.bearer(a.dev))).status).toBe(200);
+    expect((await t.routes.request('/api/auth/sign-out', t.bearer(a.dev, post({})))).status).toBe(200);
+    expect((await t.routes.request('/api/auth/device/token', t.bearer(a.dev, post({ device_code: 'dc' })))).status).toBe(200);
+    expect(t.seen).toEqual(['GET /api/auth/get-session', 'POST /api/auth/sign-out', 'POST /api/auth/device/token']);
+  });
+
+  it('device code: keeps the host name, address, location and time; the approver sees them on lookup', async () => {
+    const t = authSetup();
+    const a = await signedIn(t);
+    const before = Date.now();
+    const r = await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host', scope: 'device', hostname: 'build-box' }, { 'x-test-ip': '198.51.100.7', 'x-test-city': 'Utrecht' }));
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { user_code: string }).user_code).toBe(USER_CODE);
+    const kept = t.verifications.rows.get(`device-request:${USER_CODE}`)!;
+    expect(kept.expiresAt.getTime() - before).toBeGreaterThanOrEqual(900_000 - 1000);
+    expect(kept.expiresAt.getTime() - before).toBeLessThanOrEqual(900_000 + 1000);
+    // The bound approver (a browser session) sees them; the code in any spelling Better Auth accepts.
+    const look = await t.routes.request(`/api/auth/device?user_code=abcd-efgh`, t.browser(a.web));
+    const body = (await look.json()) as { client_id: string; request: { hostname: string; ip: string; location: unknown; requestedAt: string } };
+    expect(body).toMatchObject({ client_id: 'cordis-host', request: { hostname: 'build-box', ip: '198.51.100.7', location: { city: 'Utrecht', country: 'NL' } } });
+    expect(Date.parse(body.request.requestedAt)).toBeGreaterThanOrEqual(before - 1000);
+    // Anyone else gets Better Auth's answer unchanged.
+    expect(await (await t.routes.request(`/api/auth/device?user_code=${USER_CODE}`)).json()).toEqual({ user_code: USER_CODE, status: 'pending' });
+    // Once the device has its credential, the details go; the device code itself is never kept in clear.
+    expect([...t.verifications.rows.keys()].sort()).toEqual([expect.stringMatching(/^device-code:[0-9a-f]{64}$/), `device-request:${USER_CODE}`]);
+    expect((await t.routes.request('/api/auth/device/token', post({ device_code: 'dc' }))).status).toBe(200);
+    expect([...t.verifications.rows.keys()]).toEqual([]);
+  });
+
+  it('device code: a form body works, an unusable host name is kept as null, and a caller-named user_id is refused', async () => {
+    const t = authSetup();
+    const form = (fields: Record<string, string>) => ({ method: 'POST', body: new URLSearchParams(fields).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+    expect((await t.routes.request('/api/auth/device/code', form({ client_id: 'cordis-host', hostname: 'x'.repeat(254) }))).status).toBe(200);
+    expect(JSON.parse(t.verifications.rows.get(`device-request:${USER_CODE}`)!.value)).toMatchObject({ hostname: null, ip: null, location: null });
+    const bound = await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host', user_id: 'acct_aaaaaaaaaaaaaaaaaaaaaa' }));
+    expect(bound.status).toBe(400);
+    expect(await bound.json()).toEqual({ error: 'invalid_request', reason: 'user_id' });
+    expect(t.seen).toEqual(['POST /api/auth/device/code']);
+    expect(hostnameOf(' build-box ')).toBe('build-box');
+    for (const bad of ['', '   ', 'a\nb', 'ä', 'x'.repeat(254), 42, null]) expect(hostnameOf(bad), String(bad)).toBeNull();
+  });
+
+  it('rate limits per client address: device-code requests, user-code lookups and sign-in starts, each counted alone', async () => {
+    const t = authSetup({ limit: 2 });
+    const ip = { 'x-test-ip': '198.51.100.9' };
+    const tries = async (path: string, init: () => RequestInit) => {
+      const out: number[] = [];
+      for (let i = 0; i < 3; i++) out.push((await t.routes.request(path, init())).status);
+      return out;
+    };
+    expect(await tries('/api/auth/device/code', () => post({ client_id: 'cordis-host' }, ip))).toEqual([200, 200, 429]);
+    expect(await tries(`/api/auth/device?user_code=${USER_CODE}`, () => ({ headers: ip }))).toEqual([200, 200, 429]);
+    expect(await tries('/api/auth/device/approve', () => post({ userCode: USER_CODE }, { ...ip, 'x-test-city': 'x' }))).toEqual([429, 429, 429]); // same count as lookups
+    expect(await tries('/api/auth/sign-in/social', () => post({ provider: 'github' }, ip))).toEqual([200, 200, 429]);
+    const refused = await t.routes.request('/api/auth/sign-in/oauth2', post({ providerId: 'github' }, ip));
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('60');
+    expect(await refused.json()).toEqual({ error: 'too_many_requests' });
+    // Another address is counted on its own; the window ends after the period.
+    expect((await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host' }, { 'x-test-ip': '198.51.100.10' }))).status).toBe(200);
+    t.tick(60_000);
+    expect((await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host' }, ip))).status).toBe(200);
+    // Not limited: the device's token polls (the poll limiter's), callbacks.
+    expect((await tries('/api/auth/device/token', () => post({ device_code: 'dc' }, ip)))).toEqual([200, 200, 200]);
+  });
+
+  it('linking another sign-in needs a browser sign-in within the last 10 minutes', async () => {
+    const t = authSetup();
+    const a = await signedIn(t);
+    const stale = t.sessions.issue(a.account.id, 'browser', 601);
+    for (const path of ['/api/auth/link-social', '/api/auth/oauth2/link']) {
+      const r = await t.routes.request(path, t.browser(stale, post({ provider: 'github' })));
+      expect(r.status, path).toBe(403);
+      expect(await r.json()).toEqual({ error: 'session_not_fresh', maxAge: 600 });
+    }
+    expect(t.seen).toEqual([]);
+    expect((await t.routes.request('/api/auth/link-social', t.browser(a.web, post({ provider: 'github' })))).status).toBe(200);
+    expect(t.seen).toEqual(['POST /api/auth/link-social']);
+  });
+
+  it('auth responses carry HSTS and nosniff; unlink-account is answered by the /v1 app', async () => {
+    const t = authSetup();
+    const a = await signedIn(t);
+    for (const r of [await t.routes.request('/api/auth/ok'), await t.routes.request('/api/auth/link-social', t.bearer(a.dev, post({})))]) {
+      expect(r.headers.get('strict-transport-security')).toBe('max-age=31536000; includeSubDomains');
+      expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+    }
+    const [google] = await t.domain.listLinks(a.account.id);
+    const last = await t.routes.request('/api/auth/unlink-account', t.browser(a.web, post({ accountId: google.id })));
+    expect([last.status, await last.json()]).toEqual([409, { error: 'last_link' }]);
+    expect(t.seen).toEqual(['GET /api/auth/ok']);
   });
 });
 
