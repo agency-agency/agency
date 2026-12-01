@@ -11,6 +11,7 @@ import { Hono, type Context } from 'hono';
 import { Kysely, sql } from 'kysely';
 import { betterAuth } from 'better-auth';
 import {
+  authBodyLimit,
   createApp,
   createAuthRoutes,
   recordTakeoverOffer,
@@ -323,7 +324,8 @@ export function createService(env: Env, providers: AuthProviders) {
     await auth.$context;
     await next();
   });
-  router.post('/api/auth/device/token', async (c, next) => {
+  // The body limit of the auth routes goes first here: this reads the body ahead of them.
+  router.post('/api/auth/device/token', authBodyLimit, async (c, next) => {
     const code = await deviceCodeOf(c.req.raw);
     if (code) {
       // When the limiter cannot be reached the poll goes on to Better Auth, which refuses an early poll itself:

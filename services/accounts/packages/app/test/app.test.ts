@@ -6,6 +6,7 @@ import { Account, Device, PLUGIN_LIST_MAX_BYTES, PluginList, ProviderLink, Sessi
 import { AccountDomain, MemoryStore, opaqueId, type DomainEvent } from '@cordis-accounts/domain';
 import { ADA_GITHUB, ADA_GOOGLE, BRAM_GITHUB, GIT_PLUGIN, LINUX_REPORT, REGISTRY_PLUGIN } from '@cordis-accounts/domain/conformance';
 import {
+  AUTH_BODY_MAX_BYTES,
   BEARER_AUTH_PATHS,
   MemoryRateLimiter,
   UNREGISTERED_DEVICE_ROUTES,
@@ -716,6 +717,36 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     expect(rateLimitAddress(null)).toBe('unknown');
     // Not an address: counted as given, never thrown on.
     for (const odd of ['1::2::3', 'zz::1', '1:2:3:4:5:6:7:8:9', 'unknown']) expect(rateLimitAddress(odd), odd).toBe(odd);
+  });
+
+  it('a body larger than any of these routes reads is refused, before it is read or passed on', async () => {
+    const t = authSetup();
+    const a = await signedIn(t);
+    const big = JSON.stringify({ client_id: 'cordis-host', hostname: 'x'.repeat(AUTH_BODY_MAX_BYTES) });
+    const tooLarge = { error: 'payload_too_large', limit: 'bytes', max: AUTH_BODY_MAX_BYTES };
+    // The length the client declares is enough: nothing of the body is read.
+    const declared = (init: RequestInit = {}) => ({ ...init, method: 'POST', body: big, headers: { ...(init.headers as object), 'content-type': 'application/json', 'content-length': String(big.length) } });
+    for (const [path, init] of [
+      ['/api/auth/device/code', declared()],
+      ['/api/auth/device/token', declared()],
+      ['/api/auth/sign-in/social', declared()],
+      ['/api/auth/sign-out', declared()],
+      ['/api/auth/device/approve', declared(t.browser(a.web))],
+      ['/api/auth/unlink-account', declared(t.browser(a.web))],
+    ] as const) {
+      const r = await t.routes.request(path, init);
+      expect(r.status, path).toBe(413);
+      expect(await r.json(), path).toEqual(tooLarge);
+      expect(r.headers.get('cache-control'), path).toBe('no-store');
+    }
+    // No length declared: the body is counted as it is read, and the read stops at the limit.
+    const streamed = await t.routes.request('/api/auth/device/code', { method: 'POST', body: big, headers: { 'content-type': 'application/json' } });
+    expect([streamed.status, await streamed.json()]).toEqual([413, tooLarge]);
+    expect(t.seen).toEqual([]);
+    expect([...t.verifications.rows.keys()]).toEqual([]);
+    // A body of the size these routes do read goes through.
+    expect((await t.routes.request('/api/auth/device/code', post({ client_id: 'cordis-host', hostname: 'h'.repeat(253) }))).status).toBe(200);
+    expect(t.seen).toEqual(['POST /api/auth/device/code']);
   });
 
   it('linking another sign-in needs a browser sign-in within the last 10 minutes', async () => {

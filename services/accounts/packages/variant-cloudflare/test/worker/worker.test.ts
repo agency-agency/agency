@@ -2,6 +2,7 @@
 // /v1/health, Better Auth on D1, and the Durable Object device-code polling limit.
 import { SELF, createExecutionContext, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { AUTH_BODY_MAX_BYTES } from '@cordis-accounts/app';
 import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
 import { DevicePollLimiter } from '../../src/poll-limiter.ts';
 import { CLEANUP_CHUNK, type Env } from '../../src/service.ts';
@@ -247,6 +248,17 @@ describe('device-code polling limit (Durable Object)', () => {
     await runInDurableObject(a, async (inst: DevicePollLimiter) => expect((await inst.poll(t)).allowed).toBe(true));
     await runInDurableObject(b, async (inst: DevicePollLimiter) => expect((await inst.poll(t + 10)).allowed).toBe(true));
     await runInDurableObject(a, async (inst: DevicePollLimiter) => expect((await inst.poll(t + 20)).allowed).toBe(false));
+  });
+
+  it('a poll with a body larger than a poll carries is refused before its code is read: the limiter never counts it', async () => {
+    const body = JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: 'an-oversized-poll', client_id: 'cordis-host', pad: 'x'.repeat(AUTH_BODY_MAX_BYTES) });
+    // Were the code read first, the second poll inside the interval would be the limiter's slow_down.
+    for (const nth of [1, 2, 3]) {
+      const res = await SELF.fetch(`${BASE}/api/auth/device/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+      expect(res.status, `poll ${nth}`).toBe(413);
+      expect(await res.json(), `poll ${nth}`).toEqual({ error: 'payload_too_large', limit: 'bytes', max: AUTH_BODY_MAX_BYTES });
+      expect(res.headers.get('cache-control'), `poll ${nth}`).toBe('no-store');
+    }
   });
 
   it('two polls at once for one device code: one reaches Better Auth, the other is slow_down; a third at once widens the interval again', async () => {

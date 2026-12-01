@@ -422,8 +422,21 @@ export function rateLimitAddress(ip: string | null): string {
   return `${all.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
 }
 
+/** The largest body an /api/auth request may carry: each one is a few fields (a code, a provider, a host name). */
+export const AUTH_BODY_MAX_BYTES = 16 * 1024;
+
 /** On every /api/auth response: the security headers, and never cached (sessions, a code's asking machine, sign-in starts). */
 const AUTH_HEADERS: Readonly<Record<string, string>> = Object.freeze({ ...SECURITY_HEADERS, 'cache-control': 'no-store' });
+
+/**
+ * Refuses an /api/auth request whose body is over AUTH_BODY_MAX_BYTES before it is read: by the length it declares or, when
+ * it declares none, as soon as the read passes the limit. `createAuthRoutes` applies it; a composition that reads a body
+ * ahead of those routes puts it first there too.
+ */
+export const authBodyLimit: MiddlewareHandler = bodyLimit({
+  maxSize: AUTH_BODY_MAX_BYTES,
+  onError: (c) => c.json({ error: 'payload_too_large', limit: 'bytes', max: AUTH_BODY_MAX_BYTES }, 413, AUTH_HEADERS),
+});
 
 export function createAuthRoutes(deps: AuthRoutesDeps): Hono {
   const app = new Hono();
@@ -454,6 +467,8 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono {
     await next();
     c.res = withHeaders(c.res, AUTH_HEADERS);
   });
+  // Anyone can call these routes, signed in or not: a larger body is refused before it is read or passed on.
+  app.use('/api/auth/*', authBodyLimit);
 
   // The device asks for a code: keep the host name it sends, where it asked from and when, for the approval page.
   app.post('/api/auth/device/code', limit('device-code'), async (c) => {

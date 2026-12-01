@@ -1,4 +1,5 @@
 export {
+  AUTH_BODY_MAX_BYTES,
   BEARER_AUTH_PATHS,
   MEMORY_RATE_LIMIT_KEYS,
   MemoryRateLimiter,
@@ -7,6 +8,7 @@ export {
   STRICT_TRANSPORT_SECURITY,
   TAKEOVER_OFFER_SECONDS,
   UNREGISTERED_DEVICE_ROUTES,
+  authBodyLimit,
   createApp,
   createAuthRoutes,
   hostnameOf,
