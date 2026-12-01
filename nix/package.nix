@@ -71,7 +71,7 @@ stdenv.mkDerivation (finalAttrs: {
     src = manifests;
     inherit pnpm;
     fetcherVersion = 5;
-    hash = "sha256-jtdKbhnYrQH2x8B/mLw5Fs8Nf/5A1SxkEcLDwwKnabs=";
+    hash = "sha256-7J61lhlBfzYmfLsAysTp0d5Z7y3+3UIS4PtZnH+1EHE=";
   };
 
   # The lockfile's packageManager names pnpm 11.17.0 and nixpkgs has 11.27.0: pnpm must not fetch or switch to
