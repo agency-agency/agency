@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { agency, alive, ask, checkout, overlayPath, pause, QUIET, sandbox, startCore, stopCore, tree, until, verb, type Core } from '../helper.ts'
+import { agency, alive, ask, checkout, sandbox, startCore, stopCore, tree, until, verb, type Core } from '../helper.ts'
 
 const box = sandbox()
 
@@ -33,9 +33,7 @@ describe('line 12: a plugin that uses a service of another survives install, rel
     expect((await tree(box)).get('include:chain-consumer')).toMatchObject({ fiberPhase: 'active' })
   })
 
-  it('reload of the provider: its source is edited under a hot reload root and the consumer sees the new service', async () => {
-    writeFileSync(overlayPath(box), `- id: hmr\n  config:\n    root:\n      - ${box.work}\n`)
-    await pause(QUIET)
+  it('reload of the provider: its source is edited, in the folder the install watches, and the consumer sees the new service', async () => {
     writeFileSync(join(provider, 'index.mjs'), readFileSync(join(provider, 'index.mjs'), 'utf8').replace("'p1'", "'p2'"))
     expect(await until(seen, answer => answer === 'p2')).toBe('p2')
     expect((await tree(box)).get('include:chain-consumer')).toMatchObject({ fiberPhase: 'active' })

@@ -1,5 +1,8 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/tests/manager.spec.ts (the manager's own results are what the verbs return: its `ChangeResult` and `PluginUpdateResult` shapes) and agency-agency/agency@0c1631b (nov-spike) packages/agency/commands/test/commands.spec.ts (registering on a Context with `Commands` and dispatching with a call).
 // Changed: no donor tests the verbs; the plugin manager is a stand-in with its method signatures (`Pick<PluginManager, ...>`, type-level import of the real types), because the real manager needs a profile and pnpm, and `settings` is a stand-in with DSH's `update(ns, patch)`: every case asserts the arguments the service receives and that its result comes back unchanged.
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
@@ -37,13 +40,14 @@ function standIn() {
   }
 }
 
-async function core(manager = standIn(), settings?: unknown) {
+async function core(manager = standIn(), settings?: unknown, services: Record<string, unknown> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(Commands)
   const managerFiber = ctx.plugin({ name: 'stand-in-manager', apply(inner: Context) { inner.provide('pluginManager', manager as never) } })
   await managerFiber
   if (settings !== undefined) ctx.provide('settings', settings as never)
+  for (const [key, service] of Object.entries(services)) ctx.provide(key as never, service as never)
   const verbs = ctx.plugin(PluginCommands)
   await verbs
   return { ctx, manager, managerFiber, verbs }
@@ -182,6 +186,87 @@ describe('plugin verbs', () => {
       const { ctx: bare } = await core()
       await expect(run(bare, 'settings.update', { ns: 'row-1', patch: {} })).rejects.toMatchObject({ code: 'unavailable' })
     })
+  })
+})
+
+/** A stand-in for DSH's `configEditor` holding the hot reload row's config, with `ConfigEditor.entries` and `edit` as the plugin calls them. */
+function editorStandIn(initial: Record<string, unknown> = { root: [] }) {
+  const state = { config: initial }
+  return {
+    state,
+    entries: () => [{ options: { id: 'hmr' } }],
+    edit: vi.fn(async (_entry: unknown, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown>) => {
+      state.config = change(structuredClone(state.config), { root: [] })
+    }),
+  }
+}
+
+describe('a folder install is also watched by hot reload', () => {
+  const folders: string[] = []
+  afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }) })
+  const scratch = (): string => { const folder = mkdtempSync(join(tmpdir(), 'agency-plugin-commands-')); folders.push(folder); return folder }
+
+  it('install_bundle of a folder adds it to the hot reload row\'s roots, once, and keeps the roots that were there', async () => {
+    const folder = scratch()
+    const editor = editorStandIn({ root: ['/elsewhere'], debounce: 50 })
+    const { ctx } = await core(standIn(), undefined, { configEditor: editor })
+    await run(ctx, 'install_bundle', { target: folder })
+    expect(editor.state.config).toEqual({ root: ['/elsewhere', folder], debounce: 50 })
+    await run(ctx, 'install_bundle', { target: folder })
+    expect(editor.state.config).toEqual({ root: ['/elsewhere', folder], debounce: 50 })
+  })
+
+  it('watches nothing for a spec that is not a folder, or an install that changed nothing or failed', async () => {
+    const folder = scratch()
+    const editor = editorStandIn()
+    const manager = standIn()
+    const { ctx } = await core(manager, undefined, { configEditor: editor })
+    await run(ctx, 'install_bundle', { target: 'pkg@1' })
+    await run(ctx, 'install_bundle', { target: join(folder, 'missing') })
+    manager.installBundle.mockResolvedValueOnce({ changed: false, application: 'failed', stage: 'install', target: folder })
+    await run(ctx, 'install_bundle', { target: folder })
+    expect(editor.edit).not.toHaveBeenCalled()
+  })
+
+  it('a folder that cannot be watched leaves the install\'s result as it was, with a warning', async () => {
+    const folder = scratch()
+    const { ctx } = await core()
+    const result = await run(ctx, 'install_bundle', { target: folder }) as ChangeResult
+    expect(result).toMatchObject({ changed: true, application: 'applied' })
+    expect(result.warnings).toEqual([`${folder} is installed but not watched for edits: the hot reload row is not in the profile`])
+  })
+
+  it('remove_bundle of a plugin installed from a folder takes the folder out of the roots and removes the link, not the folder', async () => {
+    const folder = scratch()
+    const profile = scratch()
+    mkdirSync(join(profile, 'node_modules'))
+    symlinkSync(folder, join(profile, 'node_modules', 'pkg'))
+    const manager = standIn()
+    manager.listBundles.mockResolvedValue([{ name: 'pkg', source: `link:${folder}` }] as never)
+    const editor = editorStandIn({ root: ['/elsewhere', folder] })
+    const { ctx } = await core(manager, undefined, { configEditor: editor, profileContext: { dir: profile } })
+    const result = await run(ctx, 'remove_bundle', { target: 'pkg' }) as ChangeResult
+    expect(result.warnings).toBeUndefined()
+    expect(editor.state.config).toEqual({ root: ['/elsewhere'] })
+    expect(lstatSync(join(profile, 'node_modules', 'pkg'), { throwIfNoEntry: false })).toBeUndefined()
+    expect(lstatSync(folder).isDirectory()).toBe(true)
+  })
+
+  it('remove_bundle leaves a registry install alone, and a removal that failed leaves the roots and the link', async () => {
+    const folder = scratch()
+    const profile = scratch()
+    mkdirSync(join(profile, 'node_modules'))
+    symlinkSync(folder, join(profile, 'node_modules', 'pkg'))
+    const manager = standIn()
+    const editor = editorStandIn({ root: [folder] })
+    const { ctx } = await core(manager, undefined, { configEditor: editor, profileContext: { dir: profile } })
+    manager.listBundles.mockResolvedValue([{ name: 'pkg', source: 'pkg@1.0.0' }] as never)
+    await run(ctx, 'remove_bundle', { target: 'pkg' })
+    manager.listBundles.mockResolvedValue([{ name: 'pkg', source: `link:${folder}` }] as never)
+    manager.removeBundle.mockResolvedValueOnce({ changed: false, application: 'failed', stage: 'remove', target: 'pkg' })
+    await run(ctx, 'remove_bundle', { target: 'pkg' })
+    expect(editor.edit).not.toHaveBeenCalled()
+    expect(lstatSync(join(profile, 'node_modules', 'pkg')).isSymbolicLink()).toBe(true)
   })
 })
 
