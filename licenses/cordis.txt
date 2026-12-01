@@ -1,4 +1,4 @@
-deepseek-ai/deepseek-harness@841f76d3c51966375ebed9b25512ebce4ac02079 vendor/cordis/LICENSE, unchanged below: the licence of Cordis (github.com/cordiverse/cordis), which agency takes from npm as @deepseek-ai/cordis and its plugins. packages/boot/hmr/LICENSE carries the same text.
+deepseek-ai/deepseek-harness@841f76d3c51966375ebed9b25512ebce4ac02079 vendor/cordis/LICENSE, unchanged below: the licence of Cordis (github.com/cordiverse/cordis), which agency lifts, as @deepseek-ai/cordis and its plugins, from DeepSeek Harness's vendor/ folder (VENDORED.md). packages/boot/hmr/LICENSE carries the same text.
 
 MIT License
 

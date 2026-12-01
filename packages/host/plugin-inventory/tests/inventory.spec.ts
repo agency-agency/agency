@@ -6,7 +6,8 @@ import { pathToFileURL } from 'node:url'
 import { Context, type Plugin } from '@deepseek-ai/cordis'
 import { PluginPackages, readPluginMeta, type RuntimeResolution } from '@agency-agency/app-boot'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
-import { readPluginInventory } from '../src/index.ts'
+import { remoteMethods } from '@agency-agency/typert-protocol'
+import PluginInventoryGateway from '../src/index.ts'
 
 const contexts: Context[] = []
 const roots: string[] = []
@@ -24,7 +25,7 @@ const pendingPlugin: Plugin.Object = {
 
 async function harness(baseUrl?: string): Promise<{
   ctx: Context
-  inventory: { list: () => ReturnType<typeof readPluginInventory> }
+  inventory: PluginInventoryGateway
 }> {
   const ctx = new Context()
   contexts.push(ctx)
@@ -32,7 +33,9 @@ async function harness(baseUrl?: string): Promise<{
   await ctx.plugin(Loader)
   ctx.loader.builtins.active = activePlugin
   ctx.loader.builtins.pending = pendingPlugin
-  return { ctx, inventory: { list: () => readPluginInventory(ctx) } }
+  await ctx.plugin(PluginInventoryGateway)
+  const inventory = ctx.get('pluginInventory') as PluginInventoryGateway
+  return { ctx, inventory }
 }
 
 function metadataFixture(mode: 'native' | 'runtime') {
@@ -61,7 +64,7 @@ function metadataFixture(mode: 'native' | 'runtime') {
   return { dir, baseUrl, resolution, expectUnlinked }
 }
 
-describe('readPluginInventory', () => {
+describe('PluginInventoryGateway', () => {
   it.each(['native', 'runtime'] as const)('reads local metadata while the package entry remains disabled with %s resolution', async (mode) => {
     const { dir, baseUrl, resolution, expectUnlinked } = metadataFixture(mode)
     mkdirSync(join(dir, 'locale'), { recursive: true })
@@ -86,6 +89,17 @@ describe('readPluginInventory', () => {
       expect(readPluginMeta('local-plugin/feature', baseUrl)).toBeUndefined()
       expectUnlinked()
     }
+  })
+
+  it('publishes one direct list method under the pluginInventory namespace', async () => {
+    const { inventory } = await harness()
+    expect(inventory.typertRemote).toMatchObject({
+      serviceKey: 'pluginInventory',
+      namespace: 'pluginInventory',
+    })
+    expect(remoteMethods(inventory)).toEqual([
+      { method: 'list', invocation: { kind: 'direct' } },
+    ])
   })
 
   it.each(['error', 'stack object'] as const)('reads %s startup diagnostics from failed fibers and clears them after recovery', async (kind) => {
@@ -118,10 +132,6 @@ describe('readPluginInventory', () => {
       compositionInventory: async () => [{ id: 'local', isDefault: true, rows: [] }],
     } as never)
     expect(await inventory.list()).toEqual({ entries: [] })
-  })
-
-  it('exports the reader and no remote service', async () => {
-    expect(Object.keys(await import('../src/index.ts')).sort()).toEqual(['pluginEntryId', 'readPluginInventory'])
   })
 
   it('projects current non-group Loader entries without a second cache', async () => {

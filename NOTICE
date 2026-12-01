@@ -2,16 +2,16 @@ agency
 Copyright (c) 2026 mecattaf
 (This notice follows the NOTICE of agency-agency/agency at 0c1631b.)
 
-agency is licensed under the MIT License (LICENSE). It contains code lifted from the project below, and it
-depends on Cordis, which it installs from npm. VENDORED.md lists every lifted file, its pin and every change
-made to it.
+agency is licensed under the MIT License (LICENSE). It contains code lifted from the projects below; Cordis
+is lifted from the copy DeepSeek Harness keeps in its vendor/ folder. VENDORED.md lists every lifted file, its
+pin and every change made to it.
 
 MIT License:
 
   DeepSeek Harness, github.com/deepseek-ai/deepseek-harness at 841f76d3
     Copyright (c) 2026 DeepSeek
     Text: licenses/deepseek-harness.txt
-  Cordis, github.com/cordiverse/cordis, as published on npm under @deepseek-ai (versions in
-  pnpm-workspace.yaml), and packages/boot/hmr, which carries the same notice
+  Cordis, github.com/cordiverse/cordis, as DeepSeek Harness vendors it under @deepseek-ai in vendor/
+  (versions in vendor/<name>/package.json), and packages/boot/hmr, which carries the same notice
     Copyright (c) 2021-present Shigma
     Text: licenses/cordis.txt

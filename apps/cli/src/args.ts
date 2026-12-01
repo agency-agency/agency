@@ -102,10 +102,6 @@ function rejectElectronProfile(program: Command, profile: string): void {
   }
 }
 
-/** The launcher's own help text; each app prints its own. */
-const HELP_EXAMPLES = `
-`
-
 /**
  * Resolve a boot or dump invocation from the launcher flags and the leftover
  * inner arguments.
@@ -160,7 +156,6 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
     .name('agency')
     .version(version, '-V, --version', 'output the version number')
     .usage('--profile <name> [options] [app-args...]\n       agency <command> [args...]\n       agency plugin --profile <name> <pnpm-args...>')
-    .addHelpText('after', HELP_EXAMPLES)
     .exitOverride()
     // The launcher's flags come first and end at the first token it does not
     // know; everything from there on belongs to the booted app, including
