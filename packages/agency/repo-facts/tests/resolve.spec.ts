@@ -1,7 +1,8 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator/tests/git.spec.ts (repositories built in a scratch folder, tags and annotated tags read through `ls-remote`, a moved tag); Orca's ref rule (newest version tag, else the default branch).
-import { expect, it } from 'vitest'
+import net from 'node:net'
+import { expect, it, vi } from 'vitest'
 import { RepoFactsError, parseAddress, resolveRef } from '../src/index.ts'
-import { FILE, repository, routeAddresses } from './support.ts'
+import { FILE, onCleanup, repository, routeAddresses } from './support.ts'
 
 const ADDRESS = 'https://git.example/team/plugin'
 const GIT = { timeout: 60000 }
@@ -131,4 +132,24 @@ it('leaves registry names, tarballs and folders alone, and refuses the addresses
   for (const text of ['github:o/r#semver:^1.0.0', 'o/r#a&path:/x', 'https://user:pw@host.example/o/r', 'https://host.example/o/r?x=1']) {
     expect(() => parseAddress(text), text).toThrow(RepoFactsError)
   }
+})
+
+it('says a host that does not finish within the deadline did not, and stops Git there with the helper it started', GIT, async () => {
+  // A host that takes the connection and never answers.
+  const connections: net.Socket[] = []
+  const open = new Set<net.Socket>()
+  const silent = net.createServer((socket) => {
+    connections.push(socket)
+    open.add(socket)
+    // Read and drop what comes, so the end of the connection is seen.
+    socket.resume()
+    socket.on('close', () => { open.delete(socket) })
+  })
+  await new Promise<void>((resolve) => { silent.listen(0, '127.0.0.1', resolve) })
+  onCleanup(() => new Promise<void>((resolve) => { for (const socket of open) socket.destroy(); silent.close(() => { resolve() }) }))
+  const address = `https://127.0.0.1:${String((silent.address() as net.AddressInfo).port)}/o/r`
+  await expect(resolveRef(address, undefined, { timeoutMs: 1000 })).rejects.toMatchObject({ code: 'git-failed', message: 'git ls-remote failed: it did not finish within 1000 ms' })
+  expect(connections.length).toBeGreaterThan(0)
+  // Git's https helper held the connection; it is gone with Git, so the host sees the connection closed.
+  await vi.waitFor(() => { expect(open.size).toBe(0) }, { timeout: 10000 })
 })
