@@ -4,6 +4,7 @@ import { createServer, request as httpRequest } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { spawn } from 'node:child_process'
 import { afterEach, expect, it } from 'vitest'
+import { closedIndex } from './helper.ts'
 import { describeAttempts, guardEnvironment, LOOPBACK, openTrap, type Trap } from './network-guard.ts'
 
 let trap: Trap | undefined
@@ -93,4 +94,14 @@ it('puts each attempt on its own line in the failure it raises', () => {
   expect(describeAttempts([{ method: 'GET', target: 'http://a/' }, { method: 'CONNECT', target: 'b:443' }])).toBe(
     'reached a host that is not loopback (tests never depend on a network):\n  GET http://a/\n  CONNECT b:443',
   )
+})
+
+it('closedIndex is an address on loopback that nothing answers, at a port the system chose, the same for the whole file', async () => {
+  const address = await closedIndex()
+  const url = new URL(address)
+  expect(url.hostname).toBe('127.0.0.1')
+  expect(url.pathname).toBe('/index.json')
+  expect(['9', '80', '443', '8080']).not.toContain(url.port)
+  expect(await closedIndex()).toBe(address)
+  await expect(fetch(address)).rejects.toThrow()
 })

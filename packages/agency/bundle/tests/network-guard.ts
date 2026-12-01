@@ -67,6 +67,21 @@ export function guardEnvironment(url: string): Record<string, string> {
   return names
 }
 
+/**
+ * An environment without the proxy names the guard gave, for the one core whose stop time is what a test measures: a core
+ * with a proxy policy waits for a request in flight when it stops (packages/util/http-proxy install.ts closes its
+ * dispatcher rather than destroying it), up to the process's own 5 s limit, where a core without one stops at once.
+ * @param env - the environment a child would have.
+ * @returns a copy with the proxy names removed; the rest, the update notice setting included, stays.
+ */
+export function unguarded(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const copy = { ...env }
+  for (const name of Object.keys(guardEnvironment(''))) {
+    if (!name.endsWith('update_notifier')) Reflect.deleteProperty(copy, name)
+  }
+  return copy
+}
+
 /** The message a failing test carries. */
 export function describeAttempts(attempts: readonly Attempt[]): string {
   return `reached a host that is not loopback (tests never depend on a network):\n${attempts.map(a => `  ${a.method} ${a.target}`).join('\n')}`

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, onTestFinished, expect, it } from 'vitest'
 import { SETTINGS_FILE } from '../src/index.ts'
 import { closedIndex } from '../../bundle/tests/helper.ts'
+import { unguarded } from '../../bundle/tests/network-guard.ts'
 import { fakeService, type FakeService } from './helpers.ts'
 
 const probe = fileURLToPath(new URL('../../bundle/tests/chain/fixtures/probe/', import.meta.url))
@@ -103,8 +104,10 @@ it('signed in, with a service that takes the connection and never answers: the c
   const own = mkdtempSync(join(realpathSync('/tmp'), 'agency-account-hang-'))
   onTestFinished(() => { rmSync(own, { recursive: true, force: true }) })
   const run = join(own, 'run')
+  // Without the proxy names of the network guard: this test measures how long a stop takes, which a proxy policy changes
+  // while a request hangs (see `unguarded`). Everything this core is asked to reach is on loopback.
   const ownEnv: NodeJS.ProcessEnv = {
-    ...env, HOME: join(own, 'home'), AGENCY_HOME: join(own, 'home', '.agency', 'core'), XDG_RUNTIME_DIR: run,
+    ...unguarded(env), HOME: join(own, 'home'), AGENCY_HOME: join(own, 'home', '.agency', 'core'), XDG_RUNTIME_DIR: run,
     XDG_CONFIG_HOME: join(own, 'config'), XDG_DATA_HOME: join(own, 'data'), XDG_STATE_HOME: join(own, 'state'), XDG_CACHE_HOME: join(own, 'cache'),
   }
   const ownSocket = join(run, 'agency-core', 'default.sock')
