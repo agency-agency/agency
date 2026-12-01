@@ -8,6 +8,7 @@ import Commands from '@agency-agency/commands'
 import * as CommandsSocket from '@agency-agency/commands-socket'
 import { runCli } from '@agency-agency/cli'
 import * as PluginCommands from '../src/index.ts'
+import { pluginFolder } from './stand-in.ts'
 
 const contexts: Context[] = []
 const directories: string[] = []
@@ -71,12 +72,13 @@ describe('the plugin verbs from the command line', () => {
 
   it('install_bundle <path> with --registry, --approvedBuilds twice and --expected', async () => {
     const { manager, run } = await start()
-    const result = await run('install_bundle', '/abs/checkout', '--registry', 'https://registry.example/', '--approvedBuilds', 'a', '--approvedBuilds', 'b', '--expected', '{"name":"pkg","version":"1.0.0"}')
+    const checkout = pluginFolder()
+    const result = await run('install_bundle', checkout, '--registry', 'https://registry.example/', '--approvedBuilds', 'a', '--approvedBuilds', 'b', '--expected', '{"name":"pkg","version":"1.0.0"}')
     expect(result.code).toBe(0)
-    expect(manager.installBundle).toHaveBeenCalledWith('/abs/checkout', {
+    expect(manager.installBundle).toHaveBeenCalledWith(checkout, {
       registry: 'https://registry.example/', approvedBuilds: ['a', 'b'], expected: { name: 'pkg', version: '1.0.0' },
     })
-    expect((await run('install_bundle', '/abs/checkout', '--expected', '{bad')).code).toBe(1)
+    expect((await run('install_bundle', checkout, '--expected', '{bad')).code).toBe(1)
     expect(manager.installBundle).toHaveBeenCalledOnce()
   })
 

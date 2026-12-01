@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
 import type { ChangeResult, PluginUpdateResult, PluginVersionList } from '@agency-agency/plugin-manager/types'
 import * as PluginCommands from '../src/index.ts'
-import { approved, approvalIn, profileWithView } from './stand-in.ts'
+import { approved, approvalIn, pluginFolder, profileWithView } from './stand-in.ts'
 
 const contexts: Context[] = []
 
@@ -78,8 +78,10 @@ describe('plugin verbs', () => {
 
   it('install_bundle hands the spec and only the options given to installBundle, and returns its result', async () => {
     const { ctx, manager } = await core(standIn(), undefined, { profileContext: viewed() })
-    expect(await run(ctx, 'install_bundle', { target: '/abs/checkout' })).toEqual(applied('/abs/checkout'))
-    expect(manager.installBundle).toHaveBeenLastCalledWith('/abs/checkout', {})
+    const checkout = pluginFolder()
+    // A folder is also watched by hot reload, which this core lacks, so the result carries a warning beside the change.
+    expect(await run(ctx, 'install_bundle', { target: checkout })).toMatchObject(applied(checkout))
+    expect(manager.installBundle).toHaveBeenLastCalledWith(checkout, {})
     const { first } = await approved(ctx, 'install_bundle', {
       target: 'pkg@1', enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'],
       expected: { name: 'pkg', version: '1.0.0' },
@@ -258,15 +260,9 @@ describe('a folder install is also watched by hot reload', () => {
   const folders: string[] = []
   afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }) })
   const scratch = (): string => { const folder = mkdtempSync(join(tmpdir(), 'agency-plugin-commands-')); folders.push(folder); return folder }
-  /** A folder whose package.json declares agency.bundle, as a plugin checkout does. */
-  const plugin = (): string => {
-    const folder = scratch()
-    writeFileSync(join(folder, 'package.json'), JSON.stringify({ name: 'pkg', version: '1.0.0', agency: { bundle: { patch: './cordis.patch.yml' } } }))
-    return folder
-  }
 
   it('install_bundle of a folder adds it to the hot reload row\'s roots, once, and keeps the roots that were there', async () => {
-    const folder = plugin()
+    const folder = pluginFolder()
     const editor = editorStandIn({ root: ['/elsewhere'], debounce: 50 })
     const { ctx } = await core(standIn(), undefined, { configEditor: editor })
     await run(ctx, 'install_bundle', { target: folder })
@@ -276,7 +272,7 @@ describe('a folder install is also watched by hot reload', () => {
   })
 
   it('watches nothing for a spec that is not a folder, or an install that changed nothing or failed', async () => {
-    const folder = plugin()
+    const folder = pluginFolder()
     const editor = editorStandIn()
     const manager = standIn()
     const { ctx } = await core(manager, undefined, { configEditor: editor, profileContext: viewed() })
@@ -288,7 +284,7 @@ describe('a folder install is also watched by hot reload', () => {
   })
 
   it('a folder that cannot be watched leaves the install\'s result as it was, with a warning', async () => {
-    const folder = plugin()
+    const folder = pluginFolder()
     const { ctx } = await core()
     const result = await run(ctx, 'install_bundle', { target: folder }) as ChangeResult
     expect(result).toMatchObject({ changed: true, application: 'applied' })
@@ -301,7 +297,7 @@ describe('a folder install is also watched by hot reload', () => {
     const plain = scratch()
     writeFileSync(join(plain, 'package.json'), JSON.stringify({ name: 'plain', version: '1.0.0' }))
     const dsh = scratch()
-    writeFileSync(join(dsh, 'package.json'), JSON.stringify({ name: 'old', version: '2.0.0', dsh: { bundle: {} }, peerDependencies: { '@deepseek-ai/cordis': '*' } }))
+    writeFileSync(join(dsh, 'package.json'), JSON.stringify({ name: 'old', version: '2.0.0', dsh: { bundle: {} }, peerDependencies: { '@deepseek-ai/dsh-plugin-manager': '*' } }))
     const broken = scratch()
     writeFileSync(join(broken, 'package.json'), '{ no')
     const file = join(empty, 'notes.txt')
@@ -311,11 +307,11 @@ describe('a folder install is also watched by hot reload', () => {
     expect((await said(file)).error).toEqual({ code: 'invalid-spec', diagnostic: `${file} is not a folder: a plugin folder is given by its absolute path. Nothing was written.` })
     expect((await said(empty)).error).toEqual({ code: 'not-bundle', diagnostic: `${empty} holds no package.json, so it is not a plugin: a plugin folder's package.json declares agency.bundle. Nothing was written.` })
     expect((await said(`file:${plain}`)).error).toEqual({ code: 'not-bundle', diagnostic: 'plain declares no agency.bundle. Nothing was written.' })
-    expect((await said(dsh)).error).toMatchObject({ code: 'not-bundle', diagnostic: expect.stringMatching(/^old@2\.0\.0 is a DSH plugin: it declares dsh\.bundle and no agency\.bundle, so agency does not install it\. Nothing was written\.\nThe DSH packages its peers and dependencies name: @deepseek-ai\/cordis \(agency has it as /u) })
+    expect((await said(dsh)).error).toMatchObject({ code: 'not-bundle', diagnostic: expect.stringMatching(/^old@2\.0\.0 is a DSH plugin: it declares dsh\.bundle and no agency\.bundle, so agency does not install it\. Nothing was written\.\nThe DSH packages its peers and dependencies name: @deepseek-ai\/dsh-plugin-manager \(agency has it as @agency-agency\/plugin-manager\)\./u) })
     expect((await said(broken)).error).toMatchObject({ code: 'invalid-spec', diagnostic: expect.stringMatching(/^\S+: package\.json is not JSON: .*\. Nothing was written\.$/u) })
     expect(manager.installBundle).not.toHaveBeenCalled()
     // A plugin folder reaches the manager, whose already-installed is said with the folder's package name.
-    const folder = plugin()
+    const folder = pluginFolder()
     manager.installBundle.mockResolvedValueOnce({ changed: false, application: 'failed', stage: 'install', target: folder, error: { code: 'already-installed' } })
     expect((await said(folder)).error?.diagnostic).toBe('pkg is already installed in this profile: update_bundle changes its version, remove_bundle removes it.')
     expect(manager.installBundle).toHaveBeenCalledWith(folder, {})
