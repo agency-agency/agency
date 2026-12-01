@@ -62,10 +62,10 @@ describe('line 7: everything written during a whole run is inside the home, exce
     commit()
     const index = await serveIndex({ '/index.json': indexDocument([]) })
 
+    useIndex(box, `${index.url}/index.json`)
     const core: Core = await startCore(box)
     pid = core.pid
     try {
-      await useIndex(box, `${index.url}/index.json`)
       await agency(box, 'install_bundle', probe)
       writeFileSync(overlayPath(box), `- insert:\n    - id: chain-loose\n      name: ${pathToFileURL(join(loose, 'index.mjs')).href}\n- id: hmr\n  config:\n    root:\n      - ${box.work}\n`)
       await until(() => verb(box, 'chain.loose'), answer => answer !== undefined)

@@ -20,12 +20,17 @@ describe('line 5: switched off, switched on, updated and removed, each without a
   const probe = (): Promise<Record<string, unknown> | undefined> => verb(box, 'chain.probe')
   const addon = (): Promise<Record<string, unknown> | undefined> => verb(box, 'chain.addon')
 
+  // agency's index, a stand-in that lists nothing: the core reads it when it starts.
+  let index: IndexServer
+
   beforeAll(async () => {
+    index = await serveIndex({ '/index.json': indexDocument([]) })
+    useIndex(box, `${index.url}/index.json`)
     core = await startCore(box)
     path = checkout(box, 'probe')
     await agency(box, 'install_bundle', path)
   })
-  afterAll(async () => { await stopCore(core, 'SIGKILL'); box.destroy() })
+  afterAll(async () => { await stopCore(core, 'SIGKILL'); await index?.close(); box.destroy() })
 
   it('switched off: the bundle\'s verb and row are gone, and the core is the same process', async () => {
     expect(await probe()).toMatchObject({ pid: core.pid })
@@ -67,11 +72,8 @@ describe('line 5: switched off, switched on, updated and removed, each without a
   describe('updated: a package installed from a Git repository in a scratch folder, at one commit and then at the next', () => {
     const origin = 'git+ssh://git@git.example.invalid/acme/addon.git'
     const shas: string[] = []
-    let index: IndexServer
 
     beforeAll(async () => {
-      index = await serveIndex({ '/index.json': indexDocument([]) })
-      await useIndex(box, `${index.url}/index.json`)
       const repository = join(box.work, 'repository')
       mkdirSync(repository)
       const git = (...args: string[]): string => execFileSync('git', args, { cwd: repository, env: box.env, encoding: 'utf8' }).trim()
@@ -89,7 +91,6 @@ describe('line 5: switched off, switched on, updated and removed, each without a
       commit('version 1.1.0')
       routeGit(box, { [origin]: repository, [origin.replace('git+', '')]: repository })
     })
-    afterAll(async () => { await index?.close() })
 
     it('install_bundle takes the Git spec pinned to the first commit and loads version 1.0.0', async () => {
       const { json, result, first } = await approved(box, 'install_bundle', `${origin}#${shas[0]}`)

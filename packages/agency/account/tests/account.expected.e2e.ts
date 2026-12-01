@@ -48,7 +48,9 @@ let core: ChildProcess
 
 beforeAll(async () => {
   svc = await fakeService()
-  writeFileSync(join(env.AGENCY_HOME!, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url, indexUrl: await closedIndex() }))
+  writeFileSync(join(env.AGENCY_HOME!, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url }))
+  // agency's index is one nothing answers, read when the core starts, so the account's sync never reads the real one.
+  env.AGENCY_INDEX_URL = await closedIndex()
   core = spawn(process.execPath, ['--expose-internals', bin], { env, stdio: ['ignore', 'ignore', 'pipe'] })
   let said = ''
   core.stderr!.on('data', (chunk: Buffer) => { said += chunk.toString('utf8') })
@@ -114,7 +116,8 @@ it('signed in, with a service that takes the connection and never answers: the c
   for (const dir of [ownEnv.AGENCY_HOME!, run]) mkdirSync(dir, { recursive: true, mode: 0o700 })
   const hanging = await fakeService()
   onTestFinished(() => hanging.close())
-  writeFileSync(join(ownEnv.AGENCY_HOME!, SETTINGS_FILE), JSON.stringify({ serviceUrl: hanging.url, indexUrl: await closedIndex() }))
+  writeFileSync(join(ownEnv.AGENCY_HOME!, SETTINGS_FILE), JSON.stringify({ serviceUrl: hanging.url }))
+  ownEnv.AGENCY_INDEX_URL = await closedIndex()
   const call = (...args: string[]): Promise<{ stdout: string; stderr: string; status: number | null; ms: number }> => {
     const started = performance.now()
     const child = spawn(process.execPath, ['--expose-internals', bin, ...args], { env: ownEnv, stdio: ['ignore', 'pipe', 'pipe'] })

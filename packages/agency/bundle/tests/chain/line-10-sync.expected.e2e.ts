@@ -10,7 +10,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SETTINGS_FILE } from '@agency-agency/account'
-import { approved, checkout, fixtures, login, closedIndex, overlayPath, sandbox, startCore, stopCore, agency, ask, tree, until, verb, type Core, type Sandbox } from '../helper.ts'
+import { approved, checkout, fixtures, login, closedIndex, overlayPath, useIndex, sandbox, startCore, stopCore, agency, ask, tree, until, verb, type Core, type Sandbox } from '../helper.ts'
 import { Browser, httpDevice, startStack, type Stack } from '../service.ts'
 
 const GREETER = '@cordis-accounts/chain-greeter'
@@ -55,7 +55,8 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
     // The service is told by the settings file, which is where a person would put it.
     for (const box of [a, b, c]) {
       mkdirSync(box.agencyHome, { recursive: true })
-      writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: stack.url, indexUrl: await closedIndex() }))
+      writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: stack.url }))
+      useIndex(box, await closedIndex())
       // The hand-edited overlay makes a server look at the service every second, so a test does not wait a minute for a heartbeat.
       writeFileSync(overlayPath(box), '- id: cordis-accounts\n  config:\n    heartbeatMs: 1000\n')
     }
@@ -218,7 +219,8 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
     let person: Browser
     beforeAll(async () => {
       mkdirSync(e.agencyHome, { recursive: true })
-      writeFileSync(join(e.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: stack.url, indexUrl: await closedIndex() }))
+      writeFileSync(join(e.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: stack.url }))
+      useIndex(e, await closedIndex())
       coreE = await startCore(e)
     })
     afterAll(async () => {
@@ -360,7 +362,8 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
     beforeAll(async () => {
       await stack.stop()
       mkdirSync(d.agencyHome, { recursive: true })
-      writeFileSync(join(d.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: stack.url, indexUrl: await closedIndex() }))
+      writeFileSync(join(d.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: stack.url }))
+      useIndex(d, await closedIndex())
       coreD = await startCore(d)
     })
     afterAll(async () => {

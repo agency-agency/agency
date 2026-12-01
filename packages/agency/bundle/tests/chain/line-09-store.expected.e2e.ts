@@ -3,7 +3,7 @@
 // by `url.<file URL>.insteadOf`); cordis-accounts@8072e55 packages/host-plugin/test/host-plugin.test.ts (the device-code sign-in against `fakeService`), as line-10-account.expected.e2e.ts runs it.
 // Proof line 9 (README.md, "What is proved"): the store client lists and installs from an index in DSH's index format served by a local stand-in, signed out and signed in; a package that is not the one expected is refused.
 // The list of indexes is changed with `settings.update` on the store row (dsh: "Only the user can add or remove index sources"), and the install is `install_bundle` with the listed target, `--registry` and `--expected`; nothing differs between signed in and signed out.
-// agency's own index, against which install_bundle decides standing, is the same stand-in (`useIndex` of ../helper.ts), so the listed target installs in one step.
+// agency's own index, against which install_bundle decides standing, is the same stand-in (`useIndex` of ../helper.ts: AGENCY_INDEX_URL when the core starts), so the listed target installs in one step.
 import { createServer } from 'node:net'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -55,10 +55,10 @@ function store(mode: 'signed out' | 'signed in'): void {
       if (mode === 'signed in') {
         svc = await fakeService()
         mkdirSync(box.agencyHome, { recursive: true })
-        writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url, indexUrl: indexUrl() }))
+        writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url }))
       }
+      useIndex(box, indexUrl())
       core = await startCore(box)
-      await useIndex(box, indexUrl())
     })
     afterAll(async () => {
       await stopCore(core, 'SIGKILL')

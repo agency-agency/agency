@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SETTINGS_FILE } from '@agency-agency/account'
-import { agency, approved, fixtures, login, closedIndex, overlayPath, pause, sandbox, startCore, stopCore, until, verb, type Core } from '../helper.ts'
+import { agency, approved, fixtures, login, closedIndex, useIndex, overlayPath, pause, sandbox, startCore, stopCore, until, verb, type Core } from '../helper.ts'
 import { Browser, startStack, type Stack } from '../service.ts'
 
 const GREETER = '@cordis-accounts/chain-greeter'
@@ -97,7 +97,8 @@ describe('line 10, signing out: a server is signed out exactly when the service 
     stack = await startStack(join(fixtures, 'registry-addon'))
     front = await relay(stack.url)
     mkdirSync(f.agencyHome, { recursive: true })
-    writeFileSync(join(f.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: front.url, indexUrl: await closedIndex() }))
+    writeFileSync(join(f.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: front.url }))
+    useIndex(f, await closedIndex())
     writeFileSync(overlayPath(f), '- id: cordis-accounts\n  config:\n    heartbeatMs: 1000\n')
     core = await startCore(f)
     ada = new Browser(stack.url)

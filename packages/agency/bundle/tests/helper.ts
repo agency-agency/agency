@@ -69,6 +69,7 @@ export function sandbox(extra: NodeJS.ProcessEnv = {}): Sandbox & { destroy(): v
   const env: NodeJS.ProcessEnv = { ...process.env }
   delete env.AGENCY_CORE_SOCKET
   delete env.AGENCY_HOME
+  delete env.AGENCY_INDEX_URL
   Object.assign(env, {
     HOME: box.home, XDG_RUNTIME_DIR: box.run, XDG_CONFIG_HOME: join(base, 'config'), XDG_DATA_HOME: join(base, 'data'),
     XDG_STATE_HOME: join(base, 'state'), XDG_CACHE_HOME: join(base, 'cache'), TMPDIR: box.tmp,
@@ -128,15 +129,15 @@ export async function approved(box: Sandbox, ...args: string[]): Promise<{ json:
 }
 
 /**
- * Point agency's own index at `url`, through the settings verb, while the core runs: the `index` of the plugin-commands row
- * (standing at install and update) and the `agencyIndex` of the store-verbs row (the store verbs' default index and the
- * standing `plugin_market.show` prints). Every suite that installs from Git does, so no suite reads the real index.
+ * Point agency's own index at `url` for the next core this sandbox starts: AGENCY_INDEX_URL in its environment, which the
+ * core reads when it starts (standing at install and update, the store verbs' default index, the standing
+ * `plugin_market.show` prints and `status`). Every suite that installs from Git or signs in does, so no suite reads the
+ * real index. The store row's list of indexes is a person's, set apart with `settings.update plugin-market`.
+ * @throws when a core of this sandbox is running, since it would not see the change.
  */
-export async function useIndex(box: Sandbox, url: string): Promise<void> {
-  for (const [row, field] of [['plugin-commands', 'index'], ['store-verbs', 'agencyIndex']] as const) {
-    const set = await agency(box, 'settings.update', row, '--patch', JSON.stringify({ [field]: url }))
-    if (set.status !== 0) throw new Error(`settings.update ${row} exited ${String(set.status)}: ${set.stderr}`)
-  }
+export function useIndex(box: Sandbox, url: string): void {
+  if (existsSync(box.socket)) throw new Error('useIndex: a core of this sandbox is running; it reads AGENCY_INDEX_URL only when it starts')
+  box.env.AGENCY_INDEX_URL = url
 }
 
 /**
@@ -157,9 +158,9 @@ let closed: Promise<string> | undefined
 
 /**
  * An address for agency's index that nothing answers: a loopback port that this call opened and closed again, so no port
- * number is written in a test and nothing listens on it. A signed-in suite that is not about standing gives it as the
- * account's `indexUrl`, so no core reads the real index: `status` then shows every plugin that is not a folder as
- * third-party and says the index could not be read. One address for the whole file.
+ * number is written in a test and nothing listens on it. A signed-in suite that is not about standing gives it to
+ * `useIndex`, so no core reads the real index: `status` then shows every plugin that is not a folder as third-party and
+ * says the index could not be read. One address for the whole file.
  */
 export function closedIndex(): Promise<string> {
   closed ??= new Promise<string>((resolve, reject) => {

@@ -61,13 +61,12 @@ describe('line 10, pinned Git plugins: on the account, on a second home, and che
     svc = await fakeService()
     for (const [box, index] of [[a, 'a'], [b, 'b']] as const) {
       mkdirSync(box.agencyHome, { recursive: true })
-      writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url, indexUrl: `${indexes.url}/${index}.json` }))
+      writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url }))
+      // The stand-in is agency's index on each home, for install_bundle and for status, so nothing reads the real one.
+      useIndex(box, `${indexes.url}/${index}.json`)
     }
     coreA = await startCore(a)
     coreB = await startCore(b)
-    // The same stand-in is agency's index for install_bundle on each home, so no install reads the real one.
-    await useIndex(a, `${indexes.url}/a.json`)
-    await useIndex(b, `${indexes.url}/b.json`)
   })
   afterAll(async () => {
     for (const core of [coreA, coreB]) await stopCore(core, 'SIGKILL')

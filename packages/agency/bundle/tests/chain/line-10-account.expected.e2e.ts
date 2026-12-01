@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { fakeService, type FakeService } from '../../../account/tests/helpers.ts'
 import { indexDocument, listing, serveIndex } from '../../../store-verbs/tests/stand-in.ts'
 import { SETTINGS_FILE } from '@agency-agency/account'
-import { agency, alive, login, closedIndex, sandbox, startCore, stopCore, tree, type Core } from '../helper.ts'
+import { agency, alive, login, closedIndex, useIndex, sandbox, startCore, stopCore, tree, type Core } from '../helper.ts'
 
 const box = sandbox()
 
@@ -20,7 +20,8 @@ describe('line 10: login, status and logout against the account service, and the
   beforeAll(async () => {
     svc = await fakeService()
     mkdirSync(box.agencyHome, { recursive: true })
-    writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url, indexUrl: await closedIndex() }))
+    writeFileSync(join(box.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url }))
+    useIndex(box, await closedIndex())
     core = await startCore(box)
   })
   afterAll(async () => {

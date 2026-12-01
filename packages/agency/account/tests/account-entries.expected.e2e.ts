@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { agency, fixtures, login, sandbox, startCore, stopCore, until, verb, type Core } from '../../bundle/tests/helper.ts'
+import { agency, closedIndex, fixtures, login, sandbox, startCore, stopCore, until, useIndex, verb, type Core } from '../../bundle/tests/helper.ts'
 import { SETTINGS_FILE } from '../src/index.ts'
 import { fakeService, until as waitFor, type FakeService } from './helpers.ts'
 
@@ -59,7 +59,8 @@ exec sh -c "$(printf '%s' "$last" | sed "s#'/#'${repositories}/#")"
 `)
     svc = await fakeService()
     mkdirSync(home.agencyHome, { recursive: true })
-    writeFileSync(join(home.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url, indexUrl: 'http://127.0.0.1:9/index.json' }))
+    writeFileSync(join(home.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url }))
+    useIndex(home, await closedIndex())
     core = await startCore(home)
   })
   afterAll(async () => {

@@ -123,6 +123,8 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     }], 'agency')
     index = await serveIndex(documents)
     registry = await startRegistry(join(own, 'dsh-only'))
+    // agency's own index, for standing and the store verbs' default, is the stand-in: AGENCY_INDEX_URL, read when the core starts.
+    useIndex(box, `${index.url}/index.json`)
     core = await startCore(box)
   })
   afterAll(async () => {
@@ -142,7 +144,6 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     // The store row's list of indexes is a person's (settings.update replaces it); agency's own index, for standing and the verbs' default, is the same stand-in.
     const set = await agency(box, 'settings.update', 'plugin-market', '--patch', JSON.stringify({ indexes: [`${index.url}/index.json`] }))
     expect([set.status, set.stderr]).toEqual([0, ''])
-    await useIndex(box, `${index.url}/index.json`)
     const listed = await ask(box, 'plugin_market.list_plugins')
     expect(listed.result.status, listed.result.stderr).toBe(0)
     expect((listed.json as { entries: { name: string }[] }).entries.map(entry => entry.name)).toEqual(['agency-example-plugin'])
@@ -302,7 +303,10 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
 
   it('with agency\'s index unreachable, a repository it lists is third-party and the answer says the index could not be read; the core and the other commands go on', async () => {
     const dead = await closedIndex()
-    await useIndex(box, dead)
+    // The core reads agency's index address when it starts: it is started again with one that nothing answers.
+    expect(await stopCore(core, 'SIGINT')).toBe(130)
+    useIndex(box, dead)
+    core = await startCore(box)
     const before = profileState()
     const { json, result } = await ask(box, 'install_bundle', `${EXAMPLE}#${shas.example[0]!}`)
     expect(result.status).toBe(1)
