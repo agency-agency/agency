@@ -84,15 +84,21 @@ export async function readPluginInventory(ctx: Context): Promise<PluginInventory
     const base = entry.parent.tree.ctx.baseUrl
     const meta = base === undefined ? undefined : packages?.metaOf(entry.options.name, base)
     const fiber = entry.fiber
-    const fiberPhase = fiber === undefined ? null : FIBER_PHASE[fiber.state]
+    let fiberPhase = fiber === undefined ? null : FIBER_PHASE[fiber.state]
     let diagnostic: string | undefined
     if (fiber !== undefined && fiberPhase === 'failed') {
       try { await fiber.await() } catch (error) { diagnostic = error instanceof Error ? error.message : String(error) }
     }
+    let enabled = false
+    try { enabled = !entry.disabled } catch (error) {
+      // As app-boot's `inactiveEntries` does, a throwing `disabled` expression is that row's failure, not the snapshot's.
+      fiberPhase = 'failed'
+      diagnostic = error instanceof Error ? error.message : String(error)
+    }
     entries.push({
       entryId: pluginEntryId(entry.id),
       moduleName: entry.options.name,
-      enabled: !entry.disabled,
+      enabled,
       fiberPhase,
       ...diagnostic === undefined ? {} : { diagnostic },
       ...meta === undefined ? {} : { meta },

@@ -1,8 +1,11 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/hmr/tests/package-manifest-dispatch.spec.ts:340 (a plugin whose apply throws) and
 // packages/boot/hmr/tests/package-reload.spec.ts (a plugin whose import fails), as the install-time fixtures ./fixtures/throws and ./fixtures/broken-import.
 // Proof line 2 (README.md, "What is proved"): `agency tree` shows what is loaded. A plugin that fails to load is shown as failed with its cause, and the core keeps running.
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { agency, alive, checkout, sandbox, startCore, stopCore, tree, type Core } from '../helper.ts'
+import { agency, alive, checkout, overlayPath, sandbox, startCore, stopCore, tree, until, type Core } from '../helper.ts'
 
 const box = sandbox()
 
@@ -32,6 +35,17 @@ describe('line 2: agency tree shows what is loaded and what failed, with its cau
     const row = (await tree(box)).get('include:chain-broken-import')
     expect(row).toMatchObject({ enabled: 'true', fiberPhase: 'failed to import' })
     expect(row?.diagnostic).toContain("Cannot find package 'chain-package-that-does-not-exist'")
+  })
+
+  it('a row whose disabled expression throws is shown as failed with the expression\'s message, and every other row as it was', async () => {
+    const loose = checkout(box, 'loose')
+    writeFileSync(overlayPath(box), `- insert:\n    - id: chain-disabled-throws\n      name: ${pathToFileURL(join(loose, 'index.mjs')).href}\n`
+      + '      disabled: !!js "(() => { throw new Error(\'chain disabled expression throws\') })()"\n')
+    const rows = await until(() => tree(box), found => found.has('include:chain-disabled-throws'))
+    expect(rows.get('include:chain-disabled-throws')).toMatchObject({ enabled: 'false', fiberPhase: 'failed' })
+    expect(rows.get('include:chain-disabled-throws')?.diagnostic).toContain('chain disabled expression throws')
+    expect(rows.get('include:commands-socket')).toMatchObject({ enabled: 'true', fiberPhase: 'active', diagnostic: '-' })
+    expect(rows.get('include:chain-throws')).toMatchObject({ fiberPhase: 'failed' })
   })
 
   it('the core keeps running and answering, and the rows that loaded are still active', async () => {

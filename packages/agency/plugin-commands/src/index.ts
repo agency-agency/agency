@@ -1,9 +1,11 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, the options install passes (only those given), the target cast to `PluginEntryId`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `listPlugins` 490, `listBundles` 516) and src/types.ts (`InstallBundleOptions` with its `expected`, `UpdateBundleOptions`) for what each verb calls; packages/client/ui-plugin-manager/src/client/manager-store.ts (975, 1008: `listVersions(name, {})`, then `updateBundle(name, to, { registry })` with the registry that answered); packages/settings/settings/src/index.ts `update(ns, patch)` (348) for `settings.update`; packages/sdk/server/src/index.ts for the function-plugin shape.
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time.
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root).
+import { lstat, stat, unlink } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { CommandError, type CommandSpec } from '@agency-agency/commands'
-import type { InstallBundleOptions, PluginEntryId, PluginManager, UpdateBundleOptions } from '@agency-agency/plugin-manager'
+import type { ChangeResult, InstallBundleOptions, PluginEntryId, PluginManager, UpdateBundleOptions } from '@agency-agency/plugin-manager'
 
 export const name = 'plugin-commands'
 export const inject = ['commands', 'pluginManager']
@@ -21,6 +23,18 @@ export type PluginManagerMethods = Pick<PluginManager,
 interface SettingsUpdate {
   update(ns: string, patch: object): Promise<void>
 }
+
+/**
+ * What `watchFolder` and `unwatchFolder` call: DSH's `configEditor` service (`ConfigEditor.entries` and `edit`, which persist a row's
+ * config in the profile patch and apply it through the Loader), read with `get` at call time.
+ */
+interface ConfigEditing {
+  entries(): Array<{ options: { id?: string } }>
+  edit(entry: unknown, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown>): Promise<void>
+}
+
+/** The id of the hot reload row in the base bundle's patch (`packages/bundle/base/cordis.patch.yml`). */
+const HMR_ROW = 'hmr'
 
 const target = { type: 'string', description: 'Plugin entry id, bundle package name, or installation spec, according to the verb.', required: true, positional: true } as const
 const enabled = { type: 'boolean', description: 'Switch on (--enabled) or off (--no-enabled).' } as const
@@ -48,6 +62,58 @@ function expectedPackage(value: unknown): { name: string; version: string } {
     throw new CommandError('invalid_params', 'parameter "expected" must be {"name": string, "version": string}')
   }
   return { name: expected.name, version: expected.version }
+}
+
+/** Change the hot reload row's `root` list through the config editor, which writes the profile patch and applies it while running. */
+async function changeRoots(ctx: Context, change: (roots: string[]) => string[]): Promise<void> {
+  const editor = ctx.get('configEditor') as ConfigEditing | undefined
+  const entry = editor?.entries().find(row => row.options.id === HMR_ROW)
+  if (editor === undefined || entry === undefined) throw new Error('the hot reload row is not in the profile')
+  await editor.edit(entry, (current) => {
+    const roots = Array.isArray(current.root) ? current.root.map(text) : []
+    return { ...current, root: change(roots) }
+  })
+}
+
+/** Leave `folder` watched by hot reload, in the profile patch, so it is still watched after a restart. */
+async function watchFolder(ctx: Context, folder: string): Promise<void> {
+  await changeRoots(ctx, roots => roots.includes(folder) ? roots : [...roots, folder])
+}
+
+/** Stop watching `folder`: the reverse of `watchFolder`. */
+async function unwatchFolder(ctx: Context, folder: string): Promise<void> {
+  await changeRoots(ctx, roots => roots.filter(root => root !== folder))
+}
+
+/** Whether an installation spec names a folder (an absolute path to a directory), not a registry package, a Git URL or a tarball. */
+async function isFolder(spec: string): Promise<boolean> {
+  return isAbsolute(spec) && (await stat(spec).catch(() => undefined))?.isDirectory() === true
+}
+
+/** The folder an installed bundle came from, when it was installed from one; the manager lists a pnpm link as the bundle's `source`, `link:<folder>`. */
+async function folderOf(manager: PluginManagerMethods, name: string): Promise<string | undefined> {
+  const source = (await manager.listBundles()).find(bundle => bundle.name === name)?.source
+  return source?.startsWith('link:') === true ? source.slice('link:'.length) : undefined
+}
+
+/** Remove the link a folder install leaves under the profile's `node_modules` (pnpm's `remove` leaves it); only a link is removed, never what it points to. */
+async function removeLink(ctx: Context, name: string): Promise<void> {
+  const profile = ctx.get('profileContext') as { dir: string } | undefined
+  if (profile === undefined) return
+  const link = join(profile.dir, 'node_modules', name)
+  try {
+    if ((await lstat(link)).isSymbolicLink()) await unlink(link)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+}
+
+/** Run a step after a change that already happened; its failure is a warning on the change's result, not a failure of the change. */
+async function afterChange(result: ChangeResult, step: () => Promise<void>, what: string): Promise<ChangeResult> {
+  try { await step() } catch (error) {
+    return { ...result, warnings: [...result.warnings ?? [], `${what}: ${error instanceof Error ? error.message : String(error)}`] }
+  }
+  return result
 }
 
 /**
@@ -93,13 +159,27 @@ export function pluginCommands(ctx: Context, manager: () => PluginManagerMethods
         approvedBuilds,
         expected: { type: 'json', description: 'The package and version the spec must install, as {"name": ..., "version": ...}; anything else is undone and refused.' },
       },
-      handler: params => manager().installBundle(text(params.target), givenInstall(params)),
+      handler: async (params) => {
+        const spec = text(params.target)
+        const result = await manager().installBundle(spec, givenInstall(params))
+        // A folder is also left watched by hot reload, so an edit to it reloads the plugin, now and after a restart.
+        if (!result.changed || result.error !== undefined || result.application === 'failed' || !await isFolder(spec)) return result
+        return afterChange(result, () => watchFolder(ctx, spec), `${spec} is installed but not watched for edits`)
+      },
     },
     {
       name: 'remove_bundle',
       summary: 'Remove an installed bundle.',
       params: { target: { ...target, description: 'Bundle package name.' } },
-      handler: params => manager().removeBundle(text(params.target)),
+      handler: async (params) => {
+        const name = text(params.target)
+        const folder = await folderOf(manager(), name)
+        const result = await manager().removeBundle(name)
+        if (folder === undefined || !result.changed || result.error !== undefined || result.application === 'failed') return result
+        // The folder's install is undone whole: it is no longer watched and its link under `node_modules` goes.
+        return afterChange(await afterChange(result, () => unwatchFolder(ctx, folder), `${folder} is still watched for edits`),
+          () => removeLink(ctx, name), `the link to ${name} is still in node_modules`)
+      },
     },
     {
       name: 'update_bundle',

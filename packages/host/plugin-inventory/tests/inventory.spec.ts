@@ -178,4 +178,23 @@ describe('PluginInventoryGateway', () => {
     ctx.loader.remove(pendingId)
     expect((await inventory.list()).entries.some(entry => entry.entryId === pendingId)).toBe(false)
   })
+
+  it('shows a row whose disabled expression throws as failed with the expression\'s message, and the other rows as they are', async () => {
+    const { ctx, inventory } = await harness()
+    const activeId = await ctx.loader.create({ name: 'cordis:active' })
+    const brokenId = await ctx.loader.create({
+      name: 'cordis:active',
+      disabled: { __jsExpr: "globalThis.disabledExpressionBoom ? (() => { throw new Error('disabled expression boom') })() : false" } as never,
+    })
+    // The expression is read at creation, so it throws only from now on.
+    Object.assign(globalThis, { disabledExpressionBoom: true })
+    let entries: Awaited<ReturnType<typeof inventory.list>>['entries']
+    try { ({ entries } = await inventory.list()) } finally { Reflect.deleteProperty(globalThis, 'disabledExpressionBoom') }
+    expect(entries.find(entry => entry.entryId === activeId)).toEqual({
+      entryId: activeId, moduleName: 'cordis:active', enabled: true, fiberPhase: 'active',
+    })
+    expect(entries.find(entry => entry.entryId === brokenId)).toEqual({
+      entryId: brokenId, moduleName: 'cordis:active', enabled: false, fiberPhase: 'failed', diagnostic: 'disabled expression boom',
+    })
+  })
 })

@@ -69,19 +69,11 @@ agency remove_bundle my-plugin
 
 ### Hot reload of a checkout
 
-A checkout reloads on edit once a hot reload root covers it. The roots are set in the hand-edited overlay at the root of
-the core's home, `~/.agency/core/cordis.patch.yml`, which the core applies while it runs:
+`agency install_bundle /absolute/path/to/my-plugin` also leaves the folder watched by hot reload: it adds the folder to
+the hot reload row's roots in the profile, which applies while the core runs and holds after a restart. `agency
+remove_bundle my-plugin` stops the watching and removes the plugin's link under the profile's `node_modules`.
 
-```sh
-cat > ~/.agency/core/cordis.patch.yml <<'EOF'
-- id: hmr
-  config:
-    root:
-      - /absolute/path/to/my-checkouts
-EOF
-```
-
-An edit under a root then replaces the plugin in place. An edit whose code throws leaves the previous code running and
+An edit under the folder then replaces the plugin in place. An edit whose code throws leaves the previous code running and
 prints the error on the core's output; the next good edit reloads again.
 
 ## Install with Nix
