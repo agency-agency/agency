@@ -1,10 +1,10 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/seams.ts.
-// Changed: `WebRoute`, `WebServerSeam`, `PeerAdmission` and `ConnectionSeam` and the `webServer` and `connection` members of `HostContext` left out (web server); `CommandsSeam` added for the command table (`register`, as packages/agency/commands declares it); `PluginManagerSeam` added for the plugin list sync (the plugin manager's own methods, picked from its `PluginManager` as packages/agency/plugin-commands picks them), with the `HostContext` members that reach it: `inject` (Cordis's `ctx.inject`, which runs its callback while the plugin manager is there), `on` and `logger`; the `profileContext` remark says agency; the rest is as written.
+// Changed: `WebRoute`, `WebServerSeam`, `PeerAdmission` and `ConnectionSeam` and the `webServer` and `connection` members of `HostContext` left out (web server); `CommandsSeam` added for the command table (`register`, as packages/agency/commands declares it); `PluginManagerSeam` added for the plugin list sync (the plugin manager's own methods, picked from its `PluginManager` as packages/agency/plugin-commands picks them), with the `HostContext` members that reach it: `inject` (Cordis's `ctx.inject`, which runs its callback while the plugin manager is there), `on` and `logger`, and the three events the sync hears (`PluginManagerEvents`: `changed`, `install-log`, `operation`); the `profileContext` remark says agency; the rest is as written.
 // Structural types for the Cordis seams this plugin uses, written from the README contracts at
 // deepseek-ai/deepseek-harness@8bd0733 (read-only in .work/donor-dsh). No DSH code is copied or
 // imported: DSH provides these services at runtime, and tests provide a fake ctx.
 import type { CommandSpec } from '@agency-agency/commands';
-import type { PluginInstallLogChunk, PluginManager } from '@agency-agency/plugin-manager';
+import type { PluginInstallLogChunk, PluginManager, PluginOperation } from '@agency-agency/plugin-manager';
 
 /** `ctx.credentials` record operations (packages/credentials/credentials). */
 export type CredentialRecord = { kind: 'grant'; payload: unknown } | { kind: 'api-key'; key?: string; env?: Record<string, string> };
@@ -62,6 +62,7 @@ export type PluginManagerSeam = Pick<PluginManager, 'listBundles' | 'installBund
 export interface PluginManagerEvents {
   'plugin-manager/changed': () => void;
   'plugin-manager/install-log': (chunk: PluginInstallLogChunk) => void;
+  'plugin-manager/operation': (operation: PluginOperation) => void;
 }
 
 /** The context `inject` hands its callback while the plugin manager is there. */

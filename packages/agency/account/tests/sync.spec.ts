@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
-// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here or does not start, the replace at sign-in when the account's copy does not start or this server's does not come back, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an update with hot reload written once (the account never loses the plugin), an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here or does not start, the replace at sign-in when the account's copy does not start or this server's does not come back, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
@@ -213,6 +213,21 @@ describe('a change while signed in', () => {
     expect(svc.puts.map((p) => [p.ifMatch, p.status])).toEqual([['"0"', 200], ['"1"', 200], ['"2"', 200], ['"3"', 200]]);
     expect(svc.puts[1]!.body).toEqual({ plugins: [entry('e-plugin', '^1.2.0', true, 'https://npm.example.com/'), entry('h-plugin')] });
     expect(svc.plugins).toEqual({ revision: 4, plugins: [entry('e-plugin', '^1.2.0', false, 'https://npm.example.com/')] });
+  });
+
+  it('an update with hot reload (the old version removed, then the new one installed) is one write of the new version where the old stood: the account never loses the plugin', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    await pm.installBundle('e-plugin@^1.0.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(r);
+    const before = svc.puts.length;
+    pm.installDelayMs = 20;
+    await pm.update('e-plugin', 'e-plugin@^2.0.0');
+    await settled(r);
+    expect(svc.puts.slice(before).map((p) => (p.body as { plugins: PluginEntry[] }).plugins)).toEqual([[entry('e-plugin', '^2.0.0'), entry('h-plugin')]]);
   });
 
   it('a 412 answers the current list: this server\'s change is written onto it and sent again, never over it', async () => {

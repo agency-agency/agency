@@ -1,8 +1,8 @@
-// Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts (work started for one sign-in is dropped once the session changes; a service that does not answer is the host's error state and a refused credential signs it out; the start reconcile runs once the record is adopted) and packages/host-plugin/scripts/service-fixture.ts `publishSnapshot` (a write that names the revision it read in If-Match); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/index.ts (`listBundles` with `installed`, `official`, `availability`, `enabled` and `source`; `installBundle` with `registry`, `enabled` and `expected`, `setBundleEnabled`, `removeBundle`; `registries`, whose configured registry and fallbacks an install asks when no registry is named; `updateRefusal` for the saved specs that install the same package again, a registry spec under the package's own name or a Git spec pinned to a full commit; the registry a package was installed from, kept for this process only, as its `installedFrom`; the `plugin-manager/changed` and `plugin-manager/install-log` events) and src/install-spec.ts (`parseInstallSpec`, `pinnedGitOrigin`).
-// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it (listed here or not, as the start counts it), and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. At sign-in, the account's copy that replaced this server's and installed but did not start goes before this server's comes back, as in the plugin manager's update, and a copy that does not come back is said in `status`; an account plugin that installs and does not start is said as such. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in.
+// Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts (work started for one sign-in is dropped once the session changes; a service that does not answer is the host's error state and a refused credential signs it out; the start reconcile runs once the record is adopted) and packages/host-plugin/scripts/service-fixture.ts `publishSnapshot` (a write that names the revision it read in If-Match); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/index.ts (`listBundles` with `installed`, `official`, `availability`, `enabled` and `source`; `installBundle` with `registry`, `enabled` and `expected`, `setBundleEnabled`, `removeBundle`; `registries`, whose configured registry and fallbacks an install asks when no registry is named; `updateRefusal` for the saved specs that install the same package again, a registry spec under the package's own name or a Git spec pinned to a full commit; the registry a package was installed from, kept for this process only, as its `installedFrom`; the `plugin-manager/changed`, `plugin-manager/install-log` and `plugin-manager/operation` events; `updateBundle`, which with hot reload removes the installed version and then installs the new one, each step its own operation) and src/install-spec.ts (`parseInstallSpec`, `pinnedGitOrigin`).
+// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, read once none of its operations is under way (with hot reload an update removes the installed version and then installs the new one: one change, not a removal and an install), this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it (listed here or not, as the start counts it), and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`, taken from the read the written list was made from, so a removal made while a write is on its way is kept), which also keep this server from writing back a plugin another server took off the account. At sign-in, the account's copy that replaced this server's and installed but did not start goes before this server's comes back, as in the plugin manager's update, and a copy that does not come back is said in `status`; an account plugin that installs and does not start is said as such. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in.
 import { parseInstallSpec, pinnedGitOrigin } from '@agency-agency/plugin-manager';
 import { normalizeRegistry } from '@agency-agency/plugin-manager/registry';
-import type { BundleInfo, ChangeResult, InstallBundleOptions, ParsedInstallSpec, PluginInstallLogChunk, Registry } from '@agency-agency/plugin-manager';
+import type { BundleInfo, ChangeResult, InstallBundleOptions, ParsedInstallSpec, PluginInstallLogChunk, PluginOperation, Registry } from '@agency-agency/plugin-manager';
 import type { PluginEntry, PluginList } from './contracts-plugins.ts';
 import type { PluginManagerSeam } from './seams.ts';
 import type { PluginsPut, ServiceClient } from './service-client.ts';
@@ -258,6 +258,11 @@ export class PluginSync {
   private generation = 0;
   private queue: Promise<void> = Promise.resolve();
   private lastLogged = '';
+  /** The plugin manager's operations under way (`plugin-manager/operation`): this server's list is read only once none is. */
+  private readonly running = new Set<string>();
+  /** A change was announced and not read yet. */
+  private unread = false;
+  private readTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(host: PluginSyncHost, service: ServiceClient) {
     this.host = host;
@@ -288,11 +293,16 @@ export class PluginSync {
   attach(pm: PluginManagerSeam): void {
     this.pm = pm;
     this.defaults = null;
+    this.running.clear();
     this.retry();
   }
 
   detach(pm: PluginManagerSeam): void {
-    if (this.pm === pm) this.pm = null;
+    if (this.pm !== pm) return;
+    this.pm = null;
+    this.running.clear();
+    if (this.readTimer !== null) clearTimeout(this.readTimer);
+    this.readTimer = null;
   }
 
   /** A sign-in (`signin`) or a start with a record (`start`): read the account's list and merge. */
@@ -307,9 +317,35 @@ export class PluginSync {
     this.reset();
   }
 
-  /** The plugin manager announced a change of the profile. */
+  /** The plugin manager announced a change of the profile: it is read once no operation of the plugin manager is under way. */
   changed(): void {
-    this.enqueue((s) => this.recordLocal(s));
+    this.unread = true;
+    this.readWhenIdle();
+  }
+
+  /**
+   * One operation of the plugin manager started or ended. With hot reload an update is two of them, the removal of the
+   * installed version and the install of the new one, and its next one starts in the same turn as the last ends: the list
+   * read between them would send a removal no person made.
+   */
+  operation(op: PluginOperation): void {
+    if (op.phase === 'started') this.running.add(op.id);
+    else {
+      this.running.delete(op.id);
+      this.readWhenIdle();
+    }
+  }
+
+  /** Read this server's list a turn after the last operation ended, unless another started by then. */
+  private readWhenIdle(): void {
+    if (!this.unread || this.running.size > 0 || this.readTimer !== null) return;
+    this.readTimer = setTimeout(() => {
+      this.readTimer = null;
+      if (!this.unread || this.running.size > 0) return;
+      this.unread = false;
+      this.enqueue((s) => this.recordLocal(s));
+    }, 0);
+    this.readTimer.unref?.();
   }
 
   /** One chunk of a plugin manager run: a successful `pnpm add` of a registry package says which registry it came from. */
@@ -334,10 +370,11 @@ export class PluginSync {
     });
   }
 
-  /** Resolves once the queued work is done (tests). */
+  /** Resolves once the queued work is done, a read waiting for its turn included (tests). */
   async settled(): Promise<void> {
     let seen: Promise<void> | undefined;
-    while (seen !== this.queue) {
+    while (seen !== this.queue || this.readTimer !== null) {
+      if (this.readTimer !== null) await new Promise((resolve) => setTimeout(resolve, 0));
       seen = this.queue;
       await seen;
     }
