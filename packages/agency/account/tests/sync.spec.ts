@@ -923,6 +923,18 @@ describe('what a Git entry of the account declares', () => {
     expect(r.host.state.plugins?.failed).toEqual([{ name: 'x-plugin', reason: 'did not install: the commit declares the package ?[2Jother-plugin, not x-plugin' }]);
   });
 
+  it('a registry entry with an exact version is installed expecting that package at that version, and one with a range is not', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [entry('exact-plugin', '1.2.3'), entry('range-plugin', '^1.0.0')] };
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(pm.installs.map((install) => [install.spec, install.options])).toEqual([
+      ['exact-plugin@1.2.3', { enabled: true, expected: { name: 'exact-plugin', version: '1.2.3' } }],
+      ['range-plugin@^1.0.0', { enabled: true }],
+    ]);
+  });
+
   it('an entry whose commit declares only dsh.bundle is skipped before the plugin manager is asked, with a line that says it is a DSH plugin, and the server keeps what it has', async () => {
     const svc = await service();
     svc.plugins = { revision: 1, plugins: [gitEntry('d-plugin')] };
