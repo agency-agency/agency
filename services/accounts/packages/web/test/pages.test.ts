@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { mountPage } from '../src/browser/main.ts';
 import { MOCK_BANNER_TEXT, UNREACHABLE_BANNER_TEXT } from '../src/browser/common.ts';
-import { CONFIRMATION_KEYWORD } from '../src/browser/deletion-dialog.ts';
+import { REFUSAL_MESSAGES, refusalFallback } from '../src/browser/api.ts';
+import { CONFIRMATION_KEYWORD, deletionItems } from '../src/browser/deletion-dialog.ts';
 import { safeNext } from '../src/browser/dom.ts';
-import { ALREADY_HAVE_ACCOUNT, SIGNIN_ERROR_UNKNOWN } from '../src/browser/signin.ts';
+import { ALREADY_HAVE_ACCOUNT, FRESH_SIGNIN_TEXT, SIGNED_OUT_TEXT, SIGNIN_DESCRIPTION, SIGNIN_ERROR_UNKNOWN } from '../src/browser/signin.ts';
 import { ALREADY_DECIDED_TEXT, APPROVED_TEXT, APPROVE_WARNING, CODE_GONE_TEXT, DENIED_TEXT, NO_DETAILS_TEXT, OTHER_ACCOUNT_TEXT } from '../src/browser/device.ts';
-import { ALREADY_LINKED_ERROR } from '../src/browser/details.ts';
+import { ALREADY_LINKED_ERROR, SIGNIN_METHODS_TEXT, browserName } from '../src/browser/details.ts';
 import {
   EMAIL,
   account,
   devices,
+  sessions,
   fakeFetch,
   flush,
   loadPage,
@@ -55,6 +57,7 @@ describe('mode banner (GET /v1/health)', () => {
     const b = doc.getElementById('mode-banner')!;
     expect(b.hidden).toBe(false);
     expect(b.textContent).toBe(UNREACHABLE_BANNER_TEXT);
+    expect(UNREACHABLE_BANNER_TEXT).toBe('The account service is not answering. Your servers keep working without it.'); // "servers", the pages' one name for them
   });
 });
 
@@ -368,7 +371,7 @@ const freshRefusal = { status: 403, body: { error: 'session_not_fresh', maxAge: 
 async function expectFreshSignIn(page: Awaited<ReturnType<typeof open>>, returnTo: string, scope: string | null = null, offered = ['github', 'google']) {
   const prompt = (scope ? page.doc.querySelector(scope)! : page.doc).querySelector('[data-role="fresh-signin"]');
   expect(prompt, 'a fresh sign-in prompt').not.toBeNull();
-  expect(prompt!.textContent).toMatch(/recent sign-in/);
+  expect(prompt!.querySelector('p')!.textContent).toBe(FRESH_SIGNIN_TEXT);
   expect(Array.from(prompt!.querySelectorAll('button')).map((b) => b.getAttribute('data-fresh-provider'))).toEqual(offered);
   click(prompt!.querySelector(`[data-fresh-provider="${offered[0]}"]`));
   await flush();
@@ -526,19 +529,19 @@ describe('/ account page', () => {
       const page = await open('index.html', '/', signedInRoutes({ 'POST /v1/devices/dev_darwinadaaaaaaaaaaaaaaa/revoke': freshRefusal, ...signInAgain }));
       click(page.doc.querySelector('[data-action="revoke-device"][data-device="dev_darwinadaaaaaaaaaaaaaaa"]'));
       await flush();
-      await expectFreshSignIn(page, '/#devices');
+      await expectFreshSignIn(page, '/#devices', '#devices'); // beside the button that was pressed, not at the top of the page
     });
     it('unlinking a sign-in', async () => {
       const page = await open('index.html', '/', signedInRoutes({ 'POST /v1/me/links/link_githubadaaaaaaaaaaaaaa/unlink': freshRefusal, ...signInAgain }));
       click(page.doc.querySelector('[data-action="unlink"][data-provider="github"]'));
       await flush();
-      await expectFreshSignIn(page, '/#links');
+      await expectFreshSignIn(page, '/#links', '#links');
     });
     it('linking a sign-in', async () => {
       const page = await open('index.html', '/', signedInRoutes({ 'GET /v1/me': { body: account('google') }, 'POST /api/auth/link-social': freshRefusal, ...signInAgain }));
       click(page.doc.querySelector('[data-action="link"][data-provider="github"]'));
       await flush();
-      await expectFreshSignIn(page, '/#links', null, ['google']);
+      await expectFreshSignIn(page, '/#links', '#links', ['google']);
     });
     it('deleting the account (the dialog comes back open)', async () => {
       const page = await open('index.html', '/#delete', signedInRoutes({ 'DELETE /v1/me': freshRefusal, ...signInAgain }));
@@ -563,7 +566,101 @@ describe('/ account page', () => {
     const { doc } = await open('index.html', '/', signedInRoutes({ 'POST /v1/me/links/link_githubadaaaaaaaaaaaaaa/unlink': { status: 403, body: { error: 'browser_session_required' } } }));
     click(doc.querySelector('[data-action="unlink"][data-provider="github"]'));
     await flush();
-    expect(doc.querySelector('[data-role="page-error"]')!.textContent).toMatch(/in a browser/);
+    expect(doc.querySelector('#links [data-role="action-error"]')!.textContent).toMatch(/in a browser/);
+  });
+
+  it('a refused action is answered in its own section, one answer at a time', async () => {
+    const { doc } = await open('index.html', '/', signedInRoutes({
+      'POST /v1/devices/dev_darwinadaaaaaaaaaaaaaaa/revoke': { status: 404, body: { error: 'not_found' } },
+      'DELETE /v1/sessions/sess-browser-ada-2': { status: 404, body: { error: 'not_found' } },
+      'POST /api/auth/sign-out': { throws: true },
+    }));
+    const shown = () => Array.from(doc.querySelectorAll<HTMLElement>('[data-role="action-error"]')).filter((e) => !e.hidden).map((e) => `${e.closest('section')!.id}: ${e.textContent}`);
+    click(doc.querySelector('[data-action="revoke-device"][data-device="dev_darwinadaaaaaaaaaaaaaaa"]'));
+    await flush();
+    expect(shown()).toEqual([`devices: ${REFUSAL_MESSAGES.not_found}`]);
+    click(doc.querySelector('li[data-session="sess-browser-ada-2"] [data-action="revoke-session"]'));
+    await flush();
+    expect(shown()).toEqual([`sessions: ${REFUSAL_MESSAGES.not_found}`]);
+    click(doc.querySelector('[data-action="sign-out"]'));
+    await flush();
+    expect(shown()).toEqual(['actions: The account service did not answer.']);
+  });
+
+  it('a browser that turns out to be signed out is told so, with a way back in, on the page and in the dialog', async () => {
+    const gone = { status: 401, body: { error: 'unauthorized' } };
+    const page = await open('index.html', '/', signedInRoutes({ 'POST /v1/devices/dev_darwinadaaaaaaaaaaaaaaa/revoke': gone, 'DELETE /v1/me': gone, ...signInAgain }));
+    click(page.doc.querySelector('[data-action="revoke-device"][data-device="dev_darwinadaaaaaaaaaaaaaaa"]'));
+    await flush();
+    const prompt = page.doc.querySelector('#devices [data-role="fresh-signin"]')!;
+    expect(prompt.querySelector('p')!.textContent).toBe(SIGNED_OUT_TEXT);
+    expect(page.doc.querySelector('main')!.textContent).not.toContain('unauthorized');
+    click(page.doc.querySelector('[data-action="delete-account"]'));
+    const dialog = page.doc.getElementById('delete-dialog')!;
+    const input = dialog.querySelector('#delete-confirmation') as HTMLInputElement;
+    input.value = CONFIRMATION_KEYWORD;
+    input.dispatchEvent(new page.win.Event('input'));
+    (dialog.querySelector('.delete-account-button') as HTMLButtonElement).click();
+    await flush();
+    expect(dialog.querySelector('[data-role="fresh-signin"] p')!.textContent).toBe(SIGNED_OUT_TEXT);
+    expect(dialog.textContent).not.toContain('unauthorized');
+    click(dialog.querySelector('[data-fresh-provider="github"]'));
+    await flush();
+    expect(posts(page.calls, '/api/auth/sign-in/social')[0].body).toMatchObject({ provider: 'github', callbackURL: '/#delete' });
+  });
+
+  it('no refusal shows its code: every code the service can answer with has words', async () => {
+    const codes = ['invalid_request', 'unauthorized', 'device_revoked', 'session_revoked', 'forbidden', 'csrf', 'device_session_required', 'browser_session_required', 'not_found', 'link_conflict',
+      'provider_already_linked', 'last_link', 'account_not_empty', 'precondition_failed', 'payload_too_large', 'plugin_rejected', 'precondition_required', 'too_many_requests', 'internal', 'a_code_nobody_planned'];
+    for (const code of codes) {
+      const status = code === 'internal' ? 500 : code === 'unauthorized' ? 400 : 409; // 401 has its own prompt, tested above
+      const { doc } = await open('index.html', '/', signedInRoutes({ 'POST /v1/me/links/link_githubadaaaaaaaaaaaaaa/unlink': { status, body: { error: code } } }));
+      click(doc.querySelector('[data-action="unlink"][data-provider="github"]'));
+      await flush();
+      const said = doc.querySelector('#links [data-role="action-error"]')!.textContent!;
+      expect(said, code).toMatch(/^[A-Z].*\.$/);
+      expect(said, code).not.toContain(code);
+      expect(said, code).not.toMatch(/[a-z]_[a-z]/);
+      expect(said, code).toBe(Object.hasOwn(REFUSAL_MESSAGES, code) ? REFUSAL_MESSAGES[code] : refusalFallback(status));
+    }
+  });
+
+  it('coming back to /#devices after a sign-in goes to that section, which the browser could not find while the page was empty', async () => {
+    const dom = loadPage('index.html', '/#devices');
+    const scrolled: string[] = [];
+    dom.window.Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    const f = fakeFetch(signedInRoutes());
+    await mountPage(makeEnv(dom, f).env);
+    await flush();
+    allCalls.push(...f.calls);
+    expect(scrolled).toEqual(['devices']);
+  });
+
+  it('a browser session is named as a person names a browser, not by its user-agent line', async () => {
+    expect(browserName('Mozilla/5.0 (X11; Linux x86_64; rv:141.0) Gecko/20100101 Firefox/141.0')).toBe('Firefox on Linux');
+    expect(browserName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15')).toBe('Safari on macOS');
+    expect(browserName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1')).toBe('Safari on iOS');
+    expect(browserName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0')).toBe('Edge on Windows');
+    expect(browserName('Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36')).toBe('Chrome on Android');
+    expect(browserName('curl/8.9.1')).toBe('curl/8.9.1'); // not a browser the page knows: the line as it is
+    expect(browserName(undefined)).toBe('Unknown browser');
+    const ua = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+    const { doc } = await open('index.html', '/', signedInRoutes({ 'GET /v1/sessions': { body: sessions.map((s) => ({ ...s, userAgent: ua })) } }));
+    expect(Array.from(doc.querySelectorAll('#sessions .session-agent')).map((e) => e.textContent)).toEqual(['Chrome on Linux', 'Chrome on Linux']);
+    expect(doc.getElementById('sessions')!.textContent).not.toContain('Mozilla');
+  });
+
+  it('the words under Sign-in methods and on the sign-in card are plain: no "provider’s own id"', async () => {
+    const { doc } = await open('index.html', '/', signedInRoutes());
+    expect(doc.querySelector('#links > p')!.textContent).toBe(SIGNIN_METHODS_TEXT);
+    const out = await open('signin.html', '/signin', signedOutRoutes());
+    expect(out.doc.querySelector('[data-row="sign-in"] .description')!.textContent).toBe(SIGNIN_DESCRIPTION);
+    for (const t of [SIGNIN_METHODS_TEXT, SIGNIN_DESCRIPTION]) {
+      expect(t).not.toMatch(/own id|provider’s/);
+      expect(t).toMatch(/two separate sign-ins, even when both use the same e-mail address/);
+    }
   });
 
   it('the deletion dialog is an explicit "are you sure?" step: counts, and the keyword', async () => {
@@ -579,10 +676,13 @@ describe('/ account page', () => {
     expect(dialog.getAttribute('role')).toBe('dialog');
     expect(dialog.querySelector('h2')!.textContent).toMatch(/^Are you sure/);
     const counts = Object.fromEntries(Array.from(dialog.querySelectorAll('li[data-count]')).map((l) => [l.getAttribute('data-count'), l.textContent]));
-    expect(counts.devices).toMatch(/^2 signed-in servers/); // the removed one is already gone
-    expect(Object.keys(counts).sort()).toEqual(['devices', 'links', 'sessions']);
-    expect(counts.links).toMatch(/^2 sign-in methods/);
-    expect(counts.sessions).toBe('3 browser or device sessions');
+    expect(counts.devices).toBe('2 signed-in servers (each is signed out)'); // the removed one is already gone
+    expect(Object.keys(counts).sort()).toEqual(['devices', 'links', 'plugins', 'sessions']);
+    expect(counts.links).toBe('2 sign-in methods (Google, GitHub)');
+    expect(counts.sessions).toBe('2 browser sessions'); // a server's session is counted with its server
+    expect(counts.plugins).toBe('Your plugin list (2 plugins)');
+    expect(dialog.textContent).not.toMatch(/first-party|device session/);
+    expect(dialog.querySelector('label[for="delete-confirmation"]')!.textContent).toBe('To confirm, type DELETE in capital letters');
     const del = dialog.querySelector('.delete-account-button') as HTMLButtonElement;
     const input = dialog.querySelector('#delete-confirmation') as HTMLInputElement;
     expect(del.disabled).toBe(true);
@@ -598,6 +698,13 @@ describe('/ account page', () => {
     await flush();
     expect(calls.filter((c) => c.method === 'DELETE' && c.path === '/v1/me')).toHaveLength(1);
     expect(navigations).toEqual(['/deleted']);
+  });
+
+  it('the deletion dialog names only the sign-ins the account has', async () => {
+    const { doc } = await open('index.html', '/#delete', signedInRoutes({ 'GET /v1/me': { body: account('google') }, 'GET /v1/devices': { body: [] }, 'GET /v1/plugins': { body: { revision: 0, plugins: [] } } }));
+    const counts = Object.fromEntries(Array.from(doc.querySelectorAll('#delete-dialog li[data-count]')).map((l) => [l.getAttribute('data-count'), l.textContent]));
+    expect(counts).toEqual({ plugins: 'Your plugin list (0 plugins)', devices: '0 signed-in servers', links: '1 sign-in method (Google)', sessions: '2 browser sessions' });
+    expect(deletionItems({ plugins: 1, devices: 1, links: 1, sessions: 1 }, ['github']).map((i) => i.text)).toEqual(['Your plugin list (1 plugin)', '1 signed-in server (it is signed out)', '1 sign-in method (GitHub)', '1 browser session']);
   });
 
   it('a failed deletion shows the error and re-enables the dialog', async () => {
@@ -650,11 +757,21 @@ describe('/ account page after a link whose sign-in another account holds', () =
     expect(card.textContent).toContain('other-gh@github (GitHub)');
     expect(card.textContent).toContain('holds no plugins and no servers');
     expect(card.textContent).toContain('Are you sure?');
+    expect(card.querySelector('[data-role="takeover-others"]')).toBeNull(); // that account has no other sign-in
     expect(posts(calls, '/v1/me/takeover')).toHaveLength(0); // nothing happens until the person says yes
     click(card.querySelector('[data-action="takeover-confirm"]'));
     await flush();
     expect(posts(calls, '/v1/me/takeover')).toHaveLength(1);
     expect(navigations).toEqual(['/#links']);
+  });
+
+  it('an empty account with a second sign-in: says that sign-in loses its account too', async () => {
+    const second = { ...other, id: 'link_othergoaaaaaaaaaaaaaaa', provider: 'google', subject: '100000000000000000009', providerLogin: undefined, displayName: 'Other Person' };
+    const o = offer();
+    const { doc } = await open('index.html', url, offerRoutes({ ...o, account: { ...o.account, links: [other, second] } }));
+    expect(doc.querySelector('#takeover [data-role="takeover-others"]')!.textContent).toBe(
+      'That account also has Other Person (Google) as a sign-in. It is deleted with the account: signing in with it afterwards starts a new, empty account.',
+    );
   });
 
   it('No cancels the offer with DELETE /v1/me/takeover and takes nothing over', async () => {
@@ -688,7 +805,7 @@ describe('/ account page after a link whose sign-in another account holds', () =
   it('no offer (404): the plain message, no takeover card', async () => {
     const { doc } = await open('index.html', url, signedInRoutes({ 'GET /v1/me/takeover': { status: 404, body: { error: 'not_found' } } }));
     expect(doc.getElementById('takeover')).toBeNull();
-    expect(doc.querySelector('[data-role="page-error"]')!.textContent).toMatch(/already linked to a different Agency account/);
+    expect(doc.querySelector('[data-role="page-error"]')!.textContent).toMatch(/already belongs to a different account/);
   });
 
   it('confirming when the other account has filled up meanwhile: refused with its counts', async () => {

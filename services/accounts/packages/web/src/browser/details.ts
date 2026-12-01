@@ -12,9 +12,12 @@ import type { Account, Device, PluginEntry, PluginList, Platform, Provider, Prov
 import { ApiError, deleteJson, getJson, getSession, postJson, redirectTarget, type SessionView } from './api.ts';
 import { createDeletionDialog } from './deletion-dialog.ts';
 import { byId, formatDate, h, plural, redactEmails, showError, type PageEnv } from './dom.ts';
-import { renderFreshPrompt, renderSignInCard, signInErrorText } from './signin.ts';
+import { SIGNED_OUT_TEXT, renderFreshPrompt, renderSignInCard, signInErrorText } from './signin.ts';
 
 export const PROVIDER_LABELS: Readonly<Record<Provider, string>> = { google: 'Google', github: 'GitHub' };
+/** Under "Sign-in methods": either one opens the account, and the same e-mail address at both does not join them. */
+export const SIGNIN_METHODS_TEXT =
+  'Either sign-in opens this account. GitHub and Google count as two separate sign-ins, even when both use the same e-mail address: to link one, sign in with it once.';
 const PLATFORM_LABELS: Readonly<Record<Platform, string>> = { linux: 'Linux', darwin: 'macOS' };
 
 /** Better Auth's `?error=` for a link whose sign-in another account holds; the page then asks the service for the offer. */
@@ -64,14 +67,28 @@ interface Ctx {
   providers: Provider[];
 }
 
-/** Shows a refused action: a recent sign-in is asked for with buttons that come back to `returnTo`; anything else as text. */
+/**
+ * Shows a refused action where the person is looking: a recent sign-in is asked for, and a browser that turned out to
+ * be signed out is told so, each with buttons that sign in and come back to `returnTo`; anything else as text.
+ */
 export function showActionError(env: PageEnv, el: HTMLElement, e: unknown, ctx: Ctx, returnTo: string, fallback: string): void {
-  if (e instanceof ApiError && e.code === 'session_not_fresh') {
-    el.replaceChildren(renderFreshPrompt(env, ctx.providers, returnTo));
+  if (e instanceof ApiError && (e.code === 'session_not_fresh' || e.status === 401)) {
+    el.replaceChildren(e.status === 401 ? renderFreshPrompt(env, ctx.providers, returnTo, SIGNED_OUT_TEXT) : renderFreshPrompt(env, ctx.providers, returnTo));
     el.hidden = false;
-    return;
-  }
-  showError(el, e instanceof Error ? e.message : fallback);
+  } else showError(el, e instanceof Error ? e.message : fallback);
+  el.scrollIntoView?.({ block: 'nearest' });
+}
+
+/** The browser as a person names it ("Firefox on Windows"), from its user-agent line; the line itself when unknown. */
+export function browserName(userAgent: string | undefined): string {
+  const ua = userAgent ?? '';
+  if (!ua) return 'Unknown browser';
+  const browser = /\bEdg(?:e|A|iOS)?\//.test(ua) ? 'Edge' : /\bOPR\//.test(ua) ? 'Opera' : /\b(?:Firefox|FxiOS)\//.test(ua) ? 'Firefox'
+    : /\b(?:Chrome|CriOS|HeadlessChrome)\//.test(ua) ? 'Chrome' : /\bSafari\//.test(ua) && /\bVersion\//.test(ua) ? 'Safari' : null;
+  const system = /\b(?:iPhone|iPad|iPod)\b/.test(ua) ? 'iOS' : /\bAndroid\b/.test(ua) ? 'Android' : /\bWindows\b/.test(ua) ? 'Windows'
+    : /\bMac OS X\b|\bMacintosh\b/.test(ua) ? 'macOS' : /\bCrOS\b/.test(ua) ? 'ChromeOS' : /\bLinux\b|\bX11\b/.test(ua) ? 'Linux' : null;
+  if (!browser) return redactEmails(ua);
+  return system ? `${browser} on ${system}` : browser;
 }
 
 export async function mountAccount(env: PageEnv): Promise<void> {
@@ -123,7 +140,8 @@ export async function mountAccount(env: PageEnv): Promise<void> {
       {
         devices: d.devices.filter((x) => !x.revokedAt).length,
         links: d.account.links.length,
-        sessions: d.sessions.length,
+        sessions: d.sessions.filter((s) => s.kind === 'browser').length,
+        plugins: d.plugins.length,
       },
       d.account.links.map((l) => l.provider),
     );
@@ -131,6 +149,9 @@ export async function mountAccount(env: PageEnv): Promise<void> {
   if (env.location.hash === '#delete') {
     const btn = doc.querySelector<HTMLButtonElement>('[data-action="delete-account"]');
     btn?.click();
+  } else if (/^#[a-z]+$/.test(env.location.hash)) {
+    // The section did not exist when the browser looked for it (the page is built after the load): go there now.
+    doc.getElementById(env.location.hash.slice(1))?.scrollIntoView?.();
   }
 }
 
@@ -163,8 +184,18 @@ export function renderDetails(env: PageEnv, d: AccountData, hd: Handlers): HTMLE
   const wrap = h(doc, 'div', { class: 'details' });
   const a = d.account;
   const ctx: Ctx = { providers: a.links.map((l) => l.provider) };
-  /** A failing action reports into the page's error area, and a recent-sign-in request comes back to `anchor`. */
-  const failTo = (anchor: string, fallback: string) => (e: unknown) => showActionError(env, errEl, e, ctx, `/#${anchor}`, fallback);
+  /** Each section has its own place for a refused action, so the answer shows beside the button that was pressed. */
+  const slots = new Map<string, HTMLElement>();
+  const slot = (anchor: string): HTMLElement => {
+    let el = slots.get(anchor);
+    if (!el) slots.set(anchor, (el = h(doc, 'div', { class: 'error', role: 'alert', hidden: true, 'data-role': 'action-error', 'data-for': anchor })));
+    return el;
+  };
+  /** A failing action reports into its section, and a sign-in it asks for comes back to `anchor`. */
+  const failTo = (anchor: string, fallback: string) => (e: unknown) => {
+    for (const el of slots.values()) el.hidden = true;
+    showActionError(env, slot(anchor), e, ctx, `/#${anchor}`, fallback);
+  };
   if (hd.pageError) showError(errEl, hd.pageError);
 
   // Who you are.
@@ -211,7 +242,7 @@ export function renderDetails(env: PageEnv, d: AccountData, hd: Handlers): HTMLE
     );
   }
   wrap.append(h(doc, 'section', { id: 'devices', class: 'card' }, h(doc, 'h2', {}, 'Servers'),
-    h(doc, 'p', { class: 'muted' }, 'Removing a server signs it out of this account. It keeps its local setup.'), serverList));
+    h(doc, 'p', { class: 'muted' }, 'Removing a server signs it out of this account. It keeps its plugins and its setup.'), serverList, slot('devices')));
 
   // Sign-in methods.
   const linksList = h(doc, 'ul', { class: 'rows' });
@@ -240,8 +271,8 @@ export function renderDetails(env: PageEnv, d: AccountData, hd: Handlers): HTMLE
   wrap.append(
     h(doc, 'section', { id: 'links', class: 'card' },
       h(doc, 'h2', {}, 'Sign-in methods'),
-      h(doc, 'p', { class: 'muted' }, 'Your account is found by the provider’s own id, never by e-mail address. Linking needs you to sign in with that provider.'),
-      linksList),
+      h(doc, 'p', { class: 'muted' }, SIGNIN_METHODS_TEXT),
+      linksList, slot('links')),
   );
 
   // Browser sessions (a server's own session is removed with the server).
@@ -252,7 +283,7 @@ export function renderDetails(env: PageEnv, d: AccountData, hd: Handlers): HTMLE
     sesList.append(
       h(doc, 'li', { 'data-session': s.id, 'data-current': String(current) },
         h(doc, 'div', { class: 'row-main' }, h(doc, 'strong', {}, current ? 'This browser' : 'Another browser'),
-          h(doc, 'span', { class: 'session-agent' }, redactEmails(s.userAgent || 'Unknown browser')),
+          h(doc, 'span', { class: 'session-agent' }, browserName(s.userAgent)),
           h(doc, 'span', { class: 'session-dates' }, `Started ${formatDate(s.createdAt)} · expires ${formatDate(s.expiresAt)}`)),
         current ? null : actionButton(env, 'Sign out', { 'data-action': 'revoke-session' }, () => deleteJson(env, `/v1/sessions/${encodeURIComponent(s.id)}`), failTo('sessions', 'Sign out failed.'), hd.onChange)),
     );
@@ -265,14 +296,15 @@ export function renderDetails(env: PageEnv, d: AccountData, hd: Handlers): HTMLE
       sesList,
       others > 0
         ? actionButton(env, 'Sign out all other browsers', { 'data-action': 'revoke-other-sessions' }, () => postJson(env, '/v1/sessions/revoke-others', { includeDevices: false }), failTo('sessions', 'Sign out failed.'), hd.onChange)
-        : null),
+        : null,
+      slot('sessions')),
   );
 
   // Account actions.
-  const signOut = actionButton(env, 'Sign out', { 'data-action': 'sign-out', class: 'button plain' }, () => postJson(env, '/api/auth/sign-out', {}), failTo('summary', 'Sign out failed.'), async () => env.navigate('/signin'));
+  const signOut = actionButton(env, 'Sign out', { 'data-action': 'sign-out', class: 'button plain' }, () => postJson(env, '/api/auth/sign-out', {}), failTo('actions', 'Sign out failed.'), async () => env.navigate('/signin'));
   const del = h(doc, 'button', { type: 'button', class: 'button plain danger', 'data-action': 'delete-account', id: 'delete' }, 'Delete account');
   del.addEventListener('click', () => hd.onDelete(d));
-  wrap.append(h(doc, 'section', { class: 'account-actions' }, signOut, del));
+  wrap.append(h(doc, 'section', { id: 'actions', class: 'account-actions' }, slot('actions'), signOut, del));
   return wrap;
 }
 
@@ -319,10 +351,16 @@ export function renderTakeover(env: PageEnv, offer: TakeoverOffer, ctx: Ctx, hd:
         else showActionError(env, err, e, ctx, `/?error=${ALREADY_LINKED_ERROR}`, 'That did not work.');
       },
       async () => done());
+    // The empty account's other sign-ins go with it: say which, so that nobody is surprised by a fresh account later.
+    const others = offer.account.links.filter((l) => !(l.provider === offer.identity.provider && l.subject === offer.identity.subject))
+      .map((l) => `${identityLabel(l)} (${PROVIDER_LABELS[l.provider]})`);
     card.append(
       h(doc, 'h2', {}, 'Link this sign-in to your account?'),
       h(doc, 'p', {}, `${who} already has an account of its own, made ${formatDate(offer.account.createdAt)}. It holds no plugins and no servers.`),
       h(doc, 'p', {}, 'If you go on, that empty account is deleted and this sign-in is added to yours. Are you sure?'),
+      ...(others.length > 0
+        ? [h(doc, 'p', { 'data-role': 'takeover-others' }, `That account also has ${others.join(' and ')} as a sign-in. It is deleted with the account: signing in with it afterwards starts a new, empty account.`)]
+        : []),
       err, h(doc, 'div', { class: 'buttons' }, confirm, dismiss));
   }
   return card;

@@ -14,12 +14,30 @@ export class ApiError extends Error {
   }
 }
 
-/** What the person is told for the refusals the pages know by code; other messages come from the service. */
+/**
+ * What the person is told for a refusal, by its code. A code itself is never shown: a refusal the pages do not know
+ * shows the service's own sentence when it sent one, and otherwise a fixed one (`refusalFallback`).
+ */
 export const REFUSAL_MESSAGES: Readonly<Record<string, string>> = {
   too_many_requests: 'Too many requests from your address. Wait a minute and try again.',
   session_not_fresh: 'This needs a recent sign-in.',
   browser_session_required: 'This can only be done from the account page in a browser, not by a server.',
+  unauthorized: 'You are signed out. Sign in again.',
+  session_revoked: 'This browser was signed out of the account. Sign in again.',
+  not_found: 'That is no longer there. Reload the page to see your account as it is now.',
+  last_link: 'Your last sign-in method cannot be removed.',
+  provider_already_linked: 'This account already has a sign-in with that provider.',
+  link_conflict: 'That sign-in belongs to another account.',
+  account_not_empty: 'That account holds plugins or servers, so it cannot be taken over.',
+  csrf: 'The request did not come from this page. Reload the page and try again.',
 };
+
+/** The sentence for a refusal with no known code and no sentence of its own. */
+export function refusalFallback(status: number): string {
+  return status >= 500
+    ? 'The account service had a problem. Try again in a moment.'
+    : 'The account service refused that. Reload the page and try again.';
+}
 
 function allowed(path: string): boolean {
   return path.startsWith('/v1/') || path.startsWith('/api/auth/');
@@ -51,7 +69,7 @@ async function call(env: PageEnv, method: string, path: string, body?: unknown):
     const d = (data ?? {}) as { message?: unknown; code?: unknown; error?: unknown };
     const code = typeof d.code === 'string' ? d.code : typeof d.error === 'string' ? d.error : undefined;
     const known = code !== undefined && Object.hasOwn(REFUSAL_MESSAGES, code) ? REFUSAL_MESSAGES[code] : undefined;
-    const message = known ?? (typeof d.message === 'string' ? d.message : code ?? `Request failed (${res.status}).`);
+    const message = known ?? (typeof d.message === 'string' && d.message.trim() ? d.message : refusalFallback(res.status));
     const body = data !== null && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined;
     throw new ApiError(res.status, message, code, body);
   }

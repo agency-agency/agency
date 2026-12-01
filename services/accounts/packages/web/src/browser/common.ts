@@ -4,7 +4,7 @@ import type { PageEnv } from './dom.ts';
 
 export const MOCK_BANNER_TEXT =
   'Mock mode: Google and GitHub here are local mock providers. No real Google or GitHub sign-in takes place.';
-export const UNREACHABLE_BANNER_TEXT = 'The account service is not answering. Your tools keep working without an account.';
+export const UNREACHABLE_BANNER_TEXT = 'The account service is not answering. Your servers keep working without it.';
 
 export interface Health {
   ok: boolean;

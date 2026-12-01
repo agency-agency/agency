@@ -7,7 +7,8 @@
 // title + description + two stacked buttons, and the logged-out row's title / description / "Get started".
 // Changes: the create-account and email/password sign-in buttons are replaced by "Sign in with GitHub" and
 // "Sign in with Google", which start the provider flow; no OPAQUE, password or OTP pieces were taken. The card
-// is built here for /signin and for the account page's signed-out view, and a fresh sign-in prompt reuses it.
+// is built here for /signin and for the account page's signed-out view, and the prompt to sign in again (a recent
+// sign-in is needed, or the browser was signed out) reuses its buttons.
 import type { Provider } from '@cordis-accounts/contracts';
 import { ApiError, getSession, postJson, redirectTarget } from './api.ts';
 import { byId, h, redactEmails, safeNext, showError, type PageEnv } from './dom.ts';
@@ -20,9 +21,12 @@ export const PROVIDERS: ReadonlyArray<{ provider: Provider; label: string }> = [
 /** The one line about two accounts: sign in with the first, then link the second from the account page. */
 export const ALREADY_HAVE_ACCOUNT = 'Already have an account? Sign in with that one, then link the other from your account page.';
 
+/** Under the title: the two ways in, and that the same e-mail address at both does not make them one. */
+export const SIGNIN_DESCRIPTION = 'Sign in with GitHub or Google. They count as two separate sign-ins, even when both use the same e-mail address.';
+
 /** Better Auth reports a failed callback as ?error=<code> on the error callback URL. */
 export const SIGNIN_ERRORS: Readonly<Record<string, string>> = {
-  account_already_linked_to_different_user: 'That sign-in is already linked to a different Agency account. Accounts that hold something are never merged.',
+  account_already_linked_to_different_user: 'That sign-in already belongs to a different account. Accounts that hold something are never merged.',
   state_mismatch: 'The sign-in did not complete (the request expired or was opened twice). Try again.',
   please_restart_the_process: 'The sign-in did not complete. Try again.',
   access_denied: 'The provider did not approve the sign-in.',
@@ -47,11 +51,17 @@ export async function startSignIn(env: PageEnv, provider: Provider, next: string
   env.navigate(url);
 }
 
+/** Said when the service answers `session_not_fresh` (the fresh sign-in rule is ten minutes: FRESH_SIGNIN_SECONDS). */
+export const FRESH_SIGNIN_TEXT = 'This needs a sign-in from the last ten minutes. Sign in again: you come back here and can then do it.';
+/** Said when the service answers 401: the browser was signed out (here, in another tab, or from another browser). */
+export const SIGNED_OUT_TEXT = 'You are signed out. Sign in again: you come back here.';
+
 /**
- * What an action that needs a recent sign-in shows when the service says `session_not_fresh`: a sentence and one button
- * per sign-in the account has. The button signs in again and returns to `returnTo`.
+ * What an action that needs a recent sign-in shows when the service says `session_not_fresh`, and what any action
+ * shows when the browser turns out to be signed out: a sentence and one button per sign-in the account has. The
+ * button signs in again and returns to `returnTo`.
  */
-export function renderFreshPrompt(env: PageEnv, providers: readonly Provider[], returnTo: string): HTMLElement {
+export function renderFreshPrompt(env: PageEnv, providers: readonly Provider[], returnTo: string, sentence: string = FRESH_SIGNIN_TEXT): HTMLElement {
   const doc = env.document;
   const offered = PROVIDERS.filter((p) => providers.length === 0 || providers.includes(p.provider));
   const err = h(doc, 'span', { class: 'error', hidden: true, 'data-role': 'fresh-error' });
@@ -67,7 +77,7 @@ export function renderFreshPrompt(env: PageEnv, providers: readonly Provider[], 
     return b;
   });
   return h(doc, 'div', { 'data-role': 'fresh-signin' },
-    h(doc, 'p', {}, 'This needs a recent sign-in. Sign in again and you come back here, then repeat what you were doing.'),
+    h(doc, 'p', {}, sentence),
     h(doc, 'div', { class: 'buttons' }, ...buttons), err);
 }
 
@@ -115,7 +125,7 @@ export function renderSignInCard(env: PageEnv, opts: { next: string; errorCode: 
 
   return h(doc, 'section', { class: 'card dialog entry-dialog', 'aria-labelledby': 'signin-title', 'data-row': 'sign-in' },
     h(doc, 'h1', { id: 'signin-title' }, 'Sign in'),
-    h(doc, 'p', { class: 'description' }, 'Sign in with GitHub or Google. Your account is found by the provider’s own id, never by an e-mail address.'),
+    h(doc, 'p', { class: 'description' }, SIGNIN_DESCRIPTION),
     errorEl,
     buttons,
     signedIn,
