@@ -35,6 +35,17 @@ describe('worker routes', () => {
     expect(await nf.json()).toMatchObject({ error: 'not_found' });
   });
 
+  it('a request does not read the table layout (the Worker builds Better Auth per request, so its schema check would run on each)', async () => {
+    const seen: string[] = [];
+    const db = testEnv.DB;
+    const recording = { prepare: (q: string) => (seen.push(q), db.prepare(q)), batch: (s: D1PreparedStatement[]) => db.batch(s), exec: (q: string) => db.exec(q) };
+    const service = createService({ ...(testEnv as unknown as Env), DB: recording as unknown as Env['DB'] });
+    const res = await service.router.fetch(new Request(`${BASE}/v1/me`, { headers: { authorization: 'Bearer not-a-session' } }));
+    expect(res.status).toBe(401);
+    expect(seen.length).toBeGreaterThan(0); // the session lookup went through the recording binding
+    expect(seen.filter((q) => /sqlite_master|pragma/i.test(q))).toEqual([]);
+  });
+
   it('Better Auth runs on D1: /api/auth/ok', async () => {
     const res = await SELF.fetch(`${BASE}/api/auth/ok`);
     expect(res.status).toBe(200);

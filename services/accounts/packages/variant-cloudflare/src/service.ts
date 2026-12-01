@@ -274,7 +274,10 @@ export function createService(env: Env) {
       },
     },
   });
-  const auth = betterAuth(options);
+  // Better Auth reads the table layout (sqlite_master, then each table's columns) once per auth instance before its
+  // first query, and the Worker builds one per request: seven D1 queries on every request. The layout is the one
+  // migration's, which a test compares with what these options need.
+  const auth = betterAuth({ ...options, advanced: { ...options.advanced, database: { ...options.advanced.database, validateSchema: false } } });
 
   const sessions: SessionResolver = {
     async resolve(request: Request): Promise<ResolvedSession | null> {
