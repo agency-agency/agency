@@ -11,6 +11,7 @@ import {
   createApp,
   createAuthRoutes,
   hostnameOf,
+  UNREGISTERED_DEVICE_ROUTES,
   recordTakeoverOffer,
   type ResolvedSession,
   type SessionResolver,
@@ -262,6 +263,33 @@ describe("a server's credential", () => {
     expect([after.status, await after.json()]).toEqual([401, { error: 'device_revoked' }]);
   });
 
+  it('before it registers, it may only read whose account it joined and register: it is not on the account page yet', async () => {
+    const t = setup();
+    const a = await signedIn(t);
+    const fresh = t.sessions.issue(a.account.id, 'device');
+    expect([...UNREGISTERED_DEVICE_ROUTES].sort()).toEqual(['GET /v1/me', 'POST /v1/devices/register']);
+    const refused: Array<[string, string, unknown?, Record<string, string>?]> = [
+      ['GET', '/v1/plugins'],
+      ['PUT', '/v1/plugins', { plugins: [REGISTRY_PLUGIN] }, { 'if-match': '"0"' }],
+      ['GET', '/v1/me/links'],
+      ['GET', '/v1/devices'],
+      ['GET', '/v1/sessions'],
+      ['POST', `/v1/devices/${a.device.id}/heartbeat`, {}],
+    ];
+    for (const [method, path, body, extra] of refused) {
+      const r = await t.app.request(path, t.bearer(fresh, { method, ...(body === undefined ? {} : t.json(body, extra)) }));
+      expect(r.status, `${method} ${path}`).toBe(403);
+      expect(await r.json(), `${method} ${path}`).toEqual({ error: 'forbidden', reason: 'device_not_registered' });
+    }
+    expect(await t.store.getPluginList(a.account.id)).toBeNull();
+    expect(Account.parse(await (await t.app.request('/v1/me', t.bearer(fresh))).json()).id).toBe(a.account.id);
+    const reg = await t.app.request('/v1/devices/register', t.bearer(fresh, { method: 'POST', ...t.json(LINUX_REPORT) }));
+    expect(reg.status).toBe(201);
+    // Registered, it is listed (and so can be removed), and from then on it does what a server does.
+    expect((await t.domain.listDevices(a.account.id)).map((d) => d.sessionId)).toContain(t.sessions.session(fresh).sessionId);
+    expect((await t.app.request('/v1/plugins', t.bearer(fresh, { method: 'PUT', ...t.json({ plugins: [REGISTRY_PLUGIN] }, { 'if-match': '"0"' }) }))).status).toBe(200);
+  });
+
   it('may end its own session (that removes the server), not another', async () => {
     const t = setup();
     const a = await signedIn(t);
@@ -350,8 +378,12 @@ describe('/v1/me/takeover', () => {
     for (const holds of ['plugin', 'server'] as const) {
       const { t, a, b } = await twoAccounts();
       const bDev = t.sessions.issue(b.id, 'device');
-      if (holds === 'server') await t.app.request('/v1/devices/register', t.bearer(bDev, { method: 'POST', ...t.json(LINUX_REPORT) }));
-      else await t.app.request('/v1/plugins', t.bearer(bDev, { method: 'PUT', ...t.json({ plugins: [GIT_PLUGIN] }, { 'if-match': '"0"' }) }));
+      const bDevice = Device.parse(await (await t.app.request('/v1/devices/register', t.bearer(bDev, { method: 'POST', ...t.json(LINUX_REPORT) }))).json());
+      if (holds === 'plugin') {
+        // The plugin entry stays on the account after the server that wrote it signed out.
+        expect((await t.app.request('/v1/plugins', t.bearer(bDev, { method: 'PUT', ...t.json({ plugins: [GIT_PLUGIN] }, { 'if-match': '"0"' }) }))).status).toBe(200);
+        expect((await t.app.request(`/v1/devices/${bDevice.id}/revoke`, t.bearer(bDev, { method: 'POST' }))).status).toBe(200);
+      }
       await recordTakeoverOffer(t.verifications, a.account.id, BRAM_GITHUB);
       const offer = TakeoverOffer.parse(await (await t.app.request('/v1/me/takeover', t.browser(a.web))).json());
       expect(offer.refusal, holds).toBe('account_not_empty');

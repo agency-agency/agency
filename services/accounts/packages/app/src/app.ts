@@ -59,6 +59,12 @@ type Env = { Variables: { session: ResolvedSession } };
 
 const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+/**
+ * All a server's credential may do before the server registers: learn whose account it joined, and register. Until
+ * then the server is not on the account page, so the person could not remove it.
+ */
+export const UNREGISTERED_DEVICE_ROUTES: ReadonlySet<string> = new Set(['GET /v1/me', 'POST /v1/devices/register']);
+
 /** On every response of the API and the auth routes: HTTPS only from now on (a year), and no type sniffing. */
 export const STRICT_TRANSPORT_SECURITY = 'max-age=31536000; includeSubDomains';
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
@@ -131,7 +137,8 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const sess: MiddlewareHandler<Env> = async (c, next) => {
     const s = await deps.sessions.resolve(c.req.raw);
     if (!s) fail('unauthorized');
-    await domain.observeSession(s); // throws device_revoked / session_revoked / unauthorized
+    const rec = await domain.observeSession(s); // throws device_revoked / session_revoked / unauthorized
+    if (s.kind === 'device' && !rec.deviceId && !UNREGISTERED_DEVICE_ROUTES.has(`${c.req.method} ${c.req.path}`)) fail('forbidden', { reason: 'device_not_registered' });
     if (STATE_CHANGING.has(c.req.method) && s.via !== 'bearer') {
       const origin = c.req.header('origin');
       if (!origin || !trusted.has(origin)) fail('csrf');

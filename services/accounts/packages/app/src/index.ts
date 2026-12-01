@@ -6,6 +6,7 @@ export {
   SECURITY_HEADERS,
   STRICT_TRANSPORT_SECURITY,
   TAKEOVER_OFFER_SECONDS,
+  UNREGISTERED_DEVICE_ROUTES,
   createApp,
   createAuthRoutes,
   hostnameOf,
