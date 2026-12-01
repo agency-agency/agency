@@ -48,10 +48,15 @@ agency status
 ```
 
 `agency tree` lists every plugin entry with its phase and, for one that failed, its error. `agency --help` prints the
-launcher's own usage and options, and no commands. `agency <command> --help`, for example `agency tree --help`, prints
-the client's flags and the commands the running core has, each with its summary; an unknown command prints
-`agency: no command <name>` and the same list, and exits 1. With no core
-running, every command exits 1 with `failed to connect to local agency core; it doesn't appear to be running`.
+launcher's own usage and options, and no commands. `agency <command> --help`, for example `agency install_bundle --help`,
+prints that command's summary, arguments and flags; with no command, or one the core does not have, it prints the client's
+flags and the commands the running core has, each with its summary. An unknown command prints `agency: no command <name>`
+and the same list, and exits 1. With no core running, every command exits 1 with `failed to connect to local agency core;
+it doesn't appear to be running`.
+
+An answer is printed as a table or as JSON. A change that did not take effect (an install that was refused or asks for
+approval, a switch that is not allowed, a plugin that did not activate) exits 1 and is said in words on stderr; `--json`
+prints the whole answer as JSON instead, on stdout.
 
 ### Plugins from a checkout
 
@@ -84,6 +89,7 @@ A plugin is a Git repository whose `package.json` declares `agency.bundle`. Inst
 agency install_bundle owner/repo           # the newest version tag, else the head of the default branch
 agency install_bundle owner/repo@v1.2.0    # or owner/repo#<ref>: a tag, a branch or a full commit
 agency install_bundle https://host/owner/repo
+agency install_bundle https://host/owner/repo#v1.2.0   # an address takes its ref after #
 ```
 
 Before the plugin manager runs, agency resolves the ref to a full commit and reads `package.json` at that commit
@@ -102,14 +108,20 @@ First-party and listed plugins, and folders, install in one step. A third-party 
 first writes nothing, exits 1 and prints what was read (name, version, repository, publisher, commit, the rows its
 patch adds, engines, peers, the scripts pnpm could run), the sentence "Plugins run on this machine with your
 permissions. Make sure you trust where this one comes from." and the exact command to run, which carries
-`--approve <token>`. `agency status` names the third-party plugins of a signed-in server.
+`--approve <token>` (with `--json`, the same facts as data under `error.approval`). `agency status` names the
+third-party plugins of a signed-in server.
 
-`agency plugin_market.list_plugins`, `plugin_market.show <name>` and `plugin_market.install <name>` read agency's
-index when no index is named; `plugin_market.install` goes through `install_bundle`, so the same rules apply.
+`agency plugin_market.list_plugins [--query <words>]`, `plugin_market.show <name>` and `plugin_market.install <name>`
+read agency's index when no index is named; `plugin_market.install` goes through `install_bundle`, so the same rules
+apply.
 `agency update_bundle <name>` moves a listed plugin to the newest version agency's index lists.
 
-What a plugin repository holds, how an entry gets into agency's index, and every member of the index format:
-[docs/store.md](docs/store.md).
+A registry package (`agency install_bundle <name>[@<version>]`) comes from the registry pnpm is configured with and,
+while that one does not answer or lacks the package, from the plugin manager's fallback, DSH's
+`https://registry.npmmirror.com/` (`fallbackRegistries`); `--registry <url>` names the one to ask first.
+
+What a plugin repository holds, how an entry gets into agency's index, where the index is and how to point a core at
+another one (`AGENCY_INDEX_URL`), and every member of the index format: [docs/store.md](docs/store.md).
 
 ### An account
 
