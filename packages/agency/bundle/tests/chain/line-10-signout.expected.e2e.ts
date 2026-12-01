@@ -42,7 +42,7 @@ async function relay(target: string): Promise<Relay> {
         if (typeof value === 'string' && !['host', 'connection', 'content-length', 'transfer-encoding'].includes(name)) headers.set(name, value)
       }
       const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined
-      void fetch(new URL(req.url ?? '/', target), { method: req.method, headers, ...body === undefined ? {} : { body }, redirect: 'manual' })
+      void fetch(new URL(req.url ?? '/', target), { method: req.method ?? 'GET', headers, ...body === undefined ? {} : { body }, redirect: 'manual' })
         .then(async (answer) => {
           const out: Record<string, string> = {}
           answer.headers.forEach((value, name) => { if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(name)) out[name] = value })
