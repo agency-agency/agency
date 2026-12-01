@@ -1,5 +1,5 @@
 // Donors: packages/agency/bundle/tests/chain/line-10-account.expected.e2e.ts (the launcher, a sandbox and `login` against the account service's `fakeService`), line-10-sync.expected.e2e.ts (a second home signed in to the same account), line-05-manage.expected.e2e.ts (a package installed from a Git repository in a scratch folder at a pinned commit) and packages/agency/store-verbs/tests/stand-in.ts (an index served on loopback); packages/agency/repo-facts (the reader the account's sync asks for the package at a commit).
-// Changed: new file. Proof line 10, the pinned Git half: a plugin installed with a pinned Git spec is on the account (no `git-not-pinned`) and reaches a second signed-in home at its next start with no command; a hand-written account entry whose commit declares another name does not replace that package; `status` names a third-party plugin and says nothing of a listed one. The repositories are in a scratch folder and are reached through ssh addresses whose ssh program is a script that runs `git-upload-pack` on the folder (`GIT_SSH_COMMAND`), so neither the plugin manager nor the reader (which allows only https and ssh) touches a network.
+// Changed: new file. Proof line 10, the pinned Git half: a plugin installed with a pinned Git spec is on the account (no `git-not-pinned`) and reaches a second signed-in home at its next start with no command; a hand-written account entry whose commit declares another name does not replace that package; `status` names a third-party plugin and says nothing of a listed one. Home A's index does not list the plugin, so its install takes `install_bundle`'s two steps (`approved` of ../helper.ts); the account then installs it on home B with no step at all. The repositories are in a scratch folder and are reached through ssh addresses whose ssh program is a script that runs `git-upload-pack` on the folder (`GIT_SSH_COMMAND`), so neither the plugin manager nor the reader (which allows only https and ssh) touches a network.
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SETTINGS_FILE } from '@agency-agency/account'
 import { fakeService, until as waitFor, type FakeService } from '../../../account/tests/helpers.ts'
 import { indexDocument, listing, serveIndex, type IndexServer } from '../../../store-verbs/tests/stand-in.ts'
-import { agency, ask, fixtures, login, sandbox, startCore, stopCore, verb, type Core } from '../helper.ts'
+import { agency, approved, fixtures, login, sandbox, startCore, stopCore, useIndex, verb, type Core } from '../helper.ts'
 
 const origin = 'git+ssh://git@git.example.invalid/acme/addon.git'
 const listedOrigin = 'https://git.example.invalid/acme/addon'
@@ -63,6 +63,9 @@ describe('line 10, pinned Git plugins: on the account, on a second home, and che
     }
     coreA = await startCore(a)
     coreB = await startCore(b)
+    // The same stand-in is agency's index for install_bundle on each home, so no install reads the real one.
+    await useIndex(a, `${indexes.url}/a.json`)
+    await useIndex(b, `${indexes.url}/b.json`)
   })
   afterAll(async () => {
     for (const core of [coreA, coreB]) await stopCore(core, 'SIGKILL')
@@ -77,9 +80,10 @@ describe('line 10, pinned Git plugins: on the account, on a second home, and che
     expect(await status(a)).toMatch(SIGNED)
   })
 
-  it('home B stops; home A installs the plugin with a pinned Git spec: it is on the account as a Git entry, and status says nothing of git-not-pinned', async () => {
+  it('home B stops; home A installs the plugin with a pinned Git spec, in two steps because its index does not list it: it is on the account as a Git entry, and status says nothing of git-not-pinned', async () => {
     await stopCore(coreB)
-    const { json, result } = await ask(a, 'install_bundle', `${origin}#${shas[0]}`)
+    const { json, result, first } = await approved(a, 'install_bundle', `${origin}#${shas[0]}`)
+    expect(first.json).toMatchObject({ changed: false, error: { code: 'approval-required', approval: { standing: 'third-party', commit: shas[0] } } })
     expect(result.status, result.stderr).toBe(0)
     expect(json).toMatchObject({ bundle: 'chain-addon', version: '1.0.0', changed: true, application: 'applied' })
     await waitFor(() => svc.plugins.plugins.length === 1, 30_000)

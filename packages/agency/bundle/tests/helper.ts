@@ -126,12 +126,15 @@ export async function approved(box: Sandbox, ...args: string[]): Promise<{ json:
 }
 
 /**
- * Point agency's own index (the `index` of the plugin-commands row) at `url`, through the settings verb, while the core runs.
- * Every suite that installs from Git does, so no suite reads the real index.
+ * Point agency's own index at `url`, through the settings verb, while the core runs: the `index` of the plugin-commands row
+ * (standing at install and update) and the `agencyIndex` of the store-verbs row (the store verbs' default index and the
+ * standing `plugin_market.show` prints). Every suite that installs from Git does, so no suite reads the real index.
  */
 export async function useIndex(box: Sandbox, url: string): Promise<void> {
-  const set = await agency(box, 'settings.update', 'plugin-commands', '--patch', JSON.stringify({ index: url }))
-  if (set.status !== 0) throw new Error(`settings.update plugin-commands exited ${String(set.status)}: ${set.stderr}`)
+  for (const [row, field] of [['plugin-commands', 'index'], ['store-verbs', 'agencyIndex']] as const) {
+    const set = await agency(box, 'settings.update', row, '--patch', JSON.stringify({ [field]: url }))
+    if (set.status !== 0) throw new Error(`settings.update ${row} exited ${String(set.status)}: ${set.stderr}`)
+  }
 }
 
 /**
