@@ -1,5 +1,5 @@
 // Donors: tailscale v1.98.10 cmd/tailscale/cli/up.go (777: `"\nTo authenticate, visit:\n\n\t%s\n\n"` to Stderr; 738-744: `Success.` to Stderr, only when that message was printed earlier; 505: `too many non-flag arguments: %q`; 595-605 and 805-811 with main.go:23: Ctrl-C cancels the watch and its error `context canceled` is printed; no browser is opened), cmd/tailscale/cli/status.go (78: `unexpected non-flag arguments to 'tailscale status'`; 88-101: `--json` prints the state indented by two spaces with no newline after it, and exits 0; 138-154: health lines `# Health check:` and `#     - <message>`, printed before the description when the state is not a running one; 262-271: `Logged out.` and `Log in at: <url>` printed with outln, to Stdout, then exit 1; 157-240: a running node's row is tab-terminated cells through tabwriter with padding 2, hostname then owner then OS; 246-249: health lines after the rows), cmd/tailscale/cli/logout.go (38-43: `too many non-flag arguments: %q`; nothing is printed on success) and cmd/tailscale/main.go (an error is printed alone on stderr, exit 1).
-// Changed: new file. It prints what the three account verbs of packages/agency/account answer, as tailscale prints for `up`, `status` and `logout`. A signed-in `status` prints one row: the device's alias, the account's display name and the platform, in tailscale's hostname, owner and OS columns (there is no address and no connection status to print); the error state, which tailscale has no name for, prints tailscale's health lines with the state's message: after the row when there is an account, before `Logged out.` when there is none. It exits 0 when there is an account, as tailscale's status of a running node with health lines does (status.go:246-249), and 1 when there is none (decision: the account verbs follow tailscale, exit codes included). `login --json` prints the same text as `login`: tailscale's JSON for `up` names its own backend states, which the account has no counterpart to. `login` while signed in prints `Already signed in as <name>.` (or `Already signed in.`) on stderr and exits 0, whatever `--json` says, as `login` ignores it; `logout --mode remove` prints one line on stderr when the device's own profile was put back; the value of `--mode` is not counted as an extra word.
+// Changed: new file. It prints what the three account verbs of packages/agency/account answer, as tailscale prints for `up`, `status` and `logout`. A signed-in `status` prints, one per line, who is signed in (`<login>@github`, else the display name), the service address, this server's alias and platform, the state of the plugin list sync (in sync at its revision, or what waits and what failed) and the keys the account's plugins expect that this machine lacks (tailscale prints a table of machines; the account has one server, so there is none); the error state, which tailscale has no name for, prints tailscale's health lines with the state's message: after the lines when there is an account, before `Logged out.` when there is none. It exits 0 when there is an account, as tailscale's status of a running node with health lines does (status.go:246-249), and 1 when there is none (decision: the account verbs follow tailscale, exit codes included). `login --json` prints the same text as `login`: tailscale's JSON for `up` names its own backend states, which the account has no counterpart to. `logout` prints nothing on success, as tailscale does; when no one was signed in it says `Already logged out.`, and when the service did not answer it says so (the credential is forgotten all the same), both on stderr with exit 0 (decision: the account scope asks that a logout of a signed-out server say so). A signed-out `status` after the server was signed out from the account's side (removed from the account, or the sign-in lapsed: the code `revoked`) prints the reason as a health line before `Logged out.`. `login` while signed in prints `Already signed in as <name>.` (the identity, else the display name; or `Already signed in.`) on stderr and exits 0, whatever `--json` says, as `login` ignores it.
 import { isRecord } from './render.ts'
 
 /** The verbs this file prints for. */
@@ -28,11 +28,17 @@ export interface AccountOutcome {
  * @param json Print the answer as JSON instead of text (status only).
  */
 export function accountOutcome(verb: string, result: unknown, printedNotice: boolean, json: boolean): AccountOutcome {
-  if (verb === 'logout') return isRecord(result) && result.profileReset === true ? { err: 'Signed out; this device\'s own profile is back. Restart agency to load it.\n', code: 0 } : { code: 0 }
+  if (verb === 'logout') {
+    if (isRecord(result) && result.alreadySignedOut === true) return { err: 'Already logged out.\n', code: 0 }
+    if (isRecord(result) && result.serviceRevoked === false) {
+      return { err: 'Logged out here. The account service did not answer, so this server may still be listed on the account page.\n', code: 0 }
+    }
+    return { code: 0 }
+  }
   if (verb === 'login') {
     // Already signed in: one line saying who, exit 0, as tailscale up, gh auth login and every other login do. No browser flow, no refusal.
     if (isRecord(result) && result.alreadySignedIn === true) {
-      const name = isRecord(result.account) && typeof result.account.displayName === 'string' ? result.account.displayName : undefined
+      const name = nameOf(result.account)
       return { err: name === undefined ? 'Already signed in.\n' : `Already signed in as ${name}.\n`, code: 0 }
     }
     return printedNotice ? { err: 'Success.\n', code: 0 } : { code: 0 }
@@ -55,15 +61,44 @@ export function accountInterrupt(verb: string): string | undefined {
  * @returns The line to print on stderr, or undefined when there are none.
  */
 export function accountUsage(binName: string, verb: string, words: readonly string[]): string | undefined {
-  // `logout --mode remove`: the value of the one flag the verb takes is not an extra word.
-  const extra = words.filter((word, at) => !word.startsWith('-') && !(verb === 'logout' && words[at - 1] === '--mode'))
+  const extra = words.filter(word => !word.startsWith('-'))
   if (extra.length === 0) return undefined
   if (verb === 'status') return `unexpected non-flag arguments to '${binName} status'\n`
   return `too many non-flag arguments: [${extra.map(word => JSON.stringify(word)).join(' ')}]\n`
 }
 
-/** One row as tabwriter prints it with padding 2 (status.go:157): every cell is followed by two spaces. */
-const row = (cells: readonly string[]): string => `${cells.map(cell => `${cell}  `).join('')}\n`
+/** How the person is named: the identity (`<login>@github`), else the display name. */
+function nameOf(account: unknown): string | undefined {
+  if (!isRecord(account)) return undefined
+  if (typeof account.identity === 'string' && account.identity !== '') return account.identity
+  return typeof account.displayName === 'string' ? account.displayName : undefined
+}
+
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+const problems = (value: unknown): Array<{ name: string; reason: string }> => Array.isArray(value)
+  ? value.filter(isRecord).flatMap(item => typeof item.name === 'string' && typeof item.reason === 'string' ? [{ name: item.name, reason: item.reason }] : [])
+  : []
+
+/** The lines about the plugin list sync of a signed-in server. */
+function syncLines(plugins: unknown): string {
+  if (!isRecord(plugins)) return 'Plugins: not read from the account yet.\n'
+  const revision = typeof plugins.revision === 'number' ? plugins.revision : null
+  const pending = strings(plugins.pending)
+  const failed = problems(plugins.failed)
+  const left = problems(plugins.notListed)
+  if (revision === null && pending.length === 0 && failed.length === 0) return 'Plugins: not read from the account yet.\n'
+  const at = revision === null ? '' : ` at revision ${String(revision)}`
+  const detail = [...failed.map(item => `  ${item.name}: ${item.reason}\n`), ...left.map(item => `  ${item.name}: left off the account (${item.reason})\n`)].join('')
+  if (pending.length > 0) return `Plugins: not in sync${at}; waiting to send: ${pending.join(', ')}.\n${detail}`
+  if (failed.length > 0) return `Plugins: not in sync${at}:\n${detail}`
+  return `Plugins: in sync${at}.\n${detail}`
+}
+
+/** The keys the account's plugins expect that this machine does not have. */
+function keyLines(missing: unknown): string {
+  const keys = Array.isArray(missing) ? missing.filter(isRecord).flatMap(item => typeof item.plugin === 'string' && typeof item.key === 'string' ? [`  ${item.plugin}: ${item.key}\n`] : []) : []
+  return keys.length === 0 ? '' : `Missing keys:\n${keys.join('')}`
+}
 
 /** Health lines (status.go:138-143). */
 const health = (message: string): string => `# Health check:\n#     - ${message}\n`
@@ -72,18 +107,27 @@ function statusOutcome(view: Record<string, unknown>, json: boolean): AccountOut
   // status.go:88-101: the JSON path prints and returns before the state is looked at.
   if (json) return { out: JSON.stringify(view, null, 2), code: 0 }
   const state = view.state
-  const account = isRecord(view.account) && typeof view.account.displayName === 'string' ? view.account.displayName : undefined
+  const name = nameOf(view.account)
   const alias = isRecord(view.device) && typeof view.device.alias === 'string' ? view.device.alias : undefined
   const platform = isRecord(view.device) && typeof view.device.platform === 'string' ? view.device.platform : undefined
-  const self = (): string => row([alias ?? '-', account ?? '-', platform ?? '-'])
+  const service = typeof view.service === 'string' ? view.service : undefined
+  const message = isRecord(view.lastError) && typeof view.lastError.message === 'string' ? view.lastError.message : undefined
+  const self = (): string => [
+    `Signed in as ${name ?? 'an account'}.\n`,
+    service === undefined ? '' : `Service: ${service}\n`,
+    alias === undefined ? '' : `This server: ${alias}${platform === undefined ? '' : ` (${platform})`}\n`,
+    syncLines(view.plugins),
+    keyLines(view.missingKeys),
+  ].join('')
   if (state === 'signed-in' || state === 'device-registered') return { out: self(), code: 0 }
   if (state === 'error') {
-    const message = isRecord(view.lastError) && typeof view.lastError.message === 'string' ? view.lastError.message : undefined
     const lines = message === undefined ? '' : health(message)
-    if (account !== undefined) return { out: `${self()}${lines === '' ? '' : `\n${lines}`}`, code: 0 }
+    if (name !== undefined) return { out: `${self()}${lines === '' ? '' : `\n${lines}`}`, code: 0 }
     return { out: `${lines === '' ? '' : `${lines}\n`}Logged out.\n`, code: 1 }
   }
-  // signed-out, or signing-in, which tailscale also calls logged out (status.go:262-271).
+  // signed-out, or signing-in, which tailscale also calls logged out (status.go:262-271). A reason the server was signed out comes first, as a health line.
   const url = isRecord(view.signin) && typeof view.signin.url === 'string' ? view.signin.url : undefined
-  return { out: `Logged out.${url === undefined ? '' : `\nLog in at: ${url}`}\n`, code: 1 }
+  const revoked = isRecord(view.lastError) && view.lastError.code === 'revoked'
+  const why = state === 'signed-out' && revoked && message !== undefined ? `${health(message)}\n` : ''
+  return { out: `${why}Logged out.${url === undefined ? '' : `\nLog in at: ${url}`}\n`, code: 1 }
 }

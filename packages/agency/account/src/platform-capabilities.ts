@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/platform/src/capabilities.ts.
-// Changed: the import of `@cordis-accounts/contracts` split over the contracts files beside this one; the comment of `declareCapabilities` says "for example" where the donor named its own test night; the Domicile probe left out (`probeDomicile`, `domicileSocketPath`, `exists`, `domicile`: agency has no desktop capability for it to add, so the report's `requiresDomicile` is always `[]`); the rest is as written.
+// Changed: the import of `@cordis-accounts/contracts` split over the contracts files beside this one; the comment of `declareCapabilities` says "for example" where the donor named its own test night; the Domicile probe left out (`probeDomicile`, `domicileSocketPath`, `exists`, `domicile`: agency has no desktop capability for it to add, so the report's `requiresDomicile` is always `[]`); `NEEDS_PNPM` loses `profile.restore` with the restore; the rest is as written.
 // Capability probes (docs/PLAN.md P09). Every input is explicit so tests are deterministic;
 // `measureCapabilitiesFromProcess` is the thin wrapper that fills them from the running process.
 import { type Capability, PLATFORM_CAPABILITIES, type Platform } from './contracts-capabilities.ts';
@@ -30,7 +30,7 @@ export interface DeclareInputs {
 }
 
 /** Capabilities that need the `pnpm` binary (DSH's plugin manager forwards to pnpm). */
-export const NEEDS_PNPM: readonly Capability[] = ['plugins.install', 'profile.restore'];
+export const NEEDS_PNPM: readonly Capability[] = ['plugins.install'];
 
 export function toPlatform(p: string): Platform {
   if (p === 'linux' || p === 'darwin') return p;

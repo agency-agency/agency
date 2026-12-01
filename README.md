@@ -79,17 +79,20 @@ prints the error on the core's output; the next good edit reloads again.
 ### An account
 
 Everything works without one. An agency account adds one thing, as a signed-in browser profile does over a guest one:
-the account knows which plugins are tied to it, so a second device that signs in can restore them.
+the account knows which plugins are tied to it. A server that is signed in writes its plugin list to the account after
+every install, removal, update or on/off switch, and reads it at sign-in and at start, so a server that signs in with the
+same account gets the same plugins installed, with no command and no restart.
 
 ```sh
-agency login                  # prints an address to open; signed in already, it says so and exits 0
-agency status
-agency profile capture        # save this profile's plugin selection on the account
-agency restore check          # on another device, signed in with the same account: what would change
-agency restore apply          # install those plugins into this device's profile; the next start loads them
-agency restore rollback       # back to the profile as it was before the last restore
-agency logout --mode remove   # sign out and put this device's own profile back (plain `agency logout` keeps it)
+agency login     # prints "To authenticate, visit:" and an address to open in any browser, waits, then prints "Success."
+                 # signed in already, it says "Already signed in as <login>@github." and exits 0
+agency status    # who is signed in, the service address, whether the plugin list is in sync, and the keys the
+                 # account's plugins expect that this machine does not have; signed out it prints "Logged out." and exits 1
+agency logout    # removes this server from the account and forgets its credential; the plugins stay installed
 ```
+
+The keys `status` names are the secret fields a plugin declares in its settings that hold no value on this machine; only
+plugins that are running are asked.
 
 The hosted service is in `services/accounts`, beside the core and not part of it (VENDORED.md, "The account service").
 
@@ -167,8 +170,8 @@ Each line has a suite in `packages/agency/bundle/tests/chain/` named after it, o
    not the one expected is refused.
 10. Sign-in from the command line the way `tailscale login` works, sign-out, and status; the core works signed out and
     with the account service unreachable. An account knows which plugins are tied to it: a second device that signs in
-    with the same account restores them (`agency profile capture`, `agency restore check`, `agency restore apply`),
-    against the real account service of `services/accounts` run locally.
+    with the same account gets them installed by itself, against the real account service of `services/accounts` run
+    locally.
 11. The unit check and lines 1 to 10 and 12 pass on macOS, with plain Node and through Nix
     (`.github/workflows/macos.yml`, run by hand).
 12. The lifted code differs from dsh only by the recorded edits (`scripts/lineage-check`), and a plugin that uses a

@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/helpers.ts.
-// Changed: `fakeService` and `until` are as written (the service still answers the profile endpoints it always did; this plugin never asks); `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web). Restore is back: `fakeCtx` takes the profile name (default `default`; the restore specs say `web`, which the donor's fixtures name), `tmpHome(profile)` makes that profile's folder as the donor's did, `snapshotDir` is as written, and `fakeService` gains the one thing the donor's runner did through its real service, `PUT /v1/profile/snapshots` (If-Match against the head, a 412 for a stale one, the id and summary answered). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`.
+// Changed: `fakeService` and `until` are as written, but for the profile endpoints (`/v1/profile/head`, `/v1/profile/snapshots/:id`), which the service no longer has and the plugin no longer asks, and the heartbeat's `lastSnapshotApplied`; `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web); `snapshotDir` is not carried (nothing restores). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`. New: `fakeService` keeps the account's plugin list as the wire contract says (`GET /v1/plugins` with its revision and ETag; `PUT /v1/plugins` with If-Match: 428 without it, 412 with the current list when it is stale, 422 naming the entry and the check it fails, the revision counted up), records each write and the host name each device-code request carries, and can be made to drop (`pluginsDown`) or fail (`pluginsStatus`) the plugin list calls, or to take another server's write just before the next one (`beforePut`), and `lapseAll` makes every sign-in lapse without revoking a device; `fakePluginManager` is the plugin manager's methods the sync calls, over a map of bundles, emitting `plugin-manager/changed` and the last `plugin-manager/install-log` chunk of an install as the plugin manager does; `fakeCtx` takes one and hands it to `inject(['pluginManager'], ...)`, and collects what `ctx.logger.warn` is given. The fake service's `/v1/me` carries the account's GitHub link (`githubLogin`, default `ada`; null for none). `fakeCtx` takes a settings service (`settings`) for `ctx.get('settings')`, and a fake bundle can name its rows (`rows`).
 // Fake Cordis ctx and a small fake account service, both on 127.0.0.1 port 0.
 // The fake ctx models the contracts of the DSH seams it stands for (credentials records, authorization flows
 // with NOT_COMMITTED) and the command table; it is not DSH.
@@ -10,9 +10,12 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { CommandCall, CommandSpec } from '@agency-agency/commands';
+import type { BundleInfo, ChangeResult, InstallBundleOptions, PluginInstallLogChunk } from '@agency-agency/plugin-manager';
 import { newId } from '../src/contracts-ids.ts';
+import type { SettingsSeam } from '../src/keys.ts';
 import type { DeviceCapabilityReport } from '../src/contracts-device.ts';
-import type { AuthorizationFlow, AuthorizationInteraction, CredentialRecord, HostContext } from '../src/seams.ts';
+import type { PluginEntry } from '../src/contracts-plugins.ts';
+import type { AuthorizationFlow, AuthorizationInteraction, CredentialRecord, HostContext, PluginManagerContext, PluginManagerEvents, PluginManagerSeam } from '../src/seams.ts';
 
 export interface Called {
   /** What the handler answered, or the error it threw. */
@@ -28,12 +31,14 @@ export interface FakeCtx extends HostContext {
   commandTable: Map<string, CommandSpec>;
   /** Every credential key a record operation named. */
   touched: Set<string>;
+  /** What the plugin gave `ctx.logger.warn`, formatted. */
+  logs: string[];
   /** Run a verb as the command table does: its handler with a signal and a notify. */
   call(name: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<Called>;
   dispose(): Promise<void>;
 }
 
-export function fakeCtx(opts: { home: string; profile?: string }): FakeCtx {
+export function fakeCtx(opts: { home: string; pluginManager?: FakePluginManager; settings?: SettingsSeam }): FakeCtx {
   const records = new Map<string, CredentialRecord>();
   const flows = new Map<string, AuthorizationFlow>();
   const commandTable = new Map<string, CommandSpec>();
@@ -41,11 +46,36 @@ export function fakeCtx(opts: { home: string; profile?: string }): FakeCtx {
   const touched = new Set<string>();
   const disposers: (() => void)[] = [];
   const lastCommit = new Map<string, number>();
+  const logs: string[] = [];
   const ctx: FakeCtx = {
     records,
     flows,
     commandTable,
     touched,
+    logs,
+    logger: {
+      warn(format, ...args) {
+        logs.push(format.replace(/%s/g, () => String(args.shift())));
+      },
+    },
+    inject(_deps, callback) {
+      const pm = opts.pluginManager;
+      if (!pm) return undefined;
+      const scope: PluginManagerContext = {
+        pluginManager: pm,
+        on(name, listener) {
+          const off = pm.listen(name, listener);
+          disposers.push(off);
+          return off;
+        },
+        effect(execute) {
+          disposers.push(execute());
+          return undefined;
+        },
+      };
+      (callback as (ctx: PluginManagerContext) => void)(scope);
+      return undefined;
+    },
     commands: {
       register(spec) {
         if (commandTable.has(spec.name)) throw new Error(`duplicate command ${spec.name}`);
@@ -107,7 +137,8 @@ export function fakeCtx(opts: { home: string; profile?: string }): FakeCtx {
       return undefined;
     },
     get(name) {
-      return name === 'profileContext' ? { name: opts.profile ?? 'default', home: opts.home, dir: path.join(opts.home, 'profiles', opts.profile ?? 'default') } : undefined;
+      if (name === 'settings') return opts.settings;
+      return name === 'profileContext' ? { name: 'default', home: opts.home, dir: path.join(opts.home, 'profiles', 'default') } : undefined;
     },
     async call(name, params = {}, signal = new AbortController().signal) {
       const spec = commandTable.get(name);
@@ -130,13 +161,9 @@ export function fakeCtx(opts: { home: string; profile?: string }): FakeCtx {
 const homes: string[] = [];
 
 /** A scratch home; `removeHomes` takes every one made so far away. */
-export function tmpHome(profile?: string): string {
+export function tmpHome(): string {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ca-account-'));
   homes.push(home);
-  if (profile !== undefined) {
-    fs.mkdirSync(path.join(home, 'profiles', profile), { recursive: true });
-    fs.writeFileSync(path.join(home, 'profiles', profile, 'package.json'), JSON.stringify({ name: `cordis-profile-${profile}`, private: true, dependencies: {}, agency: { profile: { bundles: [] } } }, null, 2) + '\n');
-  }
   return home;
 }
 
@@ -152,17 +179,33 @@ export interface FakeService {
   log: { method: string; path: string; auth: string | null }[];
   accountId: string;
   displayName: string;
-  devices: Map<string, { id: string; accountId: string; alias: string; token: string; report: DeviceCapabilityReport; revoked: boolean; lastSnapshotApplied?: string }>;
-  snapshots: Map<string, unknown>;
-  head: string | null;
+  /** The GitHub login the account's link carries in `/v1/me`; null for an account with no GitHub sign-in. */
+  githubLogin: string | null;
+  devices: Map<string, { id: string; accountId: string; alias: string; token: string; report: DeviceCapabilityReport; revoked: boolean }>;
+  /** The host name each device-code request carried (undefined when it carried none). */
+  hostnames: (string | undefined)[];
+  /** The account's plugin list. */
+  plugins: { revision: number; plugins: PluginEntry[] };
+  /** Each `PUT /v1/plugins`: its If-Match, its body and the status answered. */
+  puts: { ifMatch: string | undefined; body: unknown; status: number }[];
+  /** Names the service refuses in a write (422, check `refused-by-test`). */
+  refuse: Set<string>;
+  /** Drop every plugin list request without an answer (the client sees the service unreachable). */
+  pluginsDown: boolean;
+  /** Answer every plugin list request with this status instead (a 5xx). */
+  pluginsStatus: number | null;
+  /** Run once, just before the next write is checked: another server's write. */
+  beforePut: (() => void) | null;
   approve(userCode: string): void;
   deny(userCode: string): void;
   revokeAll(): void;
+  /** Every sign-in lapses: the service no longer knows the tokens, and no device is revoked. */
+  lapseAll(): void;
   slowDownOnce: boolean;
   close(): Promise<void>;
 }
 
-export async function fakeService(opts: { displayName?: string } = {}): Promise<FakeService> {
+export async function fakeService(opts: { displayName?: string; githubLogin?: string | null } = {}): Promise<FakeService> {
   const accountId = newId('acct');
   const codes = new Map<string, { userCode: string; status: 'pending' | 'approved' | 'denied'; token?: string; polls: number }>();
   const tokens = new Set<string>();
@@ -172,9 +215,15 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
     log: [],
     accountId,
     displayName: opts.displayName ?? 'Ada Fixture',
+    githubLogin: opts.githubLogin === undefined ? 'ada' : opts.githubLogin,
     devices: new Map(),
-    snapshots: new Map(),
-    head: null,
+    hostnames: [],
+    plugins: { revision: 0, plugins: [] },
+    puts: [],
+    refuse: new Set(),
+    pluginsDown: false,
+    pluginsStatus: null,
+    beforePut: null,
     slowDownOnce: false,
     approve(userCode) {
       for (const c of codes.values()) if (c.userCode === userCode) c.status = 'approved';
@@ -187,6 +236,9 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
         d.revoked = true;
         tokens.delete(d.token);
       }
+    },
+    lapseAll() {
+      tokens.clear();
     },
     close: async () => undefined,
   };
@@ -206,6 +258,7 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
     const authed = auth !== null && tokens.has(auth);
     if (p === '/api/auth/device/code' && req.method === 'POST') {
       if (body.client_id !== 'cordis-host') return send(400, { error: 'invalid_client' });
+      svc.hostnames.push(body.hostname);
       const dc = `dc-${randomUUID()}`;
       const userCode = Math.random().toString(36).slice(2, 10).toUpperCase().padEnd(8, 'X');
       codes.set(dc, { userCode, status: 'pending', polls: 0 });
@@ -228,7 +281,7 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
     }
     if (p === '/v1/me' && req.method === 'GET') {
       if (!authed) return send(401, { error: 'unauthorized' });
-      return send(200, { id: accountId, createdAt: '2026-11-04T22:00:00Z', displayName: svc.displayName, links: [], e2eKeySlot: null });
+      return send(200, { id: accountId, createdAt: '2026-11-04T22:00:00Z', displayName: svc.displayName, links: svc.githubLogin === null ? [] : [{ id: 'link_fixture0000000000', provider: 'github', providerLogin: svc.githubLogin, linkedAt: '2026-11-04T22:00:00Z' }], e2eKeySlot: null });
     }
     if (p === '/v1/devices/register' && req.method === 'POST') {
       if (!authed) return send(401, { error: 'unauthorized' });
@@ -244,10 +297,7 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
       const d = svc.devices.get(hb[1]!);
       if (!d) return send(404, { error: 'not_found' });
       if (d.revoked || d.token !== auth) return send(401, { error: 'device_revoked' });
-      if (hb[2] === 'heartbeat') {
-        if (body.lastSnapshotApplied) d.lastSnapshotApplied = body.lastSnapshotApplied;
-        return send(200, { ok: true });
-      }
+      if (hb[2] === 'heartbeat') return send(200, { ok: true });
       d.revoked = true;
       tokens.delete(d.token);
       return send(200, { ok: true });
@@ -256,25 +306,49 @@ export async function fakeService(opts: { displayName?: string } = {}): Promise<
       if (auth) tokens.delete(auth);
       return send(200, { success: true });
     }
-    if (p === '/v1/profile/head' && req.method === 'GET') {
-      if (!authed || device?.revoked) return send(401, { error: device ? 'device_revoked' : 'unauthorized' });
-      return send(200, { snapshotId: svc.head });
-    }
-    const sm = p.match(/^\/v1\/profile\/snapshots\/([^/]+)$/);
-    if (sm && req.method === 'GET') {
+    if (p === '/v1/plugins' && (req.method === 'GET' || req.method === 'PUT')) {
+      if (svc.pluginsDown) return void req.socket.destroy();
+      if (svc.pluginsStatus !== null) return send(svc.pluginsStatus, { error: 'internal' });
+      if (device?.revoked) return send(401, { error: 'device_revoked' });
       if (!authed) return send(401, { error: 'unauthorized' });
-      const s = svc.snapshots.get(sm[1]!);
-      return s ? send(200, s) : send(404, { error: 'not_found' });
-    }
-    if (p === '/v1/profile/snapshots' && req.method === 'PUT') {
-      if (!authed || device?.revoked) return send(401, { error: device ? 'device_revoked' : 'unauthorized' });
-      if (req.headers['if-match'] === undefined) return send(428, { error: 'precondition_required' });
-      if (req.headers['if-match'] !== `"${svc.head ?? ''}"` || (body.parentId ?? null) !== svc.head) return send(412, { error: 'precondition_failed' });
-      const id = newId('snap');
-      const createdAt = '2026-11-04T22:00:00Z';
-      svc.snapshots.set(id, { id, accountId, parentId: body.parentId ?? null, manifest: body.manifest, files: body.files, createdByDeviceId: body.createdByDeviceId, createdAt, bytes: JSON.stringify(body.files).length });
-      svc.head = id;
-      return send(201, { id, parentId: body.parentId ?? null, createdAt, bytes: JSON.stringify(body.files).length, createdByDeviceId: body.createdByDeviceId });
+      const answer = (status: number) => {
+        res.writeHead(status, { 'content-type': 'application/json', etag: `"${svc.plugins.revision}"` });
+        res.end(JSON.stringify(svc.plugins));
+      };
+      if (req.method === 'GET') return answer(200);
+      const ifMatch = req.headers['if-match'];
+      const put = { ifMatch, body, status: 0 };
+      svc.puts.push(put);
+      const refuse = (status: number, v: unknown) => ((put.status = status), send(status, v));
+      if (svc.beforePut) {
+        const other = svc.beforePut;
+        svc.beforePut = null;
+        other();
+      }
+      if (ifMatch === undefined) return refuse(428, { error: 'precondition_required' });
+      if (ifMatch !== `"${svc.plugins.revision}"`) return ((put.status = 412), answer(412));
+      const entries: unknown = body.plugins;
+      if (!Array.isArray(entries) || entries.length > 1000) return refuse(422, { error: 'invalid_plugins', entry: null, check: 'list' });
+      const seen = new Set<string>();
+      for (const [index, e] of entries.entries()) {
+        const entry = e as Record<string, unknown>;
+        const name = typeof entry.name === 'string' ? entry.name : index;
+        const keys = Object.keys(entry).sort().join(',');
+        if (keys !== 'enabled,location,name,source,spec') return refuse(422, { error: 'invalid_plugins', entry: name, check: 'fields' });
+        if (typeof entry.name !== 'string' || typeof entry.spec !== 'string' || typeof entry.enabled !== 'boolean') return refuse(422, { error: 'invalid_plugins', entry: name, check: 'types' });
+        if (entry.source !== 'registry' && entry.source !== 'git') return refuse(422, { error: 'invalid_plugins', entry: name, check: 'source' });
+        if (entry.location !== null && typeof entry.location !== 'string') return refuse(422, { error: 'invalid_plugins', entry: name, check: 'location' });
+        if (entry.source === 'git' && entry.location === null) return refuse(422, { error: 'invalid_plugins', entry: name, check: 'location' });
+        for (const v of [entry.spec, entry.location]) {
+          if (typeof v === 'string' && (v.includes('?') || /^[a-z+]+:\/\/[^/]*:[^/]*@/i.test(v) || /^(?:git\+)?https?:\/\/[^/]*@/i.test(v))) return refuse(422, { error: 'invalid_plugins', entry: name, check: 'credentials' });
+        }
+        if (seen.has(entry.name)) return refuse(422, { error: 'invalid_plugins', entry: name, check: 'unique' });
+        seen.add(entry.name);
+        if (svc.refuse.has(entry.name)) return refuse(422, { error: 'invalid_plugins', entry: name, check: 'refused-by-test' });
+      }
+      svc.plugins = { revision: svc.plugins.revision + 1, plugins: entries as PluginEntry[] };
+      put.status = 200;
+      return answer(200);
     }
     send(404, { error: 'not_found' });
   });
@@ -296,18 +370,125 @@ export async function until(cond: () => boolean | Promise<boolean>, ms = 5000): 
   }
 }
 
-/** Every file under dir (relative path -> content key), following no symlinks. */
-export function snapshotDir(dir: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  const walk = (d: string) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      const p = path.join(d, e.name);
-      const rel = path.relative(dir, p);
-      if (e.isSymbolicLink()) out[rel] = `link:${fs.readlinkSync(p)}`;
-      else if (e.isDirectory()) walk(p);
-      else out[rel] = fs.readFileSync(p).toString('base64');
-    }
+// ---------------------------------------------------------------------- fake plugin manager
+
+/** A bundle as the fake lists it; what is left out is a plugin installed in the profile from where its source says. */
+export interface FakeBundle {
+  name: string;
+  source?: string;
+  enabled?: boolean;
+  official?: boolean;
+  availability?: BundleInfo['availability'];
+  installed?: boolean;
+  /** The ids of the rows the bundle's patch declares (the settings service names a plugin's section by its row id). */
+  rows?: string[];
+}
+
+export interface FakePluginManager extends PluginManagerSeam {
+  bundles: Map<string, BundleInfo>;
+  /** Every install asked, with its options. */
+  installs: { spec: string; options: InstallBundleOptions | undefined }[];
+  /** Every call, as `method name`. */
+  calls: string[];
+  /** Package names (or specs) whose install fails as a network failure. */
+  failInstall: Set<string>;
+  /** With hot reload, an installed package is refused (`already-installed`) and a running one can be removed. */
+  hmr: boolean;
+  /** The registry an install asks when none is named, and its fallbacks. */
+  configured: { registry: string | null; fallbackRegistries: string[] };
+  /** The package a Git repository declares, by its address. */
+  gitNames: Map<string, string>;
+  /** A plugin installed before the core started. */
+  add(bundle: FakeBundle): void;
+  listen<K extends keyof PluginManagerEvents>(name: K, listener: PluginManagerEvents[K]): () => void;
+}
+
+function bundleInfo(b: FakeBundle): BundleInfo {
+  const installed = b.installed ?? b.availability !== 'installation';
+  return {
+    name: b.name,
+    official: b.official ?? false,
+    availability: b.availability ?? 'profile',
+    enabled: b.enabled ?? true,
+    installed,
+    ...(b.source !== undefined ? { source: b.source } : {}),
+    optional: false,
+    removable: installed,
+    rows: (b.rows ?? []).map((rowId) => ({ rowId, moduleName: b.name })),
+    overrides: [],
   };
-  if (fs.existsSync(dir)) walk(dir);
-  return out;
+}
+
+export function fakePluginManager(): FakePluginManager {
+  const listeners = new Map<string, Set<(...args: never[]) => void>>();
+  const emit = (name: keyof PluginManagerEvents, ...args: unknown[]) => {
+    for (const fn of listeners.get(name) ?? []) (fn as (...a: unknown[]) => void)(...args);
+  };
+  const applied = (stage: ChangeResult['stage'], target: string, extra: Partial<ChangeResult> = {}): ChangeResult => ({ changed: true, application: 'applied', stage, target, ...extra });
+  const pm: FakePluginManager = {
+    bundles: new Map(),
+    installs: [],
+    calls: [],
+    failInstall: new Set(),
+    hmr: true,
+    configured: { registry: null, fallbackRegistries: ['https://registry.npmmirror.com/'] },
+    gitNames: new Map(),
+    add(bundle) {
+      pm.bundles.set(bundle.name, bundleInfo(bundle));
+    },
+    listen(name, listener) {
+      const set = listeners.get(name) ?? new Set();
+      listeners.set(name, set);
+      set.add(listener as (...args: never[]) => void);
+      return () => void set.delete(listener as (...args: never[]) => void);
+    },
+    async listBundles() {
+      return [...pm.bundles.values()].map((b) => ({ ...b }));
+    },
+    async registries() {
+      return { ...pm.configured, resolved: null };
+    },
+    async installBundle(spec, options) {
+      pm.calls.push(`installBundle ${spec}`);
+      pm.installs.push({ spec, options });
+      const hash = spec.indexOf('#');
+      const git = hash !== -1;
+      const at = spec.indexOf('@', 1);
+      const name = git ? pm.gitNames.get(spec.slice(0, hash)) ?? 'unknown-package' : at === -1 ? spec : spec.slice(0, at);
+      const registry = options?.registry !== undefined ? options.registry : pm.configured.registry;
+      const argv = ['pnpm', 'add', spec, ...(registry === null || git ? [] : [`--registry=${registry}`])];
+      if (pm.hmr && pm.bundles.get(name)?.installed) return { changed: false, application: 'failed', stage: 'install', target: spec, error: { code: 'already-installed' } };
+      if (pm.failInstall.has(name) || pm.failInstall.has(spec)) {
+        const chunk: PluginInstallLogChunk = { jobId: 'job', argv, cwd: '/profile', stream: 'stderr', text: 'ECONNREFUSED', exitCode: 1 };
+        emit('plugin-manager/install-log', chunk);
+        return {
+          changed: false, application: 'failed', stage: 'install', target: spec, error: { code: 'operation-error' },
+          packageResult: { exitCode: 1, output: 'ECONNREFUSED', truncated: false, logPath: '/profile/install.log', kind: 'network' },
+        };
+      }
+      emit('plugin-manager/install-log', { jobId: 'job', argv, cwd: '/profile', stream: 'stdout', text: '', exitCode: 0 } satisfies PluginInstallLogChunk);
+      const source = git ? spec : at === -1 ? `${spec}@^1.0.0` : spec;
+      const enabled = options?.enabled ?? true;
+      pm.bundles.set(name, bundleInfo({ name, source, enabled }));
+      emit('plugin-manager/changed', { reason: 'install' });
+      return applied('install', spec, { bundle: name, enabled });
+    },
+    async setBundleEnabled(name, enabled) {
+      pm.calls.push(`setBundleEnabled ${name} ${enabled}`);
+      const b = pm.bundles.get(name);
+      if (!b) return { changed: false, application: 'failed', stage: 'enable', target: name, error: { code: 'unknown-plugin' } };
+      pm.bundles.set(name, { ...b, enabled });
+      emit('plugin-manager/changed', { reason: 'enable' });
+      return applied('enable', name, { enabled });
+    },
+    async removeBundle(name) {
+      pm.calls.push(`removeBundle ${name}`);
+      if (!pm.bundles.get(name)?.removable) return { changed: false, application: 'failed', stage: 'remove', target: name, error: { code: 'not-removable' } };
+      if (!pm.hmr) return { changed: false, application: 'failed', stage: 'remove', target: name, error: { code: 'stop-profile' } };
+      pm.bundles.delete(name);
+      emit('plugin-manager/changed', { reason: 'remove' });
+      return applied('remove', name);
+    },
+  };
+  return pm;
 }

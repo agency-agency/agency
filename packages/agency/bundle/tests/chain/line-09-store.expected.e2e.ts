@@ -172,7 +172,10 @@ function store(mode: 'signed out' | 'signed in'): void {
         expect(headers.cookie).toBeUndefined()
       }
       if (svc !== undefined) {
-        expect(svc.log.map(entry => entry.path).join('\n')).not.toMatch(/index|store|market|plugin/i)
+        // The only plugin path the account service sees is its own plugin list (the account plugin syncs it); nothing names the store, an index or the market.
+        const paths = svc.log.map(entry => entry.path)
+        expect(paths.join('\n')).not.toMatch(/index|store|market/i)
+        expect(paths.filter(path => /plugin/i.test(path)).every(path => path === '/v1/plugins')).toBe(true)
         expect((await agency(box, 'status')).status).toBe(0)
       }
     })

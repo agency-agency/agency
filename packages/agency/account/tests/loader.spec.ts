@@ -79,7 +79,7 @@ describe("the plugin's Config in the Loader", () => {
     const ctx = await loaderCore({ 'zod-config': zodPlugin })
     const valid = await ctx.loader.create({ name: 'zod-config', config: { serviceUrl: 'http://127.0.0.1:1/' } })
     await vi.waitFor(() => expect(seen).toBeDefined())
-    expect(seen).toEqual({ serviceUrl: 'http://127.0.0.1:1', registryScope: '@cordis-accounts', clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000, allowTestHooks: false })
+    expect(seen).toEqual({ serviceUrl: 'http://127.0.0.1:1', clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000 })
     seen = undefined
     const refused = await ctx.loader.create({ name: 'zod-config', config: { nonsense: 1 } })
     // Rows are found by the entry id `create` returned, not by position: the tree lists entries in the Loader's

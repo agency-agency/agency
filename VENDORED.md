@@ -146,7 +146,7 @@ These are agency's own, written for the build around the lift. Each names its do
 | `inventory` | the prototype's `packages/agency/inventory`; dsh's `readPluginInventory` |
 | `plugin-commands` | dsh's plugin-manager and plugin-market tool names and parameters |
 | `store-verbs` | dsh's `plugin_market` tool (`packages/boot/plugin-market/src/tools.ts`): its action names, parameters, page defaults and `canListIndex` filter, over the market's `listIndexes`, `search` and `entry` |
-| `account` | `cordis-accounts@8072e55` `packages/host-plugin` |
+| `account` | `cordis-accounts@8072e55` `packages/host-plugin`; dsh's plugin manager (`listBundles`, its install, switch and remove calls, `parseInstallSpec` and `pinnedGitOrigin`) for the plugin list sync |
 | `bundle` | dsh's `packages/bundle/base` and `packages/experimental/plugin-market-bundle`: agency's own rows (`commands`, `commands-socket`, off without a profile in dsh's `!!js` form, `inventory`, `plugin-commands`, `store-verbs`, `cordis-accounts`) as a bundle the default template names (P5; the store verbs' row is switched on and is not among the protected rows); and, first, the console logger row as dsh's test fixture `packages/session/session-telemetry-otel/tests/fixtures/telemetry.patch.yml:26-32` writes it, with `colors: false` and `showTime: ''` so a plugin's error reaches the core's output as plain lines |
 
 ## Local modifications

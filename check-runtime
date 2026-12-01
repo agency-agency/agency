@@ -24,7 +24,7 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/agency-check-runtime.XXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir -p "$scratch/home" "$scratch/config" "$scratch/data" "$scratch/state" "$scratch/cache"
 scripts/with-node pnpm -s run build
-# The restore suite of proof line 10 starts the account service of services/accounts, which has its own workspace and lockfile.
+# The plugin list suite of proof line 10 (the integration step) starts the account service of services/accounts, which has its own workspace and lockfile.
 scripts/with-node pnpm -s install --frozen-lockfile --dir services/accounts
 scripts/with-node "$rt" -- env HOME="$scratch/home" AGENCY_HOME="$scratch/home/.agency/core" \
   XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" \

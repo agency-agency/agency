@@ -1,9 +1,10 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/seams.ts.
-// Changed: `WebRoute`, `WebServerSeam`, `PeerAdmission` and `ConnectionSeam` and the `webServer` and `connection` members of `HostContext` left out (web server); `CommandsSeam` added for the command table (`register`, as packages/agency/commands declares it); the `profileContext` remark says agency; the rest is as written.
+// Changed: `WebRoute`, `WebServerSeam`, `PeerAdmission` and `ConnectionSeam` and the `webServer` and `connection` members of `HostContext` left out (web server); `CommandsSeam` added for the command table (`register`, as packages/agency/commands declares it); `PluginManagerSeam` added for the plugin list sync (the plugin manager's own methods, picked from its `PluginManager` as packages/agency/plugin-commands picks them), with the `HostContext` members that reach it: `inject` (Cordis's `ctx.inject`, which runs its callback while the plugin manager is there), `on` and `logger`; the `profileContext` remark says agency; the rest is as written.
 // Structural types for the Cordis seams this plugin uses, written from the README contracts at
 // deepseek-ai/deepseek-harness@8bd0733 (read-only in .work/donor-dsh). No DSH code is copied or
 // imported: DSH provides these services at runtime, and tests provide a fake ctx.
 import type { CommandSpec } from '@agency-agency/commands';
+import type { PluginInstallLogChunk, PluginManager } from '@agency-agency/plugin-manager';
 
 /** `ctx.credentials` record operations (packages/credentials/credentials). */
 export type CredentialRecord = { kind: 'grant'; payload: unknown } | { kind: 'api-key'; key?: string; env?: Record<string, string> };
@@ -54,6 +55,22 @@ export interface CommandsSeam {
   register(spec: CommandSpec): () => void;
 }
 
+/** `ctx.pluginManager` (packages/boot/plugin-manager): what the plugin list sync calls. */
+export type PluginManagerSeam = Pick<PluginManager, 'listBundles' | 'installBundle' | 'setBundleEnabled' | 'removeBundle' | 'registries'>;
+
+/** The plugin manager's events the sync listens to. */
+export interface PluginManagerEvents {
+  'plugin-manager/changed': () => void;
+  'plugin-manager/install-log': (chunk: PluginInstallLogChunk) => void;
+}
+
+/** The context `inject` hands its callback while the plugin manager is there. */
+export interface PluginManagerContext {
+  pluginManager: PluginManagerSeam;
+  on<K extends keyof PluginManagerEvents>(name: K, listener: PluginManagerEvents[K]): unknown;
+  effect(execute: () => () => void, label?: string): unknown;
+}
+
 /** The slice of a Cordis Context the plugin touches. */
 export interface HostContext {
   commands: CommandsSeam;
@@ -61,4 +78,10 @@ export interface HostContext {
   credentials: CredentialsSeam;
   effect(execute: () => () => void, label?: string): unknown;
   get?(name: string): unknown;
+  /**
+   * Runs the callback while the named services are there, and stops it when one goes. Its context is typed `never` here so
+   * that Cordis's own `inject` (whose callback takes a whole Context) fits; for `['pluginManager']` it is a `PluginManagerContext`.
+   */
+  inject?(deps: string[], callback: (ctx: never) => void): unknown;
+  logger?: { warn(format: string, ...args: unknown[]): void };
 }

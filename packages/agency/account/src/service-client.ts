@@ -1,8 +1,10 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/service-client.ts.
-// Changed: the import of `@cordis-accounts/contracts` points at the contracts file beside this one; added `putSnapshot` (donor: packages/host-plugin/scripts/service-fixture.ts `publishSnapshot`, 93-96, the one place the donor sends `PUT /v1/profile/snapshots`, with the body and the If-Match header it sends); the rest is as written.
+// Changed: the import of `@cordis-accounts/contracts` points at the contracts file beside this one; `head` and `snapshot` (the profile snapshots) left out, and the heartbeat sends no `lastSnapshotApplied`; `deviceCode` also sends the host name of this machine (`hostname`, from the `hostname` option), which the service shows on its approval page; added `getPlugins` and `putPlugins`, the plugin list of the account: `GET /v1/plugins` and `PUT /v1/plugins` with `If-Match: "<revision>"`, where a 412 answers the current list (`stale`) and a 422 names the entry the service refused and why (`refused`), after the If-Match the donor's `PUT /v1/profile/snapshots` takes (packages/host-plugin/scripts/service-fixture.ts `publishSnapshot`, 93-96); the rest is as written. `me` also reads the linked sign-ins (`links`, loose) and answers `identity` (`<login>@github`, state.ts `identityOf`).
 // The host's only outbound path: calls to the account service (PLAN §3 HTTP table). Every call
 // goes through the injected `fetch`, so the unsigned no-network guarantee is testable with a spy.
 import { Device, type DeviceCapabilityReport } from './contracts-device.ts';
+import { PluginList } from './contracts-plugins.ts';
+import { identityOf } from './state.ts';
 import { z } from 'zod';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -22,11 +24,6 @@ export class ServiceError extends Error {
   }
 }
 
-const HeadResponse = z.object({ snapshotId: z.string().nullable() }).loose();
-/** Only the envelope is checked here; manifest and files go to core `stage`, which refuses with {rule,path}. */
-const SnapshotEnvelope = z.object({ id: z.string(), manifest: z.unknown(), files: z.unknown() }).loose();
-const SummaryResponse = z.object({ id: z.string() }).loose();
-
 export const DeviceCodeResponse = z
   .object({
     device_code: z.string().min(1),
@@ -43,13 +40,25 @@ export type TokenPoll =
   | { status: 'token'; sessionToken: string }
   | { status: 'authorization_pending' | 'slow_down' | 'access_denied' | 'expired_token' };
 
-const MeResponse = z.object({ id: z.string(), displayName: z.string() }).loose();
+const MeResponse = z.object({
+  id: z.string(),
+  displayName: z.string(),
+  links: z.array(z.object({ provider: z.string(), providerLogin: z.string().optional() }).loose()).optional(),
+}).loose();
+
+/** What `PUT /v1/plugins` answered: the list saved at the next revision, the current list when the revision was stale (412), or the entry the service refused and the check it failed (422). */
+export type PluginsPut =
+  | { status: 'saved'; list: PluginList }
+  | { status: 'stale'; list: PluginList | null }
+  | { status: 'refused'; entry: string | number | null; check: string | null };
 
 export interface ServiceClientOptions {
   baseUrl: string;
   fetch: FetchLike;
   timeoutMs: number;
   clientId: string;
+  /** The host name of this machine, sent with the device-code request so the approval page can name it. */
+  hostname?: string;
 }
 
 export class ServiceClient {
@@ -100,7 +109,8 @@ export class ServiceClient {
   }
 
   async deviceCode(signal?: AbortSignal): Promise<DeviceCodeResponse> {
-    const r = this.ok(await this.call('POST', '/api/auth/device/code', { body: { client_id: this.opts.clientId, scope: 'device' }, signal }));
+    const body = { client_id: this.opts.clientId, scope: 'device', ...(this.opts.hostname ? { hostname: this.opts.hostname } : {}) };
+    const r = this.ok(await this.call('POST', '/api/auth/device/code', { body, signal }));
     const p = DeviceCodeResponse.safeParse(r);
     if (!p.success) throw new ServiceError('invalid', 200, 'device_code.invalid');
     return p.data;
@@ -122,10 +132,11 @@ export class ServiceClient {
     throw new ServiceError('http', r.status, code);
   }
 
-  async me(token: string, signal?: AbortSignal): Promise<{ id: string; displayName: string }> {
+  async me(token: string, signal?: AbortSignal): Promise<{ id: string; displayName: string; identity?: string }> {
     const p = MeResponse.safeParse(this.ok(await this.call('GET', '/v1/me', { token, signal })));
     if (!p.success) throw new ServiceError('invalid', 200, 'me.invalid');
-    return { id: p.data.id, displayName: p.data.displayName };
+    const identity = identityOf(p.data);
+    return { id: p.data.id, displayName: p.data.displayName, ...(identity ? { identity } : {}) };
   }
 
   async registerDevice(token: string, report: DeviceCapabilityReport, signal?: AbortSignal): Promise<Device> {
@@ -134,30 +145,33 @@ export class ServiceClient {
     return p.data;
   }
 
-  async heartbeat(token: string, deviceId: string, lastSnapshotApplied: string | null): Promise<void> {
-    this.ok(await this.call('POST', `/v1/devices/${encodeURIComponent(deviceId)}/heartbeat`, { token, body: lastSnapshotApplied ? { lastSnapshotApplied } : {} }));
+  async heartbeat(token: string, deviceId: string): Promise<void> {
+    this.ok(await this.call('POST', `/v1/devices/${encodeURIComponent(deviceId)}/heartbeat`, { token, body: {} }));
   }
 
-  async head(token: string): Promise<string | null> {
-    const p = HeadResponse.safeParse(this.ok(await this.call('GET', '/v1/profile/head', { token })));
-    if (!p.success) throw new ServiceError('invalid', 200, 'head.invalid');
-    return p.data.snapshotId;
+  /** `GET /v1/plugins`: the account's plugin list and its revision (0 before the account has one). */
+  async getPlugins(token: string, signal?: AbortSignal): Promise<PluginList> {
+    const p = PluginList.safeParse(this.ok(await this.call('GET', '/v1/plugins', { token, signal })));
+    if (!p.success) throw new ServiceError('invalid', 200, 'plugins.invalid');
+    return p.data;
   }
 
-  /** The full snapshot; the shape is checked by core `stage` (validate + lint), not trusted here. */
-  async snapshot(token: string, id: string): Promise<{ id: string; manifest: unknown; files: unknown }> {
-    const json = this.ok(await this.call('GET', `/v1/profile/snapshots/${encodeURIComponent(id)}`, { token }));
-    const p = SnapshotEnvelope.safeParse(json);
-    if (!p.success) throw new ServiceError('invalid', 200, 'snapshot.invalid');
-    return { id: p.data.id, manifest: p.data.manifest, files: p.data.files };
-  }
-
-  /** `PUT /v1/profile/snapshots` with `If-Match: "<head>"` (empty when there is none); the service answers the new snapshot's summary. A stale head is a 412. */
-  async putSnapshot(token: string, upload: unknown, head: string | null): Promise<{ id: string }> {
-    const r = await this.call('PUT', '/v1/profile/snapshots', { token, body: upload, headers: { 'if-match': `"${head ?? ''}"` } });
-    const p = SummaryResponse.safeParse(this.ok(r));
-    if (!p.success) throw new ServiceError('invalid', 200, 'snapshot.invalid');
-    return { id: p.data.id };
+  /** `PUT /v1/plugins` with `If-Match: "<revision>"`: the whole list, saved only if the account is still at that revision. */
+  async putPlugins(token: string, revision: number, plugins: PluginList['plugins'], signal?: AbortSignal): Promise<PluginsPut> {
+    const r = await this.call('PUT', '/v1/plugins', { token, body: { plugins }, headers: { 'if-match': `"${revision}"` }, signal });
+    if (r.status === 412) {
+      const current = PluginList.safeParse(r.json);
+      return { status: 'stale', list: current.success ? current.data : null };
+    }
+    if (r.status === 422) {
+      const j = (r.json && typeof r.json === 'object' ? r.json : {}) as Record<string, unknown>;
+      const entry = typeof j.entry === 'string' || typeof j.entry === 'number' ? j.entry : typeof j.name === 'string' ? j.name : typeof j.index === 'number' ? j.index : null;
+      const check = typeof j.check === 'string' ? j.check : typeof j.reason === 'string' ? j.reason : null;
+      return { status: 'refused', entry, check };
+    }
+    const p = PluginList.safeParse(this.ok(r));
+    if (!p.success) throw new ServiceError('invalid', 200, 'plugins.invalid');
+    return { status: 'saved', list: p.data };
   }
 
   async revokeDevice(token: string, deviceId: string): Promise<void> {

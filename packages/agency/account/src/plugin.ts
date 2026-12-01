@@ -1,14 +1,14 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/plugin.ts.
-// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is `config.agencyHome`, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the profile (`settings.profile`, else `config.profile`, else the running profile's name, else `default`: the donor's `web` was its demo profile), the registry setting, `probeDsh` and the install command are back with restore: the command is the running agency (this Node binary and the launcher's entry script) as the donor's was the running dsh, and `agency` on PATH when it cannot be found; the donor's `keepAliveMs` override (the web route's) is left out; the host version is `config.hostVersion`, else the runtime version the launcher prints for `--version` (app-boot's `getDshRuntimeVersion`, a read of its manifest), where the donor read the version of the running dsh; the flow registration and the start that does not block startup are as written.
+// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is `config.agencyHome`, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the donor's profile, registry, `probeDsh` and install command left out with the restore; the donor's `keepAliveMs` override (the web route's) is left out; the host version is `config.hostVersion`, else the runtime version the launcher prints for `--version` (app-boot's `getDshRuntimeVersion`, a read of its manifest), where the donor read the version of the running dsh. New: while the core's plugin manager is there (`ctx.inject(['pluginManager'], ...)`, so the plugin still loads in a core without one), the host's plugin list sync is handed it and hears its `plugin-manager/changed` and `plugin-manager/install-log` events; the sync's lines go to the core's log (`ctx.logger.warn`). The flow registration and the start that does not block startup are as written. The settings service is read at each `status` for the keys the account's plugins expect (keys.ts).
 // Cordis function plugin: `name`, `inject`, `Config` (Schemastery, as the Loader reads it), `apply(ctx, config)`.
 import { getDshRuntimeVersion } from '@agency-agency/app-boot';
 import { resolveDshHome } from '@agency-agency/home-paths';
-import { Config, HostPluginConfig, type HostSettings, probeDsh, readSettings } from './config.ts';
+import { Config, HostPluginConfig, type HostSettings, readSettings } from './config.ts';
 import { accountCommands } from './commands.ts';
 import { AccountHost } from './host.ts';
-import type { InstallRunner } from './restore.ts';
+import type { SettingsSeam } from './keys.ts';
 import { toPlatform } from './platform-capabilities.ts';
-import type { HostContext, ProfileContextLike } from './seams.ts';
+import type { HostContext, PluginManagerContext, ProfileContextLike } from './seams.ts';
 import type { FetchLike } from './service-client.ts';
 
 export const name = 'cordis-accounts';
@@ -21,8 +21,7 @@ export interface ApplyOverrides {
   now?: () => Date;
   capabilityReport?: AccountHostCtor['capabilityReport'];
   sleep?: AccountHostCtor['sleep'];
-  runInstall?: InstallRunner;
-  argv1?: string;
+  hostname?: string;
   onHost?: (host: AccountHost) => void;
 }
 type AccountHostCtor = ConstructorParameters<typeof AccountHost>[0];
@@ -38,37 +37,45 @@ export function createPlugin(overrides: ApplyOverrides = {}) {
     const settings = readSettings(agencyHome);
     if (!settings.ok) misconfigured ??= settings.rule;
     const s: HostSettings = settings.ok ? settings.settings : {};
-    const effective = { ...config, ...(s.serviceUrl ? { serviceUrl: s.serviceUrl } : {}), ...(s.registryUrl ? { registryUrl: s.registryUrl } : {}) };
-    const profile = s.profile ?? config.profile ?? profileContext?.name ?? 'default';
+    const effective = { ...config, ...(s.serviceUrl ? { serviceUrl: s.serviceUrl } : {}) };
     try {
       if (!config.declarePlatform) toPlatform(process.platform);
     } catch {
       misconfigured ??= 'platform.unsupported';
     }
     const hostVersion = config.hostVersion ?? getDshRuntimeVersion();
-    // The plugin manager of the running agency: same Node binary, same launcher entry script.
-    const running = probeDsh(overrides.argv1 ?? process.argv[1]);
-    const agency = config.agencyCommand ? { command: config.agencyCommand, args: [] } : running ? { command: process.execPath, args: [running.entry] } : { command: 'agency', args: [] };
 
     const host = new AccountHost({
       config: effective,
       credentials: ctx.credentials,
       authorization: ctx.authorization,
       agencyHome,
-      profile,
       hostVersion,
-      agency,
       misconfigured,
       fetch: overrides.fetch,
-      runInstall: overrides.runInstall,
       now: overrides.now,
       capabilityReport: overrides.capabilityReport,
       sleep: overrides.sleep,
+      hostname: overrides.hostname,
+      settings: () => ctx.get?.('settings') as SettingsSeam | undefined,
+      log: (message) => ctx.logger?.warn('%s', message),
     });
     overrides.onHost?.(host);
 
     for (const spec of accountCommands(host)) ctx.commands.register(spec);
     if (!misconfigured) ctx.effect(() => ctx.authorization.registerFlow(host.flow), 'cordis-accounts: sign-in flow');
+    // The plugin list syncs only through the plugin manager: while it is there, the sync has it and hears what it changes.
+    if (!misconfigured) {
+      ctx.inject?.(['pluginManager'], (scope: PluginManagerContext) => {
+        const pm = scope.pluginManager;
+        scope.on('plugin-manager/install-log', (chunk) => host.sync.observe(chunk));
+        scope.on('plugin-manager/changed', () => host.sync.changed());
+        scope.effect(() => {
+          host.sync.attach(pm);
+          return () => host.sync.detach(pm);
+        }, 'cordis-accounts: plugin list');
+      });
+    }
     ctx.effect(() => {
       void host.start().catch(() => undefined);
       return () => host.dispose();

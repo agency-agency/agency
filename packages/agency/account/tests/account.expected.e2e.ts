@@ -86,9 +86,10 @@ it('loads signed out with no outbound request; login, status and logout work thr
 
   const signedIn = await agency('status')
   expect(signedIn.status).toBe(0)
-  expect(signedIn.stdout).toMatch(/^quiet-otter-41 {2,}Ada Fixture {2,}\S+/m)
+  expect(signedIn.stdout).toMatch(/^Signed in as ada@github\.\nService: \S+\nThis server: quiet-otter-41 \(\w+\)\nPlugins: /)
 
   const logout = await agency('logout')
   expect([logout.stdout, logout.stderr, logout.status]).toEqual(['', '', 0])
   expect(await agency('status')).toMatchObject({ stdout: 'Logged out.\n', status: 1 })
+  expect(await agency('logout')).toMatchObject({ stdout: '', stderr: 'Already logged out.\n', status: 0 })
 })
