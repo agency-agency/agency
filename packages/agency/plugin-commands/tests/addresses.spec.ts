@@ -347,6 +347,22 @@ describe('install_bundle of a repository', () => {
     ].join('\n'))
   })
 
+  it('says a repository with no package.json, or a link in its place, has no package.json file at the commit', async () => {
+    const fixture = repository()
+    fixture.write({ 'README.md': 'nothing', 'elsewhere.json': manifest('1.0.0') })
+    const bare = fixture.commit()
+    symlinkSync('elsewhere.json', join(fixture.dir, 'package.json'))
+    const linked = fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    for (const commit of [bare, linked]) {
+      expect(await run(ctx, 'install_bundle', { target: `${ORIGIN}#${commit}` })).toMatchObject({
+        error: { code: 'invalid-spec', diagnostic: `${ORIGIN}.git at commit ${commit} has no package.json file (a link is not read). Nothing was written.` },
+      })
+    }
+    expect(manager.installBundle).not.toHaveBeenCalled()
+  })
+
   it('refuses, before the plugin manager is called, a repository without a bundle, one that cannot be reached, a ref it does not have and a Git spelling agency cannot read', async () => {
     const fixture = repository()
     fixture.write({ 'package.json': JSON.stringify({ name: 'plain', version: '1.0.0' }) })

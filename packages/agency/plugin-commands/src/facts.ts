@@ -93,7 +93,7 @@ export async function gitFacts(address: string, ref?: string): Promise<Facts> {
     const resolved = await resolveRef(address, ref)
     const first = await readAt(resolved.spec, resolved.commit, ['package.json', 'cordis.patch.yml'])
     const bytes = first.get('package.json')
-    if (bytes === undefined) throw new Refusal({ code: 'invalid-spec', diagnostic: `${resolved.url} has no package.json at ${resolved.commit}` })
+    if (bytes === undefined) throw new Refusal({ code: 'invalid-spec', diagnostic: `${resolved.url} at commit ${resolved.commit} has no package.json file (a link is not read). Nothing was written.` })
     const facts = manifestFacts(bytes)
     const raw = JSON.parse(decode(bytes)) as Record<string, { bundle?: unknown } | undefined>
     const bundle = facts.agencyBundle ? raw.agency?.bundle : facts.dshBundle ? raw.dsh?.bundle : undefined
