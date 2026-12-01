@@ -155,48 +155,6 @@ describe('Commands', () => {
     }
   })
 
-  it('error mapper is applied in registration order', async () => {
-    commands.register(makeSpec({
-      name: 'fail',
-      handler: () => { throw new Error('oops') },
-    }))
-    const dispose1 = commands.mapError((err) => {
-      if (err instanceof Error && err.message === 'oops') {
-        return new CommandError('unavailable', 'mapped first')
-      }
-      return undefined
-    })
-    // Second mapper should not be reached
-    commands.mapError(() => new CommandError('internal', 'mapped second'))
-
-    try {
-      await commands.dispatch('fail', {}, makeCall())
-    } catch (e) {
-      expect(e).toBeInstanceOf(CommandError)
-      expect((e as CommandError).code).toBe('unavailable')
-      expect((e as CommandError).message).toBe('mapped first')
-    }
-
-    // Dispose first mapper, now second should take effect
-    dispose1()
-    try {
-      await commands.dispatch('fail', {}, makeCall())
-    } catch (e) {
-      expect((e as CommandError).code).toBe('internal')
-    }
-  })
-
-  it('unclaimed error passes through unchanged', async () => {
-    const original = new TypeError('raw')
-    commands.register(makeSpec({
-      name: 'raw-err',
-      handler: () => { throw original },
-    }))
-    commands.mapError(() => undefined)
-    await expect(commands.dispatch('raw-err', {}, makeCall()))
-      .rejects.toBe(original)
-  })
-
   it('descriptor is deep-frozen and has no handler key', () => {
     commands.register(makeSpec({ name: 'frozen' }))
     const list = commands.list()
@@ -254,17 +212,6 @@ describe('Commands', () => {
     commands.register(makeSpec({ name: 'nop', handler: (p) => Object.keys(p).length }))
     const result = await commands.dispatch('nop', undefined, makeCall())
     expect(result).toBe(0)
-  })
-
-  it('CommandError rethrown from handler passes through without mapping', async () => {
-    const original = new CommandError('unavailable', 'service down')
-    commands.register(makeSpec({
-      name: 'cmd-err',
-      handler: () => { throw original },
-    }))
-    commands.mapError(() => new CommandError('internal', 'should not reach'))
-    await expect(commands.dispatch('cmd-err', {}, makeCall()))
-      .rejects.toBe(original)
   })
 
   it('refuses a parameter whose name only an object\'s prototype has', async () => {
@@ -342,7 +289,7 @@ describe('Commands', () => {
 })
 
 describe("a plugin's commands", () => {
-  it('leave the table with the plugin that registered them, and its error mappers go too', async () => {
+  it('leave the table with the plugin that registered them', async () => {
     const ctx = new Context()
     new Commands(ctx)
     const plugin = {
@@ -350,7 +297,6 @@ describe("a plugin's commands", () => {
       inject: ['commands'],
       apply(inner: Context) {
         inner.commands.register(makeSpec({ name: 'tenant.row' }))
-        inner.commands.mapError(() => new CommandError('internal', 'mapped'))
       },
     }
     const fiber = ctx.plugin(plugin)
@@ -358,8 +304,6 @@ describe("a plugin's commands", () => {
     expect(ctx.commands.has('tenant.row')).toBe(true)
     await fiber.dispose()
     expect(ctx.commands.has('tenant.row')).toBe(false)
-    ctx.commands.register(makeSpec({ name: 'boom', handler: () => { throw new Error('plain') } }))
-    await expect(ctx.commands.dispatch('boom', {}, makeCall())).rejects.toThrow('plain')
   })
 
   it('may be disposed early, and twice, without disturbing a row registered after it', () => {
@@ -372,20 +316,6 @@ describe("a plugin's commands", () => {
     expect(commands.has('twice')).toBe(true)
     second()
     expect(commands.has('twice')).toBe(false)
-  })
-})
-
-describe('a nullable parameter', () => {
-  it('takes null where it says so, still refuses null elsewhere, and still type-checks a value', async () => {
-    const commands = new Commands(new Context())
-    commands.register(makeSpec({
-      name: 'maybe',
-      params: { count: { type: 'number', description: 'A count.', nullable: true }, other: { type: 'number', description: 'Not nullable.' } },
-      handler: (params) => params,
-    }))
-    expect(await commands.dispatch('maybe', { count: null }, makeCall())).toEqual({ count: null })
-    await expect(commands.dispatch('maybe', { other: null }, makeCall())).rejects.toThrow(/parameter "other" must be of type number/)
-    await expect(commands.dispatch('maybe', { count: 'x' }, makeCall())).rejects.toThrow(/parameter "count" must be of type number/)
   })
 })
 

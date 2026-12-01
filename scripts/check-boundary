@@ -14,6 +14,9 @@
 //   - mounts one as a row of its shipped Cordis patch (`name:` in cordis.patch.yml).
 // Banned: a dsh or agency package whose name carries one of the words below, and the npm agent and
 // model SDKs that dsh's own packages depend on (the list below is read from dsh's manifests at the pin).
+// Also banned: any dsh package (`@deepseek-ai/dsh`, `@deepseek-ai/dsh-*`, or the same through the name table,
+// `@agency-agency/*`) that is imported or named in a manifest and is not a package of this repository: that is
+// a lifted package's import of something that was not lifted, which would only resolve against a dsh install.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,11 +41,22 @@ const SPECIFIERS = [
   /\bdeclare\s+module\s+['"`]([^'"`\s]+)['"`]/g,
 ]
 
+const DSH_PACKAGE = /^(@deepseek-ai\/dsh(?:-[^/]+)?|@agency-agency\/[^/]+)(?:\/|$)/
+
+// A pristine dsh spec writes a fixture package named `@deepseek-ai/dsh-core` into a scratch tree and resolves it
+// there; nothing imports a real package of that name. The one file, the one name: any other use still fails.
+const FIXTURE_NAMES = new Map([['packages/boot/app-boot/tests/profile-resolution.spec.ts', '@deepseek-ai/dsh-core']])
+
+/** The names of the packages of this repository (the root and every workspace package). */
+const own = new Set()
+
 /** @returns why `name` is banned, or undefined. */
 function banned(name) {
   const scoped = SCOPED.exec(name)
   if (scoped && WORDS.test(scoped[1])) return 'a dsh or agency agent, model, tool, sandbox, web, gateway, connection or agent-protocol package'
   if (SDKS.some(re => re.test(name))) return 'an agent or model SDK'
+  const dsh = DSH_PACKAGE.exec(name)
+  if (dsh && !own.has(dsh[1])) return 'a dsh package that is not a package of this repository'
   return undefined
 }
 
@@ -67,6 +81,11 @@ function packages() {
     out.push(...dirs.filter(d => existsSync(join(d, 'package.json'))))
   }
   return out
+}
+
+for (const dir of packages()) {
+  const name = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).name
+  if (typeof name === 'string') own.add(name)
 }
 
 const problems = []
@@ -97,6 +116,8 @@ for (const dir of packages()) {
       for (const re of SPECIFIERS) {
         for (const m of line.matchAll(re)) {
           const why = banned(m[1])
+          const fixture = FIXTURE_NAMES.get(relative(root, file))
+          if (why && fixture !== undefined && fixture === DSH_PACKAGE.exec(m[1])?.[1]) continue
           if (why) problems.push(`${relative(root, file)}:${n + 1}: ${m[1]} (${why})`)
         }
       }

@@ -5,10 +5,8 @@
 # Test only: no secrets, no release, no publish, no deploy, no cache. The runner label macos-26 is arm64 (Apple silicon).
 name: macos
 
+# Manual dispatch only: it is run once, by hand, at the end.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:

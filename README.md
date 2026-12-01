@@ -151,6 +151,6 @@ Each line has a suite in `packages/agency/bundle/tests/chain/` named after it, o
 10. Sign-in from the command line the way `tailscale login` works, sign-out, and status; the core works signed out and
     with the account service unreachable.
 11. The unit check and lines 1 to 10 and 12 pass on macOS, with plain Node and through Nix
-    (`.github/workflows/macos.yml`).
+    (`.github/workflows/macos.yml`, run by hand).
 12. The lifted code differs from dsh only by the recorded edits (`scripts/lineage-check`), and a plugin that uses a
     service another plugin provides survives install, reload of the provider, off, on and remove.

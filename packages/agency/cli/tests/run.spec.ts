@@ -220,8 +220,7 @@ describe('runCli, what goes wrong', () => {
     await ctx.plugin(CommandsSocket, { path })
     const { io, err } = mockIo()
     expect(await runCli(['--socket', path, 'slow'], io)).toBe(1)
-    // The transport's own words for a connection that ended before the reply.
-    expect(err.join('')).toBe('agency: JSON-RPC input closed\n')
+    expect(err.join('')).toBe('agency: the agency core stopped before it answered\n')
   })
 })
 
