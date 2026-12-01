@@ -148,6 +148,13 @@ web or gateway package is named or imported), the typecheck and the unit specs. 
 and runs the specs that start the built launcher, inside the isolation wrapper the script names, with a scratch home.
 `scripts/prove` runs the proof suites against one binary and prints `line N: Done` or `line N: Not done: …` for each
 line below.
+Line 10 runs against the self-hosted account service on SQLite. To run it against the Cloudflare variant instead (the
+Worker under workerd, as `wrangler dev --local` runs it, on a local D1 made by its migration; nothing is deployed and no
+Cloudflare account is used):
+
+```sh
+AGENCY_ACCOUNTS_VARIANT=cloudflare scripts/with-node node scripts/prove packages/agency/bundle/tests/chain/line-10
+```
 
 ## What is proved
 

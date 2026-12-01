@@ -1,24 +1,44 @@
 // A single, local-only mock entry point. Wrangler secrets stay in a 0600 .dev.vars under .work/;
 // the secret survives restarts with the local D1 state, and never appears in argv or startup logs.
+// Port 0 takes a free loopback port. Once the Worker answers /v1/health, one JSON line on standard output
+// says where it listens (as the self-hosted variant's dev launcher does); wrangler's own output goes to
+// standard error.
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { createServer, type AddressInfo } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { startMocks, type Mocks } from '@cordis-accounts/mock-providers';
 
 const pkg = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const wrangler = resolve(dirname(createRequire(import.meta.url).resolve('wrangler/package.json')), 'bin/wrangler.js');
 const mode = process.env.CA_PROVIDERS ?? process.env.CA_MODE ?? 'mock';
 if (mode !== 'mock') throw new Error('This local launcher supports mock providers only. Live mode remains unexecuted.');
-const port = Number(process.env.PORT ?? process.env.CA_PORT ?? 8787);
-if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535');
+
+/** A loopback port no one listens on now. */
+function freePort(): Promise<number> {
+  return new Promise((accept, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port: free } = probe.address() as AddressInfo;
+      probe.close(() => accept(free));
+    });
+  });
+}
+
+const asked = Number(process.env.PORT ?? process.env.CA_PORT ?? 8787);
+if (!Number.isInteger(asked) || asked < 0 || asked > 65535) throw new Error('PORT must be an integer from 0 to 65535');
+const port = asked === 0 ? await freePort() : asked;
 const state = resolve(pkg, process.env.CA_STATE_DIR ?? `../../.work/cloudflare-${port}`);
 const runtime = resolve(state, 'runtime');
 await mkdir(runtime, { recursive: true });
 const config = resolve(runtime, 'wrangler.toml');
 const source = await readFile(resolve(pkg, 'wrangler.toml'), 'utf8');
 await writeFile(config, source
-  .replace('main = "src/worker.ts"', `main = ${JSON.stringify(resolve(pkg, 'src/worker.ts'))}`)
+  .replace('main = "src/dev-worker.ts"', `main = ${JSON.stringify(resolve(pkg, 'src/dev-worker.ts'))}`)
   .replace('migrations_dir = "migrations"', `migrations_dir = ${JSON.stringify(resolve(pkg, 'migrations'))}`));
 const secrets = resolve(runtime, '.dev.vars');
 let secret = process.env.CA_AUTH_SECRET;
@@ -45,10 +65,22 @@ for (const key of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'CF_API_TOKE
 
 function run(args: string[]): Promise<number> {
   return new Promise((accept, reject) => {
-    worker = spawn('wrangler', args, { cwd: pkg, env: childEnv, stdio: 'inherit' });
+    worker = spawn(process.execPath, [wrangler, ...args], { cwd: pkg, env: childEnv, stdio: ['ignore', 2, 2] });
     worker.once('error', reject);
     worker.once('exit', (code) => accept(code ?? 1));
   });
+}
+
+/** Resolves once the Worker answers its health check; rejects if wrangler ends first. */
+async function ready(base: string, ended: Promise<number>): Promise<void> {
+  let over = false;
+  void ended.then(() => { over = true; });
+  while (!over) {
+    const res = await fetch(`${base}/v1/health`).catch(() => null);
+    if (res?.ok) return;
+    await new Promise((wait) => setTimeout(wait, 100));
+  }
+  throw new Error('wrangler dev ended before the Worker answered');
 }
 
 try {
@@ -69,8 +101,11 @@ try {
   const local = ['--local', '--persist-to', resolve(state, 'bindings'), '--config', config];
   const migration = await run(['d1', 'migrations', 'apply', 'DB', ...local]);
   if (migration !== 0) throw new Error(`D1 local migration failed (${migration})`);
-  console.log(`cloudflare mock service: http://127.0.0.1:${port}; state: ${state}`);
-  process.exitCode = await run(['dev', ...local, '--ip', '127.0.0.1', '--port', String(port), ...process.argv.slice(2)]);
+  const inspector = await freePort();
+  const dev = run(['dev', ...local, '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector), '--show-interactive-dev-session=false', ...process.argv.slice(2)]);
+  await ready(vars.CA_BASE_URL, dev);
+  console.log(JSON.stringify({ variant: 'cloudflare', mode: 'mock', url: vars.CA_BASE_URL, database: 'd1', state, google: vars.MOCK_GOOGLE_ISSUER, github: vars.MOCK_GITHUB_URL }));
+  process.exitCode = await dev;
 } finally {
   await stop();
 }

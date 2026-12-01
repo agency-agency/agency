@@ -1,16 +1,41 @@
 // Donors: cordis-accounts@bf7414f packages/variant-self-hosted/src/dev.ts (the self-hosted service with the mock providers, started as a child process on loopback port 0, which prints one JSON line with its address) and packages/mock-providers/src/cli.ts (the mock npm registry serving package tarballs); packages/demo/src/flows.ts `social` and `approveDevice` (the person's half of the device sign-in over HTTP with a cookie jar and no browser); packages/agency/bundle/tests/helper.ts for the sandbox and the way a child is killed when the suite ends.
-// Changed: new file. It starts the real account service of services/accounts (not the fake of packages/agency/account/tests/helpers.ts) and the mock registry, in a scratch folder, and gives a suite what a person does in a browser: sign in with the mock GitHub or the mock Google (as a fixture person such as `ada`), approve a device code, link the other provider, take over an empty account, remove a server, delete the account. Used by the line 10 sync suite. Nothing is deployed and no real provider is contacted.
+// Changed: new file. It starts the real account service of services/accounts (not the fake of packages/agency/account/tests/helpers.ts) and the mock registry, in a scratch folder, and gives a suite what a person does in a browser: sign in with the mock GitHub or the mock Google (as a fixture person such as `ada`), approve a device code, link the other provider, take over an empty account, remove a server, delete the account. Used by the line 10 sync suite. Nothing is deployed and no real provider is contacted. The variant is one switch, `AGENCY_ACCOUNTS_VARIANT`: `self-hosted` (the default) or `cloudflare`, the Worker under `wrangler dev --local` (services/accounts/packages/variant-cloudflare/scripts/dev.ts) with a local D1 made by its migration, the Durable Object, the rate-limit binding and a file of Cloudflare's request metadata; the approval page's Deny (`deny`).
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url))
 const service = join(root, 'services', 'accounts')
 
+/** The variants of the account service a suite can start. */
+export const VARIANTS = ['self-hosted', 'cloudflare'] as const
+export type Variant = typeof VARIANTS[number]
+
+/**
+ * The variant `startStack` starts, chosen by `AGENCY_ACCOUNTS_VARIANT`: `self-hosted` (the default; Node and SQLite) or `cloudflare`
+ * (the Worker as `wrangler dev --local` builds and runs it in workerd, with a local D1 database made by applying the migrations,
+ * the Durable Object and the rate-limit binding).
+ */
+export function variant(): Variant {
+  const chosen = process.env.AGENCY_ACCOUNTS_VARIANT ?? ''
+  if (chosen === '') return 'self-hosted'
+  if (!(VARIANTS as readonly string[]).includes(chosen)) throw new Error(`AGENCY_ACCOUNTS_VARIANT must be one of ${VARIANTS.join(', ')}, not ${chosen}`)
+  return chosen as Variant
+}
+
+/** Where a request is, as the service records it: Cloudflare's rough location of the client's address. */
+export interface Location { city?: string; region?: string; country?: string }
+
+/** Cloudflare's request metadata the local runtime gives every request to the Worker (in place of the edge's), as the location it names. */
+const LOCAL_LOCATION: Location = { city: 'Lisbon', region: 'Lisbon', country: 'PT' }
+
 export interface Stack {
+  variant: Variant
   /** The account service's address. */
   url: string
+  /** The location the service records for a request from this machine: Cloudflare's, on the Worker; none when self-hosted. */
+  location: Location | null
   /** The mock npm registry's address; it serves one tarball of each fixture handed to `startStack`. */
   registry: string
   scratch: string
@@ -44,7 +69,7 @@ async function end(child: ChildProcess): Promise<void> {
 }
 
 /**
- * The account service (self-hosted variant, SQLite, the mock GitHub and Google) and the mock registry, both on loopback.
+ * The account service (the variant `variant()` names, with the mock GitHub and Google) and the mock registry, all on loopback.
  * @param fixtures - the folders of the packages the registry serves, each packed as npm packs.
  * @returns the stack; `stop` ends both and removes the scratch folder.
  */
@@ -64,24 +89,36 @@ export async function startStack(...fixtures: string[]): Promise<Stack> {
     execFileSync('tar', ['-czf', tarball, '-C', stage, 'package'])
     tarballs.push(tarball)
   })
-  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local', 'share'), XDG_STATE_HOME: join(home, '.local', 'state'), XDG_CACHE_HOME: join(home, '.cache') }
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local', 'share'), XDG_STATE_HOME: join(home, '.local', 'state'), XDG_CACHE_HOME: join(home, '.cache') }
   const children: ChildProcess[] = []
   const stop = async (): Promise<void> => {
     for (const child of children.splice(0).reverse()) await end(child)
     rmSync(scratch, { recursive: true, force: true })
   }
+  const which = variant()
   try {
     const mocks = spawn(process.execPath, [join(service, 'packages', 'mock-providers', 'src', 'cli.ts'), '--registry-port', '0', ...tarballs.flatMap(tarball => ['--package', tarball])], { cwd: join(service, 'packages', 'mock-providers'), env, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(mocks)
-    const registry = ((await firstJson(mocks, 'the mock registry')).registry as { url: string }).url
-    const dev = spawn(process.execPath, [join(service, 'packages', 'variant-self-hosted', 'src', 'dev.ts')], {
-      cwd: join(service, 'packages', 'variant-self-hosted'),
-      env: { ...env, CA_PROVIDERS: 'mock', CA_HOST: '127.0.0.1', CA_PORT: '0', CA_MOCK_GITHUB_PORT: '0', CA_MOCK_GOOGLE_PORT: '0', CA_RUN_DIR: run },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    const said = await firstJson(mocks, 'the mock registry') as { registry: { url: string }; google: { issuer: string }; github: { url: string } }
+    const registry = said.registry.url
+    const metadata = join(scratch, 'cf.json')
+    if (which === 'cloudflare') writeFileSync(metadata, JSON.stringify(LOCAL_LOCATION))
+    const dev = which === 'cloudflare'
+      // The Worker under workerd with its local D1, Durable Object and rate-limit binding, the mock Google and GitHub above, the scheduled
+      // trigger served at /__scheduled, and Cloudflare's request metadata read from a file here (the local runtime would fetch it otherwise).
+      ? spawn(process.execPath, [join(service, 'packages', 'variant-cloudflare', 'scripts', 'dev.ts'), '--test-scheduled'], {
+          cwd: join(service, 'packages', 'variant-cloudflare'),
+          env: { ...env, CA_PROVIDERS: 'mock', PORT: '0', CA_STATE_DIR: run, MOCK_GOOGLE_ISSUER: said.google.issuer, MOCK_GITHUB_URL: said.github.url, CLOUDFLARE_CF_FETCH_PATH: metadata },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      : spawn(process.execPath, [join(service, 'packages', 'variant-self-hosted', 'src', 'dev.ts')], {
+          cwd: join(service, 'packages', 'variant-self-hosted'),
+          env: { ...env, CA_PROVIDERS: 'mock', CA_HOST: '127.0.0.1', CA_PORT: '0', CA_MOCK_GITHUB_PORT: '0', CA_MOCK_GOOGLE_PORT: '0', CA_RUN_DIR: run },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
     children.push(dev)
     const url = (await firstJson(dev, 'the account service')).url as string
-    return { url, registry, scratch, stop }
+    return { variant: which, url, location: which === 'cloudflare' ? LOCAL_LOCATION : null, registry, scratch, stop }
   } catch (error) {
     await stop()
     throw error
@@ -164,11 +201,20 @@ export class Browser {
   }
 
   /** The approval page: look the code up (what the page shows), then approve it. Returns what the lookup showed. */
-  async approve(userCode: string): Promise<Record<string, any>> {
+  approve(userCode: string): Promise<Record<string, any>> {
+    return this.answer(userCode, 'approve')
+  }
+
+  /** The approval page's Deny: look the code up, then deny it. Returns what the lookup showed. */
+  deny(userCode: string): Promise<Record<string, any>> {
+    return this.answer(userCode, 'deny')
+  }
+
+  private async answer(userCode: string, choice: 'approve' | 'deny'): Promise<Record<string, any>> {
     const shown = await this.get(`/api/auth/device?user_code=${encodeURIComponent(userCode)}`)
     if (shown.status !== 200) throw new Error(`the code was not found: ${String(shown.status)}`)
-    const approved = await this.post('/api/auth/device/approve', { userCode })
-    if (approved.status !== 200) throw new Error(`the approval was refused: ${String(approved.status)}`)
+    const answered = await this.post(`/api/auth/device/${choice}`, { userCode })
+    if (answered.status !== 200) throw new Error(`the ${choice} was refused: ${String(answered.status)}`)
     return shown.body as Record<string, any>
   }
 }
