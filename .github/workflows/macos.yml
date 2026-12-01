@@ -1,0 +1,98 @@
+# macOS tests: the unit check and the proof chain (scripts/prove, lines 1 to 10 and 12 of README.md's "What is proved") on GitHub's own Macs.
+# No donor in dsh (dsh's macOS jobs are switched off at the pin: `serial-macos` has `if: false` in ci-master.yml).
+# Test only: no secrets, no release, no publish, no deploy, no cache. Runner labels: macos-26 is arm64, macos-15-intel is x64.
+name: macos
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Plain Node and pnpm, on both architectures. Nixpkgs no longer supports Intel Macs, so Intel has only this job.
+  plain:
+    name: plain Node, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60 # as dsh's own full test job on Windows (ci-windows.yml:75)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ^24.22.3 # engines.node of package.json
+      - name: Install pnpm (the version packageManager names)
+        run: npm install -g pnpm@11.17.0
+      - name: Versions
+        run: |
+          sw_vers
+          uname -m
+          node --version
+          pnpm --version
+      - name: Fetch upstream/dsh (the lineage check compares against it)
+        run: git fetch --no-tags origin upstream/dsh:refs/heads/upstream/dsh
+      - name: Install from the frozen lockfile
+        run: pnpm install --frozen-lockfile
+        env:
+          pnpm_config_pm_on_fail: ignore
+      - name: Build
+        run: pnpm run build
+      - name: Unit check
+        run: ./check
+      - name: Proof chain against the built output
+        if: ${{ !cancelled() }}
+        run: |
+          S="$(mktemp -d /tmp/agency-home.XXXXXX)"
+          mkdir -p "$S/home" "$S/config" "$S/data" "$S/state" "$S/cache"
+          env HOME="$S/home" AGENCY_HOME="$S/home/.agency/core" \
+            XDG_CONFIG_HOME="$S/config" XDG_DATA_HOME="$S/data" XDG_STATE_HOME="$S/state" XDG_CACHE_HOME="$S/cache" \
+            TMPDIR=/tmp node scripts/prove
+
+  # The Nix package on Apple Silicon: build it, then run the proof chain against its bin/agency.
+  nix:
+    name: Nix, macos-26
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Versions
+        run: |
+          sw_vers
+          uname -m
+          nix --version
+      - name: Fetch upstream/dsh (the lineage check compares against it)
+        run: git fetch --no-tags origin upstream/dsh:refs/heads/upstream/dsh
+      - name: Build the package
+        run: |
+          nix build --print-out-paths -L --out-link /tmp/agency-package .#agency | tee /tmp/agency-store-path
+          readlink /tmp/agency-package
+      - name: Install the workspace (the suites need vitest; Node and pnpm come from the flake's shell)
+        run: scripts/with-node pnpm install --frozen-lockfile
+      - name: Versions of the shell's Node and pnpm
+        run: scripts/with-node sh -c 'node --version; pnpm --version'
+      - name: Proof chain against the package
+        run: |
+          S="$(mktemp -d /tmp/agency-home.XXXXXX)"
+          mkdir -p "$S/home" "$S/config" "$S/data" "$S/state" "$S/cache"
+          scripts/with-node env HOME="$S/home" AGENCY_HOME="$S/home/.agency/core" \
+            XDG_CONFIG_HOME="$S/config" XDG_DATA_HOME="$S/data" XDG_STATE_HOME="$S/state" XDG_CACHE_HOME="$S/cache" \
+            TMPDIR=/tmp node scripts/prove --bin /tmp/agency-package/bin/agency
+      - name: The package was not written to
+        run: nix store verify --no-trust /tmp/agency-package
