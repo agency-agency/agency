@@ -187,7 +187,7 @@ describe('as a data source, failures say what failed', () => {
     const made = await indexOf(richFiles())
     const { run, url } = await mount(made.contents, () => ['https://other.example/index.json'])
     for (const [verb, params] of [['plugin_market.list_plugins', {}], ['plugin_market.list_versions', { name: 'rich-plugin' }], ['plugin_market.show', { name: 'rich-plugin' }], ['plugin_market.install', { name: 'rich-plugin' }]] as const) {
-      await expect(run(verb, params), verb).rejects.toMatchObject({ message: expect.stringContaining(`agency's index (${url}) is not one of the configured indexes`) })
+      await expect(run(verb, params), verb).rejects.toMatchObject({ message: expect.stringContaining(`agency's index (${url}) is not one of the configured indexes (it was left out of the list, or AGENCY_INDEX_URL moved it): add it with \`settings.update plugin-market --patch '{"indexes":["${url}"]}'\``) })
     }
     // A named index that is not configured keeps the market's own refusal.
     await expect(run('plugin_market.list_plugins', { target: 'https://elsewhere.example/index.json' })).rejects.toMatchObject({ message: 'Not a configured index source: https://elsewhere.example/index.json' })

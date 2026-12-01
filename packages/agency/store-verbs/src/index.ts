@@ -67,15 +67,16 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
   const indexOf = (params: Record<string, unknown>, key = 'target'): string => params[key] === undefined ? agencyIndex() : text(params[key])
 
   /**
-   * Run a read of the index at `url`. A person may remove agency's index from the market's list, and the market then refuses it as an
-   * unknown source, which does not say what to do; the verbs that default to agency's index say so.
+   * Run a read of the index at `url`. A person may remove agency's index from the market's list, or move agency's index with
+   * AGENCY_INDEX_URL to an address the list does not hold, and the market then refuses it as an unknown source, which does not say
+   * what to do; the verbs that default to agency's index say so.
    */
   async function reading<T>(url: string, work: () => Promise<T>): Promise<T> {
     try {
       return await work()
     } catch (error) {
       if ((error as { code?: unknown }).code === 'plugin-market/unknown-index' && url === agencyIndex()) {
-        throw new CommandError('not_found', `agency's index (${url}) is not one of the configured indexes: add it back with \`settings.update plugin-market --patch '{"indexes":["${url}"]}'\` (with the other indexes you keep), or name an index that is configured`, { cause: error })
+        throw new CommandError('not_found', `agency's index (${url}) is not one of the configured indexes (it was left out of the list, or AGENCY_INDEX_URL moved it): add it with \`settings.update plugin-market --patch '{"indexes":["${url}"]}'\` (with the other indexes you keep), or name an index that is configured`, { cause: error })
       }
       throw error
     }
