@@ -246,6 +246,7 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     expect(diagnostic).toBe([
       'dsh-only-plugin@0.2.0 is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.',
       'The DSH packages it names: @deepseek-ai/dsh-agent (agency has no such package), @deepseek-ai/dsh-plugin-manager (agency has it as @agency-agency/plugin-manager).',
+      'It is built for DSH. An agency plugin is a package of its own that declares agency.bundle in its package.json; what one must contain: https://github.com/agency-agency/agency/blob/main/docs/store.md#what-a-plugin-repository-must-contain',
     ].join('\n'))
     expect(profileState()).toEqual(before)
   })

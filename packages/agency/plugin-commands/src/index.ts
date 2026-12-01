@@ -172,16 +172,27 @@ function notUpdated(name: string, from: string, to: string, error: Record<string
   return { from, to, step: 'check', result: notInstalled(name, error, failedAt) }
 }
 
-/** The refusal of a package that declares `dsh.bundle` and no `agency.bundle`: it says so and names each DSH package it mentions, with what agency has. */
+/** Where agency's repository says what an agency plugin must contain. */
+const PLUGIN_FORMAT = 'https://github.com/agency-agency/agency/blob/main/docs/store.md#what-a-plugin-repository-must-contain'
+
+/**
+ * The refusal of a package that declares `dsh.bundle` and no `agency.bundle`: it says so, names each DSH package it
+ * mentions with what agency has, says what was read to find them, and what an agency plugin is instead.
+ */
 function dshRefusal(facts: Facts): Record<string, unknown> {
   const named = printable(`${facts.name ?? facts.spec}${facts.version === undefined ? '' : `@${facts.version}`}`)
   const packages = facts.dsh ?? []
   const listed = packages.map(found => `${found.name} (${found.agency === null ? 'agency has no such package' : `agency has it as ${found.agency}`})`)
+  // A registry package's patch files are not read before installing: only its peers and dependencies are.
+  const read = facts.kind === 'git' ? 'Its peers, dependencies and patch rows' : 'Its peers and dependencies'
+  const unread = facts.unreadPatches ?? []
   return {
     code: 'not-bundle',
     diagnostic: [
       `${named} is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.`,
-      packages.length === 0 ? 'It names no DSH package.' : `The DSH packages it names: ${listed.join(', ')}.`,
+      packages.length > 0 ? `The DSH packages ${facts.kind === 'git' ? 'it names' : 'its peers and dependencies name'}: ${listed.join(', ')}.` : `${read} name no DSH package.`,
+      ...unread.length === 0 ? [] : [`Patch files it names that are not files in the package at this commit, so their rows were not read: ${printable(unread.join(', '))}.`],
+      `It is built for DSH. An agency plugin is a package of its own that declares agency.bundle in its package.json; what one must contain: ${PLUGIN_FORMAT}`,
     ].join('\n'),
     dsh: packages,
   }

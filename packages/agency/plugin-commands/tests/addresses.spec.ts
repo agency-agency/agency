@@ -244,6 +244,7 @@ describe('install_bundle of a repository', () => {
     expect(answer.error.diagnostic).toBe([
       'dsh-thing@0.2.0 is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.',
       'The DSH packages it names: @deepseek-ai/dsh-agent (agency has no such package), @deepseek-ai/dsh-plugin-manager (agency has it as @agency-agency/plugin-manager), @deepseek-ai/dsh-settings (agency has it as @agency-agency/settings).',
+      'It is built for DSH. An agency plugin is a package of its own that declares agency.bundle in its package.json; what one must contain: https://github.com/agency-agency/agency/blob/main/docs/store.md#what-a-plugin-repository-must-contain',
     ].join('\n'))
     expect(index.requests).toEqual([])
     expect(manager.installBundle).not.toHaveBeenCalled()
@@ -331,6 +332,21 @@ describe('install_bundle of a repository', () => {
     expect(manager.installBundle).not.toHaveBeenCalled()
   })
 
+  it('a DSH plugin that names no DSH package says what was read to find none, and what an agency plugin is instead', async () => {
+    const fixture = repository()
+    fixture.write({ 'package.json': JSON.stringify({ name: 'dsh-plain', version: '0.2.0', dsh: { bundle: { patch: ['./dsh.patch.yml', './gone.yml'] } } }), 'dsh.patch.yml': '- insert:\n    - id: plain\n      name: ./lib/index.js\n' })
+    fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx } = await core((await agencyIndex([])).url)
+    const answer = await run(ctx, 'install_bundle', { target: ORIGIN }) as ChangeResult & { error: { diagnostic: string } }
+    expect(answer.error.diagnostic).toBe([
+      'dsh-plain@0.2.0 is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.',
+      'Its peers, dependencies and patch rows name no DSH package.',
+      'Patch files it names that are not files in the package at this commit, so their rows were not read: gone.yml.',
+      'It is built for DSH. An agency plugin is a package of its own that declares agency.bundle in its package.json; what one must contain: https://github.com/agency-agency/agency/blob/main/docs/store.md#what-a-plugin-repository-must-contain',
+    ].join('\n'))
+  })
+
   it('refuses, before the plugin manager is called, a repository without a bundle, one that cannot be reached, a ref it does not have and a Git spelling agency cannot read', async () => {
     const fixture = repository()
     fixture.write({ 'package.json': JSON.stringify({ name: 'plain', version: '1.0.0' }) })
@@ -358,7 +374,12 @@ describe('install_bundle of a registry package or a tarball', () => {
     manager.inspect.mockResolvedValue({ status: 'refused', problem: 'not-a-bundle', reason: 'dsh-ace-music declares no agency.bundle', registries: [null] })
     const answer = await run(ctx, 'install_bundle', { target: 'dsh-ace-music' }) as ChangeResult & { error: { diagnostic: string } }
     expect(answer.error).toMatchObject({ code: 'not-bundle', dsh: [] })
-    expect(answer.error.diagnostic).toBe('dsh-ace-music@0.2.0 is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.\nIt names no DSH package.')
+    expect(answer.error.diagnostic).toBe([
+      'dsh-ace-music@0.2.0 is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.',
+      // Only its peers and dependencies are read before a registry package is installed: its patch files are not.
+      'Its peers and dependencies name no DSH package.',
+      'It is built for DSH. An agency plugin is a package of its own that declares agency.bundle in its package.json; what one must contain: https://github.com/agency-agency/agency/blob/main/docs/store.md#what-a-plugin-repository-must-contain',
+    ].join('\n'))
     // A package that declares neither keeps the plugin manager's own refusal, and so does one pnpm view cannot read.
     manager.inspect.mockResolvedValue({ status: 'refused', problem: 'not-a-bundle', reason: 'left-pad declares no agency.bundle', registries: [null] })
     expect(await run(ctx, 'install_bundle', { target: 'left-pad' })).toMatchObject({ error: { code: 'not-bundle', diagnostic: 'left-pad declares no agency.bundle', registries: [null] } })
