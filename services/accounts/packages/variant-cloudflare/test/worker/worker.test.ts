@@ -159,6 +159,32 @@ describe('rate limits, headers and the daily clean-up', () => {
   });
 });
 
+describe('D1 query plans', () => {
+  const plan = async (q: string) =>
+    (await testEnv.DB.prepare(`EXPLAIN QUERY PLAN ${q}`).bind(...Array.from({ length: (q.match(/\?/g) ?? []).length }, () => null)).all<{ detail: string }>()).results.map((r) => r.detail).join(' | ');
+
+  it('what anyone can reach finds its rows by an index, never by reading the whole table', async () => {
+    // As Better Auth 1.7.29 and the service send them.
+    for (const q of [
+      // Better Auth, at each provider callback; the service, at each sign-in.
+      'select "primary".* from (select * from "account" where ("account"."providerId" = ? and "account"."accountId" = ?) limit ?) as "primary"',
+      'select "userId" from "account" where "providerId" = ? and "accountId" = ?',
+      // Better Auth deletes the expired records whenever it reads one (each callback, each code lookup).
+      'select "primary".* from (select * from "verification" where "verification"."expiresAt" < ? limit ?) as "primary"',
+      'delete from "verification" where "verification"."expiresAt" < ?',
+      // Each device code issued deletes some of the expired codes and records.
+      'DELETE FROM "deviceCode" WHERE rowid IN (SELECT rowid FROM "deviceCode" WHERE "expiresAt" < ? LIMIT ?)',
+      'DELETE FROM "verification" WHERE rowid IN (SELECT rowid FROM "verification" WHERE "expiresAt" < ? LIMIT ?)',
+    ])
+      expect(await plan(q), q).not.toMatch(/\bSCAN\b/);
+  });
+
+  it('deleting an account finds its revoked-token rows by session through an index', async () => {
+    const q = 'delete from "ca_revoked_tokens" where "session_id" in (select "id" from "ca_sessions" where "account_id" = ?)';
+    expect(await plan(q), q).not.toMatch(/\bSCAN\b/);
+  });
+});
+
 describe('device-code polling limit (Durable Object)', () => {
   it('DevicePollLimiter: first poll allowed, a poll inside the interval is slow_down and widens it by 5 s', async () => {
     const stub = testEnv.DEVICE_POLL.get(testEnv.DEVICE_POLL.idFromName('unit-code'));
