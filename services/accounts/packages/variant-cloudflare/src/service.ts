@@ -58,7 +58,7 @@ interface AuthTables {
   account: { id: string; userId: string; providerId: string; accountId: string; createdAt: string };
   session: { id: string; userId: string; token: string };
   deviceCode: { id: string; userCode: string; userId: string | null };
-  verification: { id: string; identifier: string };
+  verification: { id: string; identifier: string; value: string };
   ca_revoked_tokens: { token_hash: string; session_id: string; revoked_at: string };
 }
 
