@@ -124,10 +124,11 @@ export function createAuthOptions(input: CreateAuthOptionsInput) {
         }
       : {};
 
+  const serviceURL = baseURL.origin + (baseURL.pathname === '/' ? '' : baseURL.pathname.replace(/\/+$/, ''));
   return {
     appName: 'cordis-accounts',
     database,
-    baseURL: baseURL.origin + (baseURL.pathname === '/' ? '' : baseURL.pathname.replace(/\/+$/, '')),
+    baseURL: serviceURL,
     basePath: '/api/auth',
     secret: input.secret,
     trustedOrigins: [baseURL.origin, ...(input.trustedOrigins ?? [])],
@@ -177,6 +178,9 @@ export function createAuthOptions(input: CreateAuthOptionsInput) {
     },
     session: { expiresIn: SESSION_EXPIRES_IN, updateAge: SESSION_UPDATE_AGE, freshAge: FRESH_SIGNIN_SECONDS },
     disabledPaths: [...DISABLED_AUTH_PATHS],
+    // A failed callback, and Better Auth's own error page, go to the sign-in page, which shows only the texts it knows
+    // for a code. Better Auth's page would show the caller's error_description on the service's origin.
+    onAPIError: { errorURL: `${serviceURL}/signin` },
     databaseHooks: {
       ...hooks.databaseHooks,
       account: {

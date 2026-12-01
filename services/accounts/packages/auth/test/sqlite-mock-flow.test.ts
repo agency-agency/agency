@@ -57,6 +57,19 @@ describe('in-process Better Auth over node:sqlite with mock providers', () => {
     expect(res.status).toBe(404);
   });
 
+  it("never serves Better Auth's error page: errors go to the sign-in page as a code, the caller's text unshown", async () => {
+    const res = await call(h, new Jar(), '/api/auth/error?error=x&error_description=%3Cb%3Ecall%20this%20number%3C%2Fb%3E');
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get('location')!);
+    expect(to.origin + to.pathname).toBe('http://127.0.0.1:4800/signin');
+    expect(to.searchParams.get('error')).toBe('x');
+    expect(await res.text()).toBe('');
+    // A callback whose state is unknown is refused the same way.
+    const cb = await call(h, new Jar(), '/api/auth/callback/github?code=c&state=nope');
+    expect(cb.status).toBe(302);
+    expect(new URL(cb.headers.get('location')!).pathname).toBe('/signin');
+  });
+
   const adaJar = new Jar();
   let adaId = '';
 
