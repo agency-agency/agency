@@ -310,9 +310,15 @@ export function createService(env: Env) {
   router.post('/api/auth/device/token', async (c, next) => {
     const code = await deviceCodeOf(c.req.raw);
     if (code) {
-      const stub = env.DEVICE_POLL.get(env.DEVICE_POLL.idFromName(await sha256(code)));
-      const d = await stub.poll();
-      if (!d.allowed) {
+      // When the limiter cannot be reached the poll goes on to Better Auth, which refuses an early poll itself:
+      // an unreachable Durable Object must not stop every device sign-in.
+      const d = await env.DEVICE_POLL.get(env.DEVICE_POLL.idFromName(await sha256(code)))
+        .poll()
+        .catch((e: unknown) => {
+          console.error('device poll limiter unreachable:', String(e));
+          return null;
+        });
+      if (d && !d.allowed) {
         return c.json({ error: 'slow_down', error_description: `poll at most every ${d.interval}s`, interval: d.interval }, 400, { 'cache-control': 'no-store' });
       }
     }

@@ -4,6 +4,7 @@ import { SELF, createExecutionContext, runInDurableObject, waitOnExecutionContex
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
 import { DevicePollLimiter } from '../../src/poll-limiter.ts';
+import { createService, type Env } from '../../src/service.ts';
 import worker from '../../src/worker.ts';
 import { freshDb, testEnv } from './helpers.ts';
 
@@ -148,5 +149,25 @@ describe('device-code polling limit (Durable Object)', () => {
     const second = await poll();
     expect(second.status).toBe(400);
     expect(await second.json()).toMatchObject({ error: 'slow_down', interval: 10 }); // stopped by the DO
+  });
+
+  it('a poll limiter that cannot be reached does not stop sign-ins: the poll goes on to Better Auth', async () => {
+    const unreachable = { idFromName: () => ({}), get: () => ({ poll: async () => Promise.reject(new Error('Durable Object is overloaded')) }) };
+    const service = createService({ ...(testEnv as unknown as Env), DEVICE_POLL: unreachable as unknown as Env['DEVICE_POLL'] });
+    const code = await SELF.fetch(`${BASE}/api/auth/device/code`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: 'cordis-host' }) });
+    const { device_code } = (await code.json()) as { device_code: string };
+    const poll = () =>
+      service.router.fetch(
+        new Request(`${BASE}/api/auth/device/token`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code, client_id: 'cordis-host' }),
+        }),
+      );
+    const first = await poll();
+    expect(first.status).toBe(400);
+    expect(await first.json()).toMatchObject({ error: 'authorization_pending' });
+    // Better Auth's own check still refuses a poll that comes too early.
+    expect(await (await poll()).json()).toMatchObject({ error: 'slow_down' });
   });
 });
