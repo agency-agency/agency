@@ -6,29 +6,38 @@
 // (Copyright (c) 2026 The Brave Authors): title + description, a text field that must equal a confirmation
 // keyword before the delete button enables, an empty field is not an error, a submitting guard, and
 // "reset only on failure" (on success the page leaves). Changes: plain DOM instead of Lit, and the dialog
-// lists what deletion removes from this service (device, sign-in method and session counts).
+// lists what deletion removes from this service (the plugin list, and server, sign-in method and browser session
+// counts); it asks for a sign-in when the service wants a recent one or the browser is signed out.
 import type { Provider } from '@cordis-accounts/contracts';
 import { ApiError, deleteJson } from './api.ts';
 import { h, plural, showError, type PageEnv } from './dom.ts';
-import { renderFreshPrompt } from './signin.ts';
+import { SIGNED_OUT_TEXT, renderFreshPrompt } from './signin.ts';
 
 export const CONFIRMATION_KEYWORD = 'DELETE';
 export const DELETION_TITLE = 'Are you sure you want to delete your account?';
 export const DELETION_DESCRIPTION =
-  'Deleting the account removes everything listed below from this service, and your plugin list with it. Servers keep ' +
-  'their local setup and the first-party tools keep working without an account. This cannot be undone.';
+  'Deleting the account removes everything listed below from this service. Your servers are signed out; they keep ' +
+  'their plugins and their setup, and agency keeps working on them without an account. This cannot be undone.';
+
+const PROVIDER_NAMES: Readonly<Record<Provider, string>> = { github: 'GitHub', google: 'Google' };
 
 export interface DeletionCounts {
+  /** Entries on the plugin list. */
+  plugins: number;
+  /** Servers signed in. */
   devices: number;
   links: number;
+  /** Browser sessions; a server's session is counted with its server. */
   sessions: number;
 }
 
-export function deletionItems(c: DeletionCounts): Array<{ key: keyof DeletionCounts; text: string }> {
+export function deletionItems(c: DeletionCounts, providers: readonly Provider[] = []): Array<{ key: keyof DeletionCounts; text: string }> {
+  const names = [...new Set(providers)].map((p) => PROVIDER_NAMES[p]).join(', ');
   return [
-    { key: 'devices', text: `${plural(c.devices, 'signed-in server', 'signed-in servers')} (each loses its sign-in)` },
-    { key: 'links', text: `${plural(c.links, 'sign-in method', 'sign-in methods')} (GitHub, Google)` },
-    { key: 'sessions', text: plural(c.sessions, 'browser or device session', 'browser or device sessions') },
+    { key: 'plugins', text: `Your plugin list (${plural(c.plugins, 'plugin', 'plugins')})` },
+    { key: 'devices', text: `${plural(c.devices, 'signed-in server', 'signed-in servers')}${c.devices > 0 ? (c.devices === 1 ? ' (it is signed out)' : ' (each is signed out)') : ''}` },
+    { key: 'links', text: `${plural(c.links, 'sign-in method', 'sign-in methods')}${names ? ` (${names})` : ''}` },
+    { key: 'sessions', text: plural(c.sessions, 'browser session', 'browser sessions') },
   ];
 }
 
@@ -46,7 +55,7 @@ export function createDeletionDialog(env: PageEnv, root: HTMLElement): DeletionD
   let providers: readonly Provider[] = [];
 
   const list = h(doc, 'ul', { class: 'deletion-list', 'data-role': 'deletion-list' });
-  const label = h(doc, 'label', { class: 'label', for: 'delete-confirmation' }, `Type ${CONFIRMATION_KEYWORD} to enable account deletion`);
+  const label = h(doc, 'label', { class: 'label', for: 'delete-confirmation' }, `To confirm, type ${CONFIRMATION_KEYWORD} in capital letters`);
   const input = h(doc, 'input', { id: 'delete-confirmation', type: 'text', autocomplete: 'off', spellcheck: 'false' });
   const error = h(doc, 'div', { class: 'error', role: 'alert', hidden: true, 'data-role': 'deletion-error' });
   const deleteButton = h(doc, 'button', { type: 'button', class: 'button danger delete-account-button', disabled: true }, 'Delete account');
@@ -75,9 +84,9 @@ export function createDeletionDialog(env: PageEnv, root: HTMLElement): DeletionD
       .then(() => env.navigate('/deleted'))
       .catch((e: unknown) => {
         // Reset only on failure: on success the page leaves.
-        if (e instanceof ApiError && e.code === 'session_not_fresh') {
+        if (e instanceof ApiError && (e.code === 'session_not_fresh' || e.status === 401)) {
           // Sign in again and come back: /#delete opens this dialog.
-          error.replaceChildren(renderFreshPrompt(env, providers, '/#delete'));
+          error.replaceChildren(e.status === 401 ? renderFreshPrompt(env, providers, '/#delete', SIGNED_OUT_TEXT) : renderFreshPrompt(env, providers, '/#delete'));
           error.hidden = false;
         } else showError(error, e instanceof Error ? e.message : 'The account could not be deleted.');
         isSubmitting = false;
@@ -112,7 +121,7 @@ export function createDeletionDialog(env: PageEnv, root: HTMLElement): DeletionD
       { class: 'dialog' },
       h(doc, 'h2', { id: 'delete-dialog-title' }, DELETION_TITLE),
       h(doc, 'p', { class: 'description' }, DELETION_DESCRIPTION),
-      h(doc, 'h3', {}, 'What goes'),
+      h(doc, 'h3', {}, 'What is deleted'),
       list,
       h(doc, 'div', { class: 'inputs' }, label, input),
       error,
@@ -126,7 +135,7 @@ export function createDeletionDialog(env: PageEnv, root: HTMLElement): DeletionD
     open(counts, signIns = []) {
       providers = signIns;
       previousFocus = doc.activeElement as HTMLElement | null;
-      list.replaceChildren(...deletionItems(counts).map((i) => h(doc, 'li', { 'data-count': i.key }, i.text)));
+      list.replaceChildren(...deletionItems(counts, signIns).map((i) => h(doc, 'li', { 'data-count': i.key }, i.text)));
       confirmation = '';
       input.value = '';
       error.hidden = true;

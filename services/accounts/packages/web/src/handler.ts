@@ -55,6 +55,11 @@ export function createWebHandler(assets: WebAssets): (request: Request) => Promi
       return new Response(null, { status: 302, headers });
     }
 
+    // Browsers ask for this by themselves. There is no logo: an empty answer, so the console shows no failed request.
+    if (pathname === '/favicon.ico') {
+      return new Response(null, { status: 204, headers: baseHeaders('image/x-icon', 'public, max-age=86400') });
+    }
+
     const asset = assets[pathname];
     if (asset !== undefined && pathname.startsWith('/assets/')) {
       const type = pathname.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8';

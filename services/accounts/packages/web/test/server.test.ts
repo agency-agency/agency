@@ -50,6 +50,18 @@ describe('webHandler', () => {
     expect(await webHandler(req('/api/auth/device/approve', 'POST'))).toBeNull();
   });
 
+  it('answers the browser’s own request for /favicon.ico with nothing, not with a failure in the console', async () => {
+    for (const handler of [webHandler, workerWebHandler]) {
+      const res = await handler(req('/favicon.ico'));
+      expect(res).not.toBeNull();
+      expect(res!.status).toBe(204);
+      expect(await res!.text()).toBe('');
+      expect(res!.headers.get('cache-control')).toBe('public, max-age=86400');
+      expect(res!.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY);
+    }
+    expect(await webHandler(req('/favicon.ico', 'POST'))).toBeNull();
+  });
+
   it('HEAD answers headers without a body', async () => {
     const res = await webHandler(req('/signin', 'HEAD'));
     expect(res!.status).toBe(200);
@@ -181,5 +193,73 @@ describe('portable Worker assets', () => {
         expect(await worker.text(), path).toBe(await node.text());
       }
     }
+  });
+});
+
+describe('the stylesheet', () => {
+  const css = readFileSync(join(publicDir, 'styles.css'), 'utf8');
+  const tokens = (block: string): Record<string, string> => Object.fromEntries(Array.from(block.matchAll(/(--[a-z-]+):\s*(#[0-9a-fA-F]{6})/g)).map((m) => [m[1], m[2]]));
+  const light = tokens(css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {'))));
+  const darkAt = css.indexOf('@media (prefers-color-scheme: dark)');
+  const dark = { ...light, ...tokens(css.slice(darkAt, css.indexOf('\n}', darkAt))) };
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it('has both colour schemes', () => {
+    expect(Object.keys(light).sort()).toEqual(['--accent', '--bg', '--card', '--control', '--danger', '--line', '--mock', '--muted', '--on-accent', '--text']);
+    expect(dark['--bg']).not.toBe(light['--bg']);
+  });
+
+  for (const [name, t] of [['light', light], ['dark', dark]] as const) {
+    it(`${name}: every text and its ground are at least 4.5 to 1, and a control’s outline at least 3 to 1`, () => {
+      const pairs: Array<[string, string, number]> = [
+        ['--text', '--bg', 4.5],
+        ['--text', '--card', 4.5],
+        ['--muted', '--bg', 4.5],
+        ['--muted', '--card', 4.5],
+        ['--accent', '--card', 4.5],
+        ['--accent', '--bg', 4.5],
+        ['--danger', '--card', 4.5],
+        ['--text', '--mock', 4.5],
+        ['--on-accent', '--accent', 4.5], // the filled buttons
+        ['--on-accent', '--danger', 4.5], // the banner when the service does not answer
+        ['--control', '--card', 3], // the outline of a button or a field
+        ['--control', '--bg', 3],
+      ];
+      for (const [fg, bg, min] of pairs) expect(contrast(t[fg], t[bg]), `${fg} on ${bg} (${t[fg]} on ${t[bg]})`).toBeGreaterThanOrEqual(min);
+    });
+  }
+
+  it('paints text on a filled ground with its own token, never a fixed white', () => {
+    expect(css).toMatch(/\.button\.filled, \.button\.provider \{[^}]*color: var\(--on-accent\)/);
+    expect(css).toMatch(/\.banner-error \{[^}]*color: var\(--on-accent\)/);
+    expect(css).not.toMatch(/color: #fff\b/);
+    expect(css).toMatch(/\.button \{[^}]*border: 1px solid var\(--control\)/);
+    expect(css).toMatch(/input\[type="text"\] \{[^}]*border: 1px solid var\(--control\)/);
+  });
+
+  it('keeps a field inside a narrow card, the footer at the foot and the page from moving sideways', () => {
+    expect(css).toMatch(/input\[type="text"\] \{[^}]*max-width: 100%/);
+    expect(css).toMatch(/body \{[^}]*min-height: 100dvh;[^}]*flex-direction: column/);
+    expect(css).toMatch(/main \{[^}]*flex: 1/);
+    expect(css).toMatch(/html \{ scrollbar-gutter: stable; \}/);
+    expect(css).toMatch(/\.dialog-backdrop \.dialog \{[^}]*max-height: calc\(100dvh - 32px\)/); // a phone's address bar is not counted as room
+    expect(css).toMatch(/\nmain a \{ color: var\(--accent\); \}/); // a link in the text has a colour the contrast rule covers
+  });
+
+  it('with scripts off, hides what only a script can fill', () => {
+    expect(css).toMatch(/@media \(scripting: none\) \{ \.needs-script \{ display: none; \} \}/);
+  });
+
+  it('sets Approve and Deny apart and gives small buttons a finger’s height on a touch screen', () => {
+    expect(css).toMatch(/\.buttons\.decision \{[^}]*gap: 24px/);
+    expect(css).toMatch(/@media \(pointer: coarse\) \{ \.button\.small \{ padding: 11px 14px; \} \}/);
+    expect(css).toMatch(/#account-root > p:first-child \{ margin-top: 0; \}/);
   });
 });
