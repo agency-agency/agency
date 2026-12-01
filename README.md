@@ -76,6 +76,41 @@ remove_bundle my-plugin` stops the watching and removes the plugin's link under 
 An edit under the folder then replaces the plugin in place. An edit whose code throws leaves the previous code running and
 prints the error on the core's output; the next good edit reloads again.
 
+### Plugins from a repository, and the store
+
+A plugin is a Git repository whose `package.json` declares `agency.bundle`. Install it by pointing at it:
+
+```sh
+agency install_bundle owner/repo           # the newest version tag, else the head of the default branch
+agency install_bundle owner/repo@v1.2.0    # or owner/repo#<ref>: a tag, a branch or a full commit
+agency install_bundle https://host/owner/repo
+```
+
+Before the plugin manager runs, agency resolves the ref to a full commit and reads `package.json` at that commit
+without running any of the repository's code. The profile then holds the spec pinned to that commit
+(`github:owner/repo#<commit>`, or `git+https://host/owner/repo.git#<commit>`), which an account can carry. A package
+that declares `dsh.bundle` and no `agency.bundle` is a DSH plugin and is refused before anything is installed.
+
+agency ships the address of one curated index, agency's index (`store/index.json` in this repository). Where a plugin
+stands is decided against that index alone, by repository and commit, never from the plugin's own text:
+
+- **first-party**: agency's index lists that commit of the repository, and its owner is `agency-agency`;
+- **listed**: agency's index lists that commit of the repository;
+- **third-party**: anything else that is not a folder: an unlisted repository or commit, a registry package, a tarball.
+
+First-party and listed plugins, and folders, install in one step. A third-party plugin installs on a second call: the
+first writes nothing, exits 1 and prints what was read (name, version, repository, publisher, commit, the rows its
+patch adds, engines, peers, the scripts pnpm could run), the sentence "Plugins run on this machine with your
+permissions. Make sure you trust where this one comes from." and the exact command to run, which carries
+`--approve <token>`. `agency status` names the third-party plugins of a signed-in server.
+
+`agency plugin_market.list_plugins`, `plugin_market.show <name>` and `plugin_market.install <name>` read agency's
+index when no index is named; `plugin_market.install` goes through `install_bundle`, so the same rules apply.
+`agency update_bundle <name>` moves a listed plugin to the newest version agency's index lists.
+
+What a plugin repository holds, how an entry gets into agency's index, and every member of the index format:
+[docs/store.md](docs/store.md).
+
 ### An account
 
 Everything works without one: every command, install and plugin works signed out, and the core sends nothing to the
@@ -163,7 +198,8 @@ scripts/with-node node scripts/prove --bin ./result/bin/agency
 
 `./check` runs `scripts/lineage-check` (every lifted file equals dsh's at the pin but for the recorded edits in
 VENDORED.md; it compares against the branch `upstream/dsh`), `scripts/check-boundary` (no agent, model, tool, sandbox,
-web or gateway package is named or imported), the typecheck and the unit specs. `./check-runtime` builds the workspace
+web or gateway package is named or imported), `scripts/store-index --check` (the committed `store/index.json` passes
+the store's rules), the typecheck and the unit specs. `./check-runtime` builds the workspace
 and runs the specs that start the built launcher, inside the isolation wrapper the script names, with a scratch home.
 `scripts/prove` runs the proof suites against one binary and prints `line N: Done` or `line N: Not done: …` for each
 line below. It needs the workspace installed and built and the `upstream/dsh` branch (line 12); the account service of
@@ -206,3 +242,12 @@ Each line has a suite in `packages/agency/bundle/tests/chain/` named after it, o
     (`.github/workflows/macos.yml`, run by hand).
 12. The lifted code differs from dsh only by the recorded edits (`scripts/lineage-check`), and a plugin that uses a
     service another plugin provides survives install, reload of the provider, off, on and remove.
+13. The plugin store, against an index, repositories and a registry served on the machine: a fresh home names agency's
+    index; the store verbs list it, show one entry with its standing, publisher, licence, commit and long description,
+    and install it in one step; pointing `install_bundle` at a repository the index lists installs it pinned to a
+    commit, from its default branch or a branch; one it does not list installs nothing until the printed command with
+    its token is run, and a changed token is refused as stale; a package that declares only `dsh.bundle`, from Git or
+    a registry, is refused before pnpm runs; `update_bundle` answers up to date, then moves to a newer listed version;
+    with the index unreachable the plugin counts as third-party and the core and other commands go on; the committed
+    `store/index.json` passes `scripts/store-index --check`, whose rules refuse a path, an engine range and a short
+    commit.

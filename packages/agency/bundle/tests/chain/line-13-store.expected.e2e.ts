@@ -5,19 +5,25 @@
 // Changed: new. The plugin store's command layer, as a person meets it with the built `agency`: pointing at a repository agency's index lists installs it pinned to a commit; pointing at one it does
 // not list answers with the facts, the trust sentence and one exact command, and installs nothing until that command is run; a package that declares only `dsh.bundle`, from Git or from a registry,
 // is refused before pnpm installs anything; `update_bundle` moves a listed plugin to the newest version the index lists; with the index unreachable the core starts and the other commands work.
+// Proof line 13 (README.md, "What is proved"): the plugin store. A fresh home names agency's index with no setup; the store verbs list what that index lists, show one entry
+// (publisher, licence, repository, commit, long description) and install it through install_bundle in one step; the committed store/index.json passes the store's rules,
+// which refuse an entry with a path, an engine range or no full commit (scripts/store-index).
 // The index, the repositories and the registry are stand-ins on this machine: nothing here reads GitHub or the public npm registry. `owner/repo` is GitHub's own spelling, which pnpm fetches from
-// GitHub, so it is seen in tests/addresses.spec.ts (pinned to `github:owner/repo#<commit>`) and against the real repository by hand, not here.
+// GitHub, so it is seen in packages/agency/plugin-commands/tests/addresses.spec.ts (pinned to `github:owner/repo#<commit>`) and against the real repository by hand, not here.
 import { execFileSync, spawn } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { indexDocument, serveIndex, type IndexServer } from '../../store-verbs/tests/stand-in.ts'
-import { agency, alive, ask, fixtures, routeGit, sandbox, startCore, stopCore, tree, useIndex, verb, type Core } from '../../bundle/tests/helper.ts'
+import { AGENCY_INDEX_URL } from '@agency-agency/repo-facts'
+import { indexDocument, serveIndex, type IndexServer } from '../../../store-verbs/tests/stand-in.ts'
+import { checkIndex, describeProblem } from '../../../../../scripts/store-index.ts'
+import { agency, alive, ask, fixtures, routeGit, sandbox, startCore, stopCore, tree, useIndex, verb, type Core } from '../helper.ts'
 
-const own = fileURLToPath(new URL('./fixtures/', import.meta.url))
-const accounts = fileURLToPath(new URL('../../../../services/accounts/', import.meta.url))
+const own = fixtures
+const root = fileURLToPath(new URL('../../../../../', import.meta.url))
+const accounts = join(root, 'services', 'accounts')
 
 /** DSH's `installTrust`, verbatim, as the answer must print it. */
 const TRUST = 'Plugins run on this machine with your permissions. Make sure you trust where this one comes from.'
@@ -99,7 +105,7 @@ const profileState = (): unknown => ({ dependencies: dependencies(), modules: mo
 
 interface Asked { code: string; diagnostic: string; dsh?: unknown; approval: Record<string, unknown> & { token: string; command: string; next: string[]; index?: { error?: string } } }
 
-describe('the plugin store from the command line: pointing at a repository, third-party plugins, DSH plugins, updates', () => {
+describe('line 13: the plugin store from the command line: agency\'s index, pointing at a repository, third-party plugins, DSH plugins, updates, the index\'s rules', () => {
   let core: Core
   let index: IndexServer
   let registry: { url: string; stop: () => Promise<void> }
@@ -112,19 +118,70 @@ describe('the plugin store from the command line: pointing at a repository, thir
     shas.example.push(example.commit())
     shas.unlisted = repository(folders.unlisted, join(fixtures, 'git-addon')).commit()
     repository(folders.dsh, join(own, 'dsh-only')).commit()
+    // As scripts/store-index writes agency's index: the members it adds from package.json beside the generator's own.
     documents['/index.json'] = indexDocument([{
-      name: 'agency-example-plugin', title: 'Example plugin', description: 'The smallest agency plugin.', versions: [listedVersion('1.0.0', shas.example[0]!)],
+      name: 'agency-example-plugin', title: 'Example plugin', description: 'The smallest agency plugin.', repository: { url: EXAMPLE },
+      versions: [listedVersion('1.0.0', shas.example[0]!)], publisher: 'agency-agency', license: 'MIT',
     }], 'agency')
     index = await serveIndex(documents)
     registry = await startRegistry(join(own, 'dsh-only'))
     core = await startCore(box)
-    await useIndex(box, `${index.url}/index.json`)
   })
   afterAll(async () => {
     await stopCore(core, 'SIGKILL')
     await index?.close()
     await registry?.stop()
     box.destroy()
+  })
+
+  it('a fresh home names agency\'s index with no setup', async () => {
+    const { json, result } = await ask(box, 'plugin_market.list_indexes')
+    expect(result.status).toBe(0)
+    expect((json as { url: string }[]).map(listed => listed.url)).toEqual([AGENCY_INDEX_URL])
+  })
+
+  it('with agency\'s index at a stand-in, the store lists its plugin with no index named, and plugin_market.install installs it in one step, pinned to the commit', async () => {
+    // The store row's list of indexes is a person's (settings.update replaces it); agency's own index, for standing and the verbs' default, is the same stand-in.
+    const set = await agency(box, 'settings.update', 'plugin-market', '--patch', JSON.stringify({ indexes: [`${index.url}/index.json`] }))
+    expect([set.status, set.stderr]).toEqual([0, ''])
+    await useIndex(box, `${index.url}/index.json`)
+    const listed = await ask(box, 'plugin_market.list_plugins')
+    expect(listed.result.status, listed.result.stderr).toBe(0)
+    expect((listed.json as { entries: { name: string }[] }).entries.map(entry => entry.name)).toEqual(['agency-example-plugin'])
+    const { json, result } = await ask(box, 'plugin_market.install', 'agency-example-plugin')
+    expect(result.status, result.stdout + result.stderr).toBe(0)
+    expect(json).toMatchObject({ bundle: 'agency-example-plugin', version: '1.0.0', changed: true, application: 'applied' })
+    expect(dependencies()['agency-example-plugin']).toBe(pinned(EXAMPLE, shas.example[0]!))
+    expect(await verb(box, 'example.hello')).toEqual({ hello: 'agency', version: '1.0.0' })
+  })
+
+  it('plugin_market.show prints the entry with its standing, publisher, licence, repository, commit and long description', async () => {
+    const { json, result } = await ask(box, 'plugin_market.show', 'agency-example-plugin')
+    expect(result.status, result.stderr).toBe(0)
+    expect(json).toMatchObject({
+      name: 'agency-example-plugin', shownVersion: '1.0.0', standing: 'first-party', repository: { url: EXAMPLE },
+      versions: [{ version: '1.0.0', source: { commit: shas.example[0] }, install: { spec: pinned(EXAMPLE, shas.example[0]!) } }],
+      optional: { publisher: 'agency-agency', license: 'MIT' }, detail: { status: 'found', origin: 'readme' },
+    })
+    expect((json as { detail: { markdown: string } }).detail.markdown).toContain('The smallest agency plugin: one row that registers one command.')
+    expect((await agency(box, 'plugin_market.show', 'nothing')).status).toBe(1)
+    // The next cases install the same plugin by pointing at its repository.
+    expect((await ask(box, 'remove_bundle', 'agency-example-plugin')).result.status).toBe(0)
+    expect(await verb(box, 'example.hello')).toBeUndefined()
+  })
+
+  it('the committed store/index.json passes the store\'s rules, and the rules refuse an entry with a path, an engine range or no full commit', () => {
+    const checked = execFileSync(join(root, 'scripts', 'store-index'), ['--check'], { cwd: root, encoding: 'utf8' })
+    expect(checked).toMatch(/^store-index: ok \(\d+ plugin\(s\)\)$/m)
+    const committed = JSON.parse(readFileSync(join(root, 'store', 'index.json'), 'utf8')) as { plugins: { versions: Record<string, unknown>[] }[] }
+    const broken = (change: (version: Record<string, unknown>) => void): string[] => {
+      const copy = structuredClone(committed)
+      change(copy.plugins[0]!.versions[0]!)
+      return checkIndex(JSON.stringify(copy)).map(describeProblem)
+    }
+    expect(broken(version => { (version.source as Record<string, unknown>).path = 'packages/x' })).toContainEqual(expect.stringMatching(/^store-index: agency-example-plugin: root: /))
+    expect(broken(version => { version.engines = { agency: '^1.0.0' } })).toContainEqual(expect.stringMatching(/^store-index: agency-example-plugin: no-engines: /))
+    expect(broken(version => { (version.source as Record<string, unknown>).commit = '9437b7e' })).toContainEqual(expect.stringMatching(/^store-index: index: parse: /))
   })
 
   it('pointing at a repository agency\'s index lists installs it in one step, pinned to the commit, and its command answers', async () => {
