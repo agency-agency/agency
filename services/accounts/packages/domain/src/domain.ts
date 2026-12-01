@@ -16,7 +16,7 @@ import {
 } from '@cordis-accounts/contracts';
 import { DomainError } from './errors.ts';
 import { deviceAlias, newId, opaqueId } from './ids.ts';
-import type { AccountStore, DomainEvent, DomainEventType, LinkRecord, SessionRecord } from './store.ts';
+import type { AccountStore, CascadeResult, DomainEvent, DomainEventType, LinkRecord, SessionRecord } from './store.ts';
 
 /** Receives every domain event after it is written to the store's event log (files, queues). */
 export interface EventSink {
@@ -247,7 +247,11 @@ export class AccountDomain {
   async deleteAccount(accountId: string): Promise<{ devices: number; links: number; sessions: number }> {
     if (!(await this.store.getAccount(accountId))) throw new DomainError('not_found');
     const links = await this.store.listLinks(accountId);
-    const r = await this.store.deleteAccountCascade(accountId);
+    return this.#afterCascade(accountId, links, await this.store.deleteAccountCascade(accountId));
+  }
+
+  /** What follows the store's cascade: the auth layer's sessions and rows go, and the sinks hear of it. */
+  async #afterCascade(accountId: string, links: LinkRecord[], r: CascadeResult): Promise<{ devices: number; links: number; sessions: number }> {
     for (const sid of r.sessions) await this.#revoker?.revoke(sid);
     await this.#authAccounts?.remove(accountId, { links, sessions: r.sessions });
     await this.#emit('account.deleted', accountId, { devices: r.devices, links: r.links }, { keep: false });
@@ -293,7 +297,15 @@ export class AccountDomain {
       ...(held.avatarUrl ? { avatarUrl: held.avatarUrl } : {}),
       ...(held.providerLogin ? { providerLogin: held.providerLogin } : {}),
     };
-    await this.deleteAccount(check.account.id);
+    // The check above is advice; the store decides again as it deletes, so a server that registered or wrote the list
+    // since keeps that account.
+    const links = await this.store.listLinks(check.account.id);
+    const gone = await this.store.deleteEmptyAccountCascade(check.account.id);
+    if (!gone) {
+      const now = await this.takeoverCheck(accountId, provider, subject);
+      throw new DomainError('account_not_empty', { plugins: now.account.plugins, devices: now.account.devices });
+    }
+    await this.#afterCascade(check.account.id, links, gone);
     if (this.#authAccounts) await this.#authAccounts.add(accountId, identity);
     else await this.linkProvider(accountId, identity);
     const link = await this.store.findLink(provider, subject);

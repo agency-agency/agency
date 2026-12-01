@@ -99,18 +99,18 @@ export class KyselyAccountStore implements AccountStore {
   }
 
   async deleteAccountCascade(id: string): Promise<CascadeResult> {
+    return this.db.transaction().execute((trx) => cascade(trx, id));
+  }
+
+  async deleteEmptyAccountCascade(id: string): Promise<CascadeResult | null> {
+    // One transaction on the one connection: no write lands between the look and the deletion.
     return this.db.transaction().execute(async (trx) => {
-      const links = await trx.deleteFrom('ca_link').where('account_id', '=', id).returning('id').execute();
-      const devices = await trx.deleteFrom('ca_device').where('account_id', '=', id).returning('id').execute();
-      const sessions = await trx.deleteFrom('ca_session').where('account_id', '=', id).returning('id').execute();
-      await trx.deleteFrom('ca_plugin_list').where('account_id', '=', id).execute();
-      await trx.deleteFrom('ca_event').where('account_id', '=', id).execute();
-      await trx.deleteFrom('ca_account').where('id', '=', id).execute();
-      return {
-        links: links.length,
-        devices: devices.length,
-        sessions: sessions.map((s) => s.id),
-      };
+      if (!(await trx.selectFrom('ca_account').select('id').where('id', '=', id).executeTakeFirst())) return null;
+      const list = await trx.selectFrom('ca_plugin_list').select('data').where('account_id', '=', id).executeTakeFirst();
+      if (list && (JSON.parse(list.data) as unknown[]).length > 0) return null;
+      const device = await trx.selectFrom('ca_device').select('id').where('account_id', '=', id).where('revoked_at', 'is', null).executeTakeFirst();
+      if (device) return null;
+      return cascade(trx, id);
     });
   }
 
@@ -227,4 +227,19 @@ export class KyselyAccountStore implements AccountStore {
     const rows = await q.orderBy('seq').execute();
     return rows.map((r) => ({ id: r.id, type: r.type as DomainEventType, accountId: r.account_id, at: r.at, data: JSON.parse(r.data) as DomainEvent['data'] }));
   }
+}
+
+/** The cascade inside a transaction: every row of the account, the account last. */
+async function cascade(trx: Kysely<Database>, id: string): Promise<CascadeResult> {
+  const links = await trx.deleteFrom('ca_link').where('account_id', '=', id).returning('id').execute();
+  const devices = await trx.deleteFrom('ca_device').where('account_id', '=', id).returning('id').execute();
+  const sessions = await trx.deleteFrom('ca_session').where('account_id', '=', id).returning('id').execute();
+  await trx.deleteFrom('ca_plugin_list').where('account_id', '=', id).execute();
+  await trx.deleteFrom('ca_event').where('account_id', '=', id).execute();
+  await trx.deleteFrom('ca_account').where('id', '=', id).execute();
+  return {
+    links: links.length,
+    devices: devices.length,
+    sessions: sessions.map((s) => s.id),
+  };
 }
