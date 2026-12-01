@@ -6,7 +6,8 @@
 # a separate workspace and is left out of both the dependency fetch and the build's sources.
 #
 # The package installs the whole built workspace as a checkout lays it out (the workspace packages are symlinks in
-# node_modules). The development dependencies stay: the plugin packages list @deepseek-ai/cordis as a peer and a
+# node_modules), but for the plugin market generator under apps/: it is a repository tool that makes the store's index
+# (scripts/store-index), run from a checkout, and nothing the launcher loads imports it. The development dependencies stay: the plugin packages list @deepseek-ai/cordis as a peer and a
 # devDependency, so a production-only install links no cordis and the core does not start (measured). Nothing writes into it at run time: the core's
 # files are under AGENCY_HOME, pnpm's own store and cache stay where pnpm puts them. The wrapper sets no home and
 # writes no config.
@@ -101,7 +102,11 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preInstall
     lib=$out/lib/agency
     mkdir -p $lib $out/bin
-    cp -a package.json pnpm-workspace.yaml pnpm-lock.yaml node_modules vendor packages apps LICENSE NOTICE licenses $lib/
+    mkdir -p $lib/apps
+    cp -a package.json pnpm-workspace.yaml pnpm-lock.yaml node_modules vendor packages LICENSE NOTICE licenses $lib/
+    cp -a apps/cli $lib/apps/
+    # pnpm's hoisted link to the generator would point at nothing.
+    find $lib/node_modules/.pnpm/node_modules -maxdepth 2 -type l -lname '*apps/plugin-market-generator' -delete
 
     # makeWrapper's node and pnpm are the only ones the plugin manager sees; it takes pnpm from PATH (dsh's way).
     makeWrapper ${node}/bin/node $out/bin/agency \
