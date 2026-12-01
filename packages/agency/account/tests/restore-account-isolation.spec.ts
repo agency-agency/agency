@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/restore-account-isolation.test.ts.
-// Changed: the core's fixtures come from ./core-index.ts, the fake context is made without a web server (helpers.ts) and for the profile `web`, the plugin is given `agencyCommand` (the donor's default was found from the running dsh), the version is this build's; the rest is as written.
+// Changed: the core's fixtures come from ./core-index.ts, the fake context is made without a web server (helpers.ts) and for the profile `web`, the plugin is given `agencyCommand` (the donor's default was found from the running dsh), the version is this build's, the stage test compares the rename target with the stage root resolved through realpath (a symlinked temp folder, as on macOS); the rest is as written.
 // Account-switch regressions at the real host/restore boundary. The two account services are
 // synthetic HTTP fixtures; installs are gated callbacks so race ordering is deterministic.
 import { fixtureSnapshot, readPointer } from './core-index.ts';
@@ -188,8 +188,11 @@ describe('restore ownership across sign-out and account changes', () => {
     const staged = gate();
     let entered = false;
     const rename = fs.promises.rename.bind(fs.promises);
+    // The stage resolves its root through realpath, so the rename target is the resolved path: on macOS the
+    // temp folder is reached through a symlink (/var/folders is /private/var/folders).
+    const stageRoot = path.join(fs.realpathSync(r.home), path.relative(r.home, r.paths.stageRoot));
     vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
-      if (String(to).startsWith(r.paths.stageRoot + path.sep) && !entered) {
+      if (String(to).startsWith(stageRoot + path.sep) && !entered) {
         entered = true;
         await staged.pending;
       }
