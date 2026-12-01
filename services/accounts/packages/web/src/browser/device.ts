@@ -17,7 +17,7 @@ interface DeviceLookup {
 
 export const APPROVED_TEXT = 'Approved. Return to your terminal: it finishes signing in by itself. You can close this page.';
 export const DENIED_TEXT = 'Denied. The server was not signed in.';
-export const NO_DETAILS_TEXT = 'The service has no details about which machine asked.';
+export const NO_DETAILS_TEXT = 'The service has no details about which machine asked, so this request cannot be approved here. Deny it, and start again on the server.';
 export const APPROVE_WARNING = 'Approve only a request you started yourself, on the machine shown here. If you did not start it, choose Deny.';
 
 /** "City, Region, Country", whatever of it is known; null when none. */
@@ -36,7 +36,7 @@ function requestFacts(doc: Document, code: string, r: DeviceRequest | null | und
     h(doc, 'dd', {}, h(doc, 'code', { 'data-role': 'code' }, code)),
     ...(r
       ? [
-          ...fact('Host name', 'hostname', r.hostname),
+          ...fact('Host name, as the machine reported it', 'hostname', r.hostname),
           ...fact('IP address', 'ip', r.ip),
           ...fact('Rough location', 'location', locationText(r.location)),
           ...fact('Asked', 'asked', agoText(r.requestedAt)),
@@ -115,7 +115,7 @@ export async function mountDevice(env: PageEnv): Promise<void> {
       requestFacts(doc, code, info.request),
       ...(info.request ? [] : [h(doc, 'p', { class: 'muted', 'data-role': 'no-details' }, NO_DETAILS_TEXT)]),
       h(doc, 'p', { class: 'warning', 'data-role': 'warning' }, APPROVE_WARNING),
-      h(doc, 'div', { class: 'buttons' }, approve, deny),
+      h(doc, 'div', { class: 'buttons' }, ...(info.request ? [approve] : []), deny),
     );
     panel.hidden = false;
   };

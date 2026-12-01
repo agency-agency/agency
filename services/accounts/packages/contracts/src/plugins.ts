@@ -71,7 +71,7 @@ function isRange(spec: string): boolean {
 }
 
 /**
- * Checks an address: 'location' when it is not one, 'credentials' when it carries a user, a password or a query
+ * Checks an address: 'location' when it is not one or is not https (a Git address may be ssh too), 'credentials' when it carries a user, a password or a query
  * string (where tokens travel). A Git address over SSH may name a user, which is not a credential.
  */
 function checkAddress(location: string, source: PluginSource): PluginCheck | null {
@@ -84,7 +84,8 @@ function checkAddress(location: string, source: PluginSource): PluginCheck | nul
   } catch {
     return 'location';
   }
-  const protocols = source === 'git' ? ['https:', 'http:', 'ssh:', 'git:'] : ['https:', 'http:'];
+  // Never http: or git://, which anyone on the path can rewrite; the other servers install what an address serves.
+  const protocols = source === 'git' ? ['https:', 'ssh:'] : ['https:'];
   if (!protocols.includes(url.protocol) || url.hostname === '') return 'location';
   if (source === 'git' && !/^(?:git\+)?[a-z]+:\/\//i.test(location)) return 'location';
   if (url.password !== '' || url.search !== '' || location.includes('?')) return 'credentials';

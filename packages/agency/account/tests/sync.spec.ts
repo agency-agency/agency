@@ -6,7 +6,7 @@ import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts'
 import type { PluginEntry } from '../src/contracts-plugins.ts';
 import type { SettingsSeam } from '../src/keys.ts';
 import type { CredentialRecord } from '../src/seams.ts';
-import { carriesCredentials, entryOf, localList } from '../src/sync.ts';
+import { carriesCredentials, entryOf, localChanges, localList } from '../src/sync.ts';
 import { fakeCtx, fakePluginManager, fakeService, removeHomes, tmpHome, until, type FakeCtx, type FakePluginManager, type FakeService } from './helpers.ts';
 
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -303,6 +303,94 @@ describe('failures', () => {
     await settled(r);
     expect(svc.log).toEqual([]);
     expect(r.host.state.plugins).toBeNull();
+  });
+});
+
+describe('an entry of the account is taken off only by a removal', () => {
+  const synced = (r: Rig) => (r.ctx.records.get(CREDENTIAL_KEY) as { payload: { synced?: string[] } }).payload.synced;
+
+  it('a name that leaves this server\'s list but is still here is unchanged; only a name the plugin manager no longer has is a removal', () => {
+    const one = entry('one');
+    const before = new Map([['one', one], ['two', entry('two')]]);
+    const after = new Map<string, PluginEntry>();
+    expect([...localChanges(before, after, new Set(['one']))]).toEqual([['two', null]]);
+    expect([...localChanges(before, after, new Set())]).toEqual([['one', null], ['two', null]]);
+  });
+
+  it('a plugin that is reinstalled from a branch (left off the list) stays on the account, with status saying why', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    await pm.installBundle('e-plugin@^1.2.0');
+    await settled(r);
+    expect(names(svc.plugins)).toEqual(['e-plugin']);
+    pm.bundles.set('e-plugin', { ...pm.bundles.get('e-plugin')!, source: 'github:o/e#main' });
+    await pm.setBundleEnabled('e-plugin', true);
+    await settled(r);
+    expect(names(svc.plugins)).toEqual(['e-plugin']);
+    expect(r.host.state.plugins).toMatchObject({ pending: [], notListed: [{ name: 'e-plugin', reason: 'git-not-pinned' }] });
+    expect(svc.puts.length).toBe(1);
+  });
+
+  it('keeps the names this server holds in its session record, and drops one once the removal reached the account', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(synced(r)).toBeUndefined();
+    await pm.installBundle('e-plugin@^1.2.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(r);
+    expect(synced(r)).toEqual(['e-plugin', 'h-plugin']);
+    await pm.removeBundle('h-plugin');
+    await settled(r);
+    expect(synced(r)).toEqual(['e-plugin']);
+  });
+
+  it('a removal made while the service is unreachable is still sent at the next start, not undone', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const first = rig(svc, pm);
+    await signIn(first);
+    await pm.installBundle('e-plugin@^1.2.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(first);
+    svc.pluginsDown = true;
+    await pm.removeBundle('h-plugin');
+    await settled(first);
+    expect(first.host.state.plugins?.pending).toEqual(['h-plugin']);
+    const record = first.ctx.records.get(CREDENTIAL_KEY)!;
+    await first.ctx.dispose();
+    rigs.splice(rigs.indexOf(first), 1);
+    svc.pluginsDown = false;
+    const again = rig(svc, pm, { record });
+    await until(() => !!again.host.state.plugins && again.host.state.plugins.revision !== null && again.host.state.plugins.pending.length === 0);
+    await settled(again);
+    expect(pm.bundles.has('h-plugin')).toBe(false);
+    expect(pm.calls.filter((c) => c.startsWith('installBundle'))).toEqual(['installBundle e-plugin@^1.2.0', 'installBundle h-plugin@^1.0.0']);
+    expect(names(svc.plugins)).toEqual(['e-plugin']);
+  });
+
+  it('a plugin another server took off the account is not written back by this one at its next start', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const first = rig(svc, pm);
+    await signIn(first);
+    await pm.installBundle('e-plugin@^1.2.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(first);
+    const record = first.ctx.records.get(CREDENTIAL_KEY)!;
+    await first.ctx.dispose();
+    rigs.splice(rigs.indexOf(first), 1);
+    // Another server removed h-plugin from the account.
+    svc.plugins = { revision: svc.plugins.revision + 1, plugins: [entry('e-plugin', '^1.2.0')] };
+    const again = rig(svc, pm, { record });
+    await until(() => again.host.state.plugins?.revision !== null && again.host.state.plugins?.revision !== undefined);
+    await settled(again);
+    expect(names(svc.plugins)).toEqual(['e-plugin']);
+    expect(pm.bundles.has('h-plugin')).toBe(true);
+    expect(synced(again)).toEqual(['e-plugin', 'h-plugin']);
   });
 });
 

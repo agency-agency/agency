@@ -196,6 +196,7 @@ describe('/device', () => {
     expect(panel.hidden).toBe(false);
     expect(panel.querySelector('[data-role="code"]')!.textContent).toBe('ABCD1234');
     expect(panel.querySelector('[data-field="hostname"]')!.textContent).toBe('build-box');
+    expect(panel.querySelector('[data-field="hostname"]')!.previousElementSibling!.textContent).toMatch(/as the machine reported it/);
     expect(panel.querySelector('[data-field="ip"]')!.textContent).toBe('203.0.113.7');
     expect(panel.querySelector('[data-field="location"]')!.textContent).toBe('Lyon, Auvergne-Rhône-Alpes, FR');
     expect(panel.querySelector('[data-field="asked"]')!.textContent).toBe('3 minutes ago');
@@ -213,7 +214,8 @@ describe('/device', () => {
     expect(none.doc.querySelector('[data-role="no-details"]')!.textContent).toBe(NO_DETAILS_TEXT);
     expect(none.doc.querySelector('[data-field]')).toBeNull();
     expect(none.doc.querySelector('[data-role="warning"]')).not.toBeNull();
-    expect(none.doc.querySelector('[data-action="approve"]')).not.toBeNull();
+    expect(none.doc.querySelector('[data-action="approve"]')).toBeNull();
+    expect(none.doc.querySelector('[data-action="deny"]')).not.toBeNull();
   });
 
   it('prints a host name as text, never as markup', async () => {

@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts.
-// Changed: `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the donor's `state` kind only (its `restore` kind went with the restore), and `broadcast` sends the host state, not the account-state projection; the restore engine and everything only it used left out (`restoreEvents`, the start reconcile of the restored snapshot, `discardStaged` and `removeLocal` at sign-out, the `mode` of `signOut`, `refreshPending`, `restoreCheck`, `restoreApply`, `restoreRollback`, `recordApplied`, `requireSession`, the snapshot the heartbeat reports, and the restore state), with the capture the earlier agency file added (`captureTree`, `captureProfile`, `DSH_PIN`); `dshHome` is `agencyHome`. New: `sync`, the plugin list of the account (sync.ts), begun once a sign-in has registered this server and at a start that finds a record, tried again after each heartbeat the service answers, and ended at sign-out; `signOut` tells the service first (the device revoke and the sign-out, as written) and forgets the record after, whether or not the service answered, where the donor forgot it first; a 401 that is not `device_revoked` (a sign-in that lapsed) signs out with the `revoked` code and its own message (`lapsedMessage`); a 5xx is `service-unreachable`, as a service that does not answer is; the device-code request carries this machine's host name (`hostname`, default `os.hostname()`). `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written. The session record and the state account carry `identity` (`<login>@github`, read at sign-in), which `status` and `login` print. `missingKeys` (keys.ts) names the keys the account's plugins expect.
+// Changed: `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the donor's `state` kind only (its `restore` kind went with the restore), and `broadcast` sends the host state, not the account-state projection; the restore engine and everything only it used left out (`restoreEvents`, the start reconcile of the restored snapshot, `discardStaged` and `removeLocal` at sign-out, the `mode` of `signOut`, `refreshPending`, `restoreCheck`, `restoreApply`, `restoreRollback`, `recordApplied`, `requireSession`, the snapshot the heartbeat reports, and the restore state), with the capture the earlier agency file added (`captureTree`, `captureProfile`, `DSH_PIN`); `dshHome` is `agencyHome`. New: `sync`, the plugin list of the account (sync.ts), begun once a sign-in has registered this server and at a start that finds a record, tried again after each heartbeat the service answers, and ended at sign-out; `signOut` tells the service first (the device revoke and the sign-out, as written) and forgets the record after, whether or not the service answered, where the donor forgot it first; a 401 that is not `device_revoked` (a sign-in that lapsed) signs out with the `revoked` code and its own message (`lapsedMessage`); a 5xx is `service-unreachable`, as a service that does not answer is; the device-code request carries this machine's host name (`hostname`, default `os.hostname()`). `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written. The session record and the state account carry `identity` (`<login>@github`, read at sign-in), which `status` and `login` print. `missingKeys` (keys.ts) names the keys the account's plugins expect. The session record also keeps `synced` (`saveSynced`), the names the plugin list held when it last matched the account's, and the device registration writes the record from the session as it stands.
 // AccountHost: the plugin's state machine. Owns the credential record, the device-code flow,
 // the heartbeat and the state fan-out. The verbs call into it; it never reads
 // HOME, and it makes no outbound request unless a credential record exists or a person starts
@@ -101,6 +101,8 @@ export class AccountHost {
       {
         session: () => (this.session && this.syncable() ? { token: this.session.sessionToken, epoch: this.sessionEpoch } : null),
         current: (epoch) => this.session !== null && this.syncable() && this.sessionEpoch === epoch,
+        synced: () => this.session?.synced ?? [],
+        saveSynced: (names, epoch) => this.saveSynced(names, epoch),
         serviceError: (e) => this.onServiceError(e),
         publish: (plugins) => {
           if (this.session) this.set({ plugins });
@@ -324,6 +326,21 @@ export class AccountHost {
     }
   }
 
+  /** Keep the names the plugin list holds in the session record, for the next start. */
+  private async saveSynced(names: string[], epoch: number): Promise<void> {
+    const p = this.session;
+    if (!p || !this.isCurrentSession(p, epoch)) return;
+    const written = this.credentialWrite.catch(() => undefined).then(() =>
+      this.opts.credentials.modifyRecord(CREDENTIAL_KEY, async () => {
+        if (!this.isCurrentSession(p, epoch)) return undefined;
+        this.session = { ...this.session!, synced: names };
+        return { kind: 'grant', payload: this.session };
+      }),
+    );
+    this.credentialWrite = written;
+    await written;
+  }
+
   /** POST /v1/devices/register with the capability report; on success the record gains the device. */
   private async registerDevice(): Promise<void> {
     const p = this.session;
@@ -333,10 +350,15 @@ export class AccountHost {
       const device = await this.service.registerDevice(p.sessionToken, this.capabilityReport());
       if (!this.isCurrentSession(p, epoch)) return;
       if (device.accountId !== p.accountId) throw new ServiceError('invalid', 200, 'device.account-mismatch');
-      const next: SessionPayload = { ...p, deviceId: device.id, alias: device.alias };
-      this.credentialWrite = this.opts.credentials.modifyRecord(CREDENTIAL_KEY, async () => this.isCurrentSession(p, epoch) ? { kind: 'grant', payload: next } : undefined);
+      // Made from the session as it stands when the record is written: the plugin list may have kept names since.
+      let next: SessionPayload | undefined;
+      this.credentialWrite = this.opts.credentials.modifyRecord(CREDENTIAL_KEY, async () => {
+        if (!this.isCurrentSession(p, epoch)) return undefined;
+        next = { ...this.session!, deviceId: device.id, alias: device.alias };
+        return { kind: 'grant', payload: next };
+      });
       await this.credentialWrite;
-      if (!this.isCurrentSession(p, epoch)) return;
+      if (!this.isCurrentSession(p, epoch) || next === undefined) return;
       this.adopt(next);
     } catch (e) {
       if (this.isCurrentSession(p, epoch)) await this.onServiceError(e);
