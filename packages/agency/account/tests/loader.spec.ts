@@ -77,14 +77,16 @@ describe("the plugin's Config in the Loader", () => {
     let seen: unknown
     const zodPlugin = { name: 'zod-config', Config: HostPluginConfig, apply: (_ctx: Context, config: unknown) => { seen = config } }
     const ctx = await loaderCore({ 'zod-config': zodPlugin })
-    await ctx.loader.create({ name: 'zod-config', config: { serviceUrl: 'http://127.0.0.1:1/' } })
+    const valid = await ctx.loader.create({ name: 'zod-config', config: { serviceUrl: 'http://127.0.0.1:1/' } })
     await vi.waitFor(() => expect(seen).toBeDefined())
     expect(seen).toEqual({ serviceUrl: 'http://127.0.0.1:1', registryScope: '@cordis-accounts', clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000, allowTestHooks: false })
     seen = undefined
-    await ctx.loader.create({ name: 'zod-config', config: { nonsense: 1 } })
+    const refused = await ctx.loader.create({ name: 'zod-config', config: { nonsense: 1 } })
+    // Rows are found by the entry id `create` returned, not by position: the tree lists entries in the Loader's
+    // store order, and an all-digit random id (about one in fifty) is an integer key, which an object lists first.
     const rows = async () => (await ctx.commands.dispatch('tree', {}, { signal: AbortSignal.timeout(5000), notify: () => false }) as TableResult).rows.filter((row) => row[1] === 'zod-config')
-    await vi.waitFor(async () => expect((await rows()).map((row) => row[3])).toEqual(['active', 'failed']))
+    await vi.waitFor(async () => expect(Object.fromEntries((await rows()).map((row) => [row[0], row[3]]))).toEqual({ [valid]: 'active', [refused]: 'failed' }))
     expect(seen).toBeUndefined()
-    expect(String((await rows())[1]![4])).toMatch(/invalid config/)
+    expect(String((await rows()).find((row) => row[0] === refused)![4])).toMatch(/invalid config/)
   })
 })
