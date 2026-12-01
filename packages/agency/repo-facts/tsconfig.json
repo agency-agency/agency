@@ -1,0 +1,32 @@
+// Donor: deepseek-ai/deepseek-harness@841f76d3 packages/settings/settings/tsconfig.json (a package project: rootDir src, outDir lib/types, a reference for each project it imports, vendor/ first); lib es2024 + dom for fetch types, as packages/agency/account/tsconfig.json.
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "lib": ["es2024", "dom"]
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cosmokit"
+    },
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../../boot/app-boot"
+    },
+    {
+      "path": "../../boot/plugin-manager"
+    },
+    {
+      "path": "../../util/plugin-market-index"
+    }
+  ]
+}

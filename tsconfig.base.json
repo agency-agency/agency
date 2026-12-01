@@ -96,6 +96,7 @@
       "@agency-agency/inventory": ["./packages/agency/inventory/src"],
       "@agency-agency/plugin-commands": ["./packages/agency/plugin-commands/src"],
       "@agency-agency/rpc": ["./packages/agency/rpc/src"],
+      "@agency-agency/repo-facts": ["./packages/agency/repo-facts/src"],
       "@agency-agency/store-verbs": ["./packages/agency/store-verbs/src"],
     }
   }

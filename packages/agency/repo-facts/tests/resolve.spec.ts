@@ -1,0 +1,134 @@
+// Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator/tests/git.spec.ts (repositories built in a scratch folder, tags and annotated tags read through `ls-remote`, a moved tag); Orca's ref rule (newest version tag, else the default branch).
+import { expect, it } from 'vitest'
+import { RepoFactsError, parseAddress, resolveRef } from '../src/index.ts'
+import { FILE, repository, routeAddresses } from './support.ts'
+
+const ADDRESS = 'https://git.example/team/plugin'
+const GIT = { timeout: 60000 }
+
+function fixture() {
+  const repo = repository()
+  repo.write({ 'package.json': '{"name":"p","version":"1.0.0"}' })
+  routeAddresses({ [ADDRESS]: repo, 'https://github.com/team/plugin': repo })
+  return repo
+}
+
+it('takes the head of the default branch when there are no tags, naming a default branch that is not main', GIT, async () => {
+  const repo = repository()
+  repo.git(['checkout', '--quiet', '-b', 'trunk'])
+  repo.write({ a: '1' })
+  const commit = repo.commit()
+  routeAddresses({ [ADDRESS]: repo })
+  const resolved = await resolveRef(ADDRESS, undefined, FILE)
+  expect(resolved).toMatchObject({ commit, kind: 'head', ref: 'trunk', spec: `git+${ADDRESS}.git#${commit}` })
+})
+
+it('takes the newest SemVer tag by version order, not by name or time', GIT, async () => {
+  const repo = fixture()
+  const first = repo.commit()
+  repo.git(['tag', 'v1.9.0'])
+  repo.write({ a: '2' })
+  const second = repo.commit()
+  repo.git(['tag', '1.10.0'])
+  repo.write({ a: '3' })
+  repo.commit()
+  repo.git(['tag', 'not-a-version'])
+  repo.git(['tag', 'v1.11'])
+  repo.git(['tag', 'name@2.0.0'])
+  const resolved = await resolveRef(ADDRESS, undefined, FILE)
+  expect(resolved).toMatchObject({ commit: second, kind: 'tag', ref: '1.10.0' })
+  expect(first).not.toBe(second)
+})
+
+it('prefers a release to a newer prerelease, and takes a prerelease when there is no release', GIT, async () => {
+  const repo = fixture()
+  const release = repo.commit()
+  repo.git(['tag', 'v1.0.0'])
+  repo.write({ a: '2' })
+  const pre = repo.commit()
+  repo.git(['tag', 'v2.0.0-rc.1'])
+  expect(await resolveRef(ADDRESS, undefined, FILE)).toMatchObject({ commit: release, ref: 'v1.0.0' })
+  repo.git(['tag', '--delete', 'v1.0.0'])
+  expect(await resolveRef(ADDRESS, undefined, FILE)).toMatchObject({ commit: pre, ref: 'v2.0.0-rc.1' })
+})
+
+it('peels an annotated tag to its commit and follows a tag that moved', GIT, async () => {
+  const repo = fixture()
+  const first = repo.commit()
+  repo.git(['tag', '-a', 'v1.0.0', '-m', 'release'])
+  expect((await resolveRef(ADDRESS, undefined, FILE)).commit).toBe(first)
+  repo.write({ a: '2' })
+  const second = repo.commit()
+  repo.git(['tag', '-f', '-a', 'v1.0.0', '-m', 'moved'])
+  const moved = await resolveRef(ADDRESS, undefined, FILE)
+  expect(moved).toMatchObject({ commit: second, kind: 'tag' })
+})
+
+it('resolves a named tag, then a named branch, and a tag wins over a branch of the same name', GIT, async () => {
+  const repo = fixture()
+  const first = repo.commit()
+  repo.git(['tag', 'v1.0.0'])
+  repo.git(['checkout', '--quiet', '-b', 'feature/x'])
+  repo.write({ a: '2' })
+  const second = repo.commit()
+  repo.git(['branch', 'v1.0.0'])
+  expect(await resolveRef(ADDRESS, 'v1.0.0', FILE)).toMatchObject({ commit: first, kind: 'tag' })
+  expect(await resolveRef(`${ADDRESS}#feature/x`, undefined, FILE)).toMatchObject({ commit: second, kind: 'branch', ref: 'feature/x' })
+  expect(await resolveRef(ADDRESS, 'main', FILE)).toMatchObject({ commit: first, kind: 'branch' })
+})
+
+it('returns a full commit as given, with no repository read, and refuses a short one', GIT, async () => {
+  const repo = fixture()
+  const commit = repo.commit()
+  expect(await resolveRef(ADDRESS, commit.toUpperCase(), { transports: [] })).toMatchObject({ commit, kind: 'commit', ref: commit })
+  const short = await resolveRef(ADDRESS, commit.slice(0, 7), FILE).catch((error: unknown) => error)
+  expect(short).toBeInstanceOf(RepoFactsError)
+  expect(short).toMatchObject({ code: 'short-commit' })
+  expect((short as Error).message).toContain('full 40-character commit')
+})
+
+it('says a ref is not found, and a repository that cannot be read', GIT, async () => {
+  const repo = fixture()
+  repo.commit()
+  await expect(resolveRef(ADDRESS, 'nope', FILE)).rejects.toMatchObject({ code: 'ref-not-found' })
+  await expect(resolveRef('https://git.example/team/missing', undefined, FILE)).rejects.toMatchObject({ code: 'git-failed' })
+})
+
+it('refuses every transport but the allowed ones, so a file repository is not read by default', GIT, async () => {
+  const repo = fixture()
+  repo.commit()
+  await expect(resolveRef(ADDRESS)).rejects.toMatchObject({ code: 'git-failed' })
+})
+
+it('accepts the spellings of an address and pins as github: or git+https:', () => {
+  const commit = 'a'.repeat(40)
+  const pins: Record<string, [string, string | undefined]> = {
+    'agency-agency/example-plugin': [`github:agency-agency/example-plugin#${commit}`, undefined],
+    'agency-agency/example-plugin@main': [`github:agency-agency/example-plugin#${commit}`, 'main'],
+    'agency-agency/example-plugin#v1.2.3': [`github:agency-agency/example-plugin#${commit}`, 'v1.2.3'],
+    'o/r@feature/x': [`github:o/r#${commit}`, 'feature/x'],
+    'github:o/r': [`github:o/r#${commit}`, undefined],
+    'github:o/r#dev': [`github:o/r#${commit}`, 'dev'],
+    'https://github.com/o/r': [`github:o/r#${commit}`, undefined],
+    'https://GitHub.com/o/r.git#v1.0.0': [`github:o/r#${commit}`, 'v1.0.0'],
+    'git+https://github.com/o/r.git#dev': [`github:o/r#${commit}`, 'dev'],
+    'https://gitlab.example/group/sub/r': [`git+https://gitlab.example/group/sub/r.git#${commit}`, undefined],
+    'git+https://gitlab.example/o/r.git#v1.0.0': [`git+https://gitlab.example/o/r.git#${commit}`, 'v1.0.0'],
+    'git+ssh://git@host.example/o/r.git#dev': [`git+ssh://git@host.example/o/r.git#${commit}`, 'dev'],
+  }
+  for (const [text, [pin, ref]] of Object.entries(pins)) {
+    const parsed = parseAddress(text)
+    expect(parsed?.pin(commit), text).toBe(pin)
+    expect(parsed?.ref, text).toBe(ref)
+  }
+  expect(parseAddress('github:O/R')?.url).toBe('https://github.com/O/R.git')
+})
+
+it('leaves registry names, tarballs and folders alone, and refuses the addresses it cannot use', () => {
+  for (const text of ['left-pad', '@scope/pkg', '@scope/pkg@1.0.0', './local/dir', '/abs/dir', 'https://x.example/a.tgz', 'https://x.example/dist/a.tar.gz', 'https://host.example/onlyone', 'link:/abs', 'http://example.com/o/r', 'file:///x']) {
+    expect(parseAddress(text), text).toBeUndefined()
+  }
+  for (const text of ['github:o/r#semver:^1.0.0', 'o/r#a&path:/x', 'https://user:pw@host.example/o/r', 'https://host.example/o/r?x=1']) {
+    expect(() => parseAddress(text), text).toThrow(RepoFactsError)
+  }
+})

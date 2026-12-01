@@ -59,6 +59,7 @@
     { "path": "./packages/agency/commands-socket" },
     { "path": "./packages/agency/inventory" },
     { "path": "./packages/agency/plugin-commands" },
+    { "path": "./packages/agency/repo-facts" },
     { "path": "./packages/agency/rpc" },
     { "path": "./packages/agency/store-verbs" }
   ]
