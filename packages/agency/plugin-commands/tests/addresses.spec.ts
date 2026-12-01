@@ -264,6 +264,31 @@ describe('install_bundle of a repository', () => {
     expect(manager.installBundle).not.toHaveBeenCalled()
   })
 
+  it('refuses, before anything is asked or installed, a package.json without a package name the registry accepts or an exact SemVer version', async () => {
+    const fixture = repository()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    const answers: Record<string, string> = {}
+    for (const declared of [{ name: 'Acme Addon', version: '1.0.0' }, { name: undefined, version: '1.0.0' }, { name: '../acme', version: '1.0.0' }, { name: 'acme-addon', version: 'latest' }, { name: 'acme-addon' }, { name: 'acme-addon', version: 'v1.0.0' }]) {
+      fixture.write({ 'package.json': manifest('1.0.0', { ...declared, version: declared.version }) })
+      const commit = fixture.commit()
+      const answer = await run(ctx, 'install_bundle', { target: ORIGIN }) as ChangeResult
+      const error = answer.error as { code: string; diagnostic: string }
+      expect(error.code, JSON.stringify(declared)).toBe('invalid-spec')
+      expect(error.diagnostic.startsWith(`${ORIGIN}.git at commit ${commit}: its package.json `)).toBe(true)
+      answers[JSON.stringify(declared)] = error.diagnostic.slice(`${ORIGIN}.git at commit ${commit}: its package.json `.length)
+    }
+    expect(answers).toEqual({
+      '{"name":"Acme Addon","version":"1.0.0"}': 'names "Acme Addon", which is not a package name the registry accepts. Nothing was written.',
+      '{"version":"1.0.0"}': 'has no name. Nothing was written.',
+      '{"name":"../acme","version":"1.0.0"}': 'names "../acme", which is not a package name the registry accepts. Nothing was written.',
+      '{"name":"acme-addon","version":"latest"}': 'declares the version "latest", which is not a SemVer version. Nothing was written.',
+      '{"name":"acme-addon"}': 'has no version. Nothing was written.',
+      '{"name":"acme-addon","version":"v1.0.0"}': 'declares the version "v1.0.0", which is not a SemVer version. Nothing was written.',
+    })
+    expect(manager.installBundle).not.toHaveBeenCalled()
+  })
+
   it('refuses, before the plugin manager is called, a repository without a bundle, one that cannot be reached, a ref it does not have and a Git spelling agency cannot read', async () => {
     const fixture = repository()
     fixture.write({ 'package.json': JSON.stringify({ name: 'plain', version: '1.0.0' }) })
@@ -402,6 +427,21 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     await expect(run(ctx, 'update_bundle', { target: 'acme-addon' })).rejects.toMatchObject({
       code: 'up-to-date', message: `no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v2.0.0, declares \\u001b[2J\\u001b[1;1H2.0.0`,
     })
+  })
+
+  it('a newer version tag that declares another package is refused before anything is asked or installed', async () => {
+    const { fixture, commit } = addon()
+    fixture.write({ 'package.json': manifest('1.1.0', { name: 'other-addon' }) })
+    const newer = fixture.commit()
+    fixture.git(['tag', 'v1.1.0'])
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([])).url)
+    manager.listBundles.mockResolvedValue(installed(commit))
+    expect(await run(ctx, 'update_bundle', { target: 'acme-addon' })).toMatchObject({
+      from: '1.0.0', to: '1.1.0', step: 'check',
+      result: { error: { code: 'invalid-spec', diagnostic: `${ORIGIN}.git at commit ${newer} declares the package other-addon, not acme-addon. Nothing was written.` } },
+    })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
   })
 
   it('a --spec of a version that is not newer goes to the plugin manager as given, which refuses it; nothing is asked of the person', async () => {
