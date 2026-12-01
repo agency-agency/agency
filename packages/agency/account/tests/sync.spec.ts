@@ -48,7 +48,7 @@ function rig(svc: FakeService, pm: FakePluginManager, opts: { record?: Credentia
   const ctx = fakeCtx({ home: tmpHome(), pluginManager: pm, ...(opts.settings ? { settings: opts.settings } : {}) });
   if (opts.record) ctx.records.set(CREDENTIAL_KEY, opts.record);
   let host!: AccountHost;
-  createPlugin({ sleep: fastSleep, onHost: (h) => (host = h), ...(opts.hostname ? { hostname: opts.hostname } : {}) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0, hostVersion: '0.1.0' });
+  createPlugin({ sleep: fastSleep, onHost: (h) => (host = h), serviceUrl: svc.url, ...(opts.hostname ? { hostname: opts.hostname } : {}) })(ctx, { heartbeatMs: 0, hostVersion: '0.1.0' });
   const r = { ctx, svc, pm, host };
   rigs.push(r);
   return r;

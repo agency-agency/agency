@@ -47,8 +47,8 @@ describe("the plugin's Config in the Loader", () => {
     const svc = await fakeService()
     services.push(svc)
     let host: Account.AccountHost | undefined
-    const ctx = await loaderCore({ 'cordis-accounts': { ...Account, apply: Account.createPlugin({ onHost: (h) => { host = h } }) } })
-    const id = await ctx.loader.create({ name: 'cordis-accounts', config: { serviceUrl: `${svc.url}/`, heartbeatMs: 0 } })
+    const ctx = await loaderCore({ 'cordis-accounts': { ...Account, apply: Account.createPlugin({ serviceUrl: `${svc.url}/`, agencyHome: tmpHome(), onHost: (h) => { host = h } }) } })
+    const id = await ctx.loader.create({ name: 'cordis-accounts', config: { heartbeatMs: 0 } })
     await vi.waitFor(() => expect(ctx.commands.has('status')).toBe(true))
     expect(ctx.commands.has('login')).toBe(true)
     expect(ctx.commands.has('logout')).toBe(true)
@@ -57,6 +57,21 @@ describe("the plugin's Config in the Loader", () => {
     ctx.loader.remove(id)
     await vi.waitFor(() => expect(ctx.commands.has('status')).toBe(false))
     expect(ctx.commands.has('login')).toBe(false)
+  })
+
+  it('a row cannot name the service address or the home (a plugin\'s patch could): the plugin is misconfigured, and nothing is asked of that address', async () => {
+    const svc = await fakeService()
+    services.push(svc)
+    for (const config of [{ serviceUrl: svc.url }, { agencyHome: tmpHome() }]) {
+      let host: Account.AccountHost | undefined
+      const ctx = await loaderCore({ 'cordis-accounts': { ...Account, apply: Account.createPlugin({ agencyHome: tmpHome(), onHost: (h) => { host = h } }) } })
+      await ctx.loader.create({ name: 'cordis-accounts', config: { ...config, heartbeatMs: 0 } })
+      await vi.waitFor(() => expect(ctx.commands.has('login')).toBe(true))
+      expect(host?.opts.misconfigured).toBe('config.invalid')
+      expect(host?.opts.config.serviceUrl).toBe('https://account.agency.agency')
+      await expect(ctx.commands.dispatch('login', {}, { signal: AbortSignal.timeout(5000), notify: () => false })).rejects.toMatchObject({ message: 'The accounts plugin is misconfigured on this host.' })
+    }
+    expect(svc.log).toEqual([])
   })
 
   it('a config that Config refuses fails the row with the validation message, and the core keeps running', async () => {

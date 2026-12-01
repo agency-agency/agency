@@ -5,7 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDshRuntimeVersion } from '@agency-agency/app-boot';
-import { CREDENTIAL_KEY, SETTINGS_FILE, createPlugin, Config, HostPluginConfig, type AccountHost } from '../src/index.ts';
+import { CREDENTIAL_KEY, SETTINGS_FILE, createPlugin, Config, RowConfig, type AccountHost } from '../src/index.ts';
 import { fakeCtx, fakeService, removeHomes, tmpHome, until, type Called, type FakeCtx, type FakeService } from './helpers.ts';
 
 /** The plugin list while signed in with no plugin manager in the context: never read, nothing waiting. */
@@ -34,7 +34,9 @@ function rig(svc: FakeService, config: Record<string, unknown> = {}, opts: { hom
   const ctx = fakeCtx({ home });
   const sleeps: number[] = [];
   let host!: AccountHost;
-  createPlugin({ sleep: fastSleep(sleeps), onHost: (h) => (host = h) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0, hostVersion: '0.1.0', ...config });
+  // The service address is not a field of the row (config.ts): a test passes it to the plugin.
+  const { serviceUrl = svc.url, ...row } = config as { serviceUrl?: string };
+  createPlugin({ sleep: fastSleep(sleeps), onHost: (h) => (host = h), serviceUrl })(ctx, { heartbeatMs: 0, hostVersion: '0.1.0', ...row });
   const r: Rig = { ctx, svc, home, host, sleeps };
   rigs.push(r);
   return r;
@@ -186,7 +188,7 @@ describe('device-code sign-in as an authorization flow', () => {
     // Held at the first poll until the clock has passed the code's lifetime (the fake service says 1800 seconds).
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
-    createPlugin({ sleep: () => held, now: () => new Date(t), onHost: (h) => (host = h) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0 });
+    createPlugin({ sleep: () => held, now: () => new Date(t), onHost: (h) => (host = h), serviceUrl: svc.url })(ctx, { heartbeatMs: 0 });
     const ended = ctx.call('login');
     await until(() => host.state.signin !== null);
     t += 1801_000;
@@ -254,7 +256,7 @@ describe('device-code sign-in as an authorization flow', () => {
     const ctx = fakeCtx({ home });
     ctx.records.set(CREDENTIAL_KEY, record);
     let host!: AccountHost;
-    createPlugin({ onHost: (h) => (host = h) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0 });
+    createPlugin({ onHost: (h) => (host = h), serviceUrl: svc.url })(ctx, { heartbeatMs: 0 });
     await until(() => host.state.state === 'device-registered');
     expect(svc.log.filter((l) => l.path.endsWith('/heartbeat')).length).toBe(1);
     expect((await ctx.call('status')).result).toMatchObject({ state: 'device-registered', account: { displayName: 'Ada Fixture' } });
@@ -304,7 +306,7 @@ describe('service unreachable', () => {
     const ctx = fakeCtx({ home });
     ctx.records.set(CREDENTIAL_KEY, record);
     let host!: AccountHost;
-    createPlugin({ onHost: (h) => (host = h) })(ctx, { serviceUrl: svc.url, heartbeatMs: 0 });
+    createPlugin({ onHost: (h) => (host = h), serviceUrl: svc.url })(ctx, { heartbeatMs: 0 });
     await until(() => host.state.state === 'error');
     expect((await ctx.call('status')).result).toMatchObject({ state: 'error', account: { displayName: 'Ada Fixture' }, lastError: { code: 'service-unreachable' } });
     await ctx.dispose();
@@ -395,7 +397,7 @@ describe('API keys are never read', () => {
 
 describe('configuration', () => {
   it('a bad row config leaves the host in the error state with host-misconfigured, and login refuses', async () => {
-    const r = rig(await service(), { serviceUrl: 'not a url' });
+    const r = rig(await service(), { heartbeatMs: -5 });
     expect((await r.ctx.call('status')).result).toEqual({ state: 'error', account: null, service: 'https://account.agency.agency', device: null, signin: null, lastError: { code: 'host-misconfigured', message: 'The accounts plugin is misconfigured on this host.' }, plugins: null, missingKeys: [] });
     expect((await r.ctx.call('login')).error).toMatchObject({ message: 'The accounts plugin is misconfigured on this host.' });
     expect(r.ctx.flows.size).toBe(0);
@@ -433,14 +435,23 @@ describe('configuration', () => {
     const ctx = fakeCtx({ home: '/nonexistent' });
     (ctx as { get: FakeCtx['get'] }).get = () => undefined;
     let host!: AccountHost;
-    createPlugin({ onHost: (h) => (host = h) })(ctx, { serviceUrl: 'http://127.0.0.1:9', heartbeatMs: 0 });
+    createPlugin({ onHost: (h) => (host = h), serviceUrl: 'http://127.0.0.1:9' })(ctx, { heartbeatMs: 0 });
     expect(host.opts.config.serviceUrl).toBe(svc.url);
     await ctx.dispose();
   });
 
-  it('Config, the schema the Loader reads, has the same fields and defaults as the zod config the plugin parses with', () => {
+  it('Config, the schema the Loader reads, has the same fields and defaults as the zod config the plugin parses a row with', () => {
     const fromSchema = Config({});
-    expect(fromSchema).toEqual({ serviceUrl: 'https://account.agency.agency', clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000 });
-    expect(HostPluginConfig.parse(fromSchema)).toEqual(HostPluginConfig.parse({}));
+    expect(fromSchema).toEqual({ clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000 });
+    expect(RowConfig.parse(fromSchema)).toEqual(RowConfig.parse({}));
+    expect(Object.keys(Config.dict!).sort()).toEqual(Object.keys(RowConfig.shape).sort());
+  });
+
+  it('with no settings file and nothing passed, the service address is the hosted service', () => {
+    const ctx = fakeCtx({ home: tmpHome() });
+    let host!: AccountHost;
+    createPlugin({ onHost: (h) => (host = h) })(ctx, { heartbeatMs: 0 });
+    expect(host.opts.misconfigured).toBeNull();
+    expect(host.opts.config.serviceUrl).toBe('https://account.agency.agency');
   });
 });

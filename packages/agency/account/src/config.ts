@@ -1,7 +1,9 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/config.ts.
-// Changed: left out `accountState` with `ExtensionOrigin` (the browser-extension seam) and `probeDshVersion` (nothing calls it); `dshHome` is `agencyHome` and the comments name agency (the name table); the restore parts left out with the restore (`registryUrl`, `registryScope`, `profile`, `dshCommand`, `allowTestHooks`, `probeDsh`, and the settings `registryUrl` and `profile`); the default of `serviceUrl` is the hosted service, `https://account.agency.agency`, where the donor's was a local one; the domicile socket setting left out with the device report's desktop fields; `SETTINGS_FILE`, `serviceUrl`, `clientId`, `heartbeatMs`, `requestTimeoutMs` and the settings reader, with its refusal of a file inside the profile tree, are as written. Added: `Config`, the same fields as a Schemastery schema, because Cordis accepts any Standard Schema at run time but the Loader writes a committed config back through `Config.simplify` (vendor/loader/src/index.ts:136-139), which only Schemastery has, and DSH's config-schema tool (app-boot/src/config-schema/collect.ts:212) takes only a native Schemastery one; `apply` still parses with `HostPluginConfig`, as the donor does.
+// Changed: left out `accountState` with `ExtensionOrigin` (the browser-extension seam) and `probeDshVersion` (nothing calls it); `dshHome` is `agencyHome` and the comments name agency (the name table); the restore parts left out with the restore (`registryUrl`, `registryScope`, `profile`, `dshCommand`, `allowTestHooks`, `probeDsh`, and the settings `registryUrl` and `profile`); the default of `serviceUrl` is the hosted service, `https://account.agency.agency`, where the donor's was a local one; the domicile socket setting left out with the device report's desktop fields; `SETTINGS_FILE`, `serviceUrl`, `clientId`, `heartbeatMs`, `requestTimeoutMs` and the settings reader, with its refusal of a file inside the profile tree, are as written; but `serviceUrl` and `agencyHome` are not fields of the row (`RowConfig`), so that no plugin's patch can point the credential at another service or another home: the settings file sets the address, and only code (a test) passes either (plugin.ts). Added: `Config`, the same fields as a Schemastery schema, because Cordis accepts any Standard Schema at run time but the Loader writes a committed config back through `Config.simplify` (vendor/loader/src/index.ts:136-139), which only Schemastery has, and DSH's config-schema tool (app-boot/src/config-schema/collect.ts:212) takes only a native Schemastery one; `apply` still parses with `HostPluginConfig`, as the donor does.
 // The plugin row's config, plus machine-local settings read from $AGENCY_HOME/cordis-accounts.settings.json.
 // zod validates what a row or the settings file holds; `Config` below is the same set of fields as the schema Cordis and the Loader read.
+// The service address is the hosted service, or what the person wrote in the settings file: never a row's, since any plugin's
+// patch can write a row's config, and the address is where this server's credential is sent.
 import Schema from '@deepseek-ai/schemastery';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,10 +39,12 @@ export const HostPluginConfig = z
 export type HostPluginConfig = z.output<typeof HostPluginConfig>;
 export type HostPluginConfigInput = z.input<typeof HostPluginConfig>;
 
-/** The row's config as Cordis and the Loader see it: the fields of `HostPluginConfig`, with the same defaults. */
-export const Config: Schema<HostPluginConfigInput> = Schema.object({
-  serviceUrl: Schema.string().default(DEFAULT_SERVICE_URL).description('Account service base URL.'),
-  agencyHome: Schema.string().description('Agency home; default the core home.'),
+/** What a row may hold: the host's config without the service address and the home. A row that names either is refused (strict). */
+export const RowConfig = HostPluginConfig.omit({ serviceUrl: true, agencyHome: true });
+export type RowConfigInput = z.input<typeof RowConfig>;
+
+/** The row's config as Cordis and the Loader see it: the fields of `RowConfig`, with the same defaults. */
+export const Config: Schema<RowConfigInput> = Schema.object({
   hostVersion: Schema.string().description('Host version reported to the service.'),
   declarePlatform: Schema.union(['linux', 'darwin'] as const).description('Report a declared capability set for this platform.'),
   clientId: Schema.string().default('cordis-host').description('Device-code client id sent to the service.'),
