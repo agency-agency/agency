@@ -1,5 +1,5 @@
 // Donors: scripts/names/forward.pl of this repository (VENDORED.md B1, the name table: `@deepseek-ai/dsh-<x>` becomes `@agency-agency/<x>` when `<x>` is a lifted package, its list `$L`, and `@deepseek-ai/dsh` becomes `@agency-agency/agency`); deepseek-ai/deepseek-harness@841f76d3 packages/boot/app-boot/src/profile.ts (`bundlePatchFiles`: the bundle key's `patch` is one file or a list of files) and vendor/include `parseEntryYaml` (the patch file's YAML dialect, `!!js` included).
-// Changed: no donor reads a DSH plugin from agency; this names the DSH packages a package mentions (its peers, its dependencies and the rows its patch inserts) and, by the name table's own rule, the name agency has each under, or none. The list of lifted packages is the name table's, copied: tests/dsh.spec.ts fails when the two differ.
+// Changed: no donor reads a DSH plugin from agency; this names the DSH packages a package mentions (its peers, its dependencies and the rows its patch inserts) and, by the name table's own rule, the name agency has each under, or none. The list of lifted packages is the name table's, copied: tests/dsh.spec.ts fails when the two differ. Every patch file named is listed too, so a reader can say which ones it did not read.
 import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 
 /** `$L` of scripts/names/forward.pl: the DSH packages agency lifted, each under `@agency-agency/<x>`. */
@@ -44,14 +44,23 @@ export function dshPackages(names: Iterable<string>): DshPackage[] {
 }
 
 /**
+ * Every file a bundle key's `patch` names, as written but for a leading `./`.
+ * @param bundle - `agency.bundle` or `dsh.bundle` as the package.json wrote it.
+ * @returns the names; none when `patch` is neither a string nor a list of strings.
+ */
+export function namedPatchFiles(bundle: unknown): string[] {
+  const patch = (bundle as { patch?: unknown } | undefined)?.patch
+  const declared = typeof patch === 'string' ? [patch] : Array.isArray(patch) && patch.every(file => typeof file === 'string') ? patch as string[] : []
+  return declared.map(file => file.replace(/^(?:\.\/)+/, ''))
+}
+
+/**
  * The files a bundle key's `patch` names, as paths from the package root.
  * @param bundle - `agency.bundle` or `dsh.bundle` as the package.json wrote it.
  * @returns the paths, without a leading `./`; none when `patch` is neither a string nor a list of strings, or names a path outside the package.
  */
 export function patchFiles(bundle: unknown): string[] {
-  const patch = (bundle as { patch?: unknown } | undefined)?.patch
-  const declared = typeof patch === 'string' ? [patch] : Array.isArray(patch) && patch.every(file => typeof file === 'string') ? patch as string[] : []
-  return declared.map(file => file.replace(/^(?:\.\/)+/, '')).filter(file => file !== '' && !file.startsWith('/') && !file.split('/').includes('..'))
+  return namedPatchFiles(bundle).filter(file => file !== '' && !file.startsWith('/') && !file.split('/').includes('..'))
 }
 
 /** One row a patch inserts: its id and the module it names. */

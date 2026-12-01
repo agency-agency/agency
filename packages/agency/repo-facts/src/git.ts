@@ -1,10 +1,7 @@
-// Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator/src/fetchers.ts (`gitEnv`, `git` and `gitRefs`, 120-184: the Git environment without GIT_ overrides, no prompts or LFS downloads, the safety settings, standard input closed, the peeled `^{}` line of an annotated tag); packages/boot/plugin-market/src/repository-cache.ts (478-482: `core.askPass=` empty, `http.followRedirects=false`, `LC_ALL=C`, `GIT_ASKPASS` and `SSH_ASKPASS` empty, `SSH_ASKPASS_REQUIRE=never`, `GCM_INTERACTIVE=never`, `GIT_LITERAL_PATHSPECS=1`).
-// Changed: a failed command is reported as RepoFactsError with the first line of Git's own message, with any user information of an address removed; `ls-remote` is asked for `--symref` and for the branches too, so the default branch is named; the transports default to https and ssh and the deadline to the generator's 60000 ms.
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
-import { RepoFactsError } from './error.ts'
-
-const run = promisify(execFile)
+// Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator/src/fetchers.ts (`gitEnv`, `git` and `gitRefs`, 120-184: the Git environment without GIT_ overrides, no prompts or LFS downloads, the safety settings, standard input closed, the peeled `^{}` line of an annotated tag); packages/boot/plugin-market/src/repository-cache.ts (478-492: `killDescendants` with `SIGKILL`, so a deadline ends Git with the remote helper and ssh it started; `core.askPass=` empty, `http.followRedirects=false`, `LC_ALL=C`, `GIT_ASKPASS` and `SSH_ASKPASS` empty, `SSH_ASKPASS_REQUIRE=never`, `GCM_INTERACTIVE=never`, `GIT_LITERAL_PATHSPECS=1`).
+// Changed: a failed command is reported as RepoFactsError with the first line of Git's own message, with any user information of an address removed and its control and format characters written out (`printable`), with what a refused credential prompt means and, for a command stopped at its deadline, the deadline; Git is spawned in a process group of its own, which the deadline or a failure ends whole, since Node's `execFile` has no `killDescendants` and starts no group; `ls-remote` is asked for `--symref` and for the branches too, so the default branch is named; the transports default to https and ssh and the deadline to the generator's 60000 ms.
+import { spawn } from 'node:child_process'
+import { printable, RepoFactsError } from './error.ts'
 
 /** Git transport names, such as `https`, `ssh`, or `file`. */
 export type GitTransports = readonly string[]
@@ -18,6 +15,8 @@ export interface GitOptions {
 
 const DEFAULT_TRANSPORTS: GitTransports = ['https', 'ssh']
 const GIT_TIMEOUT_MS = 60000
+/** DSH's `withGitObjects` output buffer, the bound on what one Git command may write. */
+const MAX_OUTPUT_BYTES = 256 * 1024 * 1024
 
 /** The environment of every Git command: the caller's, without Git overrides, and without prompts or LFS downloads. */
 function gitEnv(): NodeJS.ProcessEnv {
@@ -31,10 +30,10 @@ function gitEnv(): NodeJS.ProcessEnv {
 }
 
 /** The first line of what Git said, without the user information of an address. */
-function reason(error: unknown): string {
-  const text = String((error as { stderr?: unknown }).stderr ?? (error as Error).message ?? error)
-  const line = text.split('\n').find(candidate => candidate.trim() !== '') ?? 'no message'
-  return line.trim().replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s@]*@/gi, '$1')
+function reason(text: string): string {
+  const line = printable((text.split('\n').find(candidate => candidate.trim() !== '') ?? 'no message').trim().replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s@]*@/gi, '$1'))
+  // Git asks for a user name when the host answers that it needs one: GitHub answers so for a repository that does not exist too.
+  return /terminal prompts disabled/.test(line) ? `${line} (the repository does not exist, or it is private and Git has no credentials for it; agency never asks for them)` : line
 }
 
 /**
@@ -48,16 +47,50 @@ export async function git(args: readonly string[], options: GitOptions, cwd?: st
     'http.followRedirects=false', 'protocol.allow=never',
     ...(options.transports ?? DEFAULT_TRANSPORTS).map(transport => `protocol.${transport}.allow=always`),
   ].flatMap(setting => ['-c', setting])
-  const command = run('git', [...safety, ...args], {
-    cwd, env: gitEnv(), timeout: options.timeoutMs ?? GIT_TIMEOUT_MS, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024,
-  })
+  const timeout = options.timeoutMs ?? GIT_TIMEOUT_MS
+  // Its own process group: Git's remote helper or ssh outlives a Git that is stopped alone, still connected to the host.
+  const child = spawn('git', [...safety, ...args], { cwd, env: gitEnv(), detached: true, stdio: 'pipe' })
+  const end = () => {
+    try { if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL') } catch { /* the group has ended */ }
+  }
+  let problem: string | undefined
+  const stop = (why: string) => {
+    problem ??= why
+    end()
+    // Whatever still holds Git's output, it is not waited for.
+    child.stdout.destroy()
+    child.stderr.destroy()
+  }
+  const deadline = setTimeout(() => { stop(`it did not finish within ${String(timeout)} ms`) }, timeout)
+  const collect = (stream: NodeJS.ReadableStream, chunks: Buffer[]) => {
+    let size = 0
+    stream.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size > MAX_OUTPUT_BYTES) stop(`it wrote more than ${String(MAX_OUTPUT_BYTES)} bytes`)
+      else chunks.push(chunk)
+    })
+  }
+  const stdout: Buffer[] = []
+  const stderr: Buffer[] = []
+  collect(child.stdout, stdout)
+  collect(child.stderr, stderr)
   // Git may exit before it reads its input; the exit status reports that failure, so the broken pipe is not a second one.
-  command.child.stdin?.on('error', () => {})
-  command.child.stdin?.end(input ?? '')
+  child.stdin.on('error', () => {})
+  child.stdin.end(input ?? '')
   try {
-    return (await command).stdout
+    const status = await new Promise<number | null>((resolve, reject) => {
+      child.on('error', reject)
+      child.on('close', resolve)
+    })
+    if (problem === undefined && status === 0) return Buffer.concat(stdout)
+    end()
+    throw new RepoFactsError('git-failed', `git ${args[0] ?? ''} failed: ${problem ?? reason(Buffer.concat(stderr).toString('utf8'))}`)
   } catch (error) {
-    throw new RepoFactsError('git-failed', `git ${args[0] ?? ''} failed: ${reason(error)}`, { cause: error })
+    if (error instanceof RepoFactsError) throw error
+    end()
+    throw new RepoFactsError('git-failed', `git ${args[0] ?? ''} failed: ${reason((error as Error).message)}`, { cause: error })
+  } finally {
+    clearTimeout(deadline)
   }
 }
 

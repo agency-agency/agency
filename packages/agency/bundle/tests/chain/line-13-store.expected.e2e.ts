@@ -210,12 +210,12 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     expect(json).toMatchObject({ changed: false, application: 'failed', stage: 'install', target: UNLISTED, error: { code: 'approval-required' } })
     const { diagnostic, approval } = (json as { error: Asked }).error
     expect(approval).toMatchObject({
-      standing: 'third-party', kind: 'git', name: 'chain-addon', version: '1.0.0', repository: UNLISTED, publisher: 'acme', commit: shas.unlisted,
+      standing: 'third-party', kind: 'git', name: 'chain-addon', version: '1.0.0', repository: `${UNLISTED}.git`, publisher: 'acme', commit: shas.unlisted,
       spec: pinned(UNLISTED, shas.unlisted), bundle: true, rows: [{ id: 'chain-addon', name: 'chain-addon' }], scripts: {}, trust: TRUST,
     })
     expect(approval.command).toBe(`agency install_bundle ${pinned(UNLISTED, shas.unlisted)} --approve ${approval.token}`)
     expect(diagnostic.split('\n')).toEqual(expect.arrayContaining([
-      `Source: ${UNLISTED} (default branch main) at commit ${shas.unlisted}.`, 'Publisher: acme.', 'Scripts pnpm could ask to run: none.', TRUST, `To go ahead, run: ${approval.command}`,
+      `Source: ${UNLISTED}.git at commit ${shas.unlisted} (default branch main).`, 'Publisher: acme on git.example.invalid.', 'Scripts pnpm could ask to run: none.', TRUST, `To go ahead, run: ${approval.command}`,
     ]))
     expect(await verb(box, 'chain.addon')).toBeUndefined()
   })
@@ -246,6 +246,7 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     expect(diagnostic).toBe([
       'dsh-only-plugin@0.2.0 is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.',
       'The DSH packages it names: @deepseek-ai/dsh-agent (agency has no such package), @deepseek-ai/dsh-plugin-manager (agency has it as @agency-agency/plugin-manager).',
+      'It is built for DSH. An agency plugin is a package of its own that declares agency.bundle in its package.json; what one must contain: https://github.com/agency-agency/agency/blob/main/docs/store.md#what-a-plugin-repository-must-contain',
     ].join('\n'))
     expect(profileState()).toEqual(before)
   })

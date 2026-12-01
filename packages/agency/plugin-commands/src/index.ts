@@ -1,5 +1,5 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, the options install passes (only those given), the target cast to `PluginEntryId`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `listPlugins` 490, `listBundles` 516, `inspect` 538) and src/types.ts (`InstallBundleOptions` with its `expected`, `UpdateBundleOptions`) for what each verb calls; packages/client/ui-plugin-manager/src/client/manager-store.ts (975, 1008: `listVersions(name, {})`, then `updateBundle(name, to, { registry })` with the registry that answered); packages/settings/settings/src/index.ts `update(ns, patch)` (348) for `settings.update`; packages/sdk/server/src/index.ts for the function-plugin shape. Orca src/cli/specs/plugin-install.ts and skill-guides/orca-cli/references/plugins.md for pointing at a repository (`owner/repo[@ref]`, a Git URL), the two steps of a third-party install (`approval_required` with the facts and the exact command, `--approve <fingerprint>`, `approval_stale`) and its update rule ("Git installs from a version tag move to the newest version tag"; "Pushes without a new tag change nothing"); lazy.nvim's `"owner/repo"` with an optional branch, tag or commit; packages/agency/repo-facts for reading a repository and deciding standing.
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root). For the plugin store, before the manager is called and with nothing written: a repository address is resolved to a commit and installed pinned to it, its package.json is read at that commit and gives `expected` when the caller gave none, a registry package is read through the manager's `inspect` and `pnpm view`, a package that declares `dsh.bundle` and no `agency.bundle` is refused as a DSH plugin, and anything that is not a folder and is not listed in agency's index (read from the row's `index`, default repo-facts' `AGENCY_INDEX_URL`) installs only on a second call that carries `--approve` with the token the first answer gave; `update_bundle` of a plugin installed from a Git commit, with no version, moves a listed plugin to the newest version agency's index lists, and any other to the newest version tag whose package.json declares a higher version, through the same two steps.
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root). For the plugin store, before the manager is called and with nothing written: a repository address is resolved to a commit and installed pinned to it, its package.json is read at that commit and gives `expected` when the caller gave none, a registry package is read through the manager's `inspect` and `pnpm view`, a package that declares `dsh.bundle` and no `agency.bundle` is refused as a DSH plugin, and anything that is not a folder and is not listed in agency's index (read from the row's `index`, default repo-facts' `AGENCY_INDEX_URL`) installs only on a second call that carries `--approve` with the token the first answer gave; `update_bundle` of a plugin installed from a Git commit, with no version, moves a listed plugin to the newest version agency's index lists, and any other to the newest version tag whose package.json declares a higher version, through the same two steps. A Git package whose package.json names no package the registry accepts or declares no exact SemVer version is refused before the two steps, since pnpm and the `expected` check need both, and so is an update whose target declares another package than the one installed or, given with `--spec`, is in another repository than the one it was installed from.
 import { lstat, stat, unlink } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import semver from 'semver'
@@ -7,12 +7,12 @@ import type { Context, Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { CommandError, type CommandSpec } from '@agency-agency/commands'
 import {
-  InvalidInstallSpecError, parseInstallSpec,
+  InvalidInstallSpecError, parseInstallSpec, pinnedGitOrigin,
   type ChangeResult, type InstallBundleOptions, type PluginEntryId, type PluginManager, type PluginUpdateResult, type Registry, type UpdateBundleOptions,
 } from '@agency-agency/plugin-manager'
 import { viewProfilePackage } from '@agency-agency/plugin-manager/operations'
 import type { MarketIndex } from '@agency-agency/plugin-market-index'
-import { AGENCY_INDEX_URL, fetchAgencyIndex, parseAddress, RepoFactsError, standingOf } from '@agency-agency/repo-facts'
+import { AGENCY_INDEX_URL, fetchAgencyIndex, parseAddress, printable, RepoFactsError, standingOf } from '@agency-agency/repo-facts'
 import { approvalError, approvalOf, type IndexRead } from './approval.ts'
 import { gitFacts, packageFacts, Refusal, refusalOf, type Facts, type View } from './facts.ts'
 
@@ -172,16 +172,27 @@ function notUpdated(name: string, from: string, to: string, error: Record<string
   return { from, to, step: 'check', result: notInstalled(name, error, failedAt) }
 }
 
-/** The refusal of a package that declares `dsh.bundle` and no `agency.bundle`: it says so and names each DSH package it mentions, with what agency has. */
+/** Where agency's repository says what an agency plugin must contain. */
+const PLUGIN_FORMAT = 'https://github.com/agency-agency/agency/blob/main/docs/store.md#what-a-plugin-repository-must-contain'
+
+/**
+ * The refusal of a package that declares `dsh.bundle` and no `agency.bundle`: it says so, names each DSH package it
+ * mentions with what agency has, says what was read to find them, and what an agency plugin is instead.
+ */
 function dshRefusal(facts: Facts): Record<string, unknown> {
-  const named = `${facts.name ?? facts.spec}${facts.version === undefined ? '' : `@${facts.version}`}`
+  const named = printable(`${facts.name ?? facts.spec}${facts.version === undefined ? '' : `@${facts.version}`}`)
   const packages = facts.dsh ?? []
   const listed = packages.map(found => `${found.name} (${found.agency === null ? 'agency has no such package' : `agency has it as ${found.agency}`})`)
+  // A registry package's patch files are not read before installing: only its peers and dependencies are.
+  const read = facts.kind === 'git' ? 'Its peers, dependencies and patch rows' : 'Its peers and dependencies'
+  const unread = facts.unreadPatches ?? []
   return {
     code: 'not-bundle',
     diagnostic: [
       `${named} is a DSH plugin: it declares dsh.bundle and no agency.bundle, so agency does not install it. Nothing was written.`,
-      packages.length === 0 ? 'It names no DSH package.' : `The DSH packages it names: ${listed.join(', ')}.`,
+      packages.length > 0 ? `The DSH packages ${facts.kind === 'git' ? 'it names' : 'its peers and dependencies name'}: ${listed.join(', ')}.` : `${read} name no DSH package.`,
+      ...unread.length === 0 ? [] : [`Patch files it names that are not files in the package at this commit, so their rows were not read: ${printable(unread.join(', '))}.`],
+      `It is built for DSH. An agency plugin is a package of its own that declares agency.bundle in its package.json; what one must contain: ${PLUGIN_FORMAT}`,
     ].join('\n'),
     dsh: packages,
   }
@@ -189,13 +200,35 @@ function dshRefusal(facts: Facts): Record<string, unknown> {
 
 /** The refusal of a package that declares neither bundle key, read before pnpm runs. */
 function notBundle(facts: Facts): Record<string, unknown> {
-  return { code: 'not-bundle', diagnostic: `${facts.name ?? facts.spec} declares no agency.bundle. Nothing was written.` }
+  return { code: 'not-bundle', diagnostic: `${printable(facts.name ?? facts.spec)} declares no agency.bundle. Nothing was written.` }
+}
+
+/** Whether `name` is a package name the registry accepts, by the plugin manager's own reading of a spec. */
+function isPackageName(name: string): boolean {
+  try {
+    const parsed = parseInstallSpec(name)
+    return parsed.kind === 'registry' && parsed.name === name && parsed.range === undefined
+  } catch (error) {
+    if (error instanceof InvalidInstallSpecError) return false
+    throw error
+  }
+}
+
+/** Why a Git package cannot be installed as what its package.json declares, or undefined: pnpm and the `expected` check need a package name and an exact SemVer version. */
+function declaredProblem(facts: Facts): Record<string, unknown> | undefined {
+  const where = printable(`${facts.repository ?? facts.spec} at commit ${facts.commit ?? ''}`)
+  const problem = facts.name === undefined ? 'has no name'
+    : !isPackageName(facts.name) ? `names "${printable(facts.name)}", which is not a package name the registry accepts`
+      : facts.version === undefined ? 'has no version'
+        : semver.valid(facts.version) !== facts.version ? `declares the version "${printable(facts.version)}", which is not a SemVer version` : undefined
+  return problem === undefined ? undefined : { code: 'invalid-spec', diagnostic: `${where}: its package.json ${problem}. Nothing was written.` }
 }
 
 /** How agency's index was read, and the parsed index when it could be. */
 async function readIndex(url: string): Promise<{ read: IndexRead; index: MarketIndex | undefined }> {
   const result = await fetchAgencyIndex(url)
-  return result.ok ? { read: { url: result.url }, index: result.index } : { read: { url: result.url, error: result.error }, index: undefined }
+  // JSON.parse quotes the start of a file it cannot read, so the reason can hold the index's own text.
+  return result.ok ? { read: { url: result.url }, index: result.index } : { read: { url: result.url, error: printable(result.error) }, index: undefined }
 }
 
 /**
@@ -309,11 +342,20 @@ export function pluginCommands(
       throw error
     }
     const version = asked ?? facts.version
+    // The plugin manager updates a Git install only from the repository it came from: a spec elsewhere is not asked about first.
+    const origin = pinnedGitOrigin(source)
+    if (params.spec !== undefined && pinnedGitOrigin(facts.spec) !== origin) {
+      return notUpdated(name, installed, version ?? '', {
+        code: 'invalid-spec', diagnostic: `${printable(text(params.spec))} is not in the repository ${name} is installed from, ${repository}. Nothing was written.`,
+      })
+    }
     if (params.spec === undefined) {
       // A newer commit with the same version is not an update; only a version tag that declares a higher version is.
-      if (facts.refKind !== 'tag') throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: ${facts.repository ?? repository} has no version tag${unread}`)
+      // This message is printed as it is, not as JSON: what the repository wrote is written out.
+      const where = printable(facts.repository ?? repository)
+      if (facts.refKind !== 'tag') throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: ${where} has no version tag${unread}`)
       if (version === undefined || semver.valid(version) === null || !semver.gt(version, installed)) {
-        throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: the newest version tag of ${facts.repository ?? repository}, ${facts.ref ?? ''}, declares ${version ?? 'no version'}${unread}`)
+        throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: the newest version tag of ${where}, ${printable(facts.ref ?? '')}, declares ${printable(version ?? 'no version')}${unread}`)
       }
     } else if (version === undefined || semver.valid(version) === null || !semver.gt(version, installed)) {
       // The plugin manager refuses a version that is not newer before anything changes: there is nothing to approve.
@@ -321,6 +363,13 @@ export function pluginCommands(
     }
     if (facts.dsh !== undefined) return notUpdated(name, installed, version, dshRefusal(facts))
     if (facts.bundle === false) return notUpdated(name, installed, version, notBundle(facts))
+    const declared = declaredProblem(facts)
+    if (declared !== undefined) return notUpdated(name, installed, version, declared)
+    if (facts.name !== name) {
+      return notUpdated(name, installed, version, {
+        code: 'invalid-spec', diagnostic: `${printable(`${facts.repository ?? facts.spec} at commit ${facts.commit ?? ''}`)} declares the package ${facts.name ?? ''}, not ${name}. Nothing was written.`,
+      })
+    }
     if (standingOf(facts.spec, index) === 'third-party') {
       const approval = approvalOf(facts, read, ['update_bundle', name, '--version', version, '--spec', facts.spec, ...updateFlags(params)])
       const given = params.approve === undefined ? undefined : text(params.approve)
@@ -383,6 +432,8 @@ export function pluginCommands(
         }
         if (facts.dsh !== undefined) return notInstalled(spec, dshRefusal(facts))
         if (facts.bundle === false) return notInstalled(spec, notBundle(facts))
+        const declared = facts.kind === 'git' ? declaredProblem(facts) : undefined
+        if (declared !== undefined) return notInstalled(spec, declared)
         const install: InstallBundleOptions = {
           ...options,
           ...options.expected !== undefined || facts.name === undefined || facts.version === undefined ? {} : { expected: { name: facts.name, version: facts.version } },

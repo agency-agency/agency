@@ -1,9 +1,9 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/presentation.ts (`sourceFacts`, 92-105: `package` and `registry` for npm; `repository`, `commit` and `directory` for Git) and packages/boot/plugin-manager/src/index.ts (`inspect`, 538-587: what a spec names, read before installing, from the registry for a name and only the form for a Git spec or a tarball; `askRegistries`, the `pnpm view` of a spec in the profile, with ANSI codes removed and an array read by its last entry); packages/agency/repo-facts (`resolveRef`, `readAt`, `manifestFacts`) for a Git spec; Orca src/cli/specs/plugin-install.ts ("Plugins not from Orca's official catalog also show their publisher (the repository owner) and source repository"; the publisher is never the manifest's text).
-// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and reads a registry package's manifest fields through `pnpm view` after the plugin manager's own inspection. A tarball is known only by its file name until pnpm installs it.
+// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and reads a registry package's manifest fields through `pnpm view` after the plugin manager's own inspection. A tarball is known only by its file name until pnpm installs it. A refusal's words that come from a repository, a registry or pnpm are written through repo-facts' `printable`.
 import { basename } from 'node:path'
-import { manifestFacts, readAt, RepoFactsError, resolveRef, type ManifestFacts, type RefKind, type ScriptFacts } from '@agency-agency/repo-facts'
+import { manifestFacts, printable, readAt, RepoFactsError, resolveRef, type ManifestFacts, type RefKind, type ScriptFacts } from '@agency-agency/repo-facts'
 import { pinnedGitOrigin, type ManagementError, type PluginManager, type Registry } from '@agency-agency/plugin-manager'
-import { dshPackages, patchFacts, patchFiles, type DshPackage, type PatchRow } from './dsh.ts'
+import { dshPackages, namedPatchFiles, patchFacts, patchFiles, type DshPackage, type PatchRow } from './dsh.ts'
 
 /** What is known of the package an install or update would bring, read without running any of its code. */
 export interface Facts {
@@ -33,6 +33,8 @@ export interface Facts {
   readonly rows?: PatchRow[]
   /** The ids of the rows its patch changes without inserting them. */
   readonly overrides?: string[]
+  /** Git: the patch files its bundle names that are not files in the package at the commit (missing, a link, or outside it); their rows are not in `rows`. */
+  readonly unreadPatches?: string[]
   readonly engines?: Readonly<Record<string, string>>
   readonly peers?: Readonly<Record<string, string>>
   /** The scripts pnpm could ask to run: `preinstall`, `install` and `postinstall`, and `prepare` of a Git package. */
@@ -53,9 +55,10 @@ export class Refusal extends Error {
 
 /** A failed read of a repository, as the refusal the plugin manager would give for it. */
 export function refusalOf(error: RepoFactsError): Refusal {
+  // A message can quote the repository: JSON.parse quotes the start of a package.json it cannot read.
   return error.code === 'git-failed'
-    ? new Refusal({ code: 'operation-error', diagnostic: error.message }, 'spec-host')
-    : new Refusal({ code: 'invalid-spec', diagnostic: error.message })
+    ? new Refusal({ code: 'operation-error', diagnostic: printable(error.message) }, 'spec-host')
+    : new Refusal({ code: 'invalid-spec', diagnostic: printable(error.message) })
 }
 
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
@@ -90,23 +93,27 @@ export async function gitFacts(address: string, ref?: string): Promise<Facts> {
     const resolved = await resolveRef(address, ref)
     const first = await readAt(resolved.spec, resolved.commit, ['package.json', 'cordis.patch.yml'])
     const bytes = first.get('package.json')
-    if (bytes === undefined) throw new Refusal({ code: 'invalid-spec', diagnostic: `${resolved.url} has no package.json at ${resolved.commit}` })
+    if (bytes === undefined) throw new Refusal({ code: 'invalid-spec', diagnostic: `${resolved.url} at commit ${resolved.commit} has no package.json file (a link is not read). Nothing was written.` })
     const facts = manifestFacts(bytes)
     const raw = JSON.parse(decode(bytes)) as Record<string, { bundle?: unknown } | undefined>
-    const files = patchFiles(facts.agencyBundle ? raw.agency?.bundle : facts.dshBundle ? raw.dsh?.bundle : undefined)
+    const bundle = facts.agencyBundle ? raw.agency?.bundle : facts.dshBundle ? raw.dsh?.bundle : undefined
+    const files = patchFiles(bundle)
     const missing = files.filter(file => !first.has(file))
     const more = missing.length === 0 ? new Map<string, Uint8Array | undefined>() : await readAt(resolved.spec, resolved.commit, missing)
     const patch = patchFacts(files.flatMap((file) => {
       const text = first.get(file) ?? more.get(file)
       return text === undefined ? [] : [decode(text)]
     }))
+    // A link is read where it points once installed; a file outside the package is not the package's. Neither is shown as rows.
+    const unreadPatches = namedPatchFiles(bundle).filter(file => !files.includes(file) || (first.get(file) ?? more.get(file)) === undefined)
     // The origin is `host/owner/repo#directory`; the publisher is the owner, as Orca derives it.
     const publisher = pinnedGitOrigin(resolved.spec)?.split('/')[1]
     const dsh = dshOf(facts, patch.rows)
     return {
       kind: 'git', spec: resolved.spec, ...common(facts), repository: resolved.url,
       ...publisher === undefined ? {} : { publisher }, commit: resolved.commit, ref: resolved.ref, refKind: resolved.kind,
-      bundle: facts.agencyBundle, rows: patch.rows, overrides: patch.overrides, scripts: facts.scripts, ...dsh === undefined ? {} : { dsh },
+      bundle: facts.agencyBundle, rows: patch.rows, overrides: patch.overrides, ...unreadPatches.length === 0 ? {} : { unreadPatches },
+      scripts: facts.scripts, ...dsh === undefined ? {} : { dsh },
     }
   } catch (error) {
     if (error instanceof RepoFactsError) throw refusalOf(error)
@@ -126,7 +133,8 @@ function viewedFacts(viewed: Record<string, unknown>): ManifestFacts {
 }
 
 /** What an inspection refusal is as a plugin manager error code. */
-function inspectionError(problem: string, reason: string): ManagementError {
+function inspectionError(problem: string, said: string): ManagementError {
+  const reason = printable(said)
   if (problem === 'invalid-spec' || problem === 'already-installed') return { code: problem, diagnostic: reason }
   if (problem === 'not-a-bundle') return { code: 'not-bundle', diagnostic: reason }
   return { code: 'operation-error', diagnostic: reason }
@@ -149,7 +157,7 @@ export async function packageFacts(
   const inspection = await manager.inspect(spec, registry === undefined ? {} : { registry }, signal)
   const read = async (target: string, from: Registry): Promise<ManifestFacts> => {
     try { return viewedFacts(await view(target, VIEW_FIELDS, from, signal)) } catch (error) {
-      throw new Refusal({ code: 'operation-error', diagnostic: (error as Error).message })
+      throw new Refusal({ code: 'operation-error', diagnostic: printable((error as Error).message) })
     }
   }
   if (inspection.status === 'refused') {

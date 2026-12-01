@@ -1,5 +1,5 @@
 // Donor: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator (src/fetchers.ts and src/generate.ts, through the files named in each module); the package's entry only names what the modules provide.
-export { RepoFactsError, type RepoFactsErrorCode } from './error.ts'
+export { printable, RepoFactsError, type RepoFactsErrorCode } from './error.ts'
 export { type GitOptions, type GitTransports } from './git.ts'
 export { parseAddress, type RepositoryAddress } from './address.ts'
 export { resolveRef, type RefKind, type ResolvedRef } from './resolve.ts'

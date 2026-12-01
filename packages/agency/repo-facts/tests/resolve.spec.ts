@@ -1,7 +1,10 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator/tests/git.spec.ts (repositories built in a scratch folder, tags and annotated tags read through `ls-remote`, a moved tag); Orca's ref rule (newest version tag, else the default branch).
-import { expect, it } from 'vitest'
-import { RepoFactsError, parseAddress, resolveRef } from '../src/index.ts'
-import { FILE, repository, routeAddresses } from './support.ts'
+import net from 'node:net'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, it, vi } from 'vitest'
+import { RepoFactsError, parseAddress, printable, resolveRef } from '../src/index.ts'
+import { FILE, onCleanup, repository, routeAddresses, scratch, serve } from './support.ts'
 
 const ADDRESS = 'https://git.example/team/plugin'
 const GIT = { timeout: 60000 }
@@ -122,13 +125,61 @@ it('accepts the spellings of an address and pins as github: or git+https:', () =
     expect(parsed?.ref, text).toBe(ref)
   }
   expect(parseAddress('github:O/R')?.url).toBe('https://github.com/O/R.git')
+  // Git reads an https repository at the very address the plugin manager installs it from, `.git` included (GitLab redirects without it).
+  for (const text of ['https://gitlab.example/group/sub/r', 'HTTPS://Host.example/O/R', 'https://host.example/a/b/../../o/r', 'https://host.example\\other.example/o/r', 'https://host.example/o/r x', 'https://host.example:8443/o/r/']) {
+    const parsed = parseAddress(text)
+    expect(`git+${parsed?.url ?? ''}#${commit}`, text).toBe(parsed?.pin(commit))
+  }
+  expect(parseAddress('https://gitlab.example/group/sub/r')?.url).toBe('https://gitlab.example/group/sub/r.git')
 })
 
 it('leaves registry names, tarballs and folders alone, and refuses the addresses it cannot use', () => {
   for (const text of ['left-pad', '@scope/pkg', '@scope/pkg@1.0.0', './local/dir', '/abs/dir', 'https://x.example/a.tgz', 'https://x.example/dist/a.tar.gz', 'https://host.example/onlyone', 'link:/abs', 'http://example.com/o/r', 'file:///x']) {
     expect(parseAddress(text), text).toBeUndefined()
   }
-  for (const text of ['github:o/r#semver:^1.0.0', 'o/r#a&path:/x', 'https://user:pw@host.example/o/r', 'https://host.example/o/r?x=1']) {
+  for (const text of [
+    'github:o/r#semver:^1.0.0', 'o/r#a&path:/x', 'https://user:pw@host.example/o/r', 'https://host.example/o/r?x=1',
+    'github:o/r::x', 'github:../r', 'github:o@other.example/r', 'github:o/r?x', 'github:-o/r',
+  ]) {
     expect(() => parseAddress(text), text).toThrow(RepoFactsError)
   }
+})
+
+it('says a host that does not finish within the deadline did not, and stops Git there with the helper it started', GIT, async () => {
+  // A host that takes the connection and never answers.
+  const connections: net.Socket[] = []
+  const open = new Set<net.Socket>()
+  const silent = net.createServer((socket) => {
+    connections.push(socket)
+    open.add(socket)
+    // Read and drop what comes, so the end of the connection is seen.
+    socket.resume()
+    socket.on('close', () => { open.delete(socket) })
+  })
+  await new Promise<void>((resolve) => { silent.listen(0, '127.0.0.1', resolve) })
+  onCleanup(() => new Promise<void>((resolve) => { for (const socket of open) socket.destroy(); silent.close(() => { resolve() }) }))
+  const address = `https://127.0.0.1:${String((silent.address() as net.AddressInfo).port)}/o/r`
+  await expect(resolveRef(address, undefined, { timeoutMs: 1000 })).rejects.toMatchObject({ code: 'git-failed', message: 'git ls-remote failed: it did not finish within 1000 ms' })
+  expect(connections.length).toBeGreaterThan(0)
+  // Git's https helper held the connection; it is gone with Git, so the host sees the connection closed.
+  await vi.waitFor(() => { expect(open.size).toBe(0) }, { timeout: 10000 })
+})
+
+it('says what a refused credential prompt means: the repository does not exist, or it is private', GIT, async () => {
+  // A host that asks for credentials, as GitHub does for a repository that does not exist.
+  const served = await serve((_request, response) => { response.writeHead(401, { 'www-authenticate': 'Basic realm="git"' }).end() })
+  const home = scratch()
+  writeFileSync(join(home, '.gitconfig'), `[url "${served.url}/"]\n\tinsteadOf = https://git.example/\n`)
+  vi.stubEnv('HOME', home)
+  vi.stubEnv('XDG_CONFIG_HOME', home)
+  onCleanup(() => { vi.unstubAllEnvs() })
+  const refused = resolveRef('https://git.example/team/missing', undefined, { transports: ['https', 'http'], timeoutMs: 30000 })
+  await expect(refused).rejects.toMatchObject({ code: 'git-failed' })
+  await expect(refused).rejects.toThrow(/terminal prompts disabled \(the repository does not exist, or it is private and Git has no credentials for it; agency never asks for them\)$/)
+})
+
+it('writes out what would act on a terminal: control, format and separator characters', () => {
+  expect(printable('plain text, ünïcode and emoji \u{1F600} stay')).toBe('plain text, ünïcode and emoji \u{1F600} stay')
+  expect(printable('a\u001b[2Jb\nc\rd\te\u0085f\u009bg')).toBe('a\\u001b[2Jb\\u000ac\\u000dd\\u0009e\\u0085f\\u009bg')
+  expect(printable('x\u202ey\u2066z\u200bw\u2028v\u2029u\u{e0041}')).toBe('x\\u202ey\\u2066z\\u200bw\\u2028v\\u2029u\\u{e0041}')
 })
