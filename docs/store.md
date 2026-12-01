@@ -155,7 +155,7 @@ The raw file is the source: `store/index.json` has every member above in one req
 
 The same data through agency's verbs, as JSON, in one call each:
 
-- `plugin_market.list_plugins [<index>] [--query <text>] [--offset <n>] [--limit <n>]` answers the market's entries: the format-1 members, the install address of each version (`versions[].install.spec`, a `git+https://…#<commit>` spec) and whether it is installed. It does not carry the optional members, and no standing. A page that needs them reads the file, or calls `show` per entry.
+- `plugin_market.list_plugins [<index>] [--query <text>] [--offset <n>] [--limit <n>]` (a lone first word that is not an index address is the query: `list_plugins example`) answers the market's entries: the format-1 members, the install address of each version (`versions[].install.spec`, a `git+https://…#<commit>` spec) and whether it is installed. It does not carry the optional members, and no standing. A page that needs them reads the file, or calls `show` per entry.
 - `plugin_market.list_versions [<index>] <name>` answers one entry the same way.
 - `plugin_market.show <name> [--index <url>] [--version <v>]` answers the entry with `shownVersion`, `standing` (`first-party`, `listed` or `third-party`, decided against agency's index whichever index the entry came from), `optional` (every optional member, as the raw file wrote them), and `detail` (`{status: "found", origin, markdown}`, `{status: "none"}`, or `{status: "unavailable", reason}`: a description that cannot be read does not fail the call). When agency's index cannot be read, `standing` is `third-party` and `standingNote` says why.
 
@@ -205,4 +205,4 @@ That list starts as agency's index alone. `agency settings.update plugin-market 
 agency settings.update plugin-market --patch '{"indexes":["https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json","https://example.com/other/index.json"]}'
 ```
 
-A person may leave agency's address out. Standing is still decided against agency's index, which agency fetches itself; but the store verbs read only indexes in the list, so with no index named they answer `not_found` with the `settings.update` line that puts agency's address back, and `--index <url>` (or the first argument of `list_plugins` and `list_versions`) reads another index of the list.
+A person may leave agency's address out. Standing is still decided against agency's index, which agency fetches itself; but the store verbs read only indexes in the list, so with no index named they answer `not_found` with the `settings.update` line that puts agency's address back, and `--index <url>` (or the first argument of `list_plugins` and `list_versions`, when it is an index address) reads another index of the list.
