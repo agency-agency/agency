@@ -1,0 +1,48 @@
+# cordis-accounts, self-hosted variant: the service plus Postgres. From the service root (services/accounts):
+#   cp packages/variant-self-hosted/.env.example packages/variant-self-hosted/.env   # then edit
+#   docker compose --env-file packages/variant-self-hosted/.env -f packages/variant-self-hosted/docker-compose.yml up --build
+# --env-file supplies Compose interpolation; the service's env_file alone does not.
+# The service port is published on 127.0.0.1 only. Mock providers must share the accounts network
+# namespace because they bind loopback; this file starts the account service and Postgres only.
+name: cordis-accounts
+
+services:
+  accounts:
+    image: ${CA_IMAGE:-cordis-accounts-self-hosted:local}
+    build:
+      context: ../..
+      dockerfile: packages/variant-self-hosted/Dockerfile
+    env_file: ${CA_ENV_FILE:-.env}
+    environment:
+      CA_HOST: 0.0.0.0 # inside the container network only; see `ports`
+      CA_PORT: "4800" # fixed container port; do not inherit a conflicting CLI port from .env
+      CA_DATABASE: postgres
+      CA_DATABASE_URL: postgres://accounts:${CA_POSTGRES_PASSWORD:?supply CA_POSTGRES_PASSWORD with --env-file}@postgres:5432/accounts
+    ports:
+      - "127.0.0.1:4800:4800"
+    volumes:
+      - accounts-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: docker.io/library/postgres:17.6-bookworm
+    environment:
+      POSTGRES_USER: accounts
+      POSTGRES_DB: accounts
+      POSTGRES_PASSWORD: ${CA_POSTGRES_PASSWORD:?supply CA_POSTGRES_PASSWORD with --env-file}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U accounts -d accounts"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    # No `ports`: Postgres is reachable from the accounts service only.
+
+volumes:
+  accounts-data:
+  postgres-data:

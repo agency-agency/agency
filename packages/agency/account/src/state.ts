@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/state.ts.
-// Changed: everything from `sections` on (`toAccountState`, `unavailableState`, `etagOf`: the account-state/v1 projection of the browser-extension seam) and its imports left out; `HostState` loses `restartRequired`, `pendingRestore` and `lastSnapshotApplied` (restore) and the "only on the admitted host page" remark; the imports of `@cordis-accounts/contracts` point at the contracts files beside this one; the comment on `SessionPayload` names the agency home. The session record's schema, `CREDENTIAL_KEY`, `SessionPayload` (with its `lastSnapshotApplied`, so a record is as the donor wrote it), the messages and `safeDisplayName` are as written.
+// Changed: everything from `sections` on (`toAccountState`, `unavailableState`, `etagOf`: the account-state/v1 projection of the browser-extension seam) and its imports left out; the "only on the admitted host page" remark left out; the imports of `@cordis-accounts/contracts` point at the contracts files beside this one; the comment on `SessionPayload` names the agency home. The session record's schema, `CREDENTIAL_KEY`, `SessionPayload` (with its `lastSnapshotApplied`, so a record is as the donor wrote it), the messages and `safeDisplayName` are as written.
 // Host account state.
 import { type AccountStateErrorCode, type AccountStateName } from './contracts-account-state.ts';
 import { type Platform } from './contracts-capabilities.ts';
@@ -42,6 +42,11 @@ export interface HostState {
   lastError: HostStateError | null;
   updatedAt: string;
   signin: SigninView | null;
+  /** A restore was applied; the core loads the new plugin set on its next start (hot reload is not claimed). */
+  restartRequired: boolean;
+  /** The service head names a snapshot this host has not applied. */
+  pendingRestore: boolean;
+  lastSnapshotApplied: string | null;
 }
 
 export function initialState(now: Date): HostState {
@@ -52,6 +57,9 @@ export function initialState(now: Date): HostState {
     lastError: null,
     updatedAt: isoSeconds(now),
     signin: null,
+    restartRequired: false,
+    pendingRestore: false,
+    lastSnapshotApplied: null,
   };
 }
 

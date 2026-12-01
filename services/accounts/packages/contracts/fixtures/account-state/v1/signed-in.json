@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "state": "signed-in",
+  "account": {
+    "id": "acct_7Qm2kXb9Lw4Rt1Zp",
+    "displayName": "Fixture Person"
+  },
+  "device": null,
+  "capabilities": [],
+  "lastError": null,
+  "host": {
+    "version": "0.2.2-alpha.3",
+    "platform": "linux"
+  },
+  "openAccount": {
+    "path": "/account",
+    "sections": [
+      "devices",
+      "links",
+      "profile"
+    ]
+  },
+  "updatedAt": "2026-11-04T22:00:31Z"
+}

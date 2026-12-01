@@ -1,0 +1,18 @@
+{
+  "users": [
+    {
+      "key": "ada",
+      "name": "Ada Fixture",
+      "email": "shared-person@example.invalid",
+      "google": { "sub": "100000000000000000001" },
+      "github": { "id": 4100001, "login": "ada-gh" }
+    },
+    {
+      "key": "bram",
+      "name": "Bram Fixture",
+      "email": "shared-person@example.invalid",
+      "google": { "sub": "100000000000000000002" },
+      "github": { "id": 4100002, "login": "bram-gh" }
+    }
+  ]
+}

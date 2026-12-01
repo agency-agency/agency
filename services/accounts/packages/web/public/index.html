@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this file,
+   - You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<!-- Adapted from brave/brave-core commit 84e90897bda2c9ef179c108ebe735ff066d93cf6
+   - components/brave_account/resources/brave_account_page.html, brave_account_row.html.ts and
+   - brave_account_deletion_dialog.html.ts (Copyright (c) 2024-2026 The Brave Authors): one page holding the
+   - account row (details when signed in, the logged-out row otherwise) and the deletion dialog.
+   - Changed: plain HTML; sections for sign-in methods, devices, sessions and profile. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your account · Agency account</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<script type="module" src="/assets/main.js"></script>
+</head>
+<body data-page="account">
+<div id="mode-banner" class="banner" role="status" hidden></div>
+<header class="top"><a class="brand" href="/">Agency account</a></header>
+<main>
+<div id="account-root" aria-live="polite"><p class="muted">Loading your account…</p></div>
+<div id="delete-dialog" class="dialog-backdrop" hidden></div>
+</main>
+</body>
+</html>

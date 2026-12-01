@@ -10,6 +10,7 @@
 // cover, and exits 1 when any is Not done or the run itself failed. A line is Done only when every one of its cases passed: a case
 // that was skipped or did not run makes it Not done. Line 8 is scripts/check-boundary, and line 12 is its suite together with
 // scripts/lineage-check (its first half); both run only when no vitest arguments narrow the run.
+// Line 10's restore suite starts the account service of services/accounts, which must be installed first (`pnpm install --frozen-lockfile --dir services/accounts`); without it the suite fails and says so.
 // It runs on macOS with plain Node: no bash, no pnpm. On Linux it wraps itself in ~/.local/bin/runtime-test, and refuses to run without
 // it, as ./check-runtime does: the suites start cores, which must not share the live session's runtime folder.
 import { spawnSync } from 'node:child_process'

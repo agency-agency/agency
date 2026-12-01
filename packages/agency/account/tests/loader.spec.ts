@@ -79,7 +79,7 @@ describe("the plugin's Config in the Loader", () => {
     const ctx = await loaderCore({ 'zod-config': zodPlugin })
     await ctx.loader.create({ name: 'zod-config', config: { serviceUrl: 'http://127.0.0.1:1/' } })
     await vi.waitFor(() => expect(seen).toBeDefined())
-    expect(seen).toEqual({ serviceUrl: 'http://127.0.0.1:1', clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000 })
+    expect(seen).toEqual({ serviceUrl: 'http://127.0.0.1:1', registryScope: '@cordis-accounts', clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000, allowTestHooks: false })
     seen = undefined
     await ctx.loader.create({ name: 'zod-config', config: { nonsense: 1 } })
     const rows = async () => (await ctx.commands.dispatch('tree', {}, { signal: AbortSignal.timeout(5000), notify: () => false }) as TableResult).rows.filter((row) => row[1] === 'zod-config')

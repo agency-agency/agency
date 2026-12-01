@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/service-client.ts.
-// Changed: `head` and `snapshot`, their two response schemas and the snapshot envelope left out (they serve profile restore, which is cut); the import of `@cordis-accounts/contracts` points at the contracts file beside this one; the rest is as written.
+// Changed: the import of `@cordis-accounts/contracts` points at the contracts file beside this one; added `putSnapshot` (donor: packages/host-plugin/scripts/service-fixture.ts `publishSnapshot`, 93-96, the one place the donor sends `PUT /v1/profile/snapshots`, with the body and the If-Match header it sends); the rest is as written.
 // The host's only outbound path: calls to the account service (PLAN §3 HTTP table). Every call
 // goes through the injected `fetch`, so the unsigned no-network guarantee is testable with a spy.
 import { Device, type DeviceCapabilityReport } from './contracts-device.ts';
@@ -21,6 +21,11 @@ export class ServiceError extends Error {
     return this.status === 401 && this.code === 'device_revoked';
   }
 }
+
+const HeadResponse = z.object({ snapshotId: z.string().nullable() }).loose();
+/** Only the envelope is checked here; manifest and files go to core `stage`, which refuses with {rule,path}. */
+const SnapshotEnvelope = z.object({ id: z.string(), manifest: z.unknown(), files: z.unknown() }).loose();
+const SummaryResponse = z.object({ id: z.string() }).loose();
 
 export const DeviceCodeResponse = z
   .object({
@@ -53,9 +58,10 @@ export class ServiceClient {
     this.opts = opts;
   }
 
-  private async call(method: string, path: string, opts: { token?: string; body?: unknown; signal?: AbortSignal; form?: boolean } = {}): Promise<{ status: number; json: unknown }> {
+  private async call(method: string, path: string, opts: { token?: string; body?: unknown; signal?: AbortSignal; form?: boolean; headers?: Record<string, string> } = {}): Promise<{ status: number; json: unknown }> {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+    Object.assign(headers, opts.headers);
     let body: string | undefined;
     if (opts.body !== undefined) {
       headers['content-type'] = 'application/json';
@@ -130,6 +136,28 @@ export class ServiceClient {
 
   async heartbeat(token: string, deviceId: string, lastSnapshotApplied: string | null): Promise<void> {
     this.ok(await this.call('POST', `/v1/devices/${encodeURIComponent(deviceId)}/heartbeat`, { token, body: lastSnapshotApplied ? { lastSnapshotApplied } : {} }));
+  }
+
+  async head(token: string): Promise<string | null> {
+    const p = HeadResponse.safeParse(this.ok(await this.call('GET', '/v1/profile/head', { token })));
+    if (!p.success) throw new ServiceError('invalid', 200, 'head.invalid');
+    return p.data.snapshotId;
+  }
+
+  /** The full snapshot; the shape is checked by core `stage` (validate + lint), not trusted here. */
+  async snapshot(token: string, id: string): Promise<{ id: string; manifest: unknown; files: unknown }> {
+    const json = this.ok(await this.call('GET', `/v1/profile/snapshots/${encodeURIComponent(id)}`, { token }));
+    const p = SnapshotEnvelope.safeParse(json);
+    if (!p.success) throw new ServiceError('invalid', 200, 'snapshot.invalid');
+    return { id: p.data.id, manifest: p.data.manifest, files: p.data.files };
+  }
+
+  /** `PUT /v1/profile/snapshots` with `If-Match: "<head>"` (empty when there is none); the service answers the new snapshot's summary. A stale head is a 412. */
+  async putSnapshot(token: string, upload: unknown, head: string | null): Promise<{ id: string }> {
+    const r = await this.call('PUT', '/v1/profile/snapshots', { token, body: upload, headers: { 'if-match': `"${head ?? ''}"` } });
+    const p = SummaryResponse.safeParse(this.ok(r));
+    if (!p.success) throw new ServiceError('invalid', 200, 'snapshot.invalid');
+    return { id: p.data.id };
   }
 
   async revokeDevice(token: string, deviceId: string): Promise<void> {

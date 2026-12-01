@@ -1,0 +1,21 @@
+{
+  "name": "@cordis-accounts/auth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cordis-accounts/contracts": "workspace:*",
+    "better-auth": "1.7.17",
+    "kysely": "0.28.17"
+  },
+  "devDependencies": {
+    "jose": "6.2.15"
+  }
+}

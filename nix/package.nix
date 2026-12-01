@@ -2,7 +2,8 @@
 # agency-agency/communications@6d6c0a9 (Apache-2.0): the fetchPnpmDeps/pnpmConfigHook shape, the pnpm 11 env and the
 # makeWrapper line with --expose-internals kept. Changed: the repository is built with `pnpm run build` (tsc -b and
 # tsdown) and runs from built JavaScript; the wrapper puts the pinned pnpm and Node on PATH for the plugin manager;
-# the install check boots a core and reaches it over its socket.
+# the install check boots a core and reaches it over its socket; the account service under services/ is
+# a separate workspace and is left out of both the dependency fetch and the build's sources.
 #
 # The package installs the whole built workspace as a checkout lays it out (the workspace packages are symlinks in
 # node_modules). The development dependencies stay: the plugin packages list @deepseek-ai/cordis as a peer and a
@@ -33,7 +34,9 @@ let
     fileset = lib.fileset.unions [
       (root + "/pnpm-lock.yaml")
       (root + "/pnpm-workspace.yaml")
-      (lib.fileset.fileFilter (file: file.name == "package.json") root)
+      (lib.fileset.difference (lib.fileset.fileFilter (file: file.name == "package.json") root) (
+        lib.fileset.maybeMissing (root + "/services")
+      ))
     ];
   };
 
@@ -46,6 +49,7 @@ let
         (root + "/flake.nix")
         (root + "/flake.lock")
         (lib.fileset.maybeMissing (root + "/.github"))
+        (lib.fileset.maybeMissing (root + "/services"))
         (lib.fileset.maybeMissing (root + "/node_modules"))
       ]
     );

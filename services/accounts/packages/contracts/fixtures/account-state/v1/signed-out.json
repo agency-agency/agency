@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "state": "signed-out",
+  "account": null,
+  "device": null,
+  "capabilities": [],
+  "lastError": null,
+  "host": {
+    "version": "0.2.2-alpha.3",
+    "platform": "linux"
+  },
+  "openAccount": {
+    "path": "/account",
+    "sections": [
+      "sign-in"
+    ]
+  },
+  "updatedAt": "2026-11-04T22:00:00Z"
+}

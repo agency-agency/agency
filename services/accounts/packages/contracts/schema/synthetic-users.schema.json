@@ -1,0 +1,86 @@
+{
+  "$id": "https://schemas.cordis-accounts.invalid/synthetic-users",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "users": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "pattern": "@example\\.invalid$"
+          },
+          "google": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "sub": {
+                    "type": "string",
+                    "pattern": "^\\d{21}$"
+                  }
+                },
+                "required": [
+                  "sub"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "github": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "login": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "login"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "avatarUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "email",
+          "google",
+          "github"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "users"
+  ],
+  "additionalProperties": false
+}
