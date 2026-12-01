@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, onTestFinished, expect, it } from 'vitest'
 import { SETTINGS_FILE } from '../src/index.ts'
+import { closedIndex } from '../../bundle/tests/helper.ts'
 import { fakeService, type FakeService } from './helpers.ts'
 
 const probe = fileURLToPath(new URL('../../bundle/tests/chain/fixtures/probe/', import.meta.url))
@@ -46,7 +47,7 @@ let core: ChildProcess
 
 beforeAll(async () => {
   svc = await fakeService()
-  writeFileSync(join(env.AGENCY_HOME!, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url, indexUrl: 'http://127.0.0.1:9/index.json' }))
+  writeFileSync(join(env.AGENCY_HOME!, SETTINGS_FILE), JSON.stringify({ serviceUrl: svc.url, indexUrl: await closedIndex() }))
   core = spawn(process.execPath, ['--expose-internals', bin], { env, stdio: ['ignore', 'ignore', 'pipe'] })
   let said = ''
   core.stderr!.on('data', (chunk: Buffer) => { said += chunk.toString('utf8') })
@@ -110,7 +111,7 @@ it('signed in, with a service that takes the connection and never answers: the c
   for (const dir of [ownEnv.AGENCY_HOME!, run]) mkdirSync(dir, { recursive: true, mode: 0o700 })
   const hanging = await fakeService()
   onTestFinished(() => hanging.close())
-  writeFileSync(join(ownEnv.AGENCY_HOME!, SETTINGS_FILE), JSON.stringify({ serviceUrl: hanging.url, indexUrl: 'http://127.0.0.1:9/index.json' }))
+  writeFileSync(join(ownEnv.AGENCY_HOME!, SETTINGS_FILE), JSON.stringify({ serviceUrl: hanging.url, indexUrl: await closedIndex() }))
   const call = (...args: string[]): Promise<{ stdout: string; stderr: string; status: number | null; ms: number }> => {
     const started = performance.now()
     const child = spawn(process.execPath, ['--expose-internals', bin, ...args], { env: ownEnv, stdio: ['ignore', 'pipe', 'pipe'] })

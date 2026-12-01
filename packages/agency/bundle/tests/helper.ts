@@ -10,6 +10,8 @@
 // and pnpm use.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { onTestFinished } from 'vitest'
@@ -151,12 +153,25 @@ export function routeGit(box: Sandbox, routes: Record<string, string>): string {
   return path
 }
 
+let closed: Promise<string> | undefined
+
 /**
- * An address for agency's index that nothing answers (loopback, the discard port, which is not bound here). A signed-in
- * suite that is not about standing gives it as the account's `indexUrl`, so no core reads the real index: `status` then
- * shows every plugin that is not a folder as third-party and says the index could not be read.
+ * An address for agency's index that nothing answers: a loopback port that this call opened and closed again, so no port
+ * number is written in a test and nothing listens on it. A signed-in suite that is not about standing gives it as the
+ * account's `indexUrl`, so no core reads the real index: `status` then shows every plugin that is not a folder as
+ * third-party and says the index could not be read. One address for the whole file.
  */
-export const NO_INDEX = 'http://127.0.0.1:9/index.json'
+export function closedIndex(): Promise<string> {
+  closed ??= new Promise<string>((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo
+      server.close(() => { resolve(`http://127.0.0.1:${String(port)}/index.json`) })
+    })
+  })
+  return closed
+}
 
 export interface Core { child: ChildProcess; exit: Promise<number | null>; stdout: () => string; stderr: () => string; pid: number }
 
