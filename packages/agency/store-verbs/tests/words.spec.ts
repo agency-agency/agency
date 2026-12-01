@@ -1,4 +1,4 @@
-// Donors: none for a test of the verbs from the command line: DSH has the verbs only as a model tool (cut). The words are the ones DECISIONS "Store verbs" gives.
+// Donors: none for a test of the verbs from the command line: DSH has the verbs only as a model tool (cut). The words are DSH's `plugin_market` tool and action names, as src/index.ts registers them.
 // Changed: new. The client (runCli) and the socket plugin are the real ones, the market is the stand-in of verbs.spec.ts: it checks that each line of words reaches the market as the arguments the table names, and the exit code.
 import { chmodSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'

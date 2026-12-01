@@ -1,8 +1,9 @@
-// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-market/src/tools.ts (93-169: the tool `plugin_market`, its three actions `list_indexes`, `list_plugins` and `list_versions`, their parameters `target` (an index URL), `name`, `query`, `offset`, `limit`, the page defaults offset 0 and limit 25 (`pageOf`, 59-65), the query's `sort` of `index` for an empty text and `relevance` otherwise, and the refusal for a plugin the index does not list); packages/boot/plugin-market/src/index.ts (`listIndexes` 181, `search` 230, `entry` 265: the three public methods each verb calls, and what the market answers: `install: { spec, registry? }` on every listed version).
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the market's own answer, without the tool's English-only, truncated and per-field reshaping or its page of versions. The verbs keep DSH's tool name as the command prefix (`plugin_market.list_plugins`) because `list_plugins` is already the plugin manager's verb. There is no verb that changes the list of indexes (DSH: "Only the user can add or remove index sources"): that is `settings.update` on the store row. There is no install verb: the install target a listed version carries goes to `install_bundle` with `--registry` and `--expected`.
+// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-market/src/tools.ts (93-169: the tool `plugin_market`, its three actions `list_indexes`, `list_plugins` and `list_versions`, their parameters `target` (an index URL), `name`, `query`, `offset`, `limit`, the page defaults offset 0 and limit 25 (`pageOf`, 59-65), the query's `sort` of `index` for an empty text and `relevance` otherwise, `canListIndex` (70-79) and its filter of `list_indexes` (101), and the refusal for a plugin the index does not list); packages/boot/plugin-market/src/index.ts (`listIndexes` 181, `search` 230, `entry` 265: the three public methods each verb calls, and what the market answers: `install: { spec, registry? }` on every listed version).
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the market's own answer, without the tool's English-only, truncated and per-field reshaping or its page of versions. The verbs keep DSH's tool name as the command prefix (`plugin_market.list_plugins`) because `list_plugins` is already the plugin manager's verb. There is no verb that changes the list of indexes (DSH: "Only the user can add or remove index sources"): that is `settings.update` on the store row. There is no install verb: the install target a listed version carries goes to `install_bundle` with `--registry` and `--expected`. `canListIndex` calls packages/util/plugin-market-index `parseGitMarketIndexSource` on the trimmed address where DSH calls the market's `normalizeIndexUrl`, which the market does not export; for a `git+` address that is the whole of what `normalizeIndexUrl` does (packages/boot/plugin-market/src/index-url.ts:12-14).
 import type { Context } from '@deepseek-ai/cordis'
 import { CommandError, type CommandSpec } from '@agency-agency/commands'
 import type PluginMarket from '@agency-agency/plugin-market'
+import { parseGitMarketIndexSource } from '@agency-agency/plugin-market-index/source'
 
 export const name = 'store-verbs'
 export const inject = ['commands', 'pluginMarket']
@@ -15,6 +16,17 @@ const FIRST_OFFSET = 0
 const PAGE_SIZE = 25
 
 const target = { type: 'string', description: 'An index URL from plugin_market.list_indexes.', required: true, positional: true } as const
+
+/** An invalid Git address from a profile may contain credentials. Only Settings needs it for removal. */
+function canListIndex(url: string): boolean {
+  if (!url.startsWith('git+')) return true
+  try {
+    parseGitMarketIndexSource(url.trim())
+    return true
+  } catch (_invalidAddress) {
+    return false
+  }
+}
 
 function text(value: unknown): string {
   return String(value)
@@ -31,8 +43,8 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
   return [
     {
       name: 'plugin_market.list_indexes',
-      summary: 'List the configured plugin indexes, each with the title of its last successful read or the error of its last failed one.',
-      handler: () => market().listIndexes(),
+      summary: 'List the configured plugin indexes, each with the title of its last successful read or the error of its last failed one; an invalid git+ address is not listed, since it may hold credentials.',
+      handler: () => market().listIndexes().filter(({ url }) => canListIndex(url)),
     },
     {
       name: 'plugin_market.list_plugins',

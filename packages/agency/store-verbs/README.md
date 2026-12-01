@@ -1,12 +1,12 @@
-Donor: DSH's `plugin_market` tool (`packages/boot/plugin-market/src/tools.ts` at `841f76d3`: the three action names, their parameters and the page defaults) and the plugin market's own public methods. See the first lines of `src/index.ts`.
-
 # @agency-agency/store-verbs
+
+Donor: DSH's `plugin_market` tool (`packages/boot/plugin-market/src/tools.ts` at `841f76d3`: the three action names, their parameters, the page defaults and `canListIndex`) and the plugin market's own public methods. See the first lines of `src/index.ts`.
 
 The store verbs of the agency command, registered on the command table of a running core by a plugin that injects `commands` and `pluginMarket` (the verbs leave the table while the store row is off).
 
 | Command | Calls |
 |---|---|
-| `plugin_market.list_indexes` | `listIndexes()` |
+| `plugin_market.list_indexes` | `listIndexes()`, less an invalid `git+` address (dsh's `canListIndex`: it may hold credentials) |
 | `plugin_market.list_plugins <target> [--query] [--offset] [--limit]` | `search(target, { text, sort, offset, limit })` |
 | `plugin_market.list_versions <target> <name>` | `entry(target, name)` |
 

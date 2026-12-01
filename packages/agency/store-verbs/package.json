@@ -23,7 +23,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@agency-agency/commands": "workspace:*"
+    "@agency-agency/commands": "workspace:*",
+    "@agency-agency/plugin-market-index": "workspace:*"
   },
   "peerDependencies": {
     "@agency-agency/plugin-market": "workspace:*",

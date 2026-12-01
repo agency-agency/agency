@@ -65,6 +65,14 @@ describe('store verbs', () => {
     expect(market.listIndexes).toHaveBeenCalledWith()
   })
 
+  it('list_indexes hides an invalid git+ address, which may hold credentials, as dsh\'s tool does, and keeps a valid one', async () => {
+    const market = standIn()
+    const valid = { url: 'git+https://git.example/acme/index.git', title: { en: 'Git' } }
+    market.listIndexes.mockReturnValue([valid, { url: 'git+https://ada:secret@git.example/acme/index.git', error: 'Git index addresses cannot contain credentials' }, { url: 'http://127.0.0.1:1/index.json', title: { en: 'Stand-in' } }])
+    const { ctx } = await core(market)
+    expect(await run(ctx, 'plugin_market.list_indexes')).toEqual([valid, { url: 'http://127.0.0.1:1/index.json', title: { en: 'Stand-in' } }])
+  })
+
   it('list_plugins searches the index in index order, from offset 0, 25 to a page', async () => {
     const { ctx, market } = await core()
     const answer = await run(ctx, 'plugin_market.list_plugins', { target: 'http://127.0.0.1:1/index.json' })
