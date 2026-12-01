@@ -380,12 +380,20 @@ describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)'
     const holderId = Account.parse(await json(await call('/v1/me', { jar: holder }), 200)).id;
     const bramId = Account.parse(await json(await call('/v1/me', { jar: bram }), 200)).id;
     expect(await refusedLink(bram, 'github', 'bram')).toContain('error=account_already_linked_to_different_user');
+    // A session of the holder's that ended earlier, with the revoked-token row it left.
+    const at = new Date().toISOString();
+    await testEnv.DB.batch([
+      testEnv.DB.prepare('insert into ca_sessions (id, account_id, data) values (?, ?, ?)').bind('sess-holder-past', holderId, JSON.stringify({ id: 'sess-holder-past', accountId: holderId, kind: 'browser', createdAt: at, expiresAt: at, revokedAt: at })),
+      testEnv.DB.prepare('insert into ca_revoked_tokens (token_hash, session_id, revoked_at) values (?, ?, ?)').bind('hash-holder-past', 'sess-holder-past', at),
+    ]);
     const offer = TakeoverOffer.parse(await json(await call('/v1/me/takeover', { jar: bram }), 200));
     expect(offer).toMatchObject({ refusal: null, identity: { provider: 'github', subject: '4100002' }, account: { id: holderId, plugins: 0, devices: 0 } });
     const done = await json<{ ok: boolean; link: { provider: string; accountId: string } }>(await call('/v1/me/takeover', { method: 'POST', jar: bram, origin: true }), 200);
     expect(done.link).toMatchObject({ provider: 'github', accountId: bramId });
     expect((await call('/v1/me', { jar: holder })).status).toBe(401);
     expect(await testEnv.DB.prepare('select count(*) n from ca_accounts where id = ?').bind(holderId).first<{ n: number }>()).toEqual({ n: 0 });
+    // The store's rows went first, so the revoked-token rows are found by the sessions the store removed.
+    expect(await testEnv.DB.prepare('select count(*) n from ca_revoked_tokens where session_id = ?').bind('sess-holder-past').first<{ n: number }>()).toEqual({ n: 0 });
     const ghRow = await testEnv.DB.prepare('select "userId" u from account where "providerId" = ? and "accountId" = ?').bind('github', '4100002').first<{ u: string }>();
     const googleRow = await testEnv.DB.prepare('select "userId" u from account where "providerId" = ? and "accountId" = ?').bind('google', '100000000000000000002').first<{ u: string }>();
     expect(ghRow?.u).toBe(googleRow?.u);
@@ -439,16 +447,18 @@ describe('account deletion on D1: a large account, and a deletion that fails par
       revoked: await n('select count(*) n from ca_revoked_tokens'),
       boundCodes: await n('select count(*) n from "deviceCode" where "userId" is not null'),
       records: await n(`select count(*) n from verification where identifier like 'device-request:%' or identifier like 'takeover:%'`),
+      codeRecords: await n(`select count(*) n from verification where identifier like 'device-code:%'`),
     };
   }
-  const NOTHING = { accounts: 0, links: 0, devices: 0, sessions: 0, plugins: 0, events: 0, users: 0, authAccounts: 0, authSessions: 0, revoked: 0, boundCodes: 0, records: 0 };
+  const NOTHING = { accounts: 0, links: 0, devices: 0, sessions: 0, plugins: 0, events: 0, users: 0, authAccounts: 0, authSessions: 0, revoked: 0, boundCodes: 0, records: 0, codeRecords: 0 };
 
   it('removes an account with more past sessions and opened codes than one D1 statement may bind (100)', async () => {
     const jar = new Jar();
     await oauth(jar, 'github', 'ada');
     const me = Account.parse(await json(await call('/v1/me', { jar }), 200));
     const userId = (await testEnv.DB.prepare('select "userId" u from account where "providerId" = ? and "accountId" = ?').bind('github', '4100001').first<{ u: string }>())!.u;
-    // What years of use leave behind: 150 ended sessions with their revoked-token rows, and 120 codes ada opened.
+    // What years of use leave behind: 150 ended sessions with their revoked-token rows, and 120 codes ada opened, each
+    // with the record of its request and the record that ties the code (kept hashed) to its user code.
     const at = new Date().toISOString();
     const later = new Date(Date.now() + 600_000).toISOString();
     const rows: D1PreparedStatement[] = [];
@@ -465,6 +475,7 @@ describe('account deletion on D1: a large account, and a deletion that fails par
           .bind(`dc-${i}`, `device-code-${i}`, code, userId, 'pending', later, 5000, 'cordis-host'),
       );
       rows.push(testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind(`v-${i}`, `device-request:${code}`, '{}', later, at, at));
+      rows.push(testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind(`vc-${i}`, `device-code:${String(i).padStart(64, '0')}`, code, later, at, at));
     }
     await testEnv.DB.batch(rows);
     expect(await json(await call('/v1/me', { method: 'DELETE', jar, origin: true }), 200)).toMatchObject({ ok: true, links: 1 });
