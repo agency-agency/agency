@@ -75,7 +75,7 @@ stdenv.mkDerivation (finalAttrs: {
     src = manifests;
     inherit pnpm;
     fetcherVersion = 5;
-    hash = "sha256-wu+ZUTtRSNCu91nqpDM83uxRME/YRHTWJ4FzItqEeXA=";
+    hash = "sha256-h1zhh6lYEV8LTgkJaWeCAzj+Yr3+oLk6oScrnh2xaJ8=";
   };
 
   # The pnpm given (the flake overrides nixpkgs' pnpm_11 to the packageManager's 11.28.5) is the one that runs:
