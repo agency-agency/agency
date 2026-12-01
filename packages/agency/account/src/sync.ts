@@ -1,5 +1,5 @@
 // Donors: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts (work started for one sign-in is dropped once the session changes; a service that does not answer is the host's error state and a refused credential signs it out; the start reconcile runs once the record is adopted) and packages/host-plugin/scripts/service-fixture.ts `publishSnapshot` (a write that names the revision it read in If-Match); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/index.ts (`listBundles` with `installed`, `official`, `availability`, `enabled` and `source`; `installBundle` with `registry`, `enabled` and `expected`, `setBundleEnabled`, `removeBundle`; `registries`, whose configured registry and fallbacks an install asks when no registry is named; `updateRefusal` for the saved specs that install the same package again, a registry spec under the package's own name or a Git spec pinned to a full commit; the registry a package was installed from, kept for this process only, as its `installedFrom`; the `plugin-manager/changed` and `plugin-manager/install-log` events) and src/install-spec.ts (`parseInstallSpec`, `pinnedGitOrigin`).
-// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it, and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`), which also keep this server from writing back a plugin another server took off the account.
+// Changed: new file. The plugin list of the account, kept the way a browser keeps its extensions on an account: at sign-in and at start the account's list is read and merged with this server's plugins (what the account lists and this server lacks is installed through the plugin manager, with its on/off state; what this server has and the account lacks is added; for a plugin on both sides the account's on/off state and spec win at sign-in, and this server's at start), then the merged list is written. After each change the plugin manager announces, this server's changes are written onto the list it last read, with If-Match; a 412 answers the current list, and the same changes are written onto that one. A service that does not answer leaves everything as it is: the changes wait for the next change or the next heartbeat. A plugin this server still has but no longer lists is unchanged on the account; only one the plugin manager no longer has is removed from it, and a removal made while the service was out of reach is found again at the next start from the names the session record keeps (`synced`), which also keep this server from writing back a plugin another server took off the account. A list the service refuses as over its limits (413) keeps this server's additions off it, named in `status` with the limit in plain words; they are not sent again by the heartbeat, only with the next change made here, or at the next start or sign-in.
 import { parseInstallSpec, pinnedGitOrigin } from '@agency-agency/plugin-manager';
 import { normalizeRegistry } from '@agency-agency/plugin-manager/registry';
 import type { BundleInfo, ChangeResult, InstallBundleOptions, ParsedInstallSpec, PluginInstallLogChunk, Registry } from '@agency-agency/plugin-manager';
@@ -191,6 +191,12 @@ function failure(result: ChangeResult): string | undefined {
   return result.error?.code ?? result.application;
 }
 
+/** The limit a 413 names, in the words `status` shows. */
+export function tooLargeCheck(put: { limit: 'entries' | 'bytes'; max: number | null }): string {
+  if (put.max === null) return 'the account\'s list is full';
+  return put.limit === 'entries' ? `the account keeps at most ${put.max} plugins` : `the account keeps a list of at most ${Math.floor(put.max / 1024)} KB`;
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -239,6 +245,8 @@ export class PluginSync {
   private defaults: Set<string> | null = null;
   private readonly failed = new Map<string, string>();
   private readonly refused = new Map<string, string>();
+  /** Of the refused, those that took the list over the account's limits (413): sent again with the next change made here. */
+  private readonly tooLarge = new Set<string>();
   private notListed = new Map<string, string>();
   /** The account's entries this server has tried to install, replace or switch since the sign-in or the start: each is tried once. */
   private readonly tried = new Set<string>();
@@ -339,6 +347,7 @@ export class PluginSync {
     this.known.clear();
     this.failed.clear();
     this.refused.clear();
+    this.tooLarge.clear();
     this.notListed = new Map();
     this.tried.clear();
     this.reconciled = false;
@@ -443,9 +452,20 @@ export class PluginSync {
       this.base = local.entries;
       return;
     }
-    for (const [name, change] of localChanges(this.base, local.entries, local.present)) {
+    const changes = localChanges(this.base, local.entries, local.present);
+    for (const [name, change] of changes) {
       this.pending.set(name, change);
       this.refused.delete(name);
+      this.tooLarge.delete(name);
+    }
+    // A change made here may make room: what the limits kept off the list is sent with it.
+    if (changes.size > 0) {
+      for (const name of this.tooLarge) {
+        const entry = local.entries.get(name);
+        if (entry !== undefined) this.pending.set(name, entry);
+        this.refused.delete(name);
+      }
+      this.tooLarge.clear();
     }
     this.base = local.entries;
     if (this.pending.size === 0) return;
@@ -479,6 +499,18 @@ export class PluginSync {
         if (current === null || !this.current(s, generation)) return;
         list = this.list = current;
         this.learn(current);
+        continue;
+      }
+      if (put.status === 'too-large') {
+        // What this server adds to the list stays off it; the rest (a removal, a switch) is sent without it.
+        const named = new Set(list.plugins.map((entry) => entry.name));
+        const added = [...this.pending].filter(([name, entry]) => entry !== null && !named.has(name)).map(([name]) => name);
+        const off = added.length > 0 ? added : [...this.pending].filter(([, entry]) => entry !== null).map(([name]) => name);
+        if (off.length === 0) {
+          this.log(`plugin list: the account service refused the list (${tooLargeCheck(put)}); it is sent again on the next change`);
+          return;
+        }
+        this.keepOff(off, put);
         continue;
       }
       const name = this.refusedName(put, next);
@@ -534,6 +566,17 @@ export class PluginSync {
         list = put.list ?? (await this.read(s));
         continue;
       }
+      if (put.status === 'too-large') {
+        // This server's plugins the account lacks stay off it; the account's own are kept and installed as they are.
+        const named = new Set(list.plugins.map((entry) => entry.name));
+        const off = merged.filter((entry) => !named.has(entry.name)).map((entry) => entry.name);
+        if (off.length === 0) {
+          this.log(`plugin list: the account service refused the list (${tooLargeCheck(put)}); merged again on the next heartbeat`);
+          return;
+        }
+        this.keepOff(off, put);
+        continue;
+      }
       const name = this.refusedName(put, merged);
       if (name === undefined || !local.entries.has(name) || list.plugins.some((entry) => entry.name === name)) {
         this.log(`plugin list: the account service refused the list (${String(put.entry)}: ${put.check ?? 'no reason given'}); merged again on the next heartbeat`);
@@ -555,6 +598,17 @@ export class PluginSync {
     const names = [...held].filter((name) => local.present.has(name)).sort();
     if (names.length === was.length && names.every((name, i) => name === was[i])) return;
     await this.host.saveSynced(names, s.epoch);
+  }
+
+  /** Plugins the account's limits keep off the list: status names them with the limit, and the next change made here sends them again. */
+  private keepOff(names: readonly string[], put: { limit: 'entries' | 'bytes'; max: number | null }): void {
+    const check = tooLargeCheck(put);
+    for (const name of names) {
+      this.pending.delete(name);
+      this.refused.set(name, check);
+      this.tooLarge.add(name);
+    }
+    this.log(`plugin list: the account service refused the list (${check}); ${names.join(', ')} stay${names.length === 1 ? 's' : ''} off it`);
   }
 
   private settle(list: PluginList): void {

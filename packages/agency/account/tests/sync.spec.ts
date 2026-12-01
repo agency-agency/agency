@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
-// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, an entry carrying credentials never sent, a plugin of the account that does not install here, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a plugin of the account that does not install here, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
@@ -241,6 +241,63 @@ describe('a change while signed in', () => {
     await settled(r);
     expect(svc.puts.map((p) => p.status)).toEqual([422, 200]);
     expect(svc.plugins.plugins).toEqual([entry('h-plugin')]);
+  });
+});
+
+describe('a list over the account\'s limits (413)', () => {
+  it('the plugin that would take the list over 1000 entries stays off it and status says why in plain words; the heartbeat does not send the list again, and the next change made here (a removal that makes room) sends it', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: Array.from({ length: 999 }, (_, i) => entry(`p-${i}`)) };
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(svc.puts.length).toBe(0);
+    await pm.installBundle('x-plugin@^1.0.0');
+    await settled(r);
+    expect(svc.plugins.plugins.length).toBe(1000);
+    await pm.installBundle('y-plugin@^1.0.0');
+    await settled(r);
+    expect(svc.puts.map((p) => p.status)).toEqual([200, 413]);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null, plugins: { pending: [], notListed: [{ name: 'y-plugin', reason: 'refused: the account keeps at most 1000 plugins' }] } });
+    await r.host.beat();
+    await r.host.beat();
+    await settled(r);
+    expect(svc.puts.length).toBe(2);
+    expect(pm.bundles.has('y-plugin')).toBe(true);
+    await pm.removeBundle('p-3');
+    await settled(r);
+    expect(svc.puts.map((p) => p.status)).toEqual([200, 413, 200]);
+    expect(names(svc.plugins)).toContain('y-plugin');
+    expect(names(svc.plugins)).not.toContain('p-3');
+    expect(r.host.state.plugins).toMatchObject({ pending: [], notListed: [] });
+  });
+
+  it('a list over 256 KB: the plugin that takes it over stays off it, with the limit in plain words', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    await pm.installBundle('big-plugin@^1.0.0', { registry: `https://npm.example.com/${'a'.repeat(300 * 1024)}/` });
+    await settled(r);
+    expect(svc.puts.map((p) => p.status)).toEqual([413]);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null, plugins: { pending: [], notListed: [{ name: 'big-plugin', reason: 'refused: the account keeps a list of at most 256 KB' }] } });
+  });
+
+  it('at sign-in, this server\'s own plugins that would take the list over the limit stay off it, and the account\'s are installed', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: Array.from({ length: 999 }, (_, i) => entry(`p-${i}`)) };
+    const pm = fakePluginManager();
+    pm.add({ name: 'mine-1', source: 'mine-1@^1.0.0' });
+    pm.add({ name: 'mine-2', source: 'mine-2@^1.0.0' });
+    const r = rig(svc, pm);
+    await signIn(r);
+    expect(svc.puts.map((p) => p.status)).toEqual([413]);
+    expect(svc.plugins.revision).toBe(1);
+    expect(pm.bundles.has('p-998')).toBe(true);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null, plugins: { revision: 1, pending: [], notListed: [{ name: 'mine-1', reason: 'refused: the account keeps at most 1000 plugins' }, { name: 'mine-2', reason: 'refused: the account keeps at most 1000 plugins' }] } });
+    await r.host.beat();
+    await settled(r);
+    expect(svc.puts.length).toBe(1);
   });
 });
 
