@@ -669,10 +669,27 @@ describe('/privacy', () => {
     const text = doc.querySelector('main')!.textContent!;
     expect(text).toContain('run by Thomas Mecattaf');
     expect(doc.querySelector('main a[href="mailto:support@agency.agency"]')).not.toBeNull();
-    for (const stored of ['permanent id', 'login', 'display name', 'avatar', 'plugin list', 'host name', 'IP address', 'rough location', 'last seen', 'sessions']) expect(text, stored).toContain(stored);
+    for (const stored of ['permanent id', 'login', 'display name', 'address of your profile picture', 'plugin list', 'host name', 'IP address', 'rough location', 'last seen', 'sessions']) expect(text, stored).toContain(stored);
     for (const unstored of ['e-mail address', 'refresh or ID tokens', 'Keys', 'contents of your files']) expect(text, unstored).toContain(unstored);
     expect(text).toContain('Delete account');
-    expect(text).toMatch(/One cookie, which keeps you signed in/);
+    // What the first text left out: the records with a short life, the host's own log, and the second cookie.
+    for (const said of [
+      'versions of agency and Node.js',
+      'the name of the browser or program',
+      'A list of what happened to the account',
+      'A server you remove stays on record',
+      '15 minutes at most',
+      'a daily clean-up removes whatever has expired',
+      'a fingerprint of its old credential, for 180 days',
+      'for the 10 minutes the question waits',
+      'The service runs on Cloudflare, which keeps a log of every request for 7 days',
+      'The address requested can contain a server’s sign-in code',
+      'The host’s log cannot be edited',
+      'Everything under “What is stored” is removed at once, and with it the short-lived records that belong to the account.',
+      'One cookie keeps you signed in. A second one lasts five minutes while you sign in with GitHub or Google',
+    ]) expect(text, said).toContain(said);
+    expect(text).not.toMatch(/One cookie, which/);
+    expect(Array.from(doc.querySelectorAll('main h2')).map((h) => h.textContent)).toEqual(['What is stored', 'What is kept for a short time', 'What the host records', 'What is not stored', 'Cookies', 'Delete everything', 'Source']);
     expect(doc.querySelector('main a[href="https://github.com/agency-agency/agency"]')).not.toBeNull();
     expect(calls.map((c) => c.path)).toEqual(['/v1/health']);
   });

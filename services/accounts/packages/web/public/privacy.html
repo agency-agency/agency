@@ -16,12 +16,21 @@
 <p>This service is run by Thomas Mecattaf. Contact: <a href="mailto:support@agency.agency">support@agency.agency</a>.</p>
 <h2>What is stored</h2>
 <ul>
-<li>Your sign-in: the provider (GitHub or Google), the provider’s permanent id for you, your GitHub login, your display name and your avatar.</li>
-<li>Your plugin list: each plugin’s name, version or commit, where it comes from, and whether it is on.</li>
-<li>The servers signed in to your account: a generated name, the platform, and when each was registered and last seen.</li>
-<li>While a server waits to be approved (15 minutes at most): the host name it sent, its IP address and a rough location of that address, so that you can see which machine is asking. They are deleted when its sign-in completes, and a daily clean-up removes any that expired unused.</li>
-<li>Your sessions: when each started and ends, the browser’s name and the IP address it signed in from.</li>
+<li>Your sign-in: the provider (GitHub or Google), the provider’s permanent id for you, your GitHub login, your display name, the address of your profile picture, and when you linked it and last signed in with it.</li>
+<li>Your plugin list: each plugin’s name, its version or commit, where it comes from, whether it is on, and when the list last changed.</li>
+<li>The servers signed in to your account: a generated name, the platform, the versions of agency and Node.js it runs, what it reports it can do, and when it was registered and last seen. A server you remove stays on record, marked as removed, until the account is deleted.</li>
+<li>Your sessions, one for each browser and each server signed in: when it started and when it ends, the IP address it signed in from, the name of the browser or program, and the secret that proves it is signed in. A session that ended stays on record without its secret, marked as ended, until the account is deleted.</li>
+<li>A list of what happened to the account, each entry with its time: the account was created, a sign-in was linked or unlinked, a server was removed, a session was ended.</li>
 </ul>
+<h2>What is kept for a short time</h2>
+<ul>
+<li>While a server waits to be approved (15 minutes at most): its code, the host name it sent, its IP address and a rough location of that address, so that you can see which machine is asking. The host name, address and location are deleted when the server’s sign-in completes, and a daily clean-up removes whatever has expired.</li>
+<li>While you sign in with GitHub or Google (a few minutes): a record that ties the provider’s answer to your browser.</li>
+<li>When you link a sign-in that already has an empty account of its own: which sign-in it is, for the 10 minutes the question waits for your answer.</li>
+<li>When a server or a browser is signed out: a fingerprint of its old credential, for 180 days, so that the service can tell a removed server why it is refused. The credential itself is not kept.</li>
+</ul>
+<h2>What the host records</h2>
+<p>The service runs on Cloudflare, which keeps a log of every request for 7 days: the time, the address requested, the IP address and rough location the request came from, the name of the browser or program, and the result. The address requested can contain a server’s sign-in code, and the one-time code GitHub or Google sends back while you sign in. The person running the service can read this log.</p>
 <h2>What is not stored</h2>
 <ul>
 <li>Your e-mail address.</li>
@@ -29,9 +38,9 @@
 <li>Keys, and the contents of your files.</li>
 </ul>
 <h2>Cookies</h2>
-<p>One cookie, which keeps you signed in. No other cookies, no tracking and no outside scripts.</p>
+<p>One cookie keeps you signed in. A second one lasts five minutes while you sign in with GitHub or Google, so that the answer comes back to the browser that asked. No other cookies, no tracking and no outside scripts.</p>
 <h2>Delete everything</h2>
-<p>On the <a href="/">account page</a>, choose Delete account. Everything listed above is removed. To remove the app’s access at GitHub or Google as well, follow the steps shown after deleting.</p>
+<p>On the <a href="/">account page</a>, choose Delete account. Everything under “What is stored” is removed at once, and with it the short-lived records that belong to the account. The host’s log cannot be edited; its entries go when they are 7 days old. To remove the access at GitHub or Google as well, follow the steps shown after deleting.</p>
 <h2>Source</h2>
 <p>This service is open source: <a href="https://github.com/agency-agency/agency">https://github.com/agency-agency/agency</a>.</p>
 </section>
