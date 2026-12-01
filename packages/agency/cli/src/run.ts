@@ -1,12 +1,12 @@
-// Donors: agency-agency/agency@0c1631b (nov-spike) packages/agency/cli/src/run.ts (CliIo and processIo, the flow of runCli: path, connect, commands.schema, findCommand, argvToParams, call, render, an error to stderr with an exit code; the help text, the `no command` and usage-error lines; the global flags --json, --socket and --profile pulled from anywhere before a `--`); deepseek-ai/deepseek-harness@841f76d3 packages/sdk/protocol/src/transport.ts (`JsonRpcLineTransport` over the connected socket: `request`, `onNotification`) and packages/experimental/cua-macos/src/shared-native.ts:262 (ENOENT, ECONNREFUSED, ECONNRESET: no server); tailscale v1.98.10 cmd/tailscale/cli/diag.go:47-63 (the sentence when the daemon is not running), cmd/tailscale/tailscale.go:22-24 (every error is printed to stderr and exits 1) and cmd/tailscale/cli/up.go:595-611, 738-750, 803-811 (the watch starts before the action, notices go to stderr as they arrive, the reply ends the call with exit 0, Ctrl-C cancels it and exits 1, no timeout).
-// Changed: the three account verbs (`login`, `logout`, `status`) print as tailscale prints for them, through account.ts: their answers, their failures (the message alone), words after them that are not flags, and an interrupted `login`; DSH's transport replaces the prototype's ControlClient; no hello, worker, timeouts, `stream` flag, `watch()` (reply first, then items until the connection closes), `--version`, `plugin new` or per-kind exit codes: every error exits 1, and one the core answered is printed `<bin>: <message>` (the wire carries no kind); the help names no floor or version; the core is never started; with no core the sentence is tailscale's with the name changed and no systemd hint; a reply that carries an `application` other than `applied` (a plugin manager's ChangeResult, or the `result` of an update) exits 1 after it is printed (command map 6.3); a notification a handler sends is printed to stderr as it arrives; an abort of `io.signal` (Ctrl-C) closes the connection, which aborts the handler's signal, and exits 1; there is no default profile of its own: the launcher gives `defaultProfile`.
+// Donors: agency-agency/agency@0c1631b (nov-spike) packages/agency/cli/src/run.ts (CliIo and processIo, the flow of runCli: path, connect, commands.schema, findCommand, argvToParams, call, render, an error to stderr with an exit code; the help text, the `no command` and usage-error lines; the global flags --json, --socket and --profile pulled from anywhere before a `--`); deepseek-ai/deepseek-harness@841f76d3 packages/sdk/protocol/src/transport.ts (`JsonRpcLineTransport` over the connected socket: `request`, `onNotification`) and packages/experimental/cua-macos/src/shared-native.ts:262 (ENOENT, ECONNREFUSED, ECONNRESET: no server) and packages/agency/rpc/src/env.ts (`checkSocketPath`, the length rule every socket path gets); tailscale v1.98.10 cmd/tailscale/cli/diag.go:47-63 (the sentence when the daemon is not running), cmd/tailscale/tailscale.go:22-24 (every error is printed to stderr and exits 1) and cmd/tailscale/cli/up.go:595-611, 738-750, 803-811 (the watch starts before the action, notices go to stderr as they arrive, the reply ends the call with exit 0, Ctrl-C cancels it and exits 1, no timeout).
+// Changed: the three account verbs (`login`, `logout`, `status`) print as tailscale prints for them, through account.ts: their answers, their failures (the message alone), words after them that are not flags, and an interrupted `login`; DSH's transport replaces the prototype's ControlClient; no hello, worker, timeouts, `stream` flag, `watch()` (reply first, then items until the connection closes), `--version`, `plugin new` or per-kind exit codes: every error exits 1, and one the core answered is printed `<bin>: <message>` (the wire carries no kind); the help names no floor or version; the core is never started; with no core the sentence is tailscale's with the name changed and no systemd hint; a reply that carries an `application` other than `applied` (a plugin manager's ChangeResult, or the `result` of an update) exits 1 after it is printed, since the change it asked for did not take effect; a notification a handler sends is printed to stderr as it arrives; an abort of `io.signal` (Ctrl-C) closes the connection, which aborts the handler's signal, and exits 1; there is no default profile of its own: the launcher gives `defaultProfile`; a `--socket` path gets the same length check as every other; a dotted word must be a command name to its end; a connect error that does not mean "no core" is printed after the program name, as every other error is; ENOTSOCK, which macOS answers where Linux answers ECONNREFUSED for a file that is not a socket, also means no core; the usage line puts the command first, because the launcher hands a line to the client only when its first word is not a flag.
 import { createConnection, type Socket } from 'node:net'
 import type { CommandDescriptor } from '@agency-agency/commands'
-import { controlSocketPath } from '@agency-agency/rpc'
+import { checkSocketPath, controlSocketPath } from '@agency-agency/rpc'
 import { JsonRpcLineTransport } from '@agency-agency/sdk-protocol'
 import { findCommand, argvToParams, UsageError } from './args.ts'
 import { ACCOUNT_VERBS, accountFailure, accountInterrupt, accountOutcome, accountUsage, loginNotice } from './account.ts'
-import { render } from './render.ts'
+import { isRecord, render } from './render.ts'
 
 /** Everything a command touches outside the core, so a spec can run the client in-process. */
 export interface CliIo {
@@ -81,8 +81,11 @@ export function splitGlobals(argv: readonly string[]): Globals {
 /** What the client prints when nothing listens on the socket: tailscale's sentence for a daemon that is not running. */
 export const NOT_RUNNING = "failed to connect to local agency core; it doesn't appear to be running"
 
-/** The errors that mean "no core" (DSH cua-macos `shared-native.ts:262`, less the ones that only happen after a connect). */
-const NO_CORE = new Set(['ENOENT', 'ECONNREFUSED'])
+/**
+ * The errors that mean "no core" (DSH cua-macos `shared-native.ts:262`, less the ones that only happen after a connect), and
+ * ENOTSOCK, which macOS answers where Linux answers ECONNREFUSED when the file at the path is not a socket.
+ */
+const NO_CORE = new Set(['ENOENT', 'ECONNREFUSED', 'ENOTSOCK'])
 
 function connect(path: string): Promise<Socket> {
   return new Promise((resolve, reject) => {
@@ -97,7 +100,7 @@ function connect(path: string): Promise<Socket> {
 
 function helpText(binName: string, commands: readonly CommandDescriptor[]): string {
   const lines = [
-    `Usage: ${binName} [--json] [--socket <path>] [--profile <name>] <command> [...args]`,
+    `Usage: ${binName} <command> [...args] [--json] [--socket <path>] [--profile <name>]`,
     '',
     'Globals:',
     '  --json        Print the core\'s answer as JSON.',
@@ -112,8 +115,6 @@ function helpText(binName: string, commands: readonly CommandDescriptor[]): stri
   }
   return lines.join('\n') + '\n'
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * Whether an answer says the change did not take effect: an `application` other than `applied` (a plugin manager's
@@ -141,7 +142,7 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
   }
   let path: string
   try {
-    path = socketFlag !== undefined && socketFlag !== '' ? socketFlag : controlSocketPath({ ...profile ?? options.defaultProfile ? { profile: profile ?? options.defaultProfile } : {}, env: io.env })
+    path = socketFlag !== undefined && socketFlag !== '' ? checkSocketPath(socketFlag) : controlSocketPath({ ...profile ?? options.defaultProfile ? { profile: profile ?? options.defaultProfile } : {}, env: io.env })
   } catch (error) {
     io.err(`${binName}: ${error instanceof Error ? error.message : String(error)}\n`)
     return 1
@@ -151,7 +152,7 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
     socket = await connect(path)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    io.err(`${code !== undefined && NO_CORE.has(code) ? NOT_RUNNING : (error instanceof Error ? error.message : String(error))}\n`)
+    io.err(code !== undefined && NO_CORE.has(code) ? `${NOT_RUNNING}\n` : `${binName}: ${error instanceof Error ? error.message : String(error)}\n`)
     return 1
   }
   const transport = new JsonRpcLineTransport(socket, socket)
@@ -173,7 +174,8 @@ export async function runCli(argv: readonly string[], io: CliIo, options: RunCli
     }
     const head = rest[0]!.split('.')
     const found = findCommand(commands, [...head, ...rest.slice(1)])
-    if (found === undefined) {
+    // A dotted word is a command name to its end: `tree.bogus` is not `tree`.
+    if (found === undefined || found.used < head.length) {
       io.err(`${binName}: no command ${rest.slice(0, 2).join(' ')}\n${helpText(binName, commands)}`)
       return 1
     }

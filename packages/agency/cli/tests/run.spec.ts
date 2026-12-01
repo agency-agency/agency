@@ -120,6 +120,13 @@ describe('runCli, a call', () => {
       expect(out.join('')).toMatch(/Usage: agency[^\n]*\n[\s\S]*Commands:\n[\s\S]*echo +Echo the text\./)
     }
   })
+
+  it('the usage line puts the command first, as the launcher hands a line to the client only when its first word is not a flag', async () => {
+    const path = await core([echo])
+    const { io, out } = mockIo()
+    expect(await runCli(['--socket', path, '--help'], io)).toBe(0)
+    expect(out.join('')).toMatch(/^Usage: agency <command> \[\.\.\.args\] \[--json\] \[--socket <path>\] \[--profile <name>\]\n/)
+  })
 })
 
 describe('runCli, what goes wrong', () => {
@@ -129,6 +136,16 @@ describe('runCli, what goes wrong', () => {
     expect(await runCli(['--socket', path, 'no.such'], io)).toBe(1)
     expect(out).toEqual([])
     expect(err.join('')).toMatch(/^agency: no command no\.such\nUsage:[\s\S]*\n  echo    Echo the text\.\n$/)
+  })
+
+  it('a dotted word whose tail names no command is an unknown verb, not the command its head names', async () => {
+    let called = 0
+    const path = await core([{ name: 'tree', summary: 'Rows.', handler: () => { called++; return { ok: true } } }])
+    const { io, out, err } = mockIo()
+    expect(await runCli(['--socket', path, 'tree.bogus'], io)).toBe(1)
+    expect(out).toEqual([])
+    expect(err.join('')).toMatch(/^agency: no command tree\.bogus\n/)
+    expect(called).toBe(0)
   })
 
   it('a usage error names the command, exit 1, and nothing is called', async () => {
@@ -160,21 +177,20 @@ describe('runCli, what goes wrong', () => {
     expect(err).toEqual([`${NOT_RUNNING}\n`])
   })
 
-  it('any other connect error is printed as Node gave it, exit 1', async () => {
+  it('any other connect error is printed as Node gave it after the program name, exit 1', async () => {
     const locked = directory()
     mkdirSync(join(locked, 'inner'))
     chmodSync(locked, 0)
     const { io, err } = mockIo()
     expect(await runCli(['--socket', join(locked, 'inner', 'core.sock'), 'tree'], io)).toBe(1)
-    expect(err.join('')).toMatch(/EACCES/)
+    expect(err.join('')).toMatch(/^agency: connect EACCES /)
     expect(err.join('')).not.toContain(NOT_RUNNING)
   })
 
-  it('a path over the system limit is refused as Node gave it, exit 1', async () => {
+  it('a --socket path over the system limit is refused with the sentence the profile socket gets, exit 1', async () => {
     const { io, err } = mockIo()
     expect(await runCli(['--socket', `/tmp/${'x'.repeat(200)}.sock`, 'tree'], io)).toBe(1)
-    expect(err.join('')).not.toContain(NOT_RUNNING)
-    expect(err.join('')).not.toBe('')
+    expect(err.join('')).toMatch(/^agency: agency core socket path is 210 bytes, not under the \d+-byte sun_path of \w+: \/tmp\/x+\.sock\n$/)
   })
 
   it('no profile and no socket is an error that says so, exit 1', async () => {

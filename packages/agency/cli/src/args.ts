@@ -1,5 +1,5 @@
 // Donor: agency-agency/agency@0c1631b (nov-spike) packages/agency/cli/src/args.ts (UsageError, findCommand over dotted command names with the longest match winning, argvToParams building a parseArgs config from the descriptor's params: flags, positionals, number, json, many, required).
-// Changed: the types come from @agency-agency/commands; `allowNegative` is on, so a boolean flag can be given as `--no-<name>` and `--enabled` / `--no-enabled` say on and off (the command map left this unchecked); `coerce` reads the false that `--no-<name>` gives as false; the exit-code remark is dropped: every error exits 1.
+// Changed: the types come from @agency-agency/commands; `allowNegative` is on, so a boolean flag can be given as `--no-<name>` and `--enabled` / `--no-enabled` say on and off; `coerce` reads the false that `--no-<name>` gives as false; the exit-code remark is dropped: every error exits 1.
 import { parseArgs, type ParseArgsOptionDescriptor, type ParseArgsConfig, type ParseArgsOptionsConfig } from 'node:util'
 import type { CommandDescriptor, ParamSpec } from '@agency-agency/commands'
 
