@@ -48,7 +48,8 @@ account. Auth-initiated sign-out/revocation updates the domain's device/session 
 events, and Better Auth's user, provider rows, sessions and device codes. Other accounts remain untouched.
 
 A server's credential (the device-code grant's bearer) reads the account, reads and writes the plugin list,
-heartbeats and signs its own server out; every other change needs a browser session, and deleting the account,
+heartbeats and signs its own server out, once its server has registered (before that it may only read `/v1/me` and
+register), and it does no more when it comes as a cookie; every other change needs a browser session, and deleting the account,
 linking or unlinking a sign-in or removing a server needs a browser sign-in within the last 10 minutes
 (`session_not_fresh` otherwise). Sessions renew once a day while used and lapse after 180 days without use; device
 codes live 15 minutes. A link that proves a sign-in another account holds offers to take that account over

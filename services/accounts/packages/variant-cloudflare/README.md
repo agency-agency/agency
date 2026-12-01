@@ -47,7 +47,7 @@ pnpm exec wrangler deploy --config wrangler.live.toml
 `migrations/0001_initial.sql` is the one fresh migration (the Better Auth tables, then the `ca_*` tables). It
 expects an empty database; from the first deploy on, migrations are only ever added.
 
-Both configs bind `RATE_LIMIT` (`[[ratelimits]]`, 20 requests a minute per client address for each of device-code
-requests, user-code lookups and sign-in starts). `wrangler.live.toml` also has the daily cron (`[triggers]`,
+Both configs bind `RATE_LIMIT` (`[[ratelimits]]`, 20 requests a minute per client address, an IPv6 address counted
+by its /64, for each of device-code requests, user-code lookups and sign-in starts). `wrangler.live.toml` also has the daily cron (`[triggers]`,
 `0 4 * * *`) whose `scheduled` handler removes expired device codes and revoked-token rows older than a session
 lives.
