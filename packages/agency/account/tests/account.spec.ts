@@ -343,12 +343,13 @@ describe('logout', () => {
     expect(svc.log).toEqual([]);
   });
 
-  it('while a sign-in is pending withdraws it, and the login call ends with a failure', async () => {
+  it('while a sign-in is pending withdraws it, answers nothing (no server was on the account), and the login call ends with one plain sentence', async () => {
     const r = rig(await service());
     const login = await startLogin(r);
-    expect((await r.ctx.call('logout')).error).toBeUndefined();
+    const out = await r.ctx.call('logout');
+    expect(out).toMatchObject({ result: undefined, error: undefined });
     const end = await login.ended;
-    expect(end.error).toBeDefined();
+    expect(end.error).toMatchObject({ message: 'The sign-in was withdrawn.' });
     expect(r.host.state.state).toBe('signed-out');
   });
 });
