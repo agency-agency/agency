@@ -77,9 +77,24 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
   const fetchIndex = options.fetchIndex ?? ((url: string) => fetchAgencyIndex(url))
   const indexOf = (params: Record<string, unknown>, key = 'target'): string => params[key] === undefined ? agencyIndex() : text(params[key])
 
+  /**
+   * Run a read of the index at `url`. A person may remove agency's index from the market's list, and the market then refuses it as an
+   * unknown source, which does not say what to do; the verbs that default to agency's index say so.
+   */
+  async function reading<T>(url: string, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work()
+    } catch (error) {
+      if ((error as { code?: unknown }).code === 'plugin-market/unknown-index' && url === agencyIndex()) {
+        throw new CommandError('not_found', `agency's index (${url}) is not one of the configured indexes: add it back with \`settings.update plugin-market --patch '{"indexes":["${url}"]}'\` (with the other indexes you keep), or name an index that is configured`, { cause: error })
+      }
+      throw error
+    }
+  }
+
   /** The market's entry for `name`, and the version to act on: the one asked for, else the one installed by default. */
   async function listed(url: string, name: string, version: unknown) {
-    const entry = await market().entry(url, name)
+    const entry = await reading(url, () => market().entry(url, name))
     if (entry === undefined) throw new CommandError('not_found', `${name} is not listed in ${url}`)
     const wanted = version === undefined ? (entry.defaultVersion ?? entry.versions[0]?.version) : text(version)
     const chosen = entry.versions.find(candidate => candidate.version === wanted)
@@ -104,11 +119,12 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
       },
       handler: (params) => {
         const words = params.query === undefined ? '' : text(params.query)
-        return market().search(indexOf(params), {
+        const url = indexOf(params)
+        return reading(url, () => market().search(url, {
           text: words, sort: { kind: words.trim() === '' ? 'index' : 'relevance' },
           offset: params.offset === undefined ? FIRST_OFFSET : Number(params.offset),
           limit: params.limit === undefined ? PAGE_SIZE : Number(params.limit),
-        })
+        }))
       },
     },
     {
@@ -125,7 +141,7 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
         if (name === undefined && url !== undefined && !/^(?:https?|git\+(?:https|ssh)):\/\//u.test(url)) [url, name] = [undefined, url]
         if (name === undefined) throw new CommandError('invalid_params', 'missing required parameter "name"')
         const from = url ?? agencyIndex()
-        const found = await market().entry(from, name)
+        const found = await reading(from, () => market().entry(from, name))
         if (found === undefined) throw new CommandError('not_found', `${name} is not listed in ${from}`)
         return found
       },

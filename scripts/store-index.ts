@@ -13,6 +13,7 @@ import { parseMarketIndex } from '@agency-agency/plugin-market-index'
 import { AGENCY_INDEX_URL } from '../packages/agency/repo-facts/src/agency-index.ts'
 import type { GitOptions } from '../packages/agency/repo-facts/src/git.ts'
 import { manifestFacts } from '../packages/agency/repo-facts/src/manifest.ts'
+import { resolveRef } from '../packages/agency/repo-facts/src/resolve.ts'
 import { readAt } from '../packages/agency/repo-facts/src/read.ts'
 
 /** The owner whose entries are first-party (repo-facts' `FIRST_PARTY_OWNER`, not imported: its module pulls in the plugin manager). */
@@ -58,7 +59,50 @@ function rawAddress(github: { owner: string; repo: string }, commit: string, pat
 
 /** A path a manifest names for an image: relative, inside the repository. */
 const safeRelativePath = (path: string): boolean =>
-  path !== '' && !path.startsWith('/') && !path.includes('\\') && !path.split('/').some(part => part === '..' || part === '' || part === '.')
+  path !== '' && !path.startsWith('/') && !path.includes('\\') && !/[\u0000-\u001f\u007f]/u.test(path)
+  && !path.split('/').some(part => part === '..' || part === '' || part === '.')
+
+/** The most screenshots an entry may carry (Orca's limit). */
+export const MAX_SCREENSHOTS = 6
+
+interface Shot {
+  readonly path: string
+  readonly alt: string
+  readonly caption?: string
+  readonly theme?: 'light' | 'dark'
+}
+
+const nonEmptyText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
+
+/**
+ * Read `agency.cover` and `agency.screenshots` of a package.json the way Orca reads its manifest: strictly. A member that
+ * is present and wrong is a problem naming it, never silently left out, because a picture without its alt text or with
+ * a made-up theme would reach a frontend as the plugin's own words.
+ */
+function readImages(manifest: Json, problem: (rule: string, message: string) => void): { cover?: Shot; screenshots: Shot[] } {
+  const agency = isObject(manifest.agency) ? manifest.agency : {}
+  const image = (value: unknown, label: string): Shot | undefined => {
+    if (!isObject(value)) { problem('image-shape', `${label} must be an object with a path and an alt text`); return undefined }
+    const { path, alt, caption, theme } = value
+    if (!nonEmptyText(path)) { problem('image-shape', `${label} needs a path (text inside the repository)`); return undefined }
+    if (!nonEmptyText(alt)) { problem('image-shape', `${label} (${path}) needs an alt text`); return undefined }
+    if (caption !== undefined && !nonEmptyText(caption)) { problem('image-shape', `${label} (${path}) caption must be text`); return undefined }
+    if (theme !== undefined && theme !== 'light' && theme !== 'dark') { problem('image-shape', `${label} (${path}) theme must be light or dark, not ${JSON.stringify(theme)}`); return undefined }
+    return { path, alt, ...caption === undefined ? {} : { caption }, ...theme === undefined ? {} : { theme } }
+  }
+  const cover = agency.cover === undefined ? undefined : image(agency.cover, 'agency.cover')
+  let screenshots: Shot[] = []
+  if (agency.screenshots !== undefined) {
+    if (!Array.isArray(agency.screenshots)) {
+      problem('image-shape', 'agency.screenshots must be a list')
+    } else if (agency.screenshots.length > MAX_SCREENSHOTS) {
+      problem('image-count', `agency.screenshots lists ${String(agency.screenshots.length)} pictures; at most ${String(MAX_SCREENSHOTS)}`)
+    } else {
+      screenshots = agency.screenshots.flatMap((item: unknown, position) => image(item, `agency.screenshots[${String(position)}]`) ?? [])
+    }
+  }
+  return { ...cover === undefined ? {} : { cover }, screenshots }
+}
 
 /** The entries of a generated index that this script decorates: the raw plugin objects. */
 function plugins(document: Json): Json[] {
@@ -83,12 +127,13 @@ export interface DecorateOptions {
  * Add the optional members to a generated index: the `first-party` label, and per plugin `publisher`, `license`, `bugs`, `categories`, `cover`, `screenshots` and `changelog`.
  * @param generated - the generator's index document; it is not changed.
  * @param options - the Git settings of the reads.
- * @returns the decorated document, and the problems met while reading a plugin's repository.
+ * @returns the decorated document, the problems met while reading a plugin's repository (each fails the build), and the warnings: members left out because they were unusable.
  */
-export async function decorate(generated: unknown, options: DecorateOptions = {}): Promise<{ document: Json; problems: Problem[] }> {
+export async function decorate(generated: unknown, options: DecorateOptions = {}): Promise<{ document: Json; problems: Problem[]; warnings: string[] }> {
   const problems: Problem[] = []
+  const warnings: string[] = []
   const document = structuredClone(generated) as Json
-  if (!isObject(document)) return { document: {}, problems: [{ entry: 'index', rule: 'format', message: 'the generated index is not an object' }] }
+  if (!isObject(document)) return { document: {}, problems: [{ entry: 'index', rule: 'format', message: 'the generated index is not an object' }], warnings }
   const metadata = isObject(document.metadata) ? document.metadata : {}
   const labels = isObject(metadata.labels) ? metadata.labels : {}
   document.metadata = { ...metadata, labels: { ...labels, [FIRST_PARTY_LABEL]: { title: 'First-party' } } }
@@ -96,6 +141,7 @@ export async function decorate(generated: unknown, options: DecorateOptions = {}
   for (const [position, plugin] of plugins(document).entries()) {
     const name = nameOf(plugin, position)
     const problem = (rule: string, message: string): void => { problems.push({ entry: name, rule, message }) }
+    const warn = (message: string): void => { warnings.push(`store-index: ${name}: ${message}`) }
     const listed = listedVersion(plugin)
     const owner = listed === undefined ? undefined : ownerOf(listed.address)
     const extra: Json = {}
@@ -108,26 +154,39 @@ export async function decorate(generated: unknown, options: DecorateOptions = {}
           problem('manifest', `no package.json at ${listed.commit}`)
         } else {
           const facts = manifestFacts(manifest)
+          const written = JSON.parse(new TextDecoder().decode(manifest)) as Json
           const github = githubRepository(listed.address)
-          if (facts.license !== undefined) extra.license = facts.license
+          // npm's and VS Code's members are read the way they read them: leniently. One that is unusable is left out, and said.
+          const license = facts.license?.trim()
+          if (license !== undefined && license !== '') extra.license = license
+          else if (written.license !== undefined) warn(`license ${JSON.stringify(written.license)} is not text; it is left out`)
           if (facts.bugs !== undefined && /^https?:\/\//u.test(facts.bugs)) extra.bugs = facts.bugs
-          if (facts.categories.length > 0) extra.categories = [...facts.categories]
-          const images = [...facts.cover === undefined ? [] : [facts.cover], ...facts.screenshots]
+          else if (written.bugs !== undefined) warn(`bugs ${JSON.stringify(written.bugs)} is not an http(s) address; it is left out`)
+          const categories = facts.categories.map(category => category.trim()).filter(category => category !== '')
+          if (Array.isArray(written.categories) ? categories.length < written.categories.length : written.categories !== undefined) {
+            warn(`categories ${JSON.stringify(written.categories)} holds something that is not text; only the text is kept`)
+          }
+          if (categories.length > 0) extra.categories = [...new Set(categories)]
+          // agency's own members are read strictly.
+          const { cover, screenshots } = readImages(written, problem)
+          const images = [...cover === undefined ? [] : [cover], ...screenshots]
           for (const image of images) {
             if (!safeRelativePath(image.path)) problem('image-path', `${image.path} is not a path inside the repository`)
           }
           if (images.length > 0 && github === undefined) problem('image-host', 'cover and screenshots are turned into addresses at the commit, which this script knows for github.com only')
           if (github !== undefined && !problems.some(found => found.entry === name)) {
             if (images.length > 0) {
-              const files = await readAt(listed.address, listed.commit, images.map(image => image.path), options.git)
+              const files = await readAt(listed.address, listed.commit, [...new Set(images.map(image => image.path))], options.git)
               for (const image of images) if (files.get(image.path) === undefined) problem('image-missing', `${image.path} is not a file at ${listed.commit}`)
             }
-            if (facts.cover !== undefined) extra.cover = { url: rawAddress(github, listed.commit, facts.cover.path), alt: facts.cover.alt }
-            if (facts.screenshots.length > 0) {
-              extra.screenshots = facts.screenshots.map(shot => ({
-                url: rawAddress(github, listed.commit, shot.path), alt: shot.alt,
-                ...shot.caption === undefined ? {} : { caption: shot.caption }, ...shot.theme === undefined ? {} : { theme: shot.theme },
-              }))
+            if (!problems.some(found => found.entry === name)) {
+              if (cover !== undefined) extra.cover = { url: rawAddress(github, listed.commit, cover.path), alt: cover.alt }
+              if (screenshots.length > 0) {
+                extra.screenshots = screenshots.map(shot => ({
+                  url: rawAddress(github, listed.commit, shot.path), alt: shot.alt,
+                  ...shot.caption === undefined ? {} : { caption: shot.caption }, ...shot.theme === undefined ? {} : { theme: shot.theme },
+                }))
+              }
             }
             if (first.get('CHANGELOG.md') !== undefined) extra.changelog = rawAddress(github, listed.commit, 'CHANGELOG.md')
           }
@@ -142,7 +201,7 @@ export async function decorate(generated: unknown, options: DecorateOptions = {}
     decorated.push({ ...plugin, ...extra, ...withLabel ? { metadata: { ...own, labels: [...given, FIRST_PARTY_LABEL] } } : {} })
   }
   document.plugins = decorated
-  return { document, problems }
+  return { document, problems, warnings }
 }
 
 /** The addresses of store/sources.txt: one per line, blank lines and `#` lines ignored. */
@@ -210,6 +269,15 @@ export function checkIndex(contents: string, sources?: readonly string[]): Probl
     const images = [...isObject(plugin.cover) ? [plugin.cover] : [], ...asArray(plugin.screenshots).filter(isObject)]
     if (plugin.cover !== undefined && !isObject(plugin.cover)) problem('cover', 'must be {url, alt}')
     if (plugin.screenshots !== undefined && !Array.isArray(plugin.screenshots)) problem('screenshots', 'must be a list')
+    if (asArray(plugin.screenshots).length > MAX_SCREENSHOTS) problem('image-count', `${String(asArray(plugin.screenshots).length)} screenshots; at most ${String(MAX_SCREENSHOTS)}`)
+    // An address in an entry names the commit its version pins, so a published entry never changes under a frontend.
+    const first = isObject(versions[0]?.source) ? versions[0].source : {}
+    const home = typeof first.url === 'string' ? githubRepository(first.url) : undefined
+    const pins = (address: unknown): boolean => home !== undefined && typeof first.commit === 'string' && typeof address === 'string'
+      && address.startsWith(`https://raw.githubusercontent.com/${home.owner}/${home.repo}/${first.commit}/`)
+    for (const [label, address] of [...images.map(image => ['image', image.url] as const), ...plugin.changelog === undefined ? [] : [['changelog', plugin.changelog] as const]]) {
+      if (typeof address === 'string' && !pins(address)) problem('pin', `${label} ${address} is not an address at the commit the entry lists (raw.githubusercontent.com/<owner>/<repo>/${String(first.commit)}/...)`)
+    }
     for (const image of images) {
       if (!isHttps(image.url) || typeof image.alt !== 'string' || image.alt === '') problem('image', `an image needs an https url and an alt text (${JSON.stringify(image)})`)
       if (image.theme !== undefined && image.theme !== 'light' && image.theme !== 'dark') problem('image', `theme must be light or dark (${JSON.stringify(image.theme)})`)
@@ -221,9 +289,62 @@ export function checkIndex(contents: string, sources?: readonly string[]): Probl
 /** The root of the repository this script is in. */
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
+/** The address of a repository as the rules compare it: no `.git`, no trailing slash, no letter case. */
+const sameRepository = (address: string): string => address.replace(/\/+$/u, '').replace(/\.git$/u, '').toLowerCase()
+
+/** Why a commit of a source is not listed, as far as its package.json says. */
+async function whyUnlisted(address: string, commit: string, git: GitOptions | undefined): Promise<string> {
+  try {
+    const manifest = (await readAt(address, commit, ['package.json'], git)).get('package.json')
+    if (manifest === undefined) return 'it has no package.json'
+    const facts = manifestFacts(manifest)
+    if (facts.dshBundle && !facts.agencyBundle) return 'its package declares dsh.bundle and no agency.bundle: it is a DSH plugin, which agency does not install'
+    if (!facts.agencyBundle) return 'its package does not declare agency.bundle'
+    return 'it is private, or its version differs from its tag, or its package has another name than the other versions'
+  } catch (error) {
+    return `its package.json could not be read (${(error as Error).message})`
+  }
+}
+
+/**
+ * Every source must be listed as it is installed by pointing at it: it must give at least one entry, and the commit that
+ * pointing at the repository installs (the newest release tag, else the default branch's head) must be a listed version.
+ * The generator drops a repository or a release that declares no `agency.bundle` with a warning only, so without this
+ * a curated plugin would vanish from the index, or its newest release would, in a run that looks successful.
+ */
+export async function checkSources(document: Json, sources: readonly string[], git: GitOptions | undefined): Promise<Problem[]> {
+  const problems: Problem[] = []
+  for (const source of sources.filter(line => line.includes('://'))) {
+    const commits = new Set(plugins(document).flatMap(plugin => asArray(plugin.versions).filter(isObject)
+      .flatMap(version => isObject(version.source) && typeof version.source.url === 'string' && sameRepository(version.source.url) === sameRepository(source) && typeof version.source.commit === 'string' ? [version.source.commit] : [])))
+    try {
+      const { commit, ref } = await resolveRef(source, undefined, git)
+      if (commits.has(commit)) continue
+      const why = await whyUnlisted(source, commit, git)
+      problems.push(commits.size === 0
+        ? { entry: source, rule: 'source-empty', message: `the source lists no plugin; what pointing at it installs (${ref}, ${commit}) is not one: ${why}` }
+        : { entry: source, rule: 'newest-unlisted', message: `${ref} (${commit}), which pointing at the repository installs, is not a listed version: ${why}` })
+    } catch (error) {
+      problems.push({ entry: source, rule: 'read', message: (error as Error).message })
+    }
+  }
+  return problems
+}
+
 export interface BuildOptions extends DecorateOptions {
+  /** Receives each warning (a member left out because it was unusable); defaults to standard error. */
+  readonly warn?: (message: string) => void
   /** Runs the generator over `sources`, writing `output` (and `icons/` beside it); returns its exit status. */
   readonly generate?: (sources: string, output: string, cache: string) => number
+}
+
+/**
+ * The environment the generator runs in. Without `GITHUB_TOKEN` it asks GitHub for nothing, so the index it writes depends only on the
+ * repositories: with one, star counts become sort keys that change on every run, and a rate-limited run drops them with a warning.
+ */
+export function generatorEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { GITHUB_TOKEN: _token, TSX_TSCONFIG_PATH: _config, ...rest } = env
+  return rest
 }
 
 /** The generator, as its package starts it. */
@@ -231,7 +352,7 @@ function spawnGenerator(sources: string, output: string, cache: string): number 
   const run = spawnSync('pnpm', [
     '-s', '--filter', '@agency-agency/plugin-market-generator', 'start',
     '--input', sources, '--output', output, '--title', INDEX_TITLE, '--description', INDEX_DESCRIPTION, '--cache', cache,
-  ], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, TSX_TSCONFIG_PATH: undefined } })
+  ], { cwd: ROOT, stdio: 'inherit', env: generatorEnvironment(process.env) })
   return run.status ?? 1
 }
 
@@ -252,10 +373,18 @@ export async function build(root: string, options: BuildOptions = {}): Promise<P
     const output = join(work, 'out', 'index.json')
     mkdirSync(dirname(output), { recursive: true })
     const status = (options.generate ?? spawnGenerator)(sourcesFile, output, join(work, 'cache'))
-    if (status !== 0) return [{ entry: 'index', rule: 'generator', message: `the generator exited with status ${String(status)}` }]
-    const { document, problems } = await decorate(JSON.parse(readFileSync(output, 'utf8')), options)
+    if (status !== 0) {
+      const message = status === 1
+        ? 'the generator could not read every source (each warning above names the source and why), so store/index.json is unchanged'
+        : `the generator exited with status ${String(status)} (its message is above), so store/index.json is unchanged`
+      return [{ entry: 'index', rule: 'generator', message }]
+    }
+    const { document, problems, warnings } = await decorate(JSON.parse(readFileSync(output, 'utf8')), options)
+    for (const warning of warnings) (options.warn ?? console.error)(warning)
     const contents = `${JSON.stringify(document, null, 2)}\n`
-    problems.push(...checkIndex(contents, parseSources(readFileSync(sourcesFile, 'utf8'))))
+    const sources = parseSources(readFileSync(sourcesFile, 'utf8'))
+    problems.push(...checkIndex(contents, sources))
+    if (problems.length === 0) problems.push(...await checkSources(document, sources, options.git))
     if (problems.length > 0) return problems
     writeFileSync(join(store, 'index.json'), contents)
     const made = join(dirname(output), 'icons')

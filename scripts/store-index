@@ -8,4 +8,8 @@ cd "$root"
 if ! command -v node >/dev/null 2>&1 || ! command -v pnpm >/dev/null 2>&1; then
   exec scripts/with-node "$root/scripts/store-index" "$@"
 fi
+# tsx is run directly: `pnpm exec` asks the npm registry whether pnpm is out of date, and --check must not need the network.
+if [ -x "$root/node_modules/.bin/tsx" ]; then
+  exec "$root/node_modules/.bin/tsx" --tsconfig "$root/tsconfig.base.json" scripts/store-index.ts "$@"
+fi
 exec pnpm -s exec tsx --tsconfig "$root/tsconfig.base.json" scripts/store-index.ts "$@"
