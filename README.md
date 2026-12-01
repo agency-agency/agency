@@ -99,12 +99,15 @@ plugins that are running are asked.
 The account holds the GitHub or Google sign-in (the provider's id for you, your GitHub login, display name and avatar;
 no e-mail address and no GitHub or Google token), the plugin list (each plugin's name, version or commit, where it comes
 from, and whether it is on; a plugin installed from a folder is never listed, and an address with a token in it is never
-sent), the servers signed in (a generated name, the platform, when each was registered and last seen) and your browser
-sessions on the account page. While a sign-in waits for approval, the service also keeps the host name the server sent,
-the address it called from and a rough location of that address, so that the approval page can show which machine is asking; they go when the sign-in
-completes. On the server, the sign-in is one record, `cordis-accounts/session`, in `<home>/.credentials.yaml` (mode
-0600), which `agency logout` deletes. The privacy page, <https://account.agency.agency/privacy>, says all of this, and
-Delete account on the account page removes it.
+sent), the servers signed in (a generated name, the platform, the versions of agency and Node.js, what the server
+reports it can do, when each was registered and last seen), one session for each browser and each server signed in
+(when it started and when it ends, the IP address it signed in from and the name of the browser or program) and a dated
+list of what happened to the account. While a sign-in waits for approval, the service also keeps the host name the
+server sent, the address it called from and a rough location of that address, so that the approval page can show which
+machine is asking; they go when the sign-in completes. On the server, the sign-in is one record,
+`cordis-accounts/session`, in `<home>/.credentials.yaml` (mode 0600), which `agency logout` deletes. The privacy page,
+<https://account.agency.agency/privacy>, says all of this in full, with what the service's host logs of each request,
+and Delete account on the account page removes what the account holds.
 
 The account service is `https://account.agency.agency`. To use another one, a self-hosted service or a test's, write
 its address into `cordis-accounts.settings.json` at the root of the home: `{"serviceUrl": "https://accounts.example.org"}`.
