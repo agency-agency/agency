@@ -14,6 +14,11 @@ const PAGES = ['/', '/signin', '/device', '/deleted', '/privacy'] as const;
 const FOOTER =
   'agency.agency · run by Thomas Mecattaf · <a href="mailto:support@agency.agency">support@agency.agency</a> · <a href="https://github.com/agency-agency/agency">source on GitHub</a> · <a href="/privacy">privacy</a>';
 
+const SOURCE = 'https://github.com/agency-agency/agency';
+const OUTSIDE_LINKS: Readonly<Record<string, string[]>> = {
+  '/deleted': [SOURCE, 'https://github.com/settings/apps/authorizations', 'https://myaccount.google.com/linkedapps'],
+};
+
 beforeAll(async () => {
   mocks = await startMocks();
   srv = await startServer({
@@ -45,7 +50,9 @@ describe('pages on the self-hosted server', () => {
       expect(html).toContain('<!DOCTYPE html>');
       expect(html.split(FOOTER)).toHaveLength(2); // exactly one footer
       expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>|<style\b|\sstyle=|\son[a-z]+=/i);
-      expect(html).not.toMatch(/(?:src|href)="https?:\/\/(?!github\.com\/agency-agency\/agency")/); // nothing from outside
+      expect(html).not.toMatch(/\ssrc="https?:\/\/|<link\b[^>]*\shref="https?:\/\//i); // nothing is loaded from outside
+      // The only links that leave: the source, and from the deleted page the two places where access is removed.
+      for (const [, to] of html.matchAll(/href="(https?:\/\/[^"]*)"/g)) expect(OUTSIDE_LINKS[path] ?? [SOURCE], `${path} links to ${to}`).toContain(to);
     });
   }
 
@@ -74,8 +81,9 @@ describe('pages on the self-hosted server', () => {
     const privacy = await (await get('/privacy')).text();
     for (const s of ['Thomas Mecattaf', 'support@agency.agency', 'https://github.com/agency-agency/agency', 'e-mail address', 'Delete account']) expect(privacy, s).toContain(s);
     const deleted = await (await get('/deleted')).text();
-    expect(deleted).toContain('Settings, Applications, Authorized GitHub Apps');
-    expect(deleted).toContain('Google Account, Security, third-party connections');
+    expect(deleted).toContain('<a href="https://github.com/settings/apps/authorizations">Settings, Applications, Authorized GitHub Apps</a>, find agency.agency and choose Revoke.');
+    expect(deleted).toContain('<a href="https://myaccount.google.com/linkedapps">your Google Account’s linked apps page</a>, choose Sign in with Google, then agency.agency, then See details, then Stop using Sign in with Google.');
+    for (const s of ['Cloudflare', '180 days', 'A second one lasts five minutes']) expect(privacy, s).toContain(s);
     expect(await (await get('/device')).text()).toContain('Approve a server');
   });
 

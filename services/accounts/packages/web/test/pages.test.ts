@@ -657,8 +657,14 @@ describe('/deleted', () => {
     const { doc } = await open('deleted.html', '/deleted', signedOutRoutes());
     expect(doc.querySelector('h1')!.textContent).toBe('Your account is deleted');
     const text = doc.querySelector('main')!.textContent!;
-    expect(text).toContain('GitHub: Settings, Applications, Authorized GitHub Apps');
-    expect(text).toContain('Google: Google Account, Security, third-party connections');
+    // The steps as GitHub and Google give them, each with the address of the page where they start, and the name
+    // the app has there.
+    expect(text).toContain('GitHub: open Settings, Applications, Authorized GitHub Apps, find agency.agency and choose Revoke.');
+    expect(text).toContain('Google: open your Google Account’s linked apps page, choose Sign in with Google, then agency.agency, then See details, then Stop using Sign in with Google.');
+    expect(text).not.toContain('third-party connections');
+    expect(text).not.toContain('the agency app');
+    expect(doc.querySelector('main a[href="https://github.com/settings/apps/authorizations"]')!.textContent).toBe('Settings, Applications, Authorized GitHub Apps');
+    expect(doc.querySelector('main a[href="https://myaccount.google.com/linkedapps"]')!.textContent).toBe('your Google Account’s linked apps page');
     expect(doc.querySelector('a[href="/signin"]')).not.toBeNull();
   });
 });
