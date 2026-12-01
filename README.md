@@ -181,8 +181,9 @@ Each line has a suite in `packages/agency/bundle/tests/chain/` named after it, o
    switched off or removed.
 6. A config change made through the plugin manager or the settings verb applies while running; the hand-edited overlay
    at the root of the core's home is honoured; a fresh home holds no prepared config.
-7. Everything the core writes is inside its home, `~/.agency/core` by default; nothing is written elsewhere in
-   `~/.agency` or into the checkouts.
+7. Everything the core writes is inside its home, `~/.agency/core` by default, but for its socket and the socket's lock
+   in the runtime folder, and pnpm's own store, cache and state; nothing is written elsewhere in `~/.agency` or into the
+   checkouts.
 8. Nothing agentic and no web host is in the core: `scripts/check-boundary` fails if such an import appears.
 9. The store client lists and installs from an index in dsh's index format, signed out and signed in; a package that is
    not the one expected is refused.
