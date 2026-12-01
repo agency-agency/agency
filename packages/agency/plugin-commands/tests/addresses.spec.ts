@@ -1,5 +1,7 @@
 // Donors: packages/agency/repo-facts/tests/support.ts (a Git repository built in a scratch folder, addresses routed to it with `insteadOf` in a private home, a loopback server) and packages/agency/store-verbs/tests/stand-in.ts (`indexDocument`, `listing`: an index in DSH's format with Git sources); Orca skill-guides/orca-cli/references/plugins.md:158-180 for what the two steps of a third-party install answer (`approval_required` with the facts and the exact command, `--approve`, `approval_stale` with the new facts) and its update rule (the newest version tag; pushes without a new tag change nothing).
 // Changed: new. The plugin manager is the stand-in of verbs.spec.ts, so what is asserted is what the verbs read and decide before it is called, and what they call it with: the repository is read for real, from a scratch repository, and agency's index is a stand-in on loopback.
+import { symlinkSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
@@ -161,6 +163,24 @@ describe('install_bundle of a repository', () => {
     // The pinned spec the first answer named still reads as it did, so its token still installs that commit.
     await run(ctx, 'install_bundle', { target: pinned(commit), approve: approval.token })
     expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(pinned(commit), { expected: { name: 'acme-addon', version: '1.0.0' } })
+  })
+
+  it('says which patch files it did not read, a link, a missing file or one outside the package, so the rows shown are not taken for all', async () => {
+    const fixture = repository()
+    fixture.write({
+      'package.json': manifest('1.0.0', { agency: { bundle: { patch: ['./cordis.patch.yml', './link.yml', '../outside.yml', 'missing.yml'] } } }),
+      'cordis.patch.yml': PATCH, 'hidden.yml': '- insert:\n    - id: hidden\n      name: hidden-module\n',
+    })
+    symlinkSync('hidden.yml', join(fixture.dir, 'link.yml'))
+    fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx } = await core((await agencyIndex([])).url)
+    const { diagnostic, approval } = approvalIn(await run(ctx, 'install_bundle', { target: ORIGIN }))
+    expect(approval).toMatchObject({ rows: [{ id: 'acme-addon', name: 'acme-addon' }], unreadPatches: ['link.yml', '../outside.yml', 'missing.yml'] })
+    expect(diagnostic.split('\n')).toEqual(expect.arrayContaining([
+      'Rows its patch adds: acme-addon (acme-addon).',
+      'Patch files it names that are not files in the package at this commit, so their rows are not shown: link.yml, ../outside.yml, missing.yml.',
+    ]))
   })
 
   it('names the publisher of a repository on a host other than GitHub with its host, so an owner\'s name alone claims nothing', async () => {

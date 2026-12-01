@@ -3,7 +3,7 @@
 import { basename } from 'node:path'
 import { manifestFacts, printable, readAt, RepoFactsError, resolveRef, type ManifestFacts, type RefKind, type ScriptFacts } from '@agency-agency/repo-facts'
 import { pinnedGitOrigin, type ManagementError, type PluginManager, type Registry } from '@agency-agency/plugin-manager'
-import { dshPackages, patchFacts, patchFiles, type DshPackage, type PatchRow } from './dsh.ts'
+import { dshPackages, namedPatchFiles, patchFacts, patchFiles, type DshPackage, type PatchRow } from './dsh.ts'
 
 /** What is known of the package an install or update would bring, read without running any of its code. */
 export interface Facts {
@@ -33,6 +33,8 @@ export interface Facts {
   readonly rows?: PatchRow[]
   /** The ids of the rows its patch changes without inserting them. */
   readonly overrides?: string[]
+  /** Git: the patch files its bundle names that are not files in the package at the commit (missing, a link, or outside it); their rows are not in `rows`. */
+  readonly unreadPatches?: string[]
   readonly engines?: Readonly<Record<string, string>>
   readonly peers?: Readonly<Record<string, string>>
   /** The scripts pnpm could ask to run: `preinstall`, `install` and `postinstall`, and `prepare` of a Git package. */
@@ -94,20 +96,24 @@ export async function gitFacts(address: string, ref?: string): Promise<Facts> {
     if (bytes === undefined) throw new Refusal({ code: 'invalid-spec', diagnostic: `${resolved.url} has no package.json at ${resolved.commit}` })
     const facts = manifestFacts(bytes)
     const raw = JSON.parse(decode(bytes)) as Record<string, { bundle?: unknown } | undefined>
-    const files = patchFiles(facts.agencyBundle ? raw.agency?.bundle : facts.dshBundle ? raw.dsh?.bundle : undefined)
+    const bundle = facts.agencyBundle ? raw.agency?.bundle : facts.dshBundle ? raw.dsh?.bundle : undefined
+    const files = patchFiles(bundle)
     const missing = files.filter(file => !first.has(file))
     const more = missing.length === 0 ? new Map<string, Uint8Array | undefined>() : await readAt(resolved.spec, resolved.commit, missing)
     const patch = patchFacts(files.flatMap((file) => {
       const text = first.get(file) ?? more.get(file)
       return text === undefined ? [] : [decode(text)]
     }))
+    // A link is read where it points once installed; a file outside the package is not the package's. Neither is shown as rows.
+    const unreadPatches = namedPatchFiles(bundle).filter(file => !files.includes(file) || (first.get(file) ?? more.get(file)) === undefined)
     // The origin is `host/owner/repo#directory`; the publisher is the owner, as Orca derives it.
     const publisher = pinnedGitOrigin(resolved.spec)?.split('/')[1]
     const dsh = dshOf(facts, patch.rows)
     return {
       kind: 'git', spec: resolved.spec, ...common(facts), repository: resolved.url,
       ...publisher === undefined ? {} : { publisher }, commit: resolved.commit, ref: resolved.ref, refKind: resolved.kind,
-      bundle: facts.agencyBundle, rows: patch.rows, overrides: patch.overrides, scripts: facts.scripts, ...dsh === undefined ? {} : { dsh },
+      bundle: facts.agencyBundle, rows: patch.rows, overrides: patch.overrides, ...unreadPatches.length === 0 ? {} : { unreadPatches },
+      scripts: facts.scripts, ...dsh === undefined ? {} : { dsh },
     }
   } catch (error) {
     if (error instanceof RepoFactsError) throw refusalOf(error)

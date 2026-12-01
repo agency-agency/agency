@@ -2,7 +2,7 @@
 // Changed: new. The list of lifted packages in src/dsh.ts is a copy of the name table's: the first case reads forward.pl and fails when they differ.
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { agencyName, dshPackages, LIFTED, patchFacts, patchFiles } from '../src/dsh.ts'
+import { agencyName, dshPackages, LIFTED, namedPatchFiles, patchFacts, patchFiles } from '../src/dsh.ts'
 
 it('the lifted packages are the name table\'s own list, in its order', () => {
   const table = readFileSync(new URL('../../../../scripts/names/forward.pl', import.meta.url), 'utf8')
@@ -36,6 +36,7 @@ it('reads the patch files a bundle names, one or several, inside the package onl
   expect(patchFiles({ patch: '/etc/passwd' })).toEqual([])
   expect(patchFiles({ patch: 3 })).toEqual([])
   expect(patchFiles(undefined)).toEqual([])
+  expect(namedPatchFiles({ patch: ['./a.yml', '../outside.yml', '/etc/passwd'] })).toEqual(['a.yml', '../outside.yml', '/etc/passwd'])
 })
 
 it('lists the rows a patch inserts, group members included, and the rows it changes, without loading anything', () => {

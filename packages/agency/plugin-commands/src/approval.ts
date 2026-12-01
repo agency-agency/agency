@@ -76,6 +76,7 @@ function lines(facts: Facts, index: IndexRead | undefined, command: string): str
     facts.bundle === null ? 'Whether it declares agency.bundle is read when pnpm installs it.' : `Declares agency.bundle: ${facts.bundle ? 'yes' : 'no'}.`,
     ...facts.kind === 'git' ? [`Rows its patch adds: ${rows.length === 0 ? 'none' : rows.map(row => row.id === undefined ? row.name : `${row.id} (${row.name})`).join(', ')}.`] : [],
     ...(facts.overrides ?? []).length === 0 ? [] : [`Rows its patch changes: ${(facts.overrides ?? []).join(', ')}.`],
+    ...(facts.unreadPatches ?? []).length === 0 ? [] : [`Patch files it names that are not files in the package at this commit, so their rows are not shown: ${(facts.unreadPatches ?? []).join(', ')}.`],
     ...facts.kind === 'tarball' ? [] : [`Engines: ${listing(facts.engines)}. Peers: ${listing(facts.peers)}.`],
     ...facts.kind === 'tarball' ? [] : [`Scripts pnpm could ask to run: ${scripts.length === 0 ? 'none' : scripts.map(([name, text]) => `${name}: ${text}`).join('; ')}.`],
     ...index?.error === undefined ? [] : [`agency's index could not be read (${index.error}), so this is treated as third-party.`],
