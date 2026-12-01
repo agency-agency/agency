@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/helpers.ts.
-// Changed: `fakeService` and `until` are as written, but for the profile endpoints (`/v1/profile/head`, `/v1/profile/snapshots/:id`), which the service no longer has and the plugin no longer asks, and the heartbeat's `lastSnapshotApplied`; `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web); `snapshotDir` is not carried (nothing restores). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`. New: `fakeService` keeps the account's plugin list as the wire contract says (`GET /v1/plugins` with its revision and ETag; `PUT /v1/plugins` with If-Match: 428 without it, 412 with the current list when it is stale, checked after the list as the service does, 422 naming the entry and the check it fails, 413 naming the limit for a list over 1000 entries or a body over 256 KB, as the service answers, the revision counted up), records each write and the host name each device-code request carries, and can be made to drop (`pluginsDown`) or fail (`pluginsStatus`) the plugin list calls, or to take another server's write just before the next one (`beforePut`), and `fault` makes any request be dropped, left without an answer, delayed or answered by something that is not the service, and `lapseAll` makes every sign-in lapse without revoking a device; `fakePluginManager` is the plugin manager's methods the sync calls, over a map of bundles, emitting `plugin-manager/changed` and the last `plugin-manager/install-log` chunk of an install as the plugin manager does, with installs that fail (`failInstall`) or install and fail to start (`failStart`), each change reported as a `plugin-manager/operation` started and settled around it, an install that takes time (`installDelayMs`), a hook run when the next install starts (`beforeInstall`), and `update`, which removes and installs as the plugin manager's update does with hot reload; `fakeCtx` takes one and hands it to `inject(['pluginManager'], ...)`, and collects what `ctx.logger.warn` is given. The fake service's `/v1/me` carries the account's GitHub link (`githubLogin`, default `ada`; null for none). `fakeCtx` takes a settings service (`settings`) for `ctx.get('settings')`, and a fake bundle can name its rows (`rows`).
+// Changed: `fakeService` and `until` are as written, but for the profile endpoints (`/v1/profile/head`, `/v1/profile/snapshots/:id`), which the service no longer has and the plugin no longer asks, and the heartbeat's `lastSnapshotApplied`; `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web); `snapshotDir` is not carried (nothing restores). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`. New: `fakeService` keeps the account's plugin list as the wire contract says (`GET /v1/plugins` with its revision and ETag; `PUT /v1/plugins` with If-Match: 428 without it, 412 with the current list when it is stale, checked after the list as the service does, 422 naming the entry and the check it fails, 413 naming the limit for a list over 1000 entries or a body over 256 KB, as the service answers, the revision counted up), records each write (who wrote it, when, and the names the list held before one it saved) and the host name each device-code request carries, and can be made to drop (`pluginsDown`) or fail (`pluginsStatus`) the plugin list calls, or to take another server's write just before the next one (`beforePut`), and `fault` makes any request be dropped, left without an answer, delayed or answered by something that is not the service, and `lapseAll` makes every sign-in lapse without revoking a device; `fakePluginManager` is the plugin manager's methods the sync calls, over a map of bundles, emitting `plugin-manager/changed` and the last `plugin-manager/install-log` chunk of an install as the plugin manager does, with installs that fail (`failInstall`) or install and fail to start (`failStart`), each change reported as a `plugin-manager/operation` started and settled around it, an install that takes time (`installDelayMs`), a hook run when the next install starts (`beforeInstall`), and `update`, which removes and installs as the plugin manager's update does with hot reload; `fakeCtx` takes one and hands it to `inject(['pluginManager'], ...)`, and collects what `ctx.logger.warn` is given. The fake service's `/v1/me` carries the account's GitHub link (`githubLogin`, default `ada`; null for none). `fakeCtx` takes a settings service (`settings`) for `ctx.get('settings')`, and a fake bundle can name its rows (`rows`).
 // Fake Cordis ctx and a small fake account service, both on 127.0.0.1 port 0.
 // The fake ctx models the contracts of the DSH seams it stands for (credentials records, authorization flows
 // with NOT_COMMITTED) and the command table; it is not DSH.
@@ -186,16 +186,16 @@ export interface FakeService {
   hostnames: (string | undefined)[];
   /** The account's plugin list. */
   plugins: { revision: number; plugins: PluginEntry[] };
-  /** Each `PUT /v1/plugins`: its If-Match, its body and the status answered. */
-  puts: { ifMatch: string | undefined; body: unknown; status: number }[];
+  /** Each `PUT /v1/plugins`: its If-Match, its body, the status answered, the credential it came with, when it came (`performance.now()`), and the names the list held before (a saved one). */
+  puts: { ifMatch: string | undefined; body: unknown; status: number; auth: string | null; at: number; before?: string[] }[];
   /** Names the service refuses in a write (422, check `refused-by-test`). */
   refuse: Set<string>;
   /** Drop every plugin list request without an answer (the client sees the service unreachable). */
   pluginsDown: boolean;
   /** Answer every plugin list request with this status instead (a 5xx). */
   pluginsStatus: number | null;
-  /** Run once, just before the next write is checked: another server's write. */
-  beforePut: (() => void) | null;
+  /** Run once, just before the next write is checked: another server's write, or anything a test does then. It is given the writer's credential. */
+  beforePut: ((auth: string | null) => void) | null;
   /** Asked first for every request: drop it, leave it without an answer, delay it, or answer as something that is not the service would. */
   fault: ((method: string, path: string) => Fault | null) | null;
   approve(userCode: string): void;
@@ -333,13 +333,13 @@ export async function fakeService(opts: { displayName?: string; githubLogin?: st
       };
       if (req.method === 'GET') return answer(200);
       const ifMatch = req.headers['if-match'];
-      const put = { ifMatch, body, status: 0 };
+      const put: FakeService['puts'][number] = { ifMatch, body, status: 0, auth, at: performance.now() };
       svc.puts.push(put);
       const refuse = (status: number, v: unknown) => ((put.status = status), send(status, v));
       if (svc.beforePut) {
         const other = svc.beforePut;
         svc.beforePut = null;
-        other();
+        other(auth);
       }
       if (ifMatch === undefined) return refuse(428, { error: 'precondition_required' });
       const entries: unknown = body.plugins;
@@ -365,6 +365,7 @@ export async function fakeService(opts: { displayName?: string; githubLogin?: st
         if (svc.refuse.has(entry.name)) return refuse(422, { error: 'invalid_plugins', entry: name, check: 'refused-by-test' });
       }
       if (ifMatch !== `"${svc.plugins.revision}"`) return ((put.status = 412), answer(412));
+      put.before = svc.plugins.plugins.map((entry) => entry.name);
       svc.plugins = { revision: svc.plugins.revision + 1, plugins: entries as PluginEntry[] };
       put.status = 200;
       return answer(200);
