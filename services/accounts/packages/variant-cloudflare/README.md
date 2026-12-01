@@ -33,21 +33,28 @@ pnpm --filter @cordis-accounts/variant-cloudflare bundle-check
 ## Deploy
 
 The live description is `wrangler.live.toml`: the Worker `agency-accounts` on the custom domain
-`account.agency.agency`, the D1 database `agency-accounts`, observability on. The secrets are the bindings named in
-`deploy/secrets.names` (set one with `pnpm exec wrangler secret put <NAME> --config wrangler.live.toml`); the
-GitHub App is registered from `deploy/github-app.json`. With a Cloudflare API token in `CLOUDFLARE_API_TOKEN`,
-from this folder:
+`account.agency.agency`, the D1 database `agency-accounts`, observability on, workers.dev and Version (preview) URLs
+off. The secrets are the bindings named in `deploy/secrets.names`, which the config also requires: a deploy refuses to
+go out while one is not set on the Worker (set one with `pnpm exec wrangler secret put <NAME> --config
+wrangler.live.toml`). The GitHub App is registered from `deploy/github-app.json`. With a Cloudflare API token in
+`CLOUDFLARE_API_TOKEN`, from this folder, in this order:
 
 ```sh
 pnpm exec wrangler d1 migrations list agency-accounts --remote --config wrangler.live.toml   # expect 0001_initial.sql unapplied
 pnpm exec wrangler d1 migrations apply agency-accounts --remote --config wrangler.live.toml
+pnpm exec wrangler secret list --config wrangler.live.toml                                    # expect the names in deploy/secrets.names
 pnpm exec wrangler deploy --config wrangler.live.toml
+pnpm exec wrangler d1 migrations list agency-accounts --remote --config wrangler.live.toml   # expect nothing left to apply
+curl -fsS https://account.agency.agency/v1/health                                             # expect "mode":"live"
 ```
+
+A deploy over an existing Worker of that name replaces its code, bindings, plain-text variables, routes, cron
+triggers, observability and workers.dev and Version URL settings with this file's; its secrets stay.
 
 `migrations/0001_initial.sql` is the one fresh migration (the Better Auth tables, then the `ca_*` tables). It
 expects an empty database; from the first deploy on, migrations are only ever added.
 
 Both configs bind `RATE_LIMIT` (`[[ratelimits]]`, 20 requests a minute per client address for each of device-code
 requests, user-code lookups and sign-in starts). `wrangler.live.toml` also has the daily cron (`[triggers]`,
-`0 4 * * *`) whose `scheduled` handler removes expired device codes and revoked-token rows older than a session
-lives.
+`0 4 * * *`) whose `scheduled` handler removes expired device codes and records and revoked-token rows older than a
+session lives; each device code issued also removes a few expired ones.
