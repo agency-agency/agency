@@ -1,9 +1,10 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/plugin.ts.
-// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is the `agencyHome` a test passes, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the donor's profile, registry, `probeDsh` and install command left out with the restore; the donor's `keepAliveMs` override (the web route's) is left out; the host version is `config.hostVersion`, else the runtime version the launcher prints for `--version` (app-boot's `getDshRuntimeVersion`, a read of its manifest), where the donor read the version of the running dsh. New: while the core's plugin manager is there (`ctx.inject(['pluginManager'], ...)`, so the plugin still loads in a core without one), the host's plugin list sync is handed it and hears its `plugin-manager/changed` and `plugin-manager/install-log` events; the sync's lines go to the core's log (`ctx.logger.warn`). The flow registration and the start that does not block startup are as written. The settings service is read at each `status` for the keys the account's plugins expect (keys.ts). The row's config is `RowConfig` (config.ts): the service address and the home are not in it, and a row that names either leaves the plugin misconfigured; a test passes them to `createPlugin`.
+// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is the `agencyHome` a test passes, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the donor's profile, registry, `probeDsh` and install command left out with the restore; the donor's `keepAliveMs` override (the web route's) is left out; the host version is `config.hostVersion`, else the runtime version the launcher prints for `--version` (app-boot's `getDshRuntimeVersion`, a read of its manifest), where the donor read the version of the running dsh. New: while the core's plugin manager is there (`ctx.inject(['pluginManager'], ...)`, so the plugin still loads in a core without one), the host's plugin list sync is handed it and hears its `plugin-manager/changed` and `plugin-manager/install-log` events; the sync's lines go to the core's log (`ctx.logger.warn`), and so does one sentence on why the plugin is misconfigured, when it is. The flow registration and the start that does not block startup are as written. The settings service is read at each `status` for the keys the account's plugins expect (keys.ts). The row's config is `RowConfig` (config.ts): the service address and the home are not in it, and a row that names either leaves the plugin misconfigured; a test passes them to `createPlugin`.
 // Cordis function plugin: `name`, `inject`, `Config` (Schemastery, as the Loader reads it), `apply(ctx, config)`.
 import { getDshRuntimeVersion } from '@agency-agency/app-boot';
 import { resolveDshHome } from '@agency-agency/home-paths';
-import { Config, HostPluginConfig, type HostSettings, RowConfig, readSettings } from './config.ts';
+import path from 'node:path';
+import { Config, HostPluginConfig, type HostSettings, RowConfig, SETTINGS_FILE, readSettings } from './config.ts';
 import { accountCommands } from './commands.ts';
 import { AccountHost } from './host.ts';
 import type { SettingsSeam } from './keys.ts';
@@ -49,6 +50,8 @@ export function createPlugin(overrides: ApplyOverrides = {}) {
       misconfigured ??= 'platform.unsupported';
     }
     const hostVersion = config.hostVersion ?? getDshRuntimeVersion();
+    // `status` says only that the plugin is misconfigured; the core's log says why, once.
+    if (misconfigured) ctx.logger?.warn('%s', `cordis-accounts: ${misconfiguration(misconfigured, parsed.success ? [] : parsed.error.issues, path.join(agencyHome, SETTINGS_FILE))}`);
 
     const host = new AccountHost({
       config: effective,
@@ -87,6 +90,16 @@ export function createPlugin(overrides: ApplyOverrides = {}) {
     }, 'cordis-accounts: host');
     return host;
   };
+}
+
+/** One sentence on why the plugin is misconfigured: the row's refused fields, or the settings file. */
+function misconfiguration(rule: string, issues: readonly { code: string; path: readonly PropertyKey[]; message: string; keys?: readonly string[] }[], settingsFile: string): string {
+  if (rule === 'settings.invalid') return `${settingsFile} is refused: it must be {"serviceUrl": "<an http or https address>"}`;
+  if (rule === 'settings.inside-synced-tree') return `${settingsFile} is refused: it resolves inside the profile tree`;
+  if (rule === 'platform.unsupported') return `this platform (${process.platform}) is not supported`;
+  const fields = issues.map((issue) => issue.code === 'unrecognized_keys' ? `${(issue.keys ?? []).join(', ')}: not a field of the row` : `${issue.path.map(String).join('.')}: ${issue.message}`);
+  const address = issues.some((issue) => issue.code === 'unrecognized_keys' && (issue.keys ?? []).some((key) => key === 'serviceUrl' || key === 'agencyHome'));
+  return `the row's config is refused (${fields.join('; ')})${address ? `; the service address is set in ${settingsFile}` : ''}`;
 }
 
 /** The entry the Loader calls. */

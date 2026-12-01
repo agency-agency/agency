@@ -412,6 +412,19 @@ describe('configuration', () => {
     expect(r.svc.log).toEqual([]);
   });
 
+  it('a misconfigured plugin says why in the core\'s log, once: the row field it refuses, or the settings file', async () => {
+    const svc = await service();
+    const ctx = fakeCtx({ home: tmpHome() });
+    createPlugin({})(ctx, { serviceUrl: svc.url, heartbeatMs: 0 });
+    expect(ctx.logs).toEqual([expect.stringMatching(/^cordis-accounts: the row's config is refused \(serviceUrl: .+\); the service address is set in .+\/cordis-accounts\.settings\.json$/)]);
+    await ctx.dispose();
+    const home = tmpHome();
+    fs.writeFileSync(path.join(home, SETTINGS_FILE), '{"serviceUrl": "ftp://nope"}');
+    const b = rig(svc, {}, { home });
+    expect(b.ctx.logs).toEqual([`cordis-accounts: ${path.join(home, SETTINGS_FILE)} is refused: it must be {"serviceUrl": "<an http or https address>"}`]);
+    expect(svc.log).toEqual([]);
+  });
+
   it('the settings file at the home root overrides the service address, and a broken one is a misconfiguration', async () => {
     const svc = await service();
     const home = tmpHome();
