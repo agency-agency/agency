@@ -183,6 +183,19 @@ describe('plugin verbs', () => {
     expect(await said('remove_bundle', { target: 'b' })).toBeUndefined()
   })
 
+  it('an install written whose plugin did not start says it stays installed and how to remove it, after the manager\'s words', async () => {
+    const { ctx, manager } = await core()
+    const checkout = pluginFolder()
+    const throws: ChangeResult = { changed: true, application: 'failed', stage: 'enable', target: checkout, bundle: 'pkg', error: { code: 'operation-error', diagnostic: 'agency: warning: 1 entry did not activate\npkg: it throws\n' } }
+    manager.installBundle.mockResolvedValueOnce(throws)
+    expect(((await run(ctx, 'install_bundle', { target: checkout })) as ChangeResult).error?.diagnostic)
+      .toBe('agency: warning: 1 entry did not activate\npkg: it throws\npkg is installed but did not start; `agency remove_bundle pkg` removes it.')
+    // A refusal that wrote nothing is left as it was.
+    const refused: ChangeResult = { changed: false, application: 'failed', stage: 'install', target: checkout, error: { code: 'operation-error', diagnostic: 'no' } }
+    manager.installBundle.mockResolvedValueOnce(refused)
+    expect(((await run(ctx, 'install_bundle', { target: checkout })) as ChangeResult).error?.diagnostic).toBe('no')
+  })
+
   it('list_plugins and list_bundles leave out the display metadata, as DSH tool does', async () => {
     const { ctx } = await core()
     expect(await run(ctx, 'list_plugins', {})).toEqual([{ entryId: 'a1', moduleName: 'p', enabled: true, fiberPhase: 'active', patchId: 'a' }])
