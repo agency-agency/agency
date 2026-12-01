@@ -1,11 +1,11 @@
 {
-  "name": "Agency accounts",
-  "url": "https://accounts.example.com",
-  "description": "Sign-in for agency accounts. Reads the account's numeric id and nothing else.",
-  "hook_attributes": { "url": "https://accounts.example.com/hooks/github-unused", "active": false },
-  "callback_urls": ["https://accounts.example.com/api/auth/callback/github"],
+  "name": "agency.agency",
+  "url": "https://account.agency.agency",
+  "description": "Sign-in for agency.agency accounts. Reads your public GitHub identity only: your numeric id, login, name and avatar. No permissions, no events, no access to repositories or e-mail addresses.",
+  "hook_attributes": { "url": "https://account.agency.agency/hooks/github-unused", "active": false },
+  "callback_urls": ["https://account.agency.agency/api/auth/callback/github"],
   "request_oauth_on_install": false,
-  "public": false,
-  "default_permissions": { "emails": "read" },
+  "public": true,
+  "default_permissions": {},
   "default_events": []
 }

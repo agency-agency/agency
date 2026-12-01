@@ -1,7 +1,6 @@
-// Pieces shared by every page: the mode banner and the storage / what-follows notices.
-import { FOLLOWS, STAYS_LOCAL, STORAGE_NOTICE } from '@cordis-accounts/contracts';
+// Pieces shared by every page: the mode banner.
 import { getJson } from './api.ts';
-import { h, type PageEnv } from './dom.ts';
+import type { PageEnv } from './dom.ts';
 
 export const MOCK_BANNER_TEXT =
   'Mock mode: Google and GitHub here are local mock providers. No real Google or GitHub sign-in takes place.';
@@ -36,36 +35,4 @@ export async function mountBanner(env: PageEnv): Promise<Health | null> {
     el.hidden = true;
   }
   return health;
-}
-
-export function renderStorageNotice(doc: Document): HTMLElement {
-  return h(doc, 'p', { class: 'notice storage-notice', 'data-notice': 'storage' }, STORAGE_NOTICE);
-}
-
-export function renderFollows(doc: Document): HTMLElement {
-  return h(
-    doc,
-    'div',
-    { class: 'follows' },
-    h(
-      doc,
-      'section',
-      { 'data-list': 'follows' },
-      h(doc, 'h3', {}, 'What follows you to your other devices'),
-      h(doc, 'ul', {}, ...FOLLOWS.map((f) => h(doc, 'li', {}, h(doc, 'code', {}, f)))),
-    ),
-    h(
-      doc,
-      'section',
-      { 'data-list': 'stays-local' },
-      h(doc, 'h3', {}, 'What stays on each device'),
-      h(doc, 'ul', {}, ...STAYS_LOCAL.map((f) => h(doc, 'li', {}, h(doc, 'code', {}, f)))),
-    ),
-  );
-}
-
-/** Fills every [data-slot="storage-notice"] and [data-slot="follows"] placeholder on the page. */
-export function fillNotices(doc: Document): void {
-  for (const el of Array.from(doc.querySelectorAll('[data-slot="storage-notice"]'))) el.replaceChildren(renderStorageNotice(doc));
-  for (const el of Array.from(doc.querySelectorAll('[data-slot="follows"]'))) el.replaceChildren(renderFollows(doc));
 }

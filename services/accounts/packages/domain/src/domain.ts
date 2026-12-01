@@ -1,24 +1,24 @@
-// The account domain: operations that enforce the PLAN §3 rules over an AccountStore + BlobStore.
+// The account domain: operations that enforce the account rules over an AccountStore.
 // Runtime-neutral (Web APIs only). Every read is scoped by the caller's accountId; a foreign id is
 // indistinguishable from a missing one (not_found, never forbidden).
 import {
   DeviceCapabilityReport,
-  ProfileSnapshotUpload,
-  SnapshotId,
+  PLUGIN_LIST_MAX_ENTRIES,
+  PluginEntry,
+  checkPluginEntries,
   type Account,
   type Device,
-  type ProfileSnapshot,
+  type PluginList,
   type Provider,
   type ProviderLink,
   type Session,
-  type SnapshotSummary,
+  type TakeoverOffer,
 } from '@cordis-accounts/contracts';
 import { DomainError } from './errors.ts';
 import { deviceAlias, newId, opaqueId } from './ids.ts';
-import type { AccountStore, BlobStore, DomainEvent, DomainEventType, LinkRecord, SessionRecord, SnapshotRecord } from './store.ts';
-import { integrityValidator, type SnapshotValidator } from './validator.ts';
+import type { AccountStore, DomainEvent, DomainEventType, LinkRecord, SessionRecord } from './store.ts';
 
-/** Receives every domain event after it is written to the store's event log (webhooks, files, queues). */
+/** Receives every domain event after it is written to the store's event log (files, queues). */
 export interface EventSink {
   emit(event: DomainEvent): Promise<void>;
 }
@@ -33,20 +33,24 @@ export interface AuthLinkRemover {
   remove(link: LinkRecord): Promise<void>;
 }
 
+/** The auth layer's own rows of an account (Better Auth's user, provider rows, sessions and device codes). */
+export interface AuthAccounts {
+  /**
+   * Deletes all of them when the account is deleted. `links` and `sessions` are the account's, read before the domain
+   * removed its own rows, so the auth layer can find its user and forget the sessions' revoked tokens.
+   */
+  remove(accountId: string, owned: { links: LinkRecord[]; sessions: string[] }): Promise<void>;
+  /** Gives the account `identity` as a sign-in in the auth layer, whose hooks then link it in the domain. */
+  add(accountId: string, identity: ProviderIdentity): Promise<void>;
+}
+
 export interface DomainDeps {
   store: AccountStore;
-  blobs: BlobStore;
-  validator?: SnapshotValidator;
   events?: EventSink;
   sessionRevoker?: SessionRevoker;
   authLinkRemover?: AuthLinkRemover;
+  authAccounts?: AuthAccounts;
   clock?: () => Date;
-  /** Upper bound on decoded snapshot bytes. Default 8 MiB. */
-  maxSnapshotBytes?: number;
-  /** Version stamped on sessions first observed without one (after brave/accounts). Default 1. */
-  sessionVersion?: number;
-  /** Sessions below this version are refused (`session_outdated`) and hidden from lists. Default 1. */
-  minSessionVersion?: number;
 }
 
 /** A session as the auth layer resolved it. */
@@ -57,33 +61,18 @@ export interface Principal {
   createdAt: string;
   expiresAt: string;
   userAgent?: string;
-  /** Session version as issued by the auth layer, when it tracks one. */
-  version?: number;
 }
 
-/** Identity proven by a provider callback. `subject` is google `sub` / String(github id). */
+/**
+ * Identity proven by a provider callback. `subject` is google `sub` / String(github id). The display name,
+ * the avatar and the GitHub login are refreshed at each sign-in. No e-mail address is ever taken.
+ */
 export interface ProviderIdentity {
   provider: Provider;
   subject: string;
   displayName: string;
   avatarUrl?: string;
   providerLogin?: string;
-  /** Stored for display only. Never matched on. */
-  email?: string;
-}
-
-export interface Heartbeat {
-  lastSnapshotApplied?: string;
-}
-
-const B64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-
-function decodeBase64(s: string): Uint8Array | null {
-  if (!B64.test(s)) return null;
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
 }
 
 function checkSubject(subject: string): void {
@@ -91,51 +80,33 @@ function checkSubject(subject: string): void {
     throw new DomainError('invalid_request', { reason: 'subject' });
 }
 
+const displayNameOf = (identity: ProviderIdentity): string => (identity.displayName || 'Agency user').slice(0, 80);
+
 export class AccountDomain {
   readonly store: AccountStore;
-  readonly blobs: BlobStore;
-  readonly validator: SnapshotValidator;
   readonly #events: EventSink[];
   readonly #revoker?: SessionRevoker;
   readonly #linkRemover?: AuthLinkRemover;
+  readonly #authAccounts?: AuthAccounts;
   readonly #unlinkTails = new Map<string, Promise<void>>();
   readonly #clock: () => Date;
-  readonly maxSnapshotBytes: number;
-  readonly sessionVersion: number;
-  readonly minSessionVersion: number;
 
   constructor(deps: DomainDeps) {
     this.store = deps.store;
-    this.blobs = deps.blobs;
-    this.validator = deps.validator ?? integrityValidator;
     this.#events = deps.events ? [deps.events] : [];
     this.#revoker = deps.sessionRevoker;
     this.#linkRemover = deps.authLinkRemover;
+    this.#authAccounts = deps.authAccounts;
     this.#clock = deps.clock ?? (() => new Date());
-    this.maxSnapshotBytes = deps.maxSnapshotBytes ?? 8 * 1024 * 1024;
-    this.sessionVersion = deps.sessionVersion ?? 1;
-    this.minSessionVersion = deps.minSessionVersion ?? 1;
-    if (![this.sessionVersion, this.minSessionVersion].every((v) => Number.isSafeInteger(v) && v > 0)) throw new Error('session versions must be positive integers');
-    if (this.sessionVersion < this.minSessionVersion) throw new Error('sessionVersion must be >= minSessionVersion');
-  }
-
-  /** Add an event sink after construction (the service features attach their webhook sink here). */
-  addEventSink(sink: EventSink): void {
-    this.#events.push(sink);
-  }
-
-  /** Current domain clock (shared with the service features). */
-  now(): Date {
-    return this.#clock();
   }
 
   #now(): string {
     return this.#clock().toISOString();
   }
 
-  async #emit(type: DomainEventType, accountId: string, data: DomainEvent['data'] = {}): Promise<void> {
+  async #emit(type: DomainEventType, accountId: string, data: DomainEvent['data'] = {}, opts: { keep?: boolean } = {}): Promise<void> {
     const event: DomainEvent = { id: opaqueId('evt'), type, accountId, at: this.#now(), data };
-    await this.store.appendEvent(event);
+    if (opts.keep !== false) await this.store.appendEvent(event);
     for (const sink of this.#events) await sink.emit(event);
   }
 
@@ -149,15 +120,15 @@ export class AccountDomain {
     checkSubject(identity.subject);
     const existing = await this.store.findLink(identity.provider, identity.subject);
     if (existing) {
-      await this.store.updateLink({ ...existing, lastSeenAt: this.#now() });
-      return { account: await this.getAccount(existing.accountId, { reveal: true }), created: false };
+      await this.#refresh(existing, identity);
+      return { account: await this.getAccount(existing.accountId), created: false };
     }
     const now = this.#now();
     const accountId = newId('acct');
     await this.store.createAccount({
       id: accountId,
       createdAt: now,
-      displayName: (identity.displayName || 'Agency user').slice(0, 80),
+      displayName: displayNameOf(identity),
       ...(identity.avatarUrl ? { avatarUrl: identity.avatarUrl } : {}),
     });
     const inserted = await this.store.insertLink(this.#linkRecord(accountId, identity, now));
@@ -167,7 +138,28 @@ export class AccountDomain {
       return this.signIn(identity);
     }
     await this.#emit('account.created', accountId, { provider: identity.provider });
-    return { account: await this.getAccount(accountId, { reveal: true }), created: true };
+    return { account: await this.getAccount(accountId), created: true };
+  }
+
+  /**
+   * Refreshes the stored login, display name and avatar of an identity that is already linked, as a sign-in
+   * does, and answers whether it was linked. Never creates an account.
+   */
+  async refreshIdentity(identity: ProviderIdentity): Promise<boolean> {
+    checkSubject(identity.subject);
+    const existing = await this.store.findLink(identity.provider, identity.subject);
+    if (existing) await this.#refresh(existing, identity);
+    return existing !== null;
+  }
+
+  /** The link takes the identity's fresh details; the account takes the display name and avatar of its latest sign-in. */
+  async #refresh(link: LinkRecord, identity: ProviderIdentity): Promise<void> {
+    const now = this.#now();
+    await this.store.updateLink({ ...this.#linkRecord(link.accountId, identity, link.linkedAt), id: link.id, lastSeenAt: now });
+    const account = await this.store.getAccount(link.accountId);
+    if (!account) return;
+    const { avatarUrl: _a, ...rest } = account;
+    await this.store.updateAccount({ ...rest, displayName: displayNameOf(identity), ...(identity.avatarUrl ? { avatarUrl: identity.avatarUrl } : {}) });
   }
 
   #linkRecord(accountId: string, identity: ProviderIdentity, now: string): ProviderLink {
@@ -177,13 +169,14 @@ export class AccountDomain {
       provider: identity.provider,
       subject: identity.subject,
       ...(identity.providerLogin ? { providerLogin: identity.providerLogin } : {}),
-      ...(identity.email ? { emailAtLink: identity.email } : {}),
+      displayName: displayNameOf(identity),
+      ...(identity.avatarUrl ? { avatarUrl: identity.avatarUrl } : {}),
       linkedAt: now,
       lastSeenAt: now,
     };
   }
 
-  async getAccount(accountId: string, opts: { reveal?: boolean } = {}): Promise<Account> {
+  async getAccount(accountId: string): Promise<Account> {
     const a = await this.store.getAccount(accountId);
     if (!a) throw new DomainError('not_found');
     return {
@@ -191,15 +184,13 @@ export class AccountDomain {
       createdAt: a.createdAt,
       displayName: a.displayName,
       ...(a.avatarUrl ? { avatarUrl: a.avatarUrl } : {}),
-      links: await this.listLinks(accountId, opts),
-      e2eKeySlot: null,
+      links: await this.listLinks(accountId),
     };
   }
 
-  async listLinks(accountId: string, opts: { reveal?: boolean } = {}): Promise<ProviderLink[]> {
+  async listLinks(accountId: string): Promise<ProviderLink[]> {
     const links = await this.store.listLinks(accountId);
-    links.sort((x, y) => (x.linkedAt < y.linkedAt ? -1 : x.linkedAt > y.linkedAt ? 1 : 0));
-    return opts.reveal ? links : links.map(({ emailAtLink: _e, ...rest }) => rest);
+    return links.sort((x, y) => (x.linkedAt < y.linkedAt ? -1 : x.linkedAt > y.linkedAt ? 1 : 0));
   }
 
   /** Link another provider identity to a signed-in account. Refuses one already bound elsewhere. */
@@ -248,14 +239,66 @@ export class AccountDomain {
     await this.#emit('account.unlinked', accountId, { provider: link.provider, linkId });
   }
 
-  /** Deletion cascade: links, devices, sessions (revoked in the auth layer too), snapshots and blobs. */
-  async deleteAccount(accountId: string): Promise<{ devices: number; snapshots: number; links: number; sessions: number }> {
+  /**
+   * Deletion cascade: links, devices, sessions (revoked in the auth layer too), the plugin list and the account's
+   * events, then the auth layer's own rows. `account.deleted` goes to the event sinks only: nothing of the account
+   * stays in the store.
+   */
+  async deleteAccount(accountId: string): Promise<{ devices: number; links: number; sessions: number }> {
     if (!(await this.store.getAccount(accountId))) throw new DomainError('not_found');
+    const links = await this.store.listLinks(accountId);
     const r = await this.store.deleteAccountCascade(accountId);
-    for (const key of r.blobKeys) await this.blobs.delete(key);
     for (const sid of r.sessions) await this.#revoker?.revoke(sid);
-    await this.#emit('account.deleted', accountId, { devices: r.devices, snapshots: r.snapshots, links: r.links });
-    return { devices: r.devices, snapshots: r.snapshots, links: r.links, sessions: r.sessions.length };
+    await this.#authAccounts?.remove(accountId, { links, sessions: r.sessions });
+    await this.#emit('account.deleted', accountId, { devices: r.devices, links: r.links }, { keep: false });
+    return { devices: r.devices, links: r.links, sessions: r.sessions.length };
+  }
+
+  // ---------------------------------------------------------------- taking over an empty account
+
+  /**
+   * A sign-in this account proved while linking, which another account holds: that account, what it holds, and
+   * whether the link may take it over. It may only when the other account holds no plugin entries and no devices,
+   * and when this account has no sign-in of that provider yet. not_found when no other account holds it.
+   */
+  async takeoverCheck(accountId: string, provider: Provider, subject: string): Promise<Omit<TakeoverOffer, 'expiresAt'>> {
+    const identity = await this.store.findLink(provider, subject);
+    if (!identity || identity.accountId === accountId) throw new DomainError('not_found');
+    const other = await this.getAccount(identity.accountId);
+    const plugins = (await this.store.getPluginList(other.id))?.plugins.length ?? 0;
+    const devices = (await this.store.listDevices(other.id)).filter((d) => !d.revokedAt).length; // signed-in devices only
+    const mine = await this.store.listLinks(accountId);
+    const refusal = mine.some((l) => l.provider === provider) ? 'provider_already_linked' : plugins > 0 || devices > 0 ? 'account_not_empty' : null;
+    return {
+      identity,
+      account: { id: other.id, createdAt: other.createdAt, displayName: other.displayName, links: other.links, plugins, devices },
+      refusal,
+    };
+  }
+
+  /**
+   * Takes over the other account that holds `provider`/`subject`, after the person confirmed it: deletes that account
+   * (it must hold nothing) and gives this account the sign-in. Two accounts that both hold something never merge.
+   */
+  async takeOver(accountId: string, provider: Provider, subject: string): Promise<ProviderLink> {
+    if (!(await this.store.getAccount(accountId))) throw new DomainError('not_found');
+    const check = await this.takeoverCheck(accountId, provider, subject);
+    if (check.refusal === 'account_not_empty') throw new DomainError('account_not_empty', { plugins: check.account.plugins, devices: check.account.devices });
+    if (check.refusal) throw new DomainError(check.refusal);
+    const { identity: held } = check;
+    const identity: ProviderIdentity = {
+      provider,
+      subject,
+      displayName: held.displayName ?? check.account.displayName,
+      ...(held.avatarUrl ? { avatarUrl: held.avatarUrl } : {}),
+      ...(held.providerLogin ? { providerLogin: held.providerLogin } : {}),
+    };
+    await this.deleteAccount(check.account.id);
+    if (this.#authAccounts) await this.#authAccounts.add(accountId, identity);
+    else await this.linkProvider(accountId, identity);
+    const link = await this.store.findLink(provider, subject);
+    if (!link || link.accountId !== accountId) throw new DomainError('link_conflict');
+    return link;
   }
 
   // ---------------------------------------------------------------- sessions view
@@ -278,11 +321,14 @@ export class AccountDomain {
         createdAt: p.createdAt,
         expiresAt: p.expiresAt,
         ...(p.userAgent ? { userAgent: p.userAgent.slice(0, 512) } : {}),
-        version: p.version ?? this.sessionVersion,
       };
       await this.store.putSession(rec);
+    } else if (Date.parse(p.expiresAt) > Date.parse(rec.expiresAt)) {
+      // The auth layer renewed the session (each use does): keep the view's expiry with it, so the session list
+      // never drops a session that is still in use. Only the expiry is written: a revocation racing this stays.
+      await this.store.setSessionExpiry(rec.id, p.expiresAt);
+      rec = { ...rec, expiresAt: p.expiresAt };
     }
-    if ((rec.version ?? 1) < this.minSessionVersion) throw new DomainError('session_outdated');
     if (rec.deviceId) {
       const d = await this.store.getDevice(rec.deviceId);
       if (!d || d.revokedAt) throw new DomainError('device_revoked');
@@ -294,7 +340,7 @@ export class AccountDomain {
     const rows = await this.store.listSessions(accountId);
     const now = this.#clock().getTime();
     return rows
-      .filter((s) => !s.revokedAt && (s.version ?? 1) >= this.minSessionVersion && Date.parse(s.expiresAt) > now)
+      .filter((s) => !s.revokedAt && Date.parse(s.expiresAt) > now)
       .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0))
       .map((s) => ({
         id: s.id,
@@ -306,6 +352,13 @@ export class AccountDomain {
         ...(s.userAgent ? { userAgent: s.userAgent } : {}),
         current: s.id === currentSessionId,
       }));
+  }
+
+  /** One of the account's sessions that is not revoked; a foreign, unknown or revoked id is not_found. */
+  async getSession(accountId: string, sessionId: string): Promise<SessionRecord> {
+    const s = await this.store.getSession(sessionId);
+    if (!s || s.accountId !== accountId || s.revokedAt) throw new DomainError('not_found');
+    return s;
   }
 
   /**
@@ -401,115 +454,54 @@ export class AccountDomain {
     return revoked;
   }
 
+  /**
+   * A device signing itself out: it removes itself from the account. A device's credential cannot remove another
+   * device; that needs a browser session.
+   */
+  async signOutDevice(p: Principal, deviceId: string): Promise<Device> {
+    const d = await this.#ownDevice(p.accountId, deviceId);
+    if (p.kind !== 'device' || d.sessionId !== p.sessionId) throw new DomainError('browser_session_required');
+    return this.revokeDevice(p.accountId, deviceId);
+  }
+
   /** Device heartbeat: only the device's own session may call it. */
-  async heartbeat(p: Principal, deviceId: string, body: Heartbeat = {}): Promise<Device> {
+  async heartbeat(p: Principal, deviceId: string): Promise<Device> {
     const d = await this.#ownDevice(p.accountId, deviceId);
     if (d.revokedAt) throw new DomainError('device_revoked');
     if (p.kind !== 'device' || d.sessionId !== p.sessionId) throw new DomainError('forbidden', { reason: 'not_this_device' });
     const updated: Device = { ...d, lastContactAt: this.#now() };
-    if (body.lastSnapshotApplied !== undefined) {
-      if (!SnapshotId.safeParse(body.lastSnapshotApplied).success) throw new DomainError('invalid_request', { reason: 'lastSnapshotApplied' });
-      const s = await this.store.getSnapshot(body.lastSnapshotApplied);
-      if (!s || s.accountId !== p.accountId) throw new DomainError('invalid_request', { reason: 'lastSnapshotApplied' });
-      updated.lastSnapshotApplied = body.lastSnapshotApplied;
-    }
     await this.store.putDevice(updated);
     return updated;
   }
 
-  // ---------------------------------------------------------------- snapshots
+  // ---------------------------------------------------------------- plugin list
+
+  /** The account's plugin list; revision 0 and no entries before the first write. */
+  async getPluginList(accountId: string): Promise<PluginList> {
+    const l = await this.store.getPluginList(accountId);
+    return l ? { revision: l.revision, plugins: l.plugins } : { revision: 0, plugins: [] };
+  }
 
   /**
-   * Conditional snapshot put. `ifMatch` is the If-Match header: the expected head id, or "" for none.
-   * Validates (structure + injected validator), stores bytes opaque, then moves the head atomically.
+   * Replaces the whole list when `ifMatch` (the If-Match header, `"<revision>"`) names the stored revision. Only
+   * the server's credential writes. `written: false` (412) carries the stored list, so the writer can merge and retry.
    */
-  async putSnapshot(p: Principal, upload: unknown, ifMatch: string | null | undefined): Promise<SnapshotSummary> {
+  async putPluginList(p: Principal, ifMatch: string | null | undefined, body: unknown): Promise<{ written: boolean; list: PluginList }> {
+    if (p.kind !== 'device') throw new DomainError('device_session_required');
     if (ifMatch === null || ifMatch === undefined) throw new DomainError('precondition_required');
-    const expected = ifMatch.replace(/^W\//, '').replace(/^"(.*)"$/, '$1') || null;
-    const parsed = ProfileSnapshotUpload.safeParse(upload);
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      throw new DomainError('invalid_request', { reason: 'schema', path: issue ? issue.path.join('.') : null });
+    if (body === null || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((k) => k !== 'plugins'))
+      throw new DomainError('invalid_request', { reason: 'body' });
+    const entries = (body as { plugins?: unknown }).plugins;
+    if (!Array.isArray(entries)) throw new DomainError('invalid_request', { reason: 'plugins' });
+    if (entries.length > PLUGIN_LIST_MAX_ENTRIES) throw new DomainError('payload_too_large', { limit: 'entries', max: PLUGIN_LIST_MAX_ENTRIES });
+    const refusal = checkPluginEntries(entries);
+    if (refusal) throw new DomainError('plugin_rejected', { entry: refusal.entry, name: refusal.name, check: refusal.check });
+    const expected = Number(/^"(0|[1-9][0-9]*)"$/.exec(ifMatch.trim())?.[1] ?? Number.NaN);
+    if (Number.isSafeInteger(expected)) {
+      const plugins = entries.map((e) => PluginEntry.parse(e));
+      const list = { accountId: p.accountId, revision: expected + 1, plugins, updatedAt: this.#now() };
+      if (await this.store.putPluginListIfRevision(list, expected)) return { written: true, list: { revision: list.revision, plugins } };
     }
-    const u = parsed.data;
-    if (u.parentId !== expected) throw new DomainError('parent_mismatch');
-    if (u.manifest.accountId !== p.accountId) throw new DomainError('manifest_account_mismatch');
-
-    const device = await this.store.getDevice(u.createdByDeviceId);
-    if (!device || device.accountId !== p.accountId) throw new DomainError('invalid_request', { reason: 'createdByDeviceId' });
-    if (device.revokedAt) throw new DomainError('device_revoked');
-    if (p.kind === 'device' && device.sessionId !== p.sessionId) throw new DomainError('forbidden', { reason: 'not_this_device' });
-
-    const head = await this.store.getHead(p.accountId);
-    if (head !== expected) throw new DomainError('precondition_failed', { head });
-
-    const files = new Map<string, Uint8Array>();
-    let bytes = 0;
-    for (const [path, b64] of Object.entries(u.files)) {
-      const decoded = decodeBase64(b64);
-      if (!decoded) throw new DomainError('snapshot_rejected', { rule: 'file.base64', path });
-      bytes += decoded.byteLength;
-      if (bytes > this.maxSnapshotBytes) throw new DomainError('payload_too_large');
-      files.set(path, decoded);
-    }
-    const verdict = await this.validator.validate({ accountId: p.accountId, manifest: u.manifest, files });
-    if (!verdict.ok) throw new DomainError('snapshot_rejected', { rule: verdict.rule, path: verdict.path ?? null });
-
-    const id = newId('snap');
-    const blobKey = `${p.accountId}/${id}`;
-    await this.blobs.put(blobKey, new TextEncoder().encode(JSON.stringify(u.files)));
-    const record: SnapshotRecord = {
-      id,
-      accountId: p.accountId,
-      parentId: expected,
-      manifest: u.manifest,
-      createdByDeviceId: u.createdByDeviceId,
-      createdAt: this.#now(),
-      bytes,
-      blobKey,
-    };
-    const r = await this.store.putSnapshotIfHead(record, expected);
-    if (!r.ok) {
-      await this.blobs.delete(blobKey);
-      throw new DomainError('precondition_failed', { head: r.head });
-    }
-    return summary(record);
+    return { written: false, list: await this.getPluginList(p.accountId) };
   }
-
-  async listSnapshots(accountId: string): Promise<SnapshotSummary[]> {
-    return (await this.store.listSnapshots(accountId)).map(summary);
-  }
-
-  async getHead(accountId: string): Promise<{ snapshotId: string | null }> {
-    return { snapshotId: await this.store.getHead(accountId) };
-  }
-
-  /** Full snapshot; a foreign or unknown id is not_found. */
-  async getSnapshot(accountId: string, id: string): Promise<ProfileSnapshot> {
-    const s = await this.store.getSnapshot(id);
-    if (!s || s.accountId !== accountId) throw new DomainError('not_found');
-    const blob = await this.blobs.get(s.blobKey);
-    if (!blob) throw new DomainError('not_found');
-    const files = JSON.parse(new TextDecoder().decode(blob)) as Record<string, string>;
-    return {
-      id: s.id,
-      accountId: s.accountId,
-      parentId: s.parentId,
-      manifest: s.manifest,
-      files,
-      createdByDeviceId: s.createdByDeviceId,
-      createdAt: s.createdAt,
-      bytes: s.bytes,
-    };
-  }
-
-  async deleteSnapshots(accountId: string): Promise<{ deleted: number }> {
-    const keys = await this.store.deleteSnapshots(accountId);
-    for (const k of keys) await this.blobs.delete(k);
-    return { deleted: keys.length };
-  }
-}
-
-function summary(s: SnapshotRecord): SnapshotSummary {
-  return { id: s.id, parentId: s.parentId, createdAt: s.createdAt, bytes: s.bytes, createdByDeviceId: s.createdByDeviceId };
 }

@@ -48,7 +48,12 @@
           "providerLogin": {
             "type": "string"
           },
-          "emailAtLink": {
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "avatarUrl": {
             "type": "string"
           },
           "linkedAt": {
@@ -72,17 +77,13 @@
         ],
         "additionalProperties": false
       }
-    },
-    "e2eKeySlot": {
-      "type": "null"
     }
   },
   "required": [
     "id",
     "createdAt",
     "displayName",
-    "links",
-    "e2eKeySlot"
+    "links"
   ],
   "additionalProperties": false
 }

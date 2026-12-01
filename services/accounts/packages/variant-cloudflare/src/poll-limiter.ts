@@ -29,8 +29,8 @@ export class DevicePollLimiter extends DurableObject {
     }
     st.last = now;
     await this.ctx.storage.put('s', st);
-    // Device codes live 30 minutes; drop the state shortly after.
-    await this.ctx.storage.setAlarm(now + 31 * 60_000);
+    // Device codes live 15 minutes; drop the state shortly after.
+    await this.ctx.storage.setAlarm(now + 16 * 60_000);
     return { allowed: true, interval: st.intervalMs / 1000 };
   }
 

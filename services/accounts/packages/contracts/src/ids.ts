@@ -1,7 +1,7 @@
 // Opaque identifiers. Never derived from an email, a provider subject, a hostname or an OS user.
 import { z } from 'zod';
 
-export const ID_PREFIXES = ['acct', 'dev', 'snap', 'link', 'gen'] as const;
+export const ID_PREFIXES = ['acct', 'dev', 'link'] as const;
 export type IdPrefix = (typeof ID_PREFIXES)[number];
 
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
@@ -16,13 +16,11 @@ export function newId(prefix: IdPrefix): string {
   return `${prefix}_${body}`;
 }
 
-/** Matches the account-state/v1 patterns (`^acct_[A-Za-z0-9]{16,40}$`), which our ids satisfy. */
+/** Matches `^<prefix>_[A-Za-z0-9]{16,40}$`, which our ids satisfy. */
 export const idPattern = (prefix: IdPrefix) => new RegExp(`^${prefix}_[A-Za-z0-9]{16,40}$`);
 
 export const AccountId = z.string().regex(idPattern('acct'));
 export const DeviceId = z.string().regex(idPattern('dev'));
-export const SnapshotId = z.string().regex(idPattern('snap'));
 export const LinkId = z.string().regex(idPattern('link'));
-export const GenerationId = z.string().regex(idPattern('gen'));
 
 export const IsoDateTime = z.iso.datetime({ offset: true });

@@ -8,7 +8,7 @@ export const contractsVersion: string = CONTRACTS_VERSION;
 
 export { FAIL_SCENARIOS, parseFail, changedEmail, type FailScenario } from './fail.ts';
 export { startMockGoogle, type MockGoogle, type MockGoogleOptions, type MockClient } from './google.ts';
-export { startMockGitHub, type MockGitHub, type MockGitHubOptions } from './github.ts';
+export { startMockGitHub, type MockGitHub, type MockGitHubOptions, type MockGitHubProfile } from './github.ts';
 export {
   startMockRegistry,
   packDir,

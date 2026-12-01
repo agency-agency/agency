@@ -3,20 +3,32 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { authSchemaSql } from '../../scripts/auth-schema.ts';
+import { authSchemaSql, generatedPart } from '../../scripts/auth-schema.ts';
 
 const pkg = (p: string) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 
 describe('cloudflare variant config', () => {
-  it('migrations/0001_better_auth.sql is what createAuthOptions needs (no drift)', async () => {
-    expect(readFileSync(pkg('migrations/0001_better_auth.sql'), 'utf8')).toBe(await authSchemaSql());
+  it('migrations/0001_initial.sql starts with what createAuthOptions needs (no drift)', async () => {
+    expect(generatedPart(readFileSync(pkg('migrations/0001_initial.sql'), 'utf8'))).toBe(await authSchemaSql());
+  });
+
+  it('one fresh migration creates exactly the tables the Worker uses', () => {
+    expect(readdirSync(pkg('migrations'))).toEqual(['0001_initial.sql']);
+    const created = [...readFileSync(pkg('migrations/0001_initial.sql'), 'utf8').matchAll(/^create table "?(\w+)"?/gim)].map((m) => m[1]).sort();
+    const dir = pkg('src');
+    const used = new Set<string>();
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts'))) for (const m of readFileSync(`${dir}/${f}`, 'utf8').matchAll(/\bca_[a-z_]+\b/g)) used.add(m[0]);
+    expect(created).toEqual(['account', 'deviceCode', 'session', 'user', 'verification', ...[...used].sort()].sort());
+    expect([...used].sort()).toEqual(['ca_accounts', 'ca_devices', 'ca_events', 'ca_links', 'ca_plugin_lists', 'ca_revoked_tokens', 'ca_sessions']);
   });
 
   it('wrangler.toml: placeholder ids only, no account, no workers.dev route, no secrets', () => {
     const toml = readFileSync(pkg('wrangler.toml'), 'utf8');
     expect(toml).toContain('database_id = "00000000-0000-0000-0000-000000000000"');
     const ids = [...toml.matchAll(/^\s*(\w*id)\s*=\s*"([^"]*)"/gm)].map((m) => [m[1], m[2]]);
-    for (const [, v] of ids) expect(v).toMatch(/^[0-]+$/);
+    // The rate-limit namespace is a number this account picks, not a Cloudflare resource id: the live one.
+    for (const [k, v] of ids) expect(v).toMatch(k === 'namespace_id' ? /^1001$/ : /^[0-]+$/);
+    expect(toml).toMatch(/^\[\[ratelimits\]\]\nname = "RATE_LIMIT"\nnamespace_id = "1001"\nsimple = \{ limit = 20, period = 60 \}$/m);
     expect(toml).not.toMatch(/^\s*account_id\s*=/m);
     expect(toml).not.toMatch(/^\s*(routes?|route)\s*=/m);
     expect(toml).toMatch(/^workers_dev = false$/m);

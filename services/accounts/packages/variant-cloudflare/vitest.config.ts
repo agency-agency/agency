@@ -1,6 +1,6 @@
 // Two projects:
 //   workers: tests run inside workerd (miniflare) through @cloudflare/vitest-plugin, against local
-//            D1, R2 and Durable Object bindings from wrangler.toml. Nothing contacts Cloudflare.
+//            D1 and Durable Object bindings from wrangler.toml. Nothing contacts Cloudflare.
 //   node:    Node-side checks (committed Better Auth schema matches the frozen options, config placeholders).
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +26,6 @@ export default defineConfig(async () => {
                   TEST_MIGRATIONS: migrations,
                   // Generated per run; never committed.
                   CA_AUTH_SECRET: randomBytes(32).toString('base64url'),
-                  CA_SERVICES: JSON.stringify([{ name: 'sync' }]),
                   MOCK_GOOGLE_ISSUER: inject('mockGoogleIssuer'),
                   MOCK_GITHUB_URL: inject('mockGithubUrl'),
                 },

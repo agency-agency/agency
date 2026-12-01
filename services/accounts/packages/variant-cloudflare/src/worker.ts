@@ -14,10 +14,8 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return (await webHandler(request)) ?? createService(env).router.fetch(request, env, ctx);
   },
-  async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
-    const service = createService(env);
-    await service.auth.$context;
-    const services = await service.services();
-    await services.deliverDue();
+  // The daily cron (wrangler.live.toml `[triggers]`): expired device codes and old revoked-token rows.
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(createService(env).cleanup());
   },
 };

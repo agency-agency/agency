@@ -1,15 +1,22 @@
-// The account journey against the Worker in workerd, with D1, R2 and the Durable Object bound locally
+// The account journey against the Worker in workerd, with D1 and the Durable Object bound locally
 // and the faithful mock Google/GitHub (packages/mock-providers) on 127.0.0.1. A mock provider proves
 // the flow shape, not a live sign-in.
 import { SELF } from 'cloudflare:test';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { Account, Device, ProfileSnapshot, Session, SnapshotSummary } from '@cordis-accounts/contracts';
-import { buildSnapshotUpload } from '@cordis-accounts/domain';
-import { LINUX_REPORT } from '@cordis-accounts/domain/conformance';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { Account, Device, PluginList, Session, TakeoverOffer } from '@cordis-accounts/contracts';
+import { GIT_PLUGIN, LINUX_REPORT, REGISTRY_PLUGIN } from '@cordis-accounts/domain/conformance';
 import { freshDb, testEnv } from './helpers.ts';
-import { createService } from '../../src/service.ts';
 
 const BASE = 'http://127.0.0.1:8787';
+/** The fixture people's shared e-mail: no table may ever hold it. */
+const FIXTURE_EMAIL = 'shared-person@example.invalid';
+
+/** Every row of the tables that could hold an identity's details, as one string. */
+async function storedRows(): Promise<string> {
+  const out: unknown[] = [];
+  for (const t of ['"user"', 'account', 'ca_accounts', 'ca_links', 'ca_events']) out.push((await testEnv.DB.prepare(`select * from ${t}`).all()).results);
+  return JSON.stringify(out);
+}
 
 class Jar {
   cookies = new Map<string, string>();
@@ -28,8 +35,16 @@ class Jar {
   }
 }
 
+// Each test calls from its own client address, so the rate limits (keyed on it) count per test.
+let clientIp = '';
+let nextIp = 1;
+beforeEach(() => {
+  clientIp = `198.51.100.${nextIp++}`;
+});
+
 async function call(path: string, init: RequestInit & { jar?: Jar; bearer?: string; origin?: boolean } = {}) {
   const headers = new Headers(init.headers);
+  if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', clientIp);
   if (init.jar && init.jar.cookies.size) headers.set('cookie', init.jar.header());
   if (init.bearer) headers.set('authorization', `Bearer ${init.bearer}`);
   if (init.origin) headers.set('origin', BASE);
@@ -62,19 +77,39 @@ async function oauth(jar: Jar, provider: 'google' | 'github', user: string, mode
   return { response: cb, callbackURL: back };
 }
 
+/** A link through a mock provider that the service refuses; returns where it sent the browser. */
+async function refusedLink(jar: Jar, provider: 'google' | 'github', user: string): Promise<string> {
+  const start = await call('/api/auth/link-social', { method: 'POST', jar, origin: true, body: JSON.stringify({ provider, callbackURL: `${BASE}/done` }) });
+  const authorize = new URL(((await start.json()) as { url: string }).url);
+  authorize.searchParams.set('user', user);
+  const back = (await fetch(authorize, { redirect: 'manual' })).headers.get('location')!;
+  const cb = await call(back, { jar });
+  expect(cb.status).toBe(302);
+  return cb.headers.get('location') ?? '';
+}
+
+/** A device sign-in approved by `jar`, and the server registered with its credential. */
+async function makeHost(jar: Jar): Promise<{ token: string; device: Device }> {
+  const code = await json<{ device_code: string; user_code: string }>(await call('/api/auth/device/code', { method: 'POST', body: JSON.stringify({ client_id: 'cordis-host' }) }), 200);
+  await json(await call(`/api/auth/device?user_code=${encodeURIComponent(code.user_code)}`, { jar }), 200);
+  await json(await call('/api/auth/device/approve', { method: 'POST', jar, origin: true, body: JSON.stringify({ userCode: code.user_code }) }), 200);
+  const tok = await json<{ access_token: string }>(await call('/api/auth/device/token', { method: 'POST', body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: code.device_code, client_id: 'cordis-host' }) }), 200);
+  const device = Device.parse(await json(await call('/v1/devices/register', { method: 'POST', bearer: tok.access_token, body: JSON.stringify(LINUX_REPORT) }), 201));
+  return { token: tok.access_token, device };
+}
+
 async function json<T>(res: Response, status: number): Promise<T> {
   const text = await res.text();
   expect(res.status, text).toBe(status);
   return JSON.parse(text) as T;
 }
 
-describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock providers)', () => {
+describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)', () => {
   const ada = new Jar();
   const bram = new Jar();
   let adaAccount: Account;
   let deviceToken = '';
   let device: Device;
-  let snapId = '';
 
   beforeAll(freshDb);
 
@@ -93,6 +128,27 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
     expect((await testEnv.DB.prepare('select count(*) n from ca_accounts').first<{ n: number }>())?.n).toBe(1);
   });
 
+  it('GitHub sign-in needs no e-mail permission: the mock refuses /user/emails, the login, name and avatar are stored, no e-mail is', async () => {
+    // The global mocks run GitHub with `emails_forbidden`: /user/emails answers 403, as for a GitHub App without permissions.
+    const avatar = `${testEnv.MOCK_GITHUB_URL}/avatars/4100001.svg`;
+    expect(adaAccount.links[0]).toMatchObject({ providerLogin: 'ada-gh', displayName: 'Ada Fixture', avatarUrl: avatar });
+    expect(adaAccount).toMatchObject({ displayName: 'Ada Fixture', avatarUrl: avatar });
+    const rows = await storedRows();
+    expect(rows).not.toContain(FIXTURE_EMAIL);
+    expect(rows).toContain('ada-gh');
+  });
+
+  it('each sign-in refreshes the stored login, display name and avatar of that identity', async () => {
+    // What a rename on GitHub leaves behind: stored details the provider no longer shows.
+    await testEnv.DB.prepare(`update ca_links set data = json_set(data, '$.providerLogin', 'ada-old', '$.displayName', 'Ada Old', '$.avatarUrl', 'https://example.invalid/old.png')`).run();
+    await testEnv.DB.prepare(`update ca_accounts set data = json_set(data, '$.displayName', 'Ada Old', '$.avatarUrl', 'https://example.invalid/old.png')`).run();
+    expect(Account.parse(await json(await call('/v1/me', { jar: ada }), 200)).links[0].providerLogin).toBe('ada-old');
+    await oauth(ada, 'github', 'ada');
+    const me = Account.parse(await json(await call('/v1/me', { jar: ada }), 200));
+    expect(me).toEqual({ ...adaAccount, links: [{ ...adaAccount.links[0], lastSeenAt: me.links[0].lastSeenAt }] });
+    expect(me.links[0].lastSeenAt >= adaAccount.links[0].lastSeenAt).toBe(true);
+  });
+
   it('bram signs in with mock Google (PKCE + verified id_token) using the same email and gets his own account', async () => {
     await oauth(bram, 'google', 'bram');
     const me = Account.parse(await json(await call('/v1/me', { jar: bram }), 200));
@@ -102,24 +158,25 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
 
   it('does not authenticate a selected bearer credential through a browser cookie', async () => {
     for (const authorization of ['Bearer invalid.signature', 'Bearer\tinvalid', 'Bearer  invalid']) {
-      const response = await call('/v1/keys/sync/confused', {
-        method: 'PUT', jar: ada, body: JSON.stringify({ keyMaterial: btoa('synthetic-key'.repeat(2)) }),
+      const response = await call('/v1/sessions/revoke-others', {
+        method: 'POST', jar: ada, body: '{}',
         headers: { authorization, origin: 'https://untrusted.example.invalid' },
       });
       expect(await json(response, 401)).toMatchObject({ error: 'unauthorized' });
     }
-    const cookieOnly = await call('/v1/keys/sync/confused', {
-      method: 'PUT', jar: ada, body: JSON.stringify({ keyMaterial: btoa('synthetic-key'.repeat(2)) }),
+    const cookieOnly = await call('/v1/sessions/revoke-others', {
+      method: 'POST', jar: ada, body: '{}',
       headers: { origin: 'https://untrusted.example.invalid' },
     });
     expect(await json(cookieOnly, 403)).toMatchObject({ error: 'csrf' });
-    expect(await json(await call('/v1/keys', { jar: ada }), 200)).toEqual([]);
   });
 
   it('bram links his GitHub identity; linking it is a domain link on the same account', async () => {
     await oauth(bram, 'github', 'bram', 'link');
-    const links = await json<Array<{ provider: string; subject: string }>>(await call('/v1/me/links', { jar: bram }), 200);
+    const links = await json<Array<{ provider: string; subject: string; providerLogin?: string }>>(await call('/v1/me/links', { jar: bram }), 200);
     expect(links.map((l) => `${l.provider}:${l.subject}`).sort()).toEqual(['github:4100002', 'google:100000000000000000002']);
+    expect(links.find((l) => l.provider === 'github')).toMatchObject({ providerLogin: 'bram-gh', displayName: 'Bram Fixture' });
+    expect(await storedRows()).not.toContain(FIXTURE_EMAIL);
   });
 
   it('linking requires an authenticated browser, and the final provider cannot be unlinked', async () => {
@@ -130,13 +187,24 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
   });
 
   it('device authorization: code for cordis-host, browser approves, token poll, device session registers', async () => {
-    const code = await json<{ device_code: string; user_code: string }>(
-      await call('/api/auth/device/code', { method: 'POST', body: JSON.stringify({ client_id: 'cordis-host' }) }),
+    const code = await json<{ device_code: string; user_code: string; expires_in: number; verification_uri_complete: string }>(
+      await call('/api/auth/device/code', {
+        method: 'POST',
+        body: JSON.stringify({ client_id: 'cordis-host', hostname: 'build-box' }),
+        headers: { 'cf-connecting-ip': '203.0.113.5' },
+        cf: { city: 'Utrecht', region: 'Utrecht', country: 'NL' },
+      } as RequestInit),
       200,
     );
+    expect(code.expires_in).toBe(900);
+    expect(new URL(code.verification_uri_complete).searchParams.get('user_code')).toBe(code.user_code);
     // the signed-in browser claims the user code (verification page), then approves it
     const claim = await call(`/api/auth/device?user_code=${encodeURIComponent(code.user_code)}`, { jar: ada });
     expect(claim.status, await claim.clone().text()).toBe(200);
+    // The approver sees the host name the server sent, the address Cloudflare saw, its rough location, and when.
+    const shown = (await claim.json()) as { request: { hostname: string; ip: string; location: unknown; requestedAt: string } };
+    expect(shown.request).toMatchObject({ hostname: 'build-box', ip: '203.0.113.5', location: { city: 'Utrecht', region: 'Utrecht', country: 'NL' } });
+    expect(Date.now() - Date.parse(shown.request.requestedAt)).toBeLessThan(60_000);
     const approve = await call('/api/auth/device/approve', { method: 'POST', jar: ada, origin: true, body: JSON.stringify({ userCode: code.user_code }) });
     expect(approve.status, await approve.clone().text()).toBe(200);
     const tok = await json<{ access_token: string }>(
@@ -148,6 +216,7 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
     );
     deviceToken = tok.access_token;
     expect(deviceToken.length).toBeGreaterThan(10);
+    expect((await testEnv.DB.prepare(`select count(*) n from verification where identifier like 'device-%'`).first<{ n: number }>())?.n).toBe(0);
 
     // a browser cookie session may not register a device
     const refused = await call('/v1/devices/register', { method: 'POST', jar: ada, origin: true, body: JSON.stringify(LINUX_REPORT) });
@@ -156,54 +225,58 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
     device = Device.parse(await json(await call('/v1/devices/register', { method: 'POST', bearer: deviceToken, body: JSON.stringify(LINUX_REPORT) }), 201));
     expect(device.accountId).toBe(adaAccount.id);
     const sessions = (await json<unknown[]>(await call('/v1/sessions', { jar: ada }), 200)).map((s) => Session.parse(s));
-    expect(sessions.map((s) => s.kind).sort()).toEqual(['browser', 'browser', 'device']);
+    // ada's three GitHub sign-ins above each left a browser session.
+    expect(sessions.map((s) => s.kind).sort()).toEqual(['browser', 'browser', 'browser', 'device']);
   });
 
-  it('snapshot put from the device: 428 without If-Match, 201 with it, bytes in R2, read back intact', async () => {
-    const upload = await buildSnapshotUpload({
-      accountId: adaAccount.id,
-      deviceId: device.id,
-      parentId: null,
-      files: { 'profiles/default/package.json': '{"name":"fixture-profile","version":"1.0.0"}', 'profiles/default/cordis.patch.yml': '- id: theme\n  config:\n    value: dark\n' },
-    });
-    expect(await json(await call('/v1/profile/snapshots', { method: 'PUT', bearer: deviceToken, body: JSON.stringify(upload) }), 428)).toMatchObject({
-      error: 'precondition_required',
-    });
-    const put = await call('/v1/profile/snapshots', { method: 'PUT', bearer: deviceToken, headers: { 'if-match': '""' }, body: JSON.stringify(upload) });
-    const summary = SnapshotSummary.parse(await json(put, 201));
-    snapId = summary.id;
-    expect(put.headers.get('etag')).toBe(`"${snapId}"`);
-    const objects = await testEnv.BLOBS.list({ prefix: `snapshots/${adaAccount.id}/` });
-    expect(objects.objects.map((o) => o.key)).toEqual([`snapshots/${adaAccount.id}/${snapId}`]);
-    const back = ProfileSnapshot.parse(await json(await call(`/v1/profile/snapshots/${snapId}`, { jar: ada }), 200));
-    expect(back.files).toEqual(upload.files);
-    // a stale parent loses: 412, and no orphan blob is left behind
-    const stale = await call('/v1/profile/snapshots', { method: 'PUT', bearer: deviceToken, headers: { 'if-match': '"snap_00000000000000000000000000"' }, body: JSON.stringify({ ...upload, parentId: 'snap_00000000000000000000000000' }) });
-    expect(stale.status).toBe(412);
-    expect((await testEnv.BLOBS.list({ prefix: `snapshots/${adaAccount.id}/` })).objects).toHaveLength(1);
-
-    const canary = ['sk', 'test', 'syntheticcanary000000000000000000000'].join('-');
-    const unsafe = await buildSnapshotUpload({ accountId: adaAccount.id, deviceId: device.id, parentId: snapId, files: { 'profiles/default/package.json': '{"name":"fixture-profile","version":"1.0.0"}', 'profiles/default/cordis.patch.yml': `apiKey: ${canary}\n` } });
-    const reject = await call('/v1/profile/snapshots', { method: 'PUT', bearer: deviceToken, headers: { 'if-match': `"${snapId}"` }, body: JSON.stringify(unsafe) });
-    expect(await json(reject, 422)).toMatchObject({ error: 'snapshot_rejected', rule: expect.stringMatching(/^leak\./) });
-    expect((await testEnv.BLOBS.list({ prefix: `snapshots/${adaAccount.id}/` })).objects).toHaveLength(1);
+  it("the server's credential cannot approve another device, link a sign-in, delete the account or end other sessions", async () => {
+    const other = await json<{ user_code: string }>(await call('/api/auth/device/code', { method: 'POST', body: JSON.stringify({ client_id: 'cordis-host' }) }), 200);
+    const tries: Array<[string, string, unknown?]> = [
+      ['GET', `/api/auth/device?user_code=${other.user_code}`],
+      ['POST', '/api/auth/device/approve', { userCode: other.user_code }],
+      ['POST', '/api/auth/link-social', { provider: 'google', callbackURL: `${BASE}/done` }],
+      ['POST', '/api/auth/revoke-other-sessions', {}],
+      ['DELETE', '/v1/me'],
+      ['POST', '/v1/sessions/revoke-others', { includeDevices: true }],
+    ];
+    for (const [method, path, body] of tries) {
+      const r = await call(path, { method, bearer: deviceToken, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      expect(await json(r, 403), `${method} ${path}`).toEqual({ error: 'browser_session_required' });
+    }
+    expect(await testEnv.DB.prepare('select status, "userId" from "deviceCode" where "userCode" = ?').bind(other.user_code).first()).toEqual({ status: 'pending', userId: null });
+    expect(Account.parse(await json(await call('/v1/me', { bearer: deviceToken }), 200)).id).toBe(adaAccount.id);
   });
 
-  it('service-token and key-slot routes persist between independent Worker requests', async () => {
-    const issued = await json<{ token: string }>(await call('/v1/service-tokens', { method: 'POST', jar: ada, origin: true, body: JSON.stringify({ service: 'sync' }) }), 201);
-    expect(await json(await call('/v1/service-tokens/verify', { method: 'POST', body: JSON.stringify({ service: 'sync', token: issued.token }) }), 200)).toMatchObject({ accountId: adaAccount.id, service: 'sync' });
-    const material = btoa('k'.repeat(24));
-    expect(await json(await call('/v1/keys/sync/primary', { method: 'PUT', jar: ada, origin: true, body: JSON.stringify({ keyMaterial: material }) }), 200)).toMatchObject({ serialNumber: 1 });
-    expect(await json(await call('/v1/keys/sync/primary', { jar: ada }), 200)).toMatchObject({ keyMaterial: material, serialNumber: 1 });
-    expect(await json(await call('/v1/keys/sync/primary', { jar: bram }), 404)).toMatchObject({ error: 'not_found' });
-    const keys = await json<{ keys: Array<{ kid: string; d?: string }> }>(await call('/v1/services/jwks.json'), 200);
-    expect(keys.keys).toHaveLength(1);
-    expect(keys.keys[0].d).toBeUndefined();
+  it('a used server credential renews itself, and the session list keeps it past its first expiry date', async () => {
+    const row = await testEnv.DB.prepare('select id from session where token = ?').bind(deviceToken.split('.')[0]).first<{ id: string }>();
+    // As if last renewed 179 days ago, a day before the 180-day lapse: the next use renews it.
+    const old = new Date(Date.now() + 86_400_000 - 3_600_000).toISOString();
+    await testEnv.DB.prepare('update session set "expiresAt" = ? where id = ?').bind(old, row!.id).run();
+    await testEnv.DB.prepare(`update ca_sessions set data = json_set(data, '$.expiresAt', ?) where id = ?`).bind(old, row!.id).run();
+    await json(await call('/v1/me', { bearer: deviceToken }), 200);
+    const renewed = await testEnv.DB.prepare('select "expiresAt" e from session where id = ?').bind(row!.id).first<{ e: string }>();
+    expect(Math.round((Date.parse(renewed!.e) - Date.now()) / 86_400_000)).toBe(180);
+    const listed = (await json<unknown[]>(await call('/v1/sessions', { jar: ada }), 200)).map((x) => Session.parse(x)).find((x) => x.id === row!.id)!;
+    expect(Date.parse(listed.expiresAt)).toBe(Date.parse(renewed!.e));
+  });
+
+  it('the plugin list through the Worker: the device writes over the revision it read, the browser reads', async () => {
+    const put = (plugins: unknown[], ifMatch: string) =>
+      call('/v1/plugins', { method: 'PUT', bearer: deviceToken, headers: { 'if-match': ifMatch }, body: JSON.stringify({ plugins }) });
+    const empty = await call('/v1/plugins', { bearer: deviceToken });
+    expect(empty.headers.get('etag')).toBe('"0"');
+    expect(await json(empty, 200)).toEqual({ revision: 0, plugins: [] });
+    const written = await put([REGISTRY_PLUGIN, GIT_PLUGIN], '"0"');
+    expect(written.headers.get('etag')).toBe('"1"');
+    expect(PluginList.parse(await json(written, 200))).toEqual({ revision: 1, plugins: [REGISTRY_PLUGIN, GIT_PLUGIN] });
+    expect(await json(await put([], '"0"'), 412)).toEqual({ revision: 1, plugins: [REGISTRY_PLUGIN, GIT_PLUGIN] });
+    expect(await json(await call('/v1/plugins', { method: 'PUT', bearer: deviceToken, body: JSON.stringify({ plugins: [] }) }), 428)).toEqual({ error: 'precondition_required' });
+    expect(await json(await call('/v1/plugins', { jar: ada }), 200)).toEqual({ revision: 1, plugins: [REGISTRY_PLUGIN, GIT_PLUGIN] });
+    expect(await json(await call('/v1/plugins', { method: 'PUT', jar: ada, origin: true, headers: { 'if-match': '"1"' }, body: JSON.stringify({ plugins: [] }) }), 403)).toEqual({ error: 'device_session_required' });
+    expect(await json(await call('/v1/plugins', { jar: bram }), 200)).toEqual({ revision: 0, plugins: [] });
   });
 
   it('cross-user: bram cannot read, list or revoke anything of ada (foreign ids are not_found)', async () => {
-    expect(await json(await call(`/v1/profile/snapshots/${snapId}`, { jar: bram }), 404)).toMatchObject({ error: 'not_found' });
-    expect(await json(await call('/v1/profile/snapshots', { jar: bram }), 200)).toEqual([]);
     expect(await json(await call('/v1/devices', { jar: bram }), 200)).toEqual([]);
     expect(await json(await call(`/v1/devices/${device.id}/revoke`, { method: 'POST', jar: bram, origin: true }), 404)).toMatchObject({ error: 'not_found' });
     // cookie writes without a trusted Origin are refused
@@ -231,17 +304,28 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
     expect(await json(await call(`/v1/devices/${second.id}/heartbeat`, { method: 'POST', bearer: token.access_token, body: '{}' }), 401)).toEqual({ error: 'device_revoked' });
   });
 
-  it('account deletion cascades through D1, R2 and Better Auth; bram is untouched; signing in again starts over', async () => {
-    const del = await json<{ ok: boolean; devices: number; snapshots: number; links: number }>(
+  it('account deletion cascades through D1 and Better Auth; bram is untouched; signing in again starts over', async () => {
+    // A code ada opened but did not approve yet: bound to her, its details kept.
+    const opened = await json<{ user_code: string }>(await call('/api/auth/device/code', { method: 'POST', body: JSON.stringify({ client_id: 'cordis-host', hostname: 'later-box' }) }), 200);
+    await json(await call(`/api/auth/device?user_code=${opened.user_code}`, { jar: ada }), 200);
+    const del = await json<{ ok: boolean; devices: number; links: number }>(
       await call('/v1/me', { method: 'DELETE', jar: ada, origin: true }),
       200,
     );
-    expect(del).toMatchObject({ ok: true, devices: 2, snapshots: 1, links: 1 });
-    expect((await testEnv.BLOBS.list({ prefix: `snapshots/${adaAccount.id}/` })).objects).toHaveLength(0);
+    expect(del).toMatchObject({ ok: true, devices: 2, links: 1 });
     expect((await call('/v1/me', { bearer: deviceToken })).status).toBe(401);
     expect((await call('/v1/me', { jar: ada })).status).toBe(401);
     const users = await testEnv.DB.prepare('select count(*) n from "user"').first<{ n: number }>();
     expect(users?.n).toBe(1); // bram only
+    const count = async (q: string, ...v: string[]) => (await testEnv.DB.prepare(q).bind(...v).first<{ n: number }>())?.n;
+    expect(await count('select count(*) n from ca_plugin_lists where account_id = ?', adaAccount.id)).toBe(0);
+    // Everything of the account went: its events, its sessions' revoked-token rows, its device codes and their details.
+    expect(await count('select count(*) n from ca_events where account_id = ?', adaAccount.id)).toBe(0);
+    expect(await count('select count(*) n from ca_revoked_tokens')).toBe(0);
+    expect(await count('select count(*) n from verification where identifier = ?', `device-request:${opened.user_code}`)).toBe(0);
+    expect(await count(`select count(*) n from verification where identifier like 'takeover:%'`)).toBe(0);
+    expect(await count('select count(*) n from "deviceCode" where "userId" is not null')).toBe(0);
+    expect(await count('select count(*) n from ca_events where account_id != ?', adaAccount.id)).toBeGreaterThan(0); // bram's stay
     expect(Account.parse(await json(await call('/v1/me', { jar: bram }), 200)).links).toHaveLength(2);
 
     const again = new Jar();
@@ -261,6 +345,47 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
     expect(Account.parse(await json(await call('/v1/me', { jar: bram }), 200)).links.map((link) => link.provider)).toEqual(['google']);
   });
 
+  it('takeover: a link proving a sign-in held by an account with a server is refused with a plain reason', async () => {
+    // `again` (ada's GitHub, signed in after the deletion above) gets a server.
+    const holder = new Jar();
+    await oauth(holder, 'github', 'ada');
+    const holderId = Account.parse(await json(await call('/v1/me', { jar: holder }), 200)).id;
+    await makeHost(holder);
+    expect(await refusedLink(bram, 'github', 'ada')).toContain('error=account_already_linked_to_different_user');
+    const offer = TakeoverOffer.parse(await json(await call('/v1/me/takeover', { jar: bram }), 200));
+    expect(offer).toMatchObject({ refusal: 'account_not_empty', account: { id: holderId, devices: 1, plugins: 0 } });
+    expect(await json(await call('/v1/me/takeover', { method: 'POST', jar: bram, origin: true }), 409)).toEqual({ error: 'account_not_empty', plugins: 0, devices: 1 });
+    expect(Account.parse(await json(await call('/v1/me', { jar: holder }), 200)).id).toBe(holderId);
+    expect(Account.parse(await json(await call('/v1/me', { jar: bram }), 200)).links.map((l) => l.provider)).toEqual(['google']);
+  });
+
+  it('takeover: confirming deletes the empty account that holds the sign-in and attaches it here', async () => {
+    // Bram's GitHub now signs in to a separate, empty account (see the unlink case above).
+    const holder = new Jar();
+    await oauth(holder, 'github', 'bram');
+    const holderId = Account.parse(await json(await call('/v1/me', { jar: holder }), 200)).id;
+    const bramId = Account.parse(await json(await call('/v1/me', { jar: bram }), 200)).id;
+    expect(await refusedLink(bram, 'github', 'bram')).toContain('error=account_already_linked_to_different_user');
+    const offer = TakeoverOffer.parse(await json(await call('/v1/me/takeover', { jar: bram }), 200));
+    expect(offer).toMatchObject({ refusal: null, identity: { provider: 'github', subject: '4100002' }, account: { id: holderId, plugins: 0, devices: 0 } });
+    const done = await json<{ ok: boolean; link: { provider: string; accountId: string } }>(await call('/v1/me/takeover', { method: 'POST', jar: bram, origin: true }), 200);
+    expect(done.link).toMatchObject({ provider: 'github', accountId: bramId });
+    expect((await call('/v1/me', { jar: holder })).status).toBe(401);
+    expect(await testEnv.DB.prepare('select count(*) n from ca_accounts where id = ?').bind(holderId).first<{ n: number }>()).toEqual({ n: 0 });
+    const ghRow = await testEnv.DB.prepare('select "userId" u from account where "providerId" = ? and "accountId" = ?').bind('github', '4100002').first<{ u: string }>();
+    const googleRow = await testEnv.DB.prepare('select "userId" u from account where "providerId" = ? and "accountId" = ?').bind('google', '100000000000000000002').first<{ u: string }>();
+    expect(ghRow?.u).toBe(googleRow?.u);
+    const again = new Jar();
+    await oauth(again, 'github', 'bram');
+    expect(Account.parse(await json(await call('/v1/me', { jar: again }), 200)).id).toBe(bramId);
+  });
+
+  it('stores no provider access, refresh or ID token', async () => {
+    const rows = (await testEnv.DB.prepare('select "accessToken", "refreshToken", "idToken" from account').all()).results;
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(r).toEqual({ accessToken: null, refreshToken: null, idToken: null });
+  });
+
   it('concurrent unlink through either public route preserves one provider in D1 and Better Auth', async () => {
     await freshDb();
     const jar = new Jar();
@@ -278,25 +403,5 @@ describe('journey on the cloudflare variant (workerd + D1 + R2 + DO, mock provid
     expect(retained.links).toHaveLength(1);
     const authRows = await testEnv.DB.prepare('select "providerId" from account').all<{ providerId: string }>();
     expect(authRows.results.map((row) => row.providerId)).toEqual(retained.links.map((link) => link.provider));
-  });
-
-  it('Better Auth deletion queues its webhook on a fresh composition without a prior v1 request', async () => {
-    await freshDb();
-    const jar = new Jar();
-    await oauth(jar, 'github', 'ada');
-    const originalFetch = globalThis.fetch.bind(globalThis);
-    const outbound = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const request = new Request(input, init);
-      return request.url === 'http://127.0.0.1:4999/deleted' ? new Response(null, { status: 204 }) : originalFetch(input, init);
-    });
-    try {
-      const service = createService({ ...testEnv, CA_SERVICES: JSON.stringify([{ name: 'sync', deletionWebhookUrl: 'http://127.0.0.1:4999/deleted' }]) } as never);
-      const request = new Request(`${BASE}/api/auth/delete-user`, { method: 'POST', headers: { cookie: jar.header(), origin: BASE, 'content-type': 'application/json' }, body: '{}' });
-      expect((await service.router.fetch(request)).status).toBe(200);
-      expect(await service.store.listDeliveries()).toMatchObject([{ event: 'account.deleted', state: 'delivered', attempts: [{ status: 204 }] }]);
-      expect((await testEnv.DB.prepare('select count(*) n from ca_accounts').first<{ n: number }>())?.n).toBe(0);
-    } finally {
-      outbound.mockRestore();
-    }
   });
 });

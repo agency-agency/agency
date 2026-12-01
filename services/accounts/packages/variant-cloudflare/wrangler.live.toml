@@ -1,35 +1,29 @@
-# cordis-accounts, cloudflare variant: the LIVE Worker description. Committed, complete and
-# secret-free. Nothing here has been deployed. Every id is a placeholder; the real database id and the
-# real host are filled in by the operator at deploy time. Secrets are bindings named in
-# deploy/secrets.names and are never written in this file.
-name = "cordis-accounts"
+# agency-accounts, cloudflare variant: the LIVE Worker description. Committed, complete and
+# secret-free: the D1 database id below is an identifier, not a credential. Secrets are bindings
+# named in deploy/secrets.names and are never written in this file. Deploying is the operator's
+# step; the commands are in README.md ("Deploy").
+name = "agency-accounts"
 main = "src/worker.ts"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 send_metrics = false
 routes = [
-  { pattern = "accounts.example.com", custom_domain = true },
+  { pattern = "account.agency.agency", custom_domain = true },
 ]
+
+[observability]
+enabled = true
 
 [vars]
 CA_PROVIDERS = "live"
-CA_BASE_URL = "https://accounts.example.com"
-# Google stays on the waitlist: a GitHub account is required to sign in.
-CA_GOOGLE_SIGNIN = "waitlist"
-
-[triggers]
-crons = ["* * * * *"]
+CA_BASE_URL = "https://account.agency.agency"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "cordis-accounts"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_name = "agency-accounts"
+database_id = "8239e457-6f21-4a7a-8b58-a6ae6c83b727"
 migrations_dir = "migrations"
-
-[[r2_buckets]]
-binding = "BLOBS"
-bucket_name = "cordis-accounts-snapshots"
 
 [[durable_objects.bindings]]
 name = "DEVICE_POLL"
@@ -38,3 +32,14 @@ class_name = "DevicePollLimiter"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DevicePollLimiter"]
+
+# Rate limits on device-code requests, user-code lookups and sign-in starts, keyed on the client address.
+# namespace_id is an identifier chosen for this account, not a secret.
+[[ratelimits]]
+name = "RATE_LIMIT"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
+# The daily clean-up: expired device codes and old revoked-token rows (worker.ts `scheduled`).
+[triggers]
+crons = ["0 4 * * *"]

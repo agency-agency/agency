@@ -4,8 +4,12 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { idPattern } from '@cordis-accounts/contracts';
 import {
   createAuthOptions,
+  DISABLED_AUTH_PATHS,
   generateId,
+  identityOf,
   isPlaceholderEmail,
+  PENDING_IDENTITIES_MAX,
+  PendingIdentities,
   liveProviders,
   mockProviders,
   placeholderEmail,
@@ -15,7 +19,6 @@ import {
 } from '../src/index.ts';
 
 const SECRET = 'x'.repeat(32);
-const cascade = async () => {};
 const mocks = mockProviders({ googleIssuer: 'http://127.0.0.1:4810', githubUrl: 'http://127.0.0.1:4811/' });
 const fakeDialect = { createAdapter() {}, createDriver() {}, createIntrospector() {}, createQueryCompiler() {} };
 const base = (over: Partial<CreateAuthOptionsInput> = {}): CreateAuthOptionsInput => ({
@@ -23,7 +26,6 @@ const base = (over: Partial<CreateAuthOptionsInput> = {}): CreateAuthOptionsInpu
   baseURL: 'http://127.0.0.1:4800',
   secret: SECRET,
   providers: mocks,
-  hooks: { beforeDelete: cascade },
   ...over,
 });
 
@@ -46,22 +48,46 @@ describe('createAuthOptions', () => {
     });
   });
 
-  it('plugins: generic-oauth, device-authorization, bearer, open-api', () => {
-    expect(o.plugins.map((p) => p.id)).toEqual(['generic-oauth', 'device-authorization', 'bearer', 'open-api']);
+  it('plugins: generic-oauth, device-authorization, bearer', () => {
+    expect(o.plugins.map((p) => p.id)).toEqual(['generic-oauth', 'device-authorization', 'bearer']);
   });
 
-  it('deleteUser is enabled with the injected beforeDelete cascade', () => {
-    expect(o.user.deleteUser.enabled).toBe(true);
-    expect(o.user.deleteUser.beforeDelete).toBe(cascade);
+  it("Better Auth's own deletion is off and its session-list/revoke and provider-token routes are disabled", () => {
+    expect(o.user.deleteUser).toEqual({ enabled: false });
+    expect(o.disabledPaths).toEqual([...DISABLED_AUTH_PATHS]);
+    expect(DISABLED_AUTH_PATHS).toEqual(
+      expect.arrayContaining(['/delete-user', '/delete-user/callback', '/list-sessions', '/revoke-session', '/revoke-sessions', '/revoke-other-sessions', '/get-access-token', '/refresh-token']),
+    );
   });
 
-  it('validateUserInfo admits google/github OAuth only', () => {
+  it('provider tokens are dropped before any account row is written or updated, keeping the caller hooks', async () => {
+    const after = async () => {};
+    const p = createAuthOptions(base({ hooks: { databaseHooks: { account: { create: { after } } } } }));
+    const row = { userId: 'u', providerId: 'google', accountId: 's', accessToken: 'at', refreshToken: 'rt', idToken: 'it', accessTokenExpiresAt: new Date(), refreshTokenExpiresAt: new Date(), scope: 'openid' };
+    const dropped = { accessToken: null, refreshToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null };
+    const hooks = p.databaseHooks.account;
+    expect(await hooks.create.before(row as never)).toEqual({ data: { ...row, ...dropped } });
+    expect(await hooks.update.before({ accessToken: 'at2', idToken: 'it2' } as never)).toEqual({ data: dropped });
+    expect((hooks.create as { after?: unknown }).after).toBe(after);
+  });
+
+  it('a link callback hands the proved identity and the linking user to onLink; a sign-in does not', async () => {
+    const seen: unknown[] = [];
+    const p = createAuthOptions(base({ hooks: { onLink: async (userId, identity) => void seen.push([userId, identity.provider, identity.subject]) } }));
+    const v = p.user.validateUserInfo;
+    const oauth = { providerId: 'github', profile: { id: 4100001, login: 'bram-gh' } };
+    expect(await v({ user: { id: 'acct_x' }, source: { action: 'link-account', method: 'oauth', oauth } })).toBeUndefined();
+    expect(await v({ user: { id: 'acct_x' }, source: { method: 'oauth', oauth } })).toBeUndefined();
+    expect(seen).toEqual([['acct_x', 'github', '4100001']]);
+  });
+
+  it('validateUserInfo admits google/github OAuth only', async () => {
     const v = o.user.validateUserInfo;
-    expect(v({ source: { method: 'oauth', oauth: { providerId: 'google' } } })).toBeUndefined();
-    expect(v({ source: { method: 'oauth', oauth: { providerId: 'github' } } })).toBeUndefined();
-    expect(v({ source: { method: 'oauth', oauth: { providerId: 'gitlab' } } })).toMatchObject({ error: UNKNOWN_PROVIDER });
-    expect(v({ source: { method: 'email-password' } })).toMatchObject({ error: UNKNOWN_PROVIDER });
-    expect(v({ source: { method: 'anonymous' } })).toMatchObject({ error: UNKNOWN_PROVIDER });
+    expect(await v({ source: { method: 'oauth', oauth: { providerId: 'google' } } })).toBeUndefined();
+    expect(await v({ source: { method: 'oauth', oauth: { providerId: 'github' } } })).toBeUndefined();
+    expect(await v({ source: { method: 'oauth', oauth: { providerId: 'gitlab' } } })).toMatchObject({ error: UNKNOWN_PROVIDER });
+    expect(await v({ source: { method: 'email-password' } })).toMatchObject({ error: UNKNOWN_PROVIDER });
+    expect(await v({ source: { method: 'anonymous' } })).toMatchObject({ error: UNKNOWN_PROVIDER });
   });
 
   it('acct_ ids for users, link_ ids for provider links, opaque ids otherwise', () => {
@@ -75,7 +101,10 @@ describe('createAuthOptions', () => {
 
   it('cookie prefix, session lifetime, no email/password, telemetry off, base path', () => {
     expect(o.advanced.cookiePrefix).toBe('ca');
-    expect(o.session).toEqual({ expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 });
+    // Renewed once a day while used; lapses after 180 days unused; sensitive Better Auth routes need a 10-minute-old sign-in.
+    expect(o.session).toEqual({ expiresIn: 60 * 60 * 24 * 180, updateAge: 60 * 60 * 24, freshAge: 600 });
+    expect(o.advanced).not.toHaveProperty('ipAddress');
+    expect(createAuthOptions(base({ ipAddressHeaders: ['cf-connecting-ip'] })).advanced.ipAddress).toEqual({ ipAddressHeaders: ['cf-connecting-ip'] });
     expect(o.emailAndPassword).toEqual({ enabled: false });
     expect(o.telemetry).toEqual({ enabled: false });
     expect(o.basePath).toBe('/api/auth');
@@ -83,28 +112,27 @@ describe('createAuthOptions', () => {
     expect(o.trustedOrigins).toEqual(['http://127.0.0.1:4800']);
   });
 
-  it('mock mode: no social providers; live mode: built-in google/github with the identity mapping', () => {
+  it('mock mode: no social providers; live mode: built-in google/github with the identity mapping', async () => {
     expect(o.socialProviders).toEqual({});
-    const live = createAuthOptions(base({ providers: liveProviders({ CA_GOOGLE_CLIENT_ID: 'test-client-id', CA_GOOGLE_CLIENT_SECRET: 'test-secret', CA_GITHUB_CLIENT_ID: 'test-client-id', CA_GITHUB_CLIENT_SECRET: 'test-secret', CA_GOOGLE_SIGNIN: 'enabled' }) }));
-    const sp = live.socialProviders as Record<string, { clientId: string; mapProfileToUser?: (p: object) => { email: string } }>;
+    const live = createAuthOptions(base({ providers: liveProviders({ CA_GOOGLE_CLIENT_ID: 'test-client-id', CA_GOOGLE_CLIENT_SECRET: 'test-secret', CA_GITHUB_CLIENT_ID: 'test-client-id', CA_GITHUB_CLIENT_SECRET: 'test-secret' }) }));
+    const sp = live.socialProviders as Record<string, { clientId: string; mapProfileToUser?: (p: object) => Promise<{ email: string }> }>;
     expect(Object.keys(sp).sort()).toEqual(['github', 'google']);
-    expect(isPlaceholderEmail(sp.google.mapProfileToUser!({ sub: '100000000000000000001' }).email)).toBe(true);
-    expect(isPlaceholderEmail(sp.github.mapProfileToUser!({ id: 4100001, login: 'ada-gh' }).email)).toBe(true);
+    expect(isPlaceholderEmail((await sp.google.mapProfileToUser!({ sub: '100000000000000000001' })).email)).toBe(true);
+    expect(isPlaceholderEmail((await sp.github.mapProfileToUser!({ id: 4100001, login: 'ada-gh' })).email)).toBe(true);
   });
 
-  it('always uses opaque email placeholders, even if an old caller passes userEmail', () => {
-    const env = { CA_GOOGLE_CLIENT_ID: 'test-client-id', CA_GOOGLE_CLIENT_SECRET: 'test-secret', CA_GITHUB_CLIENT_ID: 'test-client-id', CA_GITHUB_CLIENT_SECRET: 'test-secret', CA_GOOGLE_SIGNIN: 'enabled' };
+  it('always uses opaque email placeholders, even if an old caller passes userEmail', async () => {
+    const env = { CA_GOOGLE_CLIENT_ID: 'test-client-id', CA_GOOGLE_CLIENT_SECRET: 'test-secret', CA_GITHUB_CLIENT_ID: 'test-client-id', CA_GITHUB_CLIENT_SECRET: 'test-secret' };
     const p = createAuthOptions(base({ ...({ userEmail: 'provider' } as object), providers: liveProviders(env) }));
-    const sp = p.socialProviders as Record<string, { mapProfileToUser: (p: object) => { email: string } }>;
-    expect(isPlaceholderEmail(sp.google.mapProfileToUser({ sub: 'fixture-sub' }).email)).toBe(true);
-    expect(isPlaceholderEmail(sp.github.mapProfileToUser({ id: 4100001 }).email)).toBe(true);
+    const sp = p.socialProviders as Record<string, { mapProfileToUser: (p: object) => Promise<{ email: string }> }>;
+    expect(isPlaceholderEmail((await sp.google.mapProfileToUser({ sub: 'fixture-sub' })).email)).toBe(true);
+    expect(isPlaceholderEmail((await sp.github.mapProfileToUser({ id: 4100001 })).email)).toBe(true);
   });
 
-  it('refuses a short secret, a bad baseURL, a missing cascade, a foreign provider', () => {
+  it('refuses a short secret, a bad baseURL, a foreign provider', () => {
     expect(() => createAuthOptions(base({ secret: 'short' }))).toThrow(/secret/);
     expect(() => createAuthOptions(base({ baseURL: 'ftp://127.0.0.1' }))).toThrow(/baseURL/);
     expect(() => createAuthOptions(base({ baseURL: 'not a url' }))).toThrow();
-    expect(() => createAuthOptions(base({ hooks: {} as never }))).toThrow(/beforeDelete/);
     const foreign = { ...mocks, genericOAuth: [{ ...mocks.genericOAuth[0], providerId: 'gitlab' }] } as never;
     expect(() => createAuthOptions(base({ providers: foreign }))).toThrow(/not admitted/);
   });
@@ -119,7 +147,7 @@ describe('mockProviders', () => {
       discoveryUrl: 'http://127.0.0.1:4810/.well-known/openid-configuration',
       clientId: 'mock-google',
       clientSecret: 'mock',
-      scopes: ['openid', 'email', 'profile'],
+      scopes: ['openid', 'profile'],
       pkce: true,
       requireIdTokenVerification: true,
     });
@@ -139,7 +167,7 @@ describe('mockProviders', () => {
       userInfoUrl: 'http://127.0.0.1:4811/user',
       clientId: 'mock-github',
       clientSecret: 'mock',
-      scopes: ['read:user', 'user:email'],
+      scopes: [],
       pkce: false,
     });
     expect(github.discoveryUrl).toBeUndefined();
@@ -159,6 +187,36 @@ describe('identity helpers', () => {
     expect(subjectOf('github', { id: 4100002, email: 'shared-person@example.invalid' })).toBe('4100002');
     expect(() => subjectOf('github', { login: 'bram-gh' })).toThrow();
     expect(() => subjectOf('google', { email: 'shared-person@example.invalid' })).toThrow();
+  });
+
+  it('identityOf reads the login, name and avatar a provider shows, and never an e-mail', () => {
+    const github = { id: 4100001, login: 'ada-gh', name: 'Ada Fixture', avatar_url: 'https://example.invalid/a.png', email: 'shared-person@example.invalid' };
+    expect(identityOf('github', github)).toEqual({ provider: 'github', subject: '4100001', displayName: 'Ada Fixture', avatarUrl: 'https://example.invalid/a.png', providerLogin: 'ada-gh' });
+    // A GitHub user without a public name shows the login.
+    expect(identityOf('github', { ...github, name: null })).toMatchObject({ displayName: 'ada-gh', providerLogin: 'ada-gh' });
+    // The mocks' mapped user carries the avatar as `image`.
+    expect(identityOf('github', { id: '4100001', login: 'ada-gh', name: 'Ada Fixture', image: 'http://127.0.0.1:4811/avatars/4100001.svg' }).avatarUrl).toBe('http://127.0.0.1:4811/avatars/4100001.svg');
+    const google = { sub: '100000000000000000001', name: 'Ada Fixture', picture: 'https://example.invalid/g.png', email: 'shared-person@example.invalid', login: 'not-a-github-login' };
+    expect(identityOf('google', google)).toEqual({ provider: 'google', subject: '100000000000000000001', displayName: 'Ada Fixture', avatarUrl: 'https://example.invalid/g.png' });
+    // An avatar that is not a plain web address is left out.
+    for (const picture of ['javascript:alert(1)', 'data:image/png;base64,AA', 'https://user:pw@example.invalid/g.png', 'not a url'])
+      expect(identityOf('google', { ...google, picture }).avatarUrl, picture).toBeUndefined();
+    expect(JSON.stringify(identityOf('github', github))).not.toContain('shared-person');
+    expect(() => identityOf('github', { login: 'ada-gh' })).toThrow();
+  });
+
+  it('PendingIdentities hands each identity over once and holds at most PENDING_IDENTITIES_MAX', () => {
+    const p = new PendingIdentities();
+    const id = (n: number) => ({ provider: 'github' as const, subject: String(4100000 + n), displayName: `User ${n}` });
+    p.hold(id(1));
+    expect(p.take('github', '4100001')).toEqual(id(1));
+    expect(p.take('github', '4100001')).toBeUndefined();
+    expect(p.take('google', '4100001')).toBeUndefined();
+    expect(PENDING_IDENTITIES_MAX).toBe(100);
+    for (let n = 1; n <= PENDING_IDENTITIES_MAX + 1; n++) p.hold(id(n));
+    expect(p.take('github', '4100001')).toBeUndefined(); // the oldest was dropped
+    expect(p.take('github', '4100002')).toEqual(id(2));
+    expect(p.take('github', String(4100000 + PENDING_IDENTITIES_MAX + 1))).toEqual(id(PENDING_IDENTITIES_MAX + 1));
   });
 
   it('placeholder emails differ per identity and are recognisable', () => {

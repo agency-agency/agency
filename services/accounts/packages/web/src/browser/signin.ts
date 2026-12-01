@@ -5,110 +5,92 @@
 // components/brave_account/resources/brave_account_entry_dialog{.ts,.html.ts} and
 // brave_account_logged_out_row.html.ts (Copyright (c) 2024-2026 The Brave Authors): the entry dialog's
 // title + description + two stacked buttons, and the logged-out row's title / description / "Get started".
-// Changes: the create-account and email/password sign-in buttons are replaced by "Continue with Google" and
-// "Continue with GitHub", which start the provider flow; no OPAQUE, password or OTP pieces were taken.
+// Changes: the create-account and email/password sign-in buttons are replaced by "Sign in with GitHub" and
+// "Sign in with Google", which start the provider flow; no OPAQUE, password or OTP pieces were taken. The card
+// is built here for /signin and for the account page's signed-out view, and a fresh sign-in prompt reuses it.
 import type { Provider } from '@cordis-accounts/contracts';
-import { ApiError, getJson, getSession, postJson, redirectTarget } from './api.ts';
+import { ApiError, getSession, postJson, redirectTarget } from './api.ts';
 import { byId, h, redactEmails, safeNext, showError, type PageEnv } from './dom.ts';
 
 export const PROVIDERS: ReadonlyArray<{ provider: Provider; label: string }> = [
-  { provider: 'google', label: 'Continue with Google' },
-  { provider: 'github', label: 'Continue with GitHub' },
+  { provider: 'github', label: 'Sign in with GitHub' },
+  { provider: 'google', label: 'Sign in with Google' },
 ];
+
+/** The one line about two accounts: sign in with the first, then link the second from the account page. */
+export const ALREADY_HAVE_ACCOUNT = 'Already have an account? Sign in with that one, then link the other from your account page.';
 
 /** Better Auth reports a failed callback as ?error=<code> on the error callback URL. */
 export const SIGNIN_ERRORS: Readonly<Record<string, string>> = {
-  account_already_linked_to_different_user: 'That sign-in is already linked to a different Agency account. Accounts are never merged.',
+  account_already_linked_to_different_user: 'That sign-in is already linked to a different Agency account. Accounts that hold something are never merged.',
   state_mismatch: 'The sign-in did not complete (the request expired or was opened twice). Try again.',
   please_restart_the_process: 'The sign-in did not complete. Try again.',
   access_denied: 'The provider did not approve the sign-in.',
-  not_invited: 'This GitHub account is not on the invite list for the Agency beta yet.',
-  provider_waitlisted: 'Google sign-in is not open yet. Continue with GitHub.',
 };
 
-const WAITLIST_REFUSED = 'That address could not be added to the waitlist. Check it and try again.';
+/** What an `?error=` code that is not one of SIGNIN_ERRORS shows: the code itself is never echoed. */
+export const SIGNIN_ERROR_UNKNOWN = 'The sign-in did not complete. Try again.';
 
-interface SignInOptions {
-  providers: Array<{ provider: Provider; state: 'enabled' | 'waitlist' }>;
-  inviteOnly: boolean;
+/** The text for an `?error=` code: a known code's own, the fixed one for any other. */
+export function signInErrorText(code: string): string {
+  return Object.hasOwn(SIGNIN_ERRORS, code) ? SIGNIN_ERRORS[code] : SIGNIN_ERROR_UNKNOWN;
 }
 
-/** GET /v1/signin-options, or null when the service does not answer it (older service, unreachable). */
-async function loadOptions(env: PageEnv): Promise<SignInOptions | null> {
-  try {
-    const o = await getJson<SignInOptions>(env, '/v1/signin-options');
-    return o && Array.isArray(o.providers) ? o : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function startSignIn(env: PageEnv, provider: Provider, next: string): Promise<void> {
+export async function startSignIn(env: PageEnv, provider: Provider, next: string, errorCallbackURL = '/signin'): Promise<void> {
   const data = await postJson<unknown>(env, '/api/auth/sign-in/social', {
     provider,
     callbackURL: next,
-    errorCallbackURL: '/signin',
+    errorCallbackURL,
   });
   const url = redirectTarget(data);
   if (!url) throw new ApiError(500, 'The service did not return a provider address.');
   env.navigate(url);
 }
 
-/** The logged-out row (used on the account page when there is no session). */
-export function renderLoggedOutRow(doc: Document): HTMLElement {
-  return h(
-    doc,
-    'section',
-    { class: 'row logged-out-row', 'data-row': 'logged-out' },
-    h(
-      doc,
-      'div',
-      { class: 'title-and-description' },
-      h(doc, 'h2', { class: 'title' }, 'Sign in or create an Agency account'),
-      h(
-        doc,
-        'p',
-        { class: 'description' },
-        'One account follows you across your devices: your chosen plugins and preferences come with you. ' +
-          'You can keep using the first-party tools without one.',
-      ),
-    ),
-    h(doc, 'a', { class: 'button filled', href: '/signin', 'data-action': 'get-started' }, 'Get started'),
-  );
+/**
+ * What an action that needs a recent sign-in shows when the service says `session_not_fresh`: a sentence and one button
+ * per sign-in the account has. The button signs in again and returns to `returnTo`.
+ */
+export function renderFreshPrompt(env: PageEnv, providers: readonly Provider[], returnTo: string): HTMLElement {
+  const doc = env.document;
+  const offered = PROVIDERS.filter((p) => providers.length === 0 || providers.includes(p.provider));
+  const err = h(doc, 'span', { class: 'error', hidden: true, 'data-role': 'fresh-error' });
+  const buttons = offered.map(({ provider, label }) => {
+    const b = h(doc, 'button', { type: 'button', class: 'button small', 'data-fresh-provider': provider }, label);
+    b.addEventListener('click', () => {
+      b.disabled = true;
+      startSignIn(env, provider, returnTo).catch((e: unknown) => {
+        showError(err, e instanceof Error ? e.message : 'The sign-in could not start.');
+        b.disabled = false;
+      });
+    });
+    return b;
+  });
+  return h(doc, 'div', { 'data-role': 'fresh-signin' },
+    h(doc, 'p', {}, 'This needs a recent sign-in. Sign in again and you come back here, then repeat what you were doing.'),
+    h(doc, 'div', { class: 'buttons' }, ...buttons), err);
 }
 
-export async function mountSignIn(env: PageEnv): Promise<void> {
+/** The sign-in card: two provider buttons, the line about two accounts, and a note when someone is already signed in. */
+export function renderSignInCard(env: PageEnv, opts: { next: string; errorCode: string | null; checkSession?: boolean }): HTMLElement {
   const doc = env.document;
-  const params = new URLSearchParams(env.location.search);
-  const next = safeNext(params.get('next'));
-  const errorEl = byId(doc, 'signin-error');
-  const buttons = byId(doc, 'signin-buttons');
-  const already = byId(doc, 'signin-already');
-
-  const err = params.get('error');
-  if (err) showError(errorEl, SIGNIN_ERRORS[err] ?? `The sign-in did not complete (${err}).`);
-
-  const options = await loadOptions(env);
-  // Without the options both providers are offered, as before the sign-in policy existed.
-  const entries = options ? options.providers : PROVIDERS.map(({ provider }) => ({ provider, state: 'enabled' as const }));
-  const labelOf = (provider: Provider) => PROVIDERS.find((x) => x.provider === provider)!.label;
-  if (options?.inviteOnly) byId(doc, 'signin-invite').hidden = false;
+  const errorEl = h(doc, 'p', { id: 'signin-error', class: 'error', role: 'alert', hidden: true });
+  const signedIn = h(doc, 'p', { id: 'signin-signed-in', class: 'note', hidden: true });
+  if (opts.errorCode) showError(errorEl, signInErrorText(opts.errorCode));
 
   let busy = false;
+  const buttons = h(doc, 'div', { id: 'signin-buttons', class: 'buttons stacked' });
   const setDisabled = (value: boolean) => {
     for (const x of Array.from(buttons.querySelectorAll('button'))) x.disabled = value;
   };
   buttons.replaceChildren(
-    ...entries.map(({ provider, state }) => {
-      if (state === 'waitlist') {
-        return h(doc, 'button', { type: 'button', class: `button provider provider-${provider}`, 'data-waitlist': provider }, `Join the ${provider === 'google' ? 'Google' : 'GitHub'} sign-in waitlist`);
-      }
-      const b = h(doc, 'button', { type: 'button', class: `button provider provider-${provider}`, 'data-provider': provider }, labelOf(provider));
+    ...PROVIDERS.map(({ provider, label }) => {
+      const b = h(doc, 'button', { type: 'button', class: `button provider provider-${provider}`, 'data-provider': provider }, label);
       b.addEventListener('click', () => {
         if (busy) return;
         busy = true;
         setDisabled(true);
-        startSignIn(env, provider, next).catch((e: unknown) => {
+        startSignIn(env, provider, opts.next).catch((e: unknown) => {
           showError(errorEl, e instanceof Error ? e.message : 'The sign-in could not start.');
           busy = false;
           setDisabled(false);
@@ -118,37 +100,30 @@ export async function mountSignIn(env: PageEnv): Promise<void> {
     }),
   );
 
-  // The waitlist form is built only while a provider is on the waitlist; it stays hidden until its button is pressed.
-  if (entries.some((e) => e.state === 'waitlist')) {
-    const done = byId(doc, 'waitlist-done');
-    const input = h(doc, 'input', { type: 'email', name: 'email', autocomplete: 'email', placeholder: 'you@example.com', 'aria-label': 'Email address' }) as HTMLInputElement;
-    input.required = true;
-    const form = h(doc, 'form', { id: 'waitlist-form', class: 'waitlist-form' }, input, h(doc, 'button', { type: 'submit', class: 'button filled' }, 'Join the waitlist')) as HTMLFormElement;
-    form.hidden = true;
-    buttons.after(form);
-    for (const b of Array.from(buttons.querySelectorAll('button[data-waitlist]'))) b.addEventListener('click', () => { form.hidden = false; input.focus(); });
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      postJson(env, '/v1/waitlist', { email: input.value }).then(
-        () => {
-          form.hidden = true;
-          done.hidden = false;
-        },
-        () => showError(errorEl, WAITLIST_REFUSED),
-      );
-    });
-  }
-
-  try {
-    const s = await getSession(env);
-    if (s) {
-      already.replaceChildren(
+  (opts.checkSession === false ? Promise.resolve(null) : getSession(env))
+    .then((s) => {
+      if (!s) return;
+      signedIn.replaceChildren(
         `You are already signed in${s.user.name ? ` as ${redactEmails(s.user.name)}` : ''}. `,
-        h(doc, 'a', { href: next }, next === '/' ? 'Go to your account' : 'Continue'),
+        h(doc, 'a', { href: opts.next }, opts.next === '/' ? 'Go to your account' : 'Continue'),
       );
-      already.hidden = false;
-    }
-  } catch {
-    // The banner reports an unreachable service; the buttons stay usable.
-  }
+      signedIn.hidden = false;
+    })
+    .catch(() => {
+      // The banner reports an unreachable service; the buttons stay usable.
+    });
+
+  return h(doc, 'section', { class: 'card dialog entry-dialog', 'aria-labelledby': 'signin-title', 'data-row': 'sign-in' },
+    h(doc, 'h1', { id: 'signin-title' }, 'Sign in'),
+    h(doc, 'p', { class: 'description' }, 'Sign in with GitHub or Google. Your account is found by the provider’s own id, never by an e-mail address.'),
+    errorEl,
+    buttons,
+    signedIn,
+    h(doc, 'p', { id: 'signin-link-note', class: 'note' }, ALREADY_HAVE_ACCOUNT),
+  );
+}
+
+export async function mountSignIn(env: PageEnv): Promise<void> {
+  const params = new URLSearchParams(env.location.search);
+  byId(env.document, 'signin-root').replaceChildren(renderSignInCard(env, { next: safeNext(params.get('next')), errorCode: params.get('error') }));
 }

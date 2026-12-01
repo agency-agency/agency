@@ -44,7 +44,7 @@ export function mockProviders(urls: MockProviderUrls): MockProviders {
     requireIdTokenVerification: true,
     clientId: MOCK_GOOGLE_CLIENT_ID,
     clientSecret: MOCK_CLIENT_SECRET,
-    scopes: ['openid', 'email', 'profile'],
+    scopes: ['openid', 'profile'],
     pkce: true,
     // Subject = verified id_token `sub`.
     accountSubject: ({ tokens, profile }) => {
@@ -78,7 +78,8 @@ export function mockProviders(urls: MockProviderUrls): MockProviders {
     userInfoUrl: `${ghApi}/user`,
     clientId: MOCK_GITHUB_CLIENT_ID,
     clientSecret: MOCK_CLIENT_SECRET,
-    scopes: ['read:user', 'user:email'],
+    // None, like the live GitHub App (no permissions): the public profile only, so `/user/emails` is refused.
+    scopes: [],
     pkce: false,
     // Subject = String(numeric id), never the login or email.
     accountSubject: ({ profile }) => {
@@ -106,7 +107,10 @@ interface GithubEmailJson {
   verified: boolean;
 }
 
-/** GitHub-shaped `GET /user` (+ `GET /user/emails` when the public email is null). */
+/**
+ * GitHub-shaped `GET /user`, then `GET /user/emails` as Better Auth's GitHub provider does. A refusal of the
+ * second (a GitHub App without the e-mail permission) is not an error: sign-in keys on the numeric id.
+ */
 export async function githubUser(apiBase: string, accessToken: string | undefined): Promise<GenericOAuthUserInfo | null> {
   if (!accessToken) return null;
   const headers = { authorization: `Bearer ${accessToken}`, accept: 'application/vnd.github+json', 'user-agent': 'cordis-accounts' };

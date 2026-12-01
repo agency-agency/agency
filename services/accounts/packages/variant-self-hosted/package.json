@@ -4,34 +4,28 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./testing": "./src/test-database.ts"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:postgres": "node scripts/test-postgres.mjs",
     "start": "node src/cli.ts",
     "dev": "node src/dev.ts"
   },
   "dependencies": {
-    "@better-auth/kysely-adapter": "1.7.17",
+    "@better-auth/kysely-adapter": "1.7.29",
     "@cordis-accounts/app": "workspace:*",
     "@cordis-accounts/auth": "workspace:*",
     "@cordis-accounts/contracts": "workspace:*",
     "@cordis-accounts/domain": "workspace:*",
-    "@electric-sql/pglite": "0.5.14",
     "@hono/node-server": "2.1.6",
-    "better-auth": "1.7.17",
+    "better-auth": "1.7.29",
     "hono": "4.13.16",
     "kysely": "0.28.17",
-    "kysely-pglite-dialect": "1.4.0",
-    "pg": "8.23.1",
     "@cordis-accounts/web": "workspace:*"
   },
   "devDependencies": {
     "@cordis-accounts/mock-providers": "workspace:*",
-    "@types/pg": "8.21.0",
     "vitest": "4.1.11"
   }
 }

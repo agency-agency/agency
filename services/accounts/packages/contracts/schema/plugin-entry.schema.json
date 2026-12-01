@@ -1,0 +1,37 @@
+{
+  "$id": "https://schemas.cordis-accounts.invalid/plugin-entry",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "spec": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "registry",
+        "git"
+      ]
+    },
+    "location": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name",
+    "spec",
+    "source",
+    "location",
+    "enabled"
+  ],
+  "additionalProperties": false
+}

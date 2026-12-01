@@ -1,18 +1,16 @@
-// Store conformance suite. Variants (Kysely Postgres / SQLite / D1, R2 blobs) call
-//   runStoreConformance('pglite', async () => ({ store, blobs }))
+// Store conformance suite. Variants (Kysely SQLite, D1) call
+//   runStoreConformance('sqlite', async () => ({ store }))
 // from their own vitest files. Covers the store primitives and the domain rules on top of them,
 // including the cross-user isolation matrix.
 import { describe, expect, it } from 'vitest';
-import type { DeviceCapabilityReport } from '@cordis-accounts/contracts';
+import type { DeviceCapabilityReport, PluginEntry } from '@cordis-accounts/contracts';
 import { AccountDomain, type Principal, type ProviderIdentity } from './domain.ts';
 import { DomainError, type ErrorCode } from './errors.ts';
-import { buildSnapshotUpload } from './build.ts';
 import { newId, opaqueId } from './ids.ts';
-import type { AccountStore, BlobStore, DomainEvent, SnapshotRecord } from './store.ts';
+import type { AccountStore, DomainEvent } from './store.ts';
 
 export interface StoreUnderTest {
   store: AccountStore;
-  blobs: BlobStore;
   /** Optional teardown (close a database). */
   close?: () => Promise<void>;
 }
@@ -30,10 +28,14 @@ export const LINUX_REPORT: DeviceCapabilityReport = {
   provenance: 'measured',
 };
 
-// Synthetic people (packages/contracts/fixtures/users.json): same email, different providers.
-export const ADA_GOOGLE: ProviderIdentity = { provider: 'google', subject: '100000000000000000001', displayName: 'Ada Fixture', email: 'shared-person@example.invalid' };
-export const ADA_GITHUB: ProviderIdentity = { provider: 'github', subject: '4100001', displayName: 'Ada Fixture', providerLogin: 'ada-gh', email: 'shared-person@example.invalid' };
-export const BRAM_GITHUB: ProviderIdentity = { provider: 'github', subject: '4100002', displayName: 'Bram Fixture', providerLogin: 'bram-gh', email: 'shared-person@example.invalid' };
+// Synthetic people (packages/contracts/fixtures/users.json). Their providers share one email, which the domain never takes.
+export const ADA_GOOGLE: ProviderIdentity = { provider: 'google', subject: '100000000000000000001', displayName: 'Ada Fixture' };
+export const ADA_GITHUB: ProviderIdentity = { provider: 'github', subject: '4100001', displayName: 'Ada Fixture', providerLogin: 'ada-gh' };
+export const BRAM_GITHUB: ProviderIdentity = { provider: 'github', subject: '4100002', displayName: 'Bram Fixture', providerLogin: 'bram-gh' };
+
+/** A registry plugin and a Git plugin, as a server writes them. */
+export const REGISTRY_PLUGIN: PluginEntry = { name: '@cordis-accounts/chain-greeter', spec: '^1.0.0', source: 'registry', location: null, enabled: true };
+export const GIT_PLUGIN: PluginEntry = { name: 'git-greeter', spec: '0123456789abcdef0123456789abcdef01234567', source: 'git', location: 'https://example.invalid/owner/git-greeter.git', enabled: false };
 
 export function principal(accountId: string, kind: Principal['kind'], sessionId = opaqueId('sess')): Principal {
   return { sessionId, accountId, kind, createdAt: '2026-11-04T22:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z' };
@@ -58,21 +60,20 @@ export async function accountFingerprint(store: AccountStore, accountId: string)
     links: sortById(await store.listLinks(accountId)),
     devices: sortById(await store.listDevices(accountId)),
     sessions: sortById(await store.listSessions(accountId)),
-    snapshots: sortById(await store.listSnapshots(accountId)),
-    head: await store.getHead(accountId),
+    plugins: await store.getPluginList(accountId),
   });
 }
 
 export function runStoreConformance(name: string, make: () => Promise<StoreUnderTest>): void {
-  async function setup() {
+  async function setup(opts: { clock?: () => Date } = {}) {
     const sut = await make();
     const events: DomainEvent[] = [];
     const revoked: string[] = [];
     const domain = new AccountDomain({
       store: sut.store,
-      blobs: sut.blobs,
       events: { emit: async (e) => void events.push(e) },
       sessionRevoker: { revoke: async (id) => void revoked.push(id) },
+      ...(opts.clock ? { clock: opts.clock } : {}),
     });
     return { ...sut, domain, events, revoked };
   }
@@ -111,50 +112,37 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         await close?.();
       });
 
-      it('conditional head put: exactly one of two concurrent puts with the same expected head wins', async () => {
+      it('updateAccount replaces the display name and avatar of an existing account only', async () => {
         const { store, close } = await setup();
-        const acct = newId('acct');
-        await store.createAccount({ id: acct, createdAt: '2026-11-04T22:00:00.000Z', displayName: 'X' });
-        const snap = (id: string, parentId: string | null): SnapshotRecord => ({
-          id,
-          accountId: acct,
-          parentId,
-          manifest: {
-            format: 'accounts-tree/0',
-            accountId: acct,
-            dsh: { repo: 'https://github.com/deepseek-ai/deepseek-harness', commit: 'c', version: 'v' },
-            profiles: [],
-            inventory: [],
-            auth: { signature: null, keyList: null, migration: null },
-            createdAt: '2026-11-04T22:00:00.000Z',
-          },
-          createdByDeviceId: newId('dev'),
-          createdAt: '2026-11-04T22:00:00.000Z',
-          bytes: 0,
-          blobKey: `${acct}/${id}`,
-        });
-        const s1 = newId('snap');
-        expect(await store.putSnapshotIfHead(snap(s1, null), null)).toEqual({ ok: true });
-        expect(await store.getHead(acct)).toBe(s1);
-        const [x, y] = await Promise.all([
-          store.putSnapshotIfHead(snap(newId('snap'), s1), s1),
-          store.putSnapshotIfHead(snap(newId('snap'), s1), s1),
-        ]);
-        expect([x.ok, y.ok].filter(Boolean)).toHaveLength(1);
-        expect(await store.putSnapshotIfHead(snap(newId('snap'), null), null)).toEqual({ ok: false, head: await store.getHead(acct) });
-        expect(await store.listSnapshots(acct)).toHaveLength(2);
-        expect((await store.deleteSnapshots(acct)).sort()).toHaveLength(2);
-        expect(await store.getHead(acct)).toBeNull();
+        const id = newId('acct');
+        await store.createAccount({ id, createdAt: '2026-11-04T22:00:00.000Z', displayName: 'Ada Fixture', avatarUrl: 'https://example.invalid/a.png' });
+        await store.updateAccount({ id, createdAt: '2026-11-04T22:00:00.000Z', displayName: 'Ada Renamed' });
+        expect(await store.getAccount(id)).toEqual({ id, createdAt: '2026-11-04T22:00:00.000Z', displayName: 'Ada Renamed' });
+        const missing = newId('acct');
+        await store.updateAccount({ id: missing, createdAt: '2026-11-04T22:00:00.000Z', displayName: 'Nobody' });
+        expect(await store.getAccount(missing)).toBeNull();
         await close?.();
       });
 
-      it('blob store keeps bytes opaque', async () => {
-        const { blobs, close } = await setup();
-        const bytes = new Uint8Array([0, 255, 1, 254]);
-        await blobs.put('k/1', bytes);
-        expect(await blobs.get('k/1')).toEqual(bytes);
-        await blobs.delete('k/1');
-        expect(await blobs.get('k/1')).toBeNull();
+      it('plugin list: one row per account, written only over the revision it names', async () => {
+        const { store, close } = await setup();
+        const a = newId('acct');
+        const b = newId('acct');
+        for (const id of [a, b]) await store.createAccount({ id, createdAt: '2026-11-04T22:00:00.000Z', displayName: 'X' });
+        const at = '2026-11-04T22:00:00.000Z';
+        expect(await store.getPluginList(a)).toBeNull();
+        expect(await store.putPluginListIfRevision({ accountId: a, revision: 1, plugins: [REGISTRY_PLUGIN], updatedAt: at }, 0)).toBe(true);
+        expect(await store.putPluginListIfRevision({ accountId: a, revision: 1, plugins: [], updatedAt: at }, 0)).toBe(false);
+        expect(await store.putPluginListIfRevision({ accountId: a, revision: 3, plugins: [], updatedAt: at }, 2)).toBe(false);
+        expect(await store.putPluginListIfRevision({ accountId: a, revision: 2, plugins: [REGISTRY_PLUGIN, GIT_PLUGIN], updatedAt: at }, 1)).toBe(true);
+        expect(await store.getPluginList(a)).toEqual({ accountId: a, revision: 2, plugins: [REGISTRY_PLUGIN, GIT_PLUGIN], updatedAt: at });
+        expect(await store.getPluginList(b)).toBeNull();
+        // No list for an account that does not exist.
+        const gone = newId('acct');
+        expect(await store.putPluginListIfRevision({ accountId: gone, revision: 1, plugins: [], updatedAt: at }, 0)).toBe(false);
+        expect(await store.getPluginList(gone)).toBeNull();
+        await store.deleteAccountCascade(a);
+        expect(await store.getPluginList(a)).toBeNull();
         await close?.();
       });
 
@@ -211,11 +199,24 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         await close?.();
       });
 
-      it('emails are hidden unless revealed', async () => {
-        const { domain, close } = await setup();
-        const ada = (await domain.signIn(ADA_GOOGLE)).account;
-        expect((await domain.getAccount(ada.id)).links[0].emailAtLink).toBeUndefined();
-        expect((await domain.getAccount(ada.id, { reveal: true })).links[0].emailAtLink).toBe('shared-person@example.invalid');
+      it('each sign-in refreshes the login, display name and avatar of that identity, and stores no e-mail', async () => {
+        const { domain, store, close } = await setup();
+        const first = await domain.signIn(ADA_GITHUB);
+        expect(first.account.links[0]).toMatchObject({ subject: '4100001', providerLogin: 'ada-gh', displayName: 'Ada Fixture' });
+        expect(first.account.links[0].avatarUrl).toBeUndefined();
+        const renamed = { ...ADA_GITHUB, providerLogin: 'ada-renamed', displayName: 'Ada Renamed', avatarUrl: 'https://example.invalid/ada.png' };
+        const again = await domain.signIn(renamed);
+        expect(again).toMatchObject({ created: false, account: { id: first.account.id, displayName: 'Ada Renamed', avatarUrl: 'https://example.invalid/ada.png' } });
+        expect(again.account.links).toEqual([
+          { ...first.account.links[0], providerLogin: 'ada-renamed', displayName: 'Ada Renamed', avatarUrl: 'https://example.invalid/ada.png', lastSeenAt: again.account.links[0].lastSeenAt },
+        ]);
+        // A refresh outside a sign-in never creates an account.
+        expect(await domain.refreshIdentity({ ...ADA_GITHUB, providerLogin: 'ada-gh' })).toBe(true);
+        expect((await domain.getAccount(first.account.id)).links[0].providerLogin).toBe('ada-gh');
+        expect((await domain.getAccount(first.account.id)).avatarUrl).toBeUndefined();
+        expect(await domain.refreshIdentity(BRAM_GITHUB)).toBe(false);
+        expect(await store.findLink('github', BRAM_GITHUB.subject)).toBeNull();
+        expect(await accountFingerprint(store, first.account.id)).not.toContain('@');
         await close?.();
       });
 
@@ -248,51 +249,74 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         await close?.();
       });
 
+      it('a server signs itself out; its credential cannot remove another server', async () => {
+        const { domain, store, close } = await setup();
+        const { account, dp, device } = await withDevice(domain, ADA_GOOGLE);
+        const other = principal(account.id, 'device');
+        await domain.observeSession(other);
+        const second = await domain.registerDevice(other, { ...LINUX_REPORT, arch: 'aarch64' });
+        await expectCode(domain.signOutDevice(dp, second.id), 'browser_session_required');
+        await expectCode(domain.signOutDevice(principal(account.id, 'browser'), device.id), 'browser_session_required');
+        expect((await store.getDevice(second.id))?.revokedAt).toBeUndefined();
+        expect((await domain.signOutDevice(dp, device.id)).revokedAt).toBeDefined();
+        await expectCode(domain.observeSession(dp), 'device_revoked');
+        await domain.observeSession(other); // the other server is still signed in
+        await close?.();
+      });
+
+      it('a renewed session keeps its place in the session list past its first expiry', async () => {
+        let now = Date.parse('2026-11-04T22:00:00.000Z');
+        const { domain, close } = await setup({ clock: () => new Date(now) });
+        const { account } = await domain.signIn(ADA_GOOGLE);
+        const day = 86_400_000;
+        const dp: Principal = { ...principal(account.id, 'device'), createdAt: new Date(now).toISOString(), expiresAt: new Date(now + day).toISOString() };
+        await domain.observeSession(dp);
+        const device = await domain.registerDevice(dp, LINUX_REPORT);
+        // Used again on the next days: the auth layer moves its expiry on each time.
+        now += day / 2;
+        await domain.observeSession({ ...dp, expiresAt: new Date(now + day).toISOString() });
+        now += day;
+        await domain.observeSession({ ...dp, expiresAt: new Date(now + day).toISOString() });
+        const listed = await domain.listSessions(account.id);
+        expect(listed.map((x) => [x.id, x.deviceId, x.expiresAt])).toEqual([[dp.sessionId, device.id, new Date(now + day).toISOString()]]);
+        // An older expiry never moves it back; a revocation is not undone by a later renewal.
+        await domain.observeSession({ ...dp, expiresAt: new Date(now + day / 2).toISOString() });
+        expect((await domain.listSessions(account.id))[0].expiresAt).toBe(new Date(now + day).toISOString());
+        await domain.revokeDevice(account.id, device.id);
+        await expectCode(domain.observeSession({ ...dp, expiresAt: new Date(now + 2 * day).toISOString() }), 'device_revoked');
+        expect(await domain.listSessions(account.id)).toEqual([]);
+        await close?.();
+      });
+
       it('heartbeat only from the device session itself', async () => {
         const { domain, close } = await setup();
         const { account, dp, device } = await withDevice(domain, ADA_GOOGLE);
         const hb = await domain.heartbeat(dp, device.id);
         expect(hb.lastContactAt >= device.lastContactAt).toBe(true);
         await expectCode(domain.heartbeat(principal(account.id, 'browser'), device.id), 'forbidden');
-        await expectCode(domain.heartbeat(dp, device.id, { lastSnapshotApplied: newId('snap') }), 'invalid_request');
         await close?.();
       });
 
-      it('If-Match conditional snapshot put: 412 on mismatch, head unchanged', async () => {
+      it('plugin list: the server writes over the revision it read; checks, ceiling and stale writes are refused', async () => {
         const { domain, close } = await setup();
-        const { account, dp, device } = await withDevice(domain, ADA_GOOGLE);
-        const files = { 'profiles/default/package.json': '{"name":"p","dependencies":{}}\n' };
-        const up1 = await buildSnapshotUpload({ accountId: account.id, deviceId: device.id, parentId: null, files });
-        await expectCode(domain.putSnapshot(dp, up1, undefined), 'precondition_required');
-        const s1 = await domain.putSnapshot(dp, up1, '');
-        expect(s1.id).toMatch(/^snap_[a-z2-7]{22}$/);
-        expect(await domain.getHead(account.id)).toEqual({ snapshotId: s1.id });
-        await expectCode(domain.putSnapshot(dp, up1, ''), 'precondition_failed'); // stale If-Match
-        const up2 = await buildSnapshotUpload({ accountId: account.id, deviceId: device.id, parentId: s1.id, files });
-        await expectCode(domain.putSnapshot(dp, up2, ''), 'parent_mismatch');
-        const s2 = await domain.putSnapshot(dp, up2, `"${s1.id}"`);
-        expect(s2.parentId).toBe(s1.id);
-        await expectCode(domain.putSnapshot(dp, up2, s1.id), 'precondition_failed');
-        expect(await domain.getHead(account.id)).toEqual({ snapshotId: s2.id });
-        const full = await domain.getSnapshot(account.id, s1.id);
-        expect(full.files).toEqual(up1.files);
-        expect(full.bytes).toBe(new TextEncoder().encode(files['profiles/default/package.json']).byteLength);
-        expect((await domain.listSnapshots(account.id)).map((s) => s.id).sort()).toEqual([s1.id, s2.id].sort());
-        await close?.();
-      });
-
-      it('validation on upload refuses with {rule, path} only', async () => {
-        const { domain, close } = await setup();
-        const { account, dp, device } = await withDevice(domain, ADA_GOOGLE);
-        const up = await buildSnapshotUpload({ accountId: account.id, deviceId: device.id, parentId: null, files: { 'profiles/default/package.json': '{}' } });
-        const extra = { ...up, files: { ...up.files, '.credentials.yaml': btoa('token: CANARY-SECRET') } };
-        const e = await expectCode(domain.putSnapshot(dp, extra, ''), 'snapshot_rejected');
-        expect(e.toJSON()).toEqual({ error: 'snapshot_rejected', rule: 'inventory.closed', path: '.credentials.yaml' });
-        expect(JSON.stringify(e.toJSON())).not.toContain('CANARY');
-        const tampered = { ...up, files: { 'profiles/default/package.json': btoa('{"x":1}') } };
-        await expectCode(domain.putSnapshot(dp, tampered, ''), 'snapshot_rejected');
-        await expectCode(domain.putSnapshot(dp, { ...up, manifest: { ...up.manifest, accountId: newId('acct') } }, ''), 'manifest_account_mismatch');
-        expect(await domain.getHead(account.id)).toEqual({ snapshotId: null });
+        const { account, dp } = await withDevice(domain, ADA_GOOGLE);
+        expect(await domain.getPluginList(account.id)).toEqual({ revision: 0, plugins: [] });
+        const put = (ifMatch: string | null, plugins: unknown) => domain.putPluginList(dp, ifMatch, { plugins });
+        expect(await put('"0"', [REGISTRY_PLUGIN])).toEqual({ written: true, list: { revision: 1, plugins: [REGISTRY_PLUGIN] } });
+        expect(await put('"1"', [REGISTRY_PLUGIN, GIT_PLUGIN])).toEqual({ written: true, list: { revision: 2, plugins: [REGISTRY_PLUGIN, GIT_PLUGIN] } });
+        // A stale or unreadable If-Match writes nothing and answers the stored list.
+        for (const stale of ['"1"', '"3"', 'W/"2"', '*', '2', '"02"'])
+          expect(await put(stale, [])).toEqual({ written: false, list: { revision: 2, plugins: [REGISTRY_PLUGIN, GIT_PLUGIN] } });
+        await expectCode(put(null, []), 'precondition_required');
+        await expectCode(domain.putPluginList(principal(account.id, 'browser'), '"2"', { plugins: [] }), 'device_session_required');
+        await expectCode(domain.putPluginList(dp, '"2"', [REGISTRY_PLUGIN]), 'invalid_request');
+        await expectCode(domain.putPluginList(dp, '"2"', { plugins: [], revision: 2 }), 'invalid_request');
+        const refused = await expectCode(put('"2"', [REGISTRY_PLUGIN, { ...GIT_PLUGIN, spec: 'main' }]), 'plugin_rejected');
+        expect(refused.detail).toEqual({ entry: 1, name: 'git-greeter', check: 'spec' });
+        const many = Array.from({ length: 1001 }, (_, i) => ({ ...REGISTRY_PLUGIN, name: `plugin-${i}` }));
+        expect((await expectCode(put('"2"', many), 'payload_too_large')).detail).toEqual({ limit: 'entries', max: 1000 });
+        expect(await put('"2"', many.slice(0, 1000))).toMatchObject({ written: true, list: { revision: 3 } });
+        expect(await put('"3"', [])).toEqual({ written: true, list: { revision: 4, plugins: [] } });
         await close?.();
       });
 
@@ -300,65 +324,104 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         const { domain, store, close } = await setup();
         const A = await withDevice(domain, ADA_GOOGLE);
         const B = await withDevice(domain, BRAM_GITHUB);
-        const upA = await buildSnapshotUpload({ accountId: A.account.id, deviceId: A.device.id, parentId: null, files: { 'profiles/default/package.json': '{}' } });
-        const snapA = await domain.putSnapshot(A.dp, upA, '');
+        await domain.putPluginList(A.dp, '"0"', { plugins: [REGISTRY_PLUGIN] });
         const before = await accountFingerprint(store, A.account.id);
         const [linkA] = await domain.listLinks(A.account.id);
         const bId = B.account.id;
         const bp = B.dp;
 
-        await expectCode(domain.getSnapshot(bId, snapA.id), 'not_found');
         await expectCode(domain.revokeDevice(bId, A.device.id), 'not_found');
         await expectCode(domain.heartbeat(bp, A.device.id), 'not_found');
-        await expectCode(domain.heartbeat(bp, B.device.id, { lastSnapshotApplied: snapA.id }), 'invalid_request');
         await expectCode(domain.unlinkProvider(bId, linkA.id), 'not_found');
         await expectCode(domain.linkProvider(bId, ADA_GOOGLE), 'link_conflict');
-        // B may not upload into A's tree or name A's device
-        const intoA = await buildSnapshotUpload({ accountId: A.account.id, deviceId: B.device.id, parentId: null, files: { 'profiles/default/package.json': '{}' } });
-        await expectCode(domain.putSnapshot(bp, intoA, ''), 'manifest_account_mismatch');
-        const withAdev = await buildSnapshotUpload({ accountId: bId, deviceId: A.device.id, parentId: null, files: { 'profiles/default/package.json': '{}' } });
-        await expectCode(domain.putSnapshot(bp, withAdev, ''), 'invalid_request');
         // A session presented with the wrong account is refused
         await expectCode(domain.observeSession({ ...A.dp, accountId: bId }), 'unauthorized');
+        // B's list is B's own: its first write starts at revision 0 and leaves A's list alone.
+        expect(await domain.getPluginList(bId)).toEqual({ revision: 0, plugins: [] });
+        expect(await domain.putPluginList(bp, '"0"', { plugins: [GIT_PLUGIN] })).toEqual({ written: true, list: { revision: 1, plugins: [GIT_PLUGIN] } });
+        expect(await domain.getPluginList(A.account.id)).toEqual({ revision: 1, plugins: [REGISTRY_PLUGIN] });
 
         expect((await domain.listDevices(bId)).map((d) => d.id)).toEqual([B.device.id]);
-        expect(await domain.listSnapshots(bId)).toEqual([]);
-        expect(await domain.getHead(bId)).toEqual({ snapshotId: null });
-        await domain.deleteSnapshots(bId);
         expect(await accountFingerprint(store, A.account.id)).toBe(before);
         await close?.();
       });
 
       it('deletion cascade removes everything the account owns and nothing else', async () => {
-        const { domain, store, blobs, events, revoked, close } = await setup();
+        const { domain, store, events, revoked, close } = await setup();
         const A = await withDevice(domain, ADA_GOOGLE);
         const B = await withDevice(domain, BRAM_GITHUB);
         await domain.linkProvider(A.account.id, ADA_GITHUB);
-        const upA = await buildSnapshotUpload({ accountId: A.account.id, deviceId: A.device.id, parentId: null, files: { 'profiles/default/package.json': '{}' } });
-        const snapA = await domain.putSnapshot(A.dp, upA, '');
-        const upB = await buildSnapshotUpload({ accountId: B.account.id, deviceId: B.device.id, parentId: null, files: { 'profiles/default/package.json': '{"b":1}' } });
-        const snapB = await domain.putSnapshot(B.dp, upB, '');
+        await domain.putPluginList(A.dp, '"0"', { plugins: [REGISTRY_PLUGIN] });
+        await domain.putPluginList(B.dp, '"0"', { plugins: [GIT_PLUGIN] });
         const bBefore = await accountFingerprint(store, B.account.id);
-        const blobA = (await store.getSnapshot(snapA.id))!.blobKey;
 
         const r = await domain.deleteAccount(A.account.id);
-        expect(r).toEqual({ devices: 1, snapshots: 1, links: 2, sessions: 1 });
+        expect(r).toEqual({ devices: 1, links: 2, sessions: 1 });
         expect(await store.getAccount(A.account.id)).toBeNull();
         expect(await store.listDevices(A.account.id)).toEqual([]);
-        expect(await store.listSnapshots(A.account.id)).toEqual([]);
         expect(await store.listLinks(A.account.id)).toEqual([]);
         expect(await store.listSessions(A.account.id)).toEqual([]);
-        expect(await store.getHead(A.account.id)).toBeNull();
-        expect(await blobs.get(blobA)).toBeNull();
+        expect(await store.getPluginList(A.account.id)).toBeNull();
         expect(revoked).toContain(A.dp.sessionId);
+        // account.deleted goes to the sinks; the store keeps none of the account's events, B's stay.
         expect(events.at(-1)).toMatchObject({ type: 'account.deleted', accountId: A.account.id });
+        expect(await store.listEvents({ accountId: A.account.id })).toEqual([]);
+        expect((await store.listEvents({ accountId: B.account.id })).length).toBeGreaterThan(0);
         await expectCode(domain.observeSession(A.dp), 'unauthorized');
         // The google subject is free again: a new sign-in is a brand-new account.
         const fresh = await domain.signIn(ADA_GOOGLE);
         expect(fresh.created).toBe(true);
         expect(fresh.account.id).not.toBe(A.account.id);
         expect(await accountFingerprint(store, B.account.id)).toBe(bBefore);
-        expect((await domain.getSnapshot(B.account.id, snapB.id)).files).toEqual(upB.files);
+        await close?.();
+      });
+
+      it('takeover: an empty account holding the sign-in is deleted and the sign-in attached', async () => {
+        const { domain, store, events, close } = await setup();
+        const { account: a } = await domain.signIn(ADA_GOOGLE);
+        const { account: b } = await domain.signIn(BRAM_GITHUB);
+        const check = await domain.takeoverCheck(a.id, 'github', BRAM_GITHUB.subject);
+        expect(check).toMatchObject({ refusal: null, identity: { provider: 'github', subject: BRAM_GITHUB.subject, accountId: b.id }, account: { id: b.id, plugins: 0, devices: 0 } });
+        const link = await domain.takeOver(a.id, 'github', BRAM_GITHUB.subject);
+        expect(link).toMatchObject({ accountId: a.id, provider: 'github', subject: BRAM_GITHUB.subject, providerLogin: 'bram-gh' });
+        expect(await store.getAccount(b.id)).toBeNull();
+        expect((await domain.listLinks(a.id)).map((l) => l.provider).sort()).toEqual(['github', 'google']);
+        expect(events.filter((e) => e.type === 'account.deleted').map((e) => e.accountId)).toEqual([b.id]);
+        await close?.();
+      });
+
+      it('takeover: refused when the other account holds a plugin entry or a server, and nothing changes', async () => {
+        const { domain, store, close } = await setup();
+        const { account: a } = await domain.signIn(ADA_GOOGLE);
+        const B = await withDevice(domain, BRAM_GITHUB);
+        const aBefore = await accountFingerprint(store, a.id);
+        // A server only.
+        let bBefore = await accountFingerprint(store, B.account.id);
+        expect((await domain.takeoverCheck(a.id, 'github', BRAM_GITHUB.subject)).refusal).toBe('account_not_empty');
+        let err = await expectCode(domain.takeOver(a.id, 'github', BRAM_GITHUB.subject), 'account_not_empty');
+        expect(err.detail).toEqual({ plugins: 0, devices: 1 });
+        expect(await accountFingerprint(store, B.account.id)).toBe(bBefore);
+        // A plugin entry only (the server removed: a removed server does not count).
+        await domain.putPluginList(B.dp, '"0"', { plugins: [REGISTRY_PLUGIN] });
+        await domain.revokeDevice(B.account.id, B.device.id);
+        bBefore = await accountFingerprint(store, B.account.id);
+        err = await expectCode(domain.takeOver(a.id, 'github', BRAM_GITHUB.subject), 'account_not_empty');
+        expect(err.detail).toEqual({ plugins: 1, devices: 0 });
+        expect(await accountFingerprint(store, B.account.id)).toBe(bBefore);
+        expect(await accountFingerprint(store, a.id)).toBe(aBefore);
+        await close?.();
+      });
+
+      it('takeover: refused when this account already has that provider; nothing to take over is not_found', async () => {
+        const { domain, store, close } = await setup();
+        const { account: a } = await domain.signIn(ADA_GOOGLE);
+        await domain.linkProvider(a.id, ADA_GITHUB);
+        const { account: b } = await domain.signIn(BRAM_GITHUB);
+        expect((await domain.takeoverCheck(a.id, 'github', BRAM_GITHUB.subject)).refusal).toBe('provider_already_linked');
+        await expectCode(domain.takeOver(a.id, 'github', BRAM_GITHUB.subject), 'provider_already_linked');
+        expect(await store.getAccount(b.id)).not.toBeNull();
+        await expectCode(domain.takeoverCheck(a.id, 'github', ADA_GITHUB.subject), 'not_found'); // already this account's
+        await expectCode(domain.takeoverCheck(a.id, 'google', '100000000000000000099'), 'not_found'); // nobody's
         await close?.();
       });
     });

@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@cordis-accounts/contracts": "workspace:*",
-    "better-auth": "1.7.17",
+    "better-auth": "1.7.29",
     "kysely": "0.28.17"
   },
   "devDependencies": {

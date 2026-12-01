@@ -38,7 +38,6 @@ h2 { font-size: 18px; margin: 0 0 8px; }
 h3, h4 { font-size: 15px; margin: 12px 0 4px; }
 .muted { color: var(--muted); }
 .error { color: var(--danger); }
-.notice { border-left: 3px solid var(--accent); padding-left: 10px; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; }
@@ -57,17 +56,12 @@ h3, h4 { font-size: 15px; margin: 12px 0 4px; }
 .buttons.stacked { flex-direction: column; }
 .buttons.stacked .button { width: 100%; text-align: center; }
 .account-actions { display: flex; gap: 8px; justify-content: flex-end; }
-.explain { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-top: 8px; font-size: 14px; width: 100%; }
-.explain ul { padding-left: 18px; margin: 0; }
-.explain-provenance { grid-column: 1 / -1; margin: 0; }
 .dialog-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.45); display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
 .dialog-backdrop .dialog { background: var(--card); border-radius: 10px; padding: 24px; max-height: calc(100vh - 32px); overflow-y: auto; max-width: 520px; width: 100%; }
 .inputs { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
 .label.error { color: var(--danger); }
 input[type="text"] { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 .inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-table.snapshots { width: 100%; border-collapse: collapse; font-size: 14px; }
-table.snapshots th, table.snapshots td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--line); }
 code { font-size: 13px; }
 
 .row { display: flex; align-items: center; gap: 16px; padding: 20px 24px; border: 1px solid var(--line); background: var(--card); border-radius: 8px; margin-bottom: 16px; }
@@ -83,6 +77,9 @@ code { font-size: 13px; }
   .logged-out-row { align-items: flex-start; flex-wrap: wrap; }
   .facts { grid-template-columns: 1fr; gap: 0; }
   .facts dd { margin-bottom: 8px; }
-  .explain { grid-template-columns: 1fr; }
-  table.snapshots { display: block; overflow-x: auto; }
 }
+.site-footer { max-width: 760px; margin: 0 auto; padding: 16px; font-size: 13px; color: var(--muted); }
+.site-footer a { color: inherit; }
+.warning { font-weight: 600; }
+.card ul { padding-left: 20px; }
+.card .rows { padding-left: 0; }

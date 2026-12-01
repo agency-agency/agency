@@ -1,15 +1,11 @@
-// Real loopback HTTP, identical security checks for each SQL engine. Providers and people
-// are synthetic; snapshot uploads use the full accounts-tree/0 validator.
+// Real loopback HTTP security checks over node:sqlite. Providers and people are synthetic.
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Account, Device, ProfileSnapshot, ProfileSnapshotUpload, Session } from '@cordis-accounts/contracts';
+import { Account, Device, Session } from '@cordis-accounts/contracts';
 import { mockProviders } from '@cordis-accounts/auth';
 import { LINUX_REPORT } from '@cordis-accounts/domain/conformance';
 import { findUser, loadFixtureUsers, startMocks, type Mocks } from '@cordis-accounts/mock-providers';
-import { fixtureSnapshot } from '../../core/src/fixtures.ts';
-import type { DatabaseConfig } from '../src/db.ts';
 import { startServer, type RunningServer } from '../src/server.ts';
-import { postgresDatabase } from './postgres.ts';
 
 class Browser {
   cookies = new Map<string, string>();
@@ -26,15 +22,11 @@ class Browser {
 }
 type Credential = Browser | string;
 type RequestOptions = { method?: string; body?: unknown; headers?: Record<string, string> };
-type Host = { token: string; device: Device; upload: ProfileSnapshotUpload; snapshot: ProfileSnapshot; serviceToken: string };
+type Host = { token: string; device: Device };
 
-const backends: Array<DatabaseConfig['kind']> = ['sqlite', 'pglite'];
-if (process.env.CA_TEST_POSTGRES_URL !== undefined) backends.push('postgres');
-
-describe.each(backends)('%s HTTP account parity', (kind) => {
+describe('HTTP account security', () => {
   let mocks: Mocks;
   let server: RunningServer;
-  let postgres: Awaited<ReturnType<typeof postgresDatabase>> | undefined;
   const ada = new Browser(), bram = new Browser();
   let adaHost: Host, bramHost: Host;
 
@@ -71,15 +63,12 @@ describe.each(backends)('%s HTTP account parity', (kind) => {
     return { account, callback: callback.pathname + callback.search };
   }
   async function fingerprint(accountId: string) {
-    const { store, blobs, db } = server.service;
-    const snapshots = await store.listSnapshots(accountId);
+    const { store, db } = server.service;
     const sql = db.db as any;
     const data = {
       account: await store.getAccount(accountId), links: await store.listLinks(accountId),
       devices: await store.listDevices(accountId), sessions: await store.listSessions(accountId),
-      snapshots, head: await store.getHead(accountId), slots: await store.listKeySlots(accountId),
       events: await store.listEvents({ accountId }),
-      blobs: await Promise.all(snapshots.map(async (s) => [s.blobKey, [...(await blobs.get(s.blobKey)) ?? []]])),
       authUser: await sql.selectFrom('user').selectAll().where('id', '=', accountId).execute(),
       authLinks: await sql.selectFrom('account').selectAll().where('userId', '=', accountId).orderBy('id').execute(),
       authSessions: await sql.selectFrom('session').selectAll().where('userId', '=', accountId).orderBy('id').execute(),
@@ -87,39 +76,26 @@ describe.each(backends)('%s HTTP account parity', (kind) => {
     // Failed comparisons print only hashes, never credential material from database rows.
     return createHash('sha256').update(JSON.stringify(data)).digest('hex');
   }
-  async function makeHost(browser: Browser, label: string): Promise<Host> {
+  async function makeHost(browser: Browser): Promise<Host> {
     const code = await json('/api/auth/device/code', browser, { body: { client_id: 'cordis-host', scope: 'device' } }) as { user_code: string; device_code: string };
     await json(`/api/auth/device?user_code=${encodeURIComponent(code.user_code)}`, browser);
     await json('/api/auth/device/approve', browser, { body: { userCode: code.user_code } });
     const grant = await json('/api/auth/device/token', browser, { body: { client_id: 'cordis-host', device_code: code.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' } }) as { access_token: string };
     const device = Device.parse(await json('/v1/devices/register', grant.access_token, { body: LINUX_REPORT }));
-    const fixture = fixtureSnapshot('clean', { accountId: browser.accountId, greeting: label });
-    const upload = ProfileSnapshotUpload.parse({ parentId: null, createdByDeviceId: device.id, manifest: fixture.manifest, files: fixture.files });
-    const summary = await json('/v1/profile/snapshots', grant.access_token, { method: 'PUT', body: upload, headers: { 'if-match': '""' } }) as { id: string };
-    const snapshot = ProfileSnapshot.parse(await json(`/v1/profile/snapshots/${summary.id}`, grant.access_token));
-    await json(`/v1/keys/sync/${label}`, browser, { method: 'PUT', body: { keyMaterial: btoa(label.repeat(16)) } });
-    const issued = await json('/v1/service-tokens', browser, { body: { service: 'sync' } }) as { token: string };
-    return { token: grant.access_token, device, upload, snapshot, serviceToken: issued.token };
+    return { token: grant.access_token, device };
   }
 
   beforeAll(async () => {
     mocks = await startMocks();
-    const database: DatabaseConfig = kind === 'postgres'
-      ? (postgres = await postgresDatabase('http-parity')).config
-      : kind === 'sqlite' ? { kind, path: ':memory:' } : { kind };
     server = await startServer({
-      port: 0, database, blobs: { kind: 'db' },
+      port: 0, database: { path: ':memory:' },
       secret: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'),
       providers: mockProviders({ googleIssuer: mocks.google.issuer, githubUrl: mocks.github.url }),
-      services: [{ name: 'sync' }, { name: 'other' }], webhookRetryIntervalMs: 0,
     });
   }, 60_000);
   afterAll(async () => {
     try { await server?.close(); }
-    finally {
-      try { await postgres?.close(); }
-      finally { await mocks?.stop(); }
-    }
+    finally { await mocks?.stop(); }
   });
 
   it('keeps same-email users separate, requires a session to link, and makes callback replay harmless', async () => {
@@ -165,15 +141,15 @@ describe.each(backends)('%s HTTP account parity', (kind) => {
     // Better Auth ignores a bearer with a bad signature (or unsupported scheme spacing).
     // A browser cookie must not then become a bearer-authenticated, CSRF-exempt request.
     for (const authorization of ['Bearer invalid.signature', 'Bearer\tinvalid', 'Bearer  invalid']) {
-      const response = await request('/v1/keys/sync/confused', ada, {
-        method: 'PUT', body: { keyMaterial: btoa('synthetic-key'.repeat(2)) },
+      const response = await request('/v1/sessions/revoke-others', ada, {
+        method: 'POST', body: {},
         headers: { authorization, origin: 'https://untrusted.example.invalid' },
       });
       expect(response.status, authorization).toBe(401);
       expect(await response.json()).toMatchObject({ error: 'unauthorized' });
     }
-    const cookieOnly = await request('/v1/keys/sync/confused', ada, {
-      method: 'PUT', body: { keyMaterial: btoa('synthetic-key'.repeat(2)) },
+    const cookieOnly = await request('/v1/sessions/revoke-others', ada, {
+      method: 'POST', body: {},
       headers: { origin: 'https://untrusted.example.invalid' },
     });
     expect(cookieOnly.status).toBe(403);
@@ -196,36 +172,24 @@ describe.each(backends)('%s HTTP account parity', (kind) => {
     await signIn(ada, removed.provider, 'ada', true);
   });
 
-  it('approves separate device credentials, stores validated snapshots with If-Match, and scopes service tokens', async () => {
-    adaHost = await makeHost(ada, 'ada');
-    bramHost = await makeHost(bram, 'bram');
+  it('approves separate device credentials', async () => {
+    adaHost = await makeHost(ada);
+    bramHost = await makeHost(bram);
     expect(adaHost.device.id).not.toBe(bramHost.device.id);
-    expect(adaHost.snapshot.accountId).toBe(ada.accountId);
-    expect(bramHost.snapshot.accountId).toBe(bram.accountId);
-    const before = await fingerprint(ada.accountId);
-    expect((await request('/v1/profile/snapshots', adaHost.token, { method: 'PUT', body: adaHost.upload })).status).toBe(428);
-    expect((await request('/v1/profile/snapshots', adaHost.token, { method: 'PUT', body: adaHost.upload, headers: { 'if-match': '""' } })).status).toBe(412);
-    expect(await fingerprint(ada.accountId)).toBe(before);
-    expect(await json('/v1/service-tokens/verify', bram, { body: { service: 'sync', token: bramHost.serviceToken } })).toMatchObject({ accountId: bram.accountId, service: 'sync' });
-    expect((await request('/v1/service-tokens/verify', bram, { body: { service: 'other', token: bramHost.serviceToken } })).status).toBe(401);
+    expect(adaHost.device.accountId).toBe(ada.accountId);
+    expect(bramHost.device.accountId).toBe(bram.accountId);
   });
 
   it('denies every supported foreign-object operation without mutating either account', async () => {
-    for (const [owner, host, attacker, attackerHost, keyName] of [
-      [ada, adaHost, bram, bramHost, 'ada'], [bram, bramHost, ada, adaHost, 'bram'],
+    for (const [owner, host, attacker, attackerHost] of [
+      [ada, adaHost, bram, bramHost], [bram, bramHost, ada, adaHost],
     ] as const) {
       const before = [await fingerprint(owner.accountId), await fingerprint(attacker.accountId)];
       const ownerLinks = Account.parse(await json('/v1/me', owner)).links;
       const ownerSessions = Session.array().parse(await json('/v1/sessions', owner));
       const denied: Array<[string, Credential, RequestOptions, number]> = [
-        [`/v1/profile/snapshots/${host.snapshot.id}`, attacker, {}, 404],
         [`/v1/devices/${host.device.id}/revoke`, attacker, { method: 'POST' }, 404],
         [`/v1/devices/${host.device.id}/heartbeat`, attackerHost.token, { body: {} }, 404],
-        [`/v1/keys/sync/${keyName}`, attacker, {}, 404],
-        [`/v1/keys/sync/${keyName}`, attacker, { method: 'DELETE' }, 404],
-        ['/v1/profile/snapshots', attackerHost.token, { method: 'PUT', body: host.upload, headers: { 'if-match': '""' } }, 400],
-        ['/v1/profile/snapshots', attackerHost.token, { method: 'PUT', body: { ...attackerHost.upload, createdByDeviceId: host.device.id }, headers: { 'if-match': '""' } }, 400],
-        [`/v1/devices/${attackerHost.device.id}/heartbeat`, attackerHost.token, { body: { lastSnapshotApplied: host.snapshot.id } }, 400],
         ...ownerLinks.map((l): [string, Credential, RequestOptions, number] => [`/v1/me/links/${l.id}/unlink`, attacker, { method: 'POST' }, 404]),
         ...ownerLinks.flatMap((l): Array<[string, Credential, RequestOptions, number]> => [
           ['/api/auth/unlink-account', attacker, { body: { accountId: l.id } }, 404],
@@ -239,36 +203,40 @@ describe.each(backends)('%s HTTP account parity', (kind) => {
       for (const [path, credential, options, status] of denied) expect((await request(path, credential, options)).status, `${options.method ?? 'GET'} ${path}`).toBe(status);
       expect(Device.array().parse(await json('/v1/devices', attacker)).every((d) => d.accountId === attacker.accountId)).toBe(true);
       expect(Session.array().parse(await json('/v1/sessions', attacker)).every((s) => s.accountId === attacker.accountId)).toBe(true);
-      expect(await json('/v1/profile/head', attacker)).toEqual({ snapshotId: attackerHost.snapshot.id });
-      expect((await json('/v1/profile/snapshots', attacker) as Array<{ id: string }>).map((s) => s.id)).toEqual([attackerHost.snapshot.id]);
-      expect((await json('/v1/keys', attacker) as Array<{ keyName: string }>).map((s) => s.keyName)).toEqual([attacker === ada ? 'ada' : 'bram']);
       expect([await fingerprint(owner.accountId), await fingerprint(attacker.accountId)]).toEqual(before);
     }
   });
 
-  it('both account-deletion routes remove auth, domain, blobs and slots while preserving the other user', async () => {
+  it('one deletion route: delete-user is not served; DELETE /v1/me removes every auth and domain row while preserving the other user', async () => {
     const bramBefore = await fingerprint(bram.accountId);
-    for (const [browser, host, path, method] of [[ada, adaHost, '/v1/me', 'DELETE'], [bram, bramHost, '/api/auth/delete-user', 'POST']] as const) {
-      const deleted = await request(path, browser, { method, ...(method === 'POST' ? { body: {} } : {}) });
+    expect((await request('/api/auth/delete-user', bram, { body: {} })).status).toBe(404);
+    expect(await fingerprint(bram.accountId)).toBe(bramBefore);
+    for (const [browser, host] of [[ada, adaHost], [bram, bramHost]] as const) {
+      const sql = server.service.db.db as any;
+      const sessionIds = (await server.service.store.listSessions(browser.accountId)).map((s) => s.id);
+      // A code this person opened but did not approve: bound to them, its details kept until it is used or lapses.
+      const opened = await json('/api/auth/device/code', browser, { body: { client_id: 'cordis-host', hostname: 'later-box' } }) as { user_code: string };
+      await json(`/api/auth/device?user_code=${opened.user_code}`, browser);
+      const codes = (await sql.selectFrom('deviceCode').select('userCode').where('userId', '=', browser.accountId).execute()).map((r: { userCode: string }) => `device-request:${r.userCode}`);
+      expect(codes).toContain(`device-request:${opened.user_code}`);
+      const deleted = await request('/v1/me', browser, { method: 'DELETE' });
       expect(deleted.status, await deleted.clone().text()).toBe(200);
-      const { store, blobs, auth } = server.service;
+      const { store, auth } = server.service;
       expect(await store.getAccount(browser.accountId)).toBeNull();
-      for (const rows of [await store.listLinks(browser.accountId), await store.listDevices(browser.accountId), await store.listSessions(browser.accountId), await store.listSnapshots(browser.accountId), await store.listKeySlots(browser.accountId)]) expect(rows).toEqual([]);
-      expect(await store.getHead(browser.accountId)).toBeNull();
-      expect(await blobs.get(`${browser.accountId}/${host.snapshot.id}`)).toBeNull();
+      for (const rows of [await store.listLinks(browser.accountId), await store.listDevices(browser.accountId), await store.listSessions(browser.accountId), await store.listEvents({ accountId: browser.accountId })]) expect(rows).toEqual([]);
       const context = await auth.$context;
       expect(await context.internalAdapter.findUserById(browser.accountId)).toBeNull();
       expect(await context.internalAdapter.findAccounts(browser.accountId)).toEqual([]);
-      expect(await (server.service.db.db as any).selectFrom('session').select('id').where('userId', '=', browser.accountId).execute()).toEqual([]);
+      for (const table of ['session', 'deviceCode']) expect(await sql.selectFrom(table).select('id').where('userId', '=', browser.accountId).execute(), table).toEqual([]);
+      expect(await sql.selectFrom('verification').select('id').where('identifier', 'in', [...codes, `takeover:${browser.accountId}`]).execute()).toEqual([]);
+      expect(await sql.selectFrom('ca_revoked_token').select('session_id').where('session_id', 'in', sessionIds).execute()).toEqual([]);
       expect((await request('/v1/me', browser)).status).toBe(401);
       expect((await request('/v1/me', host.token)).status).toBe(401);
-      expect((await request('/v1/service-tokens/verify', undefined, { body: { service: 'sync', token: host.serviceToken } })).status).toBe(401);
       if (browser === ada) {
         expect(await fingerprint(bram.accountId)).toBe(bramBefore);
-        expect(ProfileSnapshot.parse(await json(`/v1/profile/snapshots/${bramHost.snapshot.id}`, bramHost.token)).accountId).toBe(bram.accountId);
+        expect((await request('/v1/me', bramHost.token)).status).toBe(200);
       }
     }
     expect((await request('/v1/health')).status).toBe(200);
-    expect((await request('/v1/capabilities/linux')).status).toBe(200);
   });
 });

@@ -8,7 +8,7 @@ CA_PROVIDERS=mock pnpm --filter @cordis-accounts/variant-cloudflare dev
 ```
 
 The service is `http://127.0.0.1:8787`. `GET /v1/health` is the readiness check. Wrangler runs with
-`--local`; D1, R2 and the device poll Durable Object all remain local. Nothing is deployed.
+`--local`; D1 and the device poll Durable Object remain local. Nothing is deployed.
 
 `PORT` changes the service port. `CA_STATE_DIR` changes the state directory (relative paths resolve
 from this package); the default is `.work/cloudflare-8787` at service root (services/accounts). A generated auth
@@ -17,19 +17,11 @@ Stop with Ctrl-C; the launcher shuts down its providers too. The defaults for th
 GitHub ports are 4810 and 4811, overridden by `CA_MOCK_GOOGLE_PORT` and `CA_MOCK_GITHUB_PORT`.
 Set both `MOCK_GOOGLE_ISSUER` and `MOCK_GITHUB_URL` to reuse already-running loopback mocks.
 
-`CA_SERVICES` is a JSON array of registered service audiences, for example
-`[{"name":"sync"}]`; a service may add `deletionWebhookUrl`. The shared `/v1/services`,
-`/v1/service-tokens`, `/v1/keys` and JWKS routes use D1-backed records. Key slots, sessions,
-webhook retries and ES256 signing keys survive Worker recomposition and local restarts. Signing
-key rotation is an operator action through `ServiceFeatures.rotateSigningKeys()`, with the old
-public keys retained for token verification. The configured one-minute cron runs `deliverDue()`;
-locally, trigger the scheduled handler through Wrangler's `/cdn-cgi/local/scheduled` route.
-
 Live-mode adapters accept `CA_PROVIDERS=live` (`CA_MODE` is a compatibility alias),
 `CA_GOOGLE_CLIENT_ID`, `CA_GOOGLE_CLIENT_SECRET`, `CA_GITHUB_CLIENT_ID`, and
-`CA_GITHUB_CLIENT_SECRET`. `CA_GITHUB_APP_TYPE=github-app` (default) or `oauth-app` selects the
+`CA_GITHUB_CLIENT_SECRET`; Google asks for the scopes `openid` and `profile` only. `CA_GITHUB_APP_TYPE=github-app` (default) or `oauth-app` selects the
 registered GitHub application type. They are tested with stubs only; this mock launcher refuses
-live mode. Provider registrations, real sign-in, deployment and macOS qualification remain pending.
+live mode.
 
 Verification commands:
 
@@ -37,3 +29,25 @@ Verification commands:
 pnpm --filter @cordis-accounts/variant-cloudflare test
 pnpm --filter @cordis-accounts/variant-cloudflare bundle-check
 ```
+
+## Deploy
+
+The live description is `wrangler.live.toml`: the Worker `agency-accounts` on the custom domain
+`account.agency.agency`, the D1 database `agency-accounts`, observability on. The secrets are the bindings named in
+`deploy/secrets.names` (set one with `pnpm exec wrangler secret put <NAME> --config wrangler.live.toml`); the
+GitHub App is registered from `deploy/github-app.json`. With a Cloudflare API token in `CLOUDFLARE_API_TOKEN`,
+from this folder:
+
+```sh
+pnpm exec wrangler d1 migrations list agency-accounts --remote --config wrangler.live.toml   # expect 0001_initial.sql unapplied
+pnpm exec wrangler d1 migrations apply agency-accounts --remote --config wrangler.live.toml
+pnpm exec wrangler deploy --config wrangler.live.toml
+```
+
+`migrations/0001_initial.sql` is the one fresh migration (the Better Auth tables, then the `ca_*` tables). It
+expects an empty database; from the first deploy on, migrations are only ever added.
+
+Both configs bind `RATE_LIMIT` (`[[ratelimits]]`, 20 requests a minute per client address for each of device-code
+requests, user-code lookups and sign-in starts). `wrangler.live.toml` also has the daily cron (`[triggers]`,
+`0 4 * * *`) whose `scheduled` handler removes expired device codes and revoked-token rows older than a session
+lives.

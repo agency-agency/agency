@@ -1,14 +1,12 @@
-// The self-hosted server booted on 127.0.0.1:0 (node:sqlite here, and a PGlite boot below), driven
-// over real HTTP against the local mock providers: health, sign-in through mock Google, the same id
-// in Better Auth and the domain, the device flow, session list/revoke, and account deletion firing
-// the per-service deletion webhook to a local receiver. Nothing leaves loopback.
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+// The self-hosted server booted on 127.0.0.1:0 (node:sqlite), driven over real HTTP against the
+// local mock providers: health, sign-in through mock Google, the same id in Better Auth and the
+// domain, the device flow and its request details, what a server's credential may do, session
+// renewal, list/revoke, taking over an empty account, the clean-up, and account deletion.
+// Nothing leaves loopback.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Account, Device, Session } from '@cordis-accounts/contracts';
+import { sql } from 'kysely';
+import { Account, Device, Session, TakeoverOffer } from '@cordis-accounts/contracts';
+import { MemoryRateLimiter } from '@cordis-accounts/app';
 import { mockProviders } from '@cordis-accounts/auth';
 import { LINUX_REPORT } from '@cordis-accounts/domain/conformance';
 import { findUser, loadFixtureUsers, startMocks, type Mocks } from '@cordis-accounts/mock-providers';
@@ -35,10 +33,6 @@ class Jar {
 
 let mocks: Mocks;
 let srv: RunningServer;
-let receiver: Server;
-let receiverUrl = '';
-const hits: Array<{ headers: Record<string, string | string[] | undefined>; body: string }> = [];
-let blobDir = '';
 const seen = new Set<string>();
 
 async function call(path: string, init: { method?: string; body?: unknown; jar?: Jar; bearer?: string; origin?: boolean; headers?: Record<string, string> } = {}) {
@@ -62,6 +56,12 @@ async function signInGoogle(jar: Jar, user: string) {
 }
 
 async function signInWith(jar: Jar, provider: 'google' | 'github', user: string, path = '/api/auth/sign-in/social') {
+  const done = await providerRoundTrip(jar, provider, user, path);
+  expect(done.headers.get('location') ?? '').not.toContain('error');
+}
+
+/** Starts a sign-in or link, lets the mock provider answer as `user`, and returns the service's final redirect. */
+async function providerRoundTrip(jar: Jar, provider: 'google' | 'github', user: string, path = '/api/auth/sign-in/social') {
   const start = await call(path, { body: { provider, callbackURL: '/' }, jar });
   expect(start.status, await start.clone().text()).toBe(200);
   const { url } = (await start.json()) as { url: string };
@@ -74,40 +74,37 @@ async function signInWith(jar: Jar, provider: 'google' | 'github', user: string,
   expect(cb.origin).toBe(srv.url);
   const done = await call(cb.pathname + cb.search, { jar, origin: false });
   expect(done.status).toBe(302);
-  expect(done.headers.get('location') ?? '').not.toContain('error');
+  return done;
+}
+
+/** A device sign-in approved by `jar`, and the server registered with its credential. */
+async function makeHost(jar: Jar, hostname?: string) {
+  const code = (await (await call('/api/auth/device/code', { body: { client_id: 'cordis-host', scope: 'device', ...(hostname ? { hostname } : {}) }, origin: false })).json()) as { device_code: string; user_code: string };
+  expect((await call(`/api/auth/device?user_code=${encodeURIComponent(code.user_code)}`, { jar })).status).toBe(200);
+  expect((await call('/api/auth/device/approve', { body: { userCode: code.user_code }, jar })).status).toBe(200);
+  const tok = await call('/api/auth/device/token', { body: { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: code.device_code, client_id: 'cordis-host' }, origin: false });
+  const token = ((await tok.json()) as { access_token: string }).access_token;
+  const device = Device.parse(await (await call('/v1/devices/register', { body: LINUX_REPORT, bearer: token, origin: false })).json());
+  return { token, device, userCode: code.user_code };
 }
 
 beforeAll(async () => {
   mocks = await startMocks();
-  receiver = createServer(async (req, res) => {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
-    hits.push({ headers: req.headers, body: Buffer.concat(chunks).toString('utf8') });
-    res.writeHead(204).end();
-  });
-  await new Promise<void>((r) => receiver.listen(0, '127.0.0.1', () => r()));
-  receiverUrl = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}/hooks/account-deleted`;
-  blobDir = mkdtempSync(join(tmpdir(), 'ca-v1-srv-'));
   srv = await startServer({
     host: '127.0.0.1',
     port: 0,
-    database: { kind: 'sqlite', path: ':memory:' },
-    blobs: { kind: 'fs', dir: blobDir },
+    database: { path: ':memory:' },
     secret: secret(),
     providers: mockProviders({ googleIssuer: mocks.google.issuer, githubUrl: mocks.github.url }),
-    services: [{ name: 'sync', deletionWebhookUrl: receiverUrl }],
-    webhookRetryIntervalMs: 0,
   });
 }, 60_000);
 
 afterAll(async () => {
   await srv?.close();
   await mocks?.stop();
-  await new Promise((r) => receiver?.close(r));
-  if (blobDir) rmSync(blobDir, { recursive: true, force: true });
 });
 
-describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
+describe('self-hosted server on 127.0.0.1:0 (node:sqlite)', () => {
   it('binds loopback on an OS-assigned port and answers /v1/health', async () => {
     expect(srv.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(srv.port).toBeGreaterThan(0);
@@ -116,7 +113,7 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
     expect(await res.json()).toMatchObject({ ok: true, mode: 'mock', version: '0.1.0' });
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await (await call('/api/auth/ok')).json()).toEqual({ ok: true });
-    expect(await (await call('/v1/variant')).json()).toEqual({ variant: 'self-hosted', database: 'sqlite', blobs: 'fs', webhookServices: ['sync'] });
+    expect(await (await call('/v1/variant')).json()).toEqual({ variant: 'self-hosted', database: 'sqlite' });
   });
 
   const ada = new Jar();
@@ -140,9 +137,19 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
   });
 
   it('device flow: code, approve as ada, token, then register with the device Bearer', async () => {
-    const code = (await (await call('/api/auth/device/code', { body: { client_id: 'cordis-host', scope: 'device' }, origin: false })).json()) as { device_code: string; user_code: string };
+    const asked = await call('/api/auth/device/code', { body: { client_id: 'cordis-host', scope: 'device', hostname: 'build-box' }, origin: false });
+    const code = (await asked.json()) as { device_code: string; user_code: string; expires_in: number; verification_uri_complete: string };
+    expect(code.expires_in).toBe(900);
+    // One style of link: it carries the code.
+    expect(new URL(code.verification_uri_complete).searchParams.get('user_code')).toBe(code.user_code);
+    const before = await call(`/api/auth/device?user_code=${encodeURIComponent(code.user_code)}`);
+    expect(await before.json()).not.toHaveProperty('request'); // nobody signed in: no details
     const claim = await call(`/api/auth/device?user_code=${encodeURIComponent(code.user_code)}`, { jar: ada });
     expect(claim.status, await claim.clone().text()).toBe(200);
+    // The approver sees the host name the server sent, the socket address it came from, and when.
+    const shown = (await claim.json()) as { client_id: string; request: { hostname: string; ip: string; location: null; requestedAt: string } };
+    expect(shown).toMatchObject({ client_id: 'cordis-host', request: { hostname: 'build-box', ip: '127.0.0.1', location: null } });
+    expect(Date.now() - Date.parse(shown.request.requestedAt)).toBeLessThan(60_000);
     const approve = await call('/api/auth/device/approve', { body: { userCode: code.user_code }, jar: ada });
     expect(approve.status, await approve.clone().text()).toBe(200);
     const tok = await call('/api/auth/device/token', {
@@ -151,12 +158,51 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
     });
     expect(tok.status, await tok.clone().text()).toBe(200);
     deviceToken = ((await tok.json()) as { access_token: string }).access_token;
+    // The request's details went with the credential.
+    expect((await sql`select 1 from verification where identifier like 'device-%'`.execute(srv.service.db.db)).rows).toEqual([]);
     const reg = await call('/v1/devices/register', { body: LINUX_REPORT, bearer: deviceToken, origin: false });
     expect(reg.status, await reg.clone().text()).toBe(201);
     device = Device.parse(await reg.json());
     expect(device.accountId).toBe(adaId);
     // A browser session may not register a device.
     expect((await call('/v1/devices/register', { body: LINUX_REPORT, jar: ada })).status).toBe(403);
+  });
+
+  it("the server's credential cannot approve another device, link a sign-in, delete the account or revoke sessions", async () => {
+    const other = (await (await call('/api/auth/device/code', { body: { client_id: 'cordis-host' }, origin: false })).json()) as { user_code: string };
+    const tries: Array<[string, string, unknown?]> = [
+      ['GET', `/api/auth/device?user_code=${other.user_code}`],
+      ['POST', '/api/auth/device/approve', { userCode: other.user_code }],
+      ['POST', '/api/auth/device/deny', { userCode: other.user_code }],
+      ['POST', '/api/auth/link-social', { provider: 'github', callbackURL: '/' }],
+      ['POST', '/api/auth/revoke-other-sessions', {}],
+      ['POST', '/api/auth/unlink-account', { providerId: 'google' }],
+      ['DELETE', '/v1/me'],
+    ];
+    for (const [method, path, body] of tries) {
+      const r = await call(path, { method, ...(body === undefined ? {} : { body }), bearer: deviceToken, origin: false });
+      expect(r.status, `${method} ${path}`).toBe(403);
+      expect(await r.json()).toEqual({ error: 'browser_session_required' });
+    }
+    const row = await sql<{ status: string; userId: string | null }>`select status, userId from deviceCode where userCode = ${other.user_code}`.execute(srv.service.db.db);
+    expect(row.rows).toEqual([{ status: 'pending', userId: null }]);
+    expect(await srv.service.store.getAccount(adaId)).not.toBeNull();
+    // Reading its own session still works.
+    expect((await call('/api/auth/get-session', { bearer: deviceToken, origin: false })).status).toBe(200);
+  });
+
+  it('a used server credential renews itself, and the session list keeps it past its first expiry date', async () => {
+    const db = srv.service.db.db;
+    const [{ id }] = (await sql<{ id: string }>`select id from session where token = ${deviceToken.split('.')[0]}`.execute(db)).rows;
+    // As if last renewed 179 days ago, a day before the 180-day lapse: the next use renews it.
+    const old = new Date(Date.now() + 86_400_000 - 3_600_000);
+    await sql`update session set expiresAt = ${old.toISOString()} where id = ${id}`.execute(db);
+    await srv.service.store.setSessionExpiry(id, old.toISOString());
+    expect((await call('/v1/me', { bearer: deviceToken, origin: false })).status).toBe(200);
+    const renewed = Date.parse((await sql<{ expiresAt: string }>`select expiresAt from session where id = ${id}`.execute(db)).rows[0].expiresAt);
+    expect(Math.round((renewed - Date.now()) / 86_400_000)).toBe(180);
+    const listed = Session.array().parse(await (await call('/v1/sessions', { jar: ada })).json()).find((x) => x.id === id)!;
+    expect(Date.parse(listed.expiresAt)).toBe(renewed);
   });
 
   it('session list shows the browser and the device session; heartbeat works from the device', async () => {
@@ -166,14 +212,6 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
     expect(list.find((s) => s.kind === 'device')!.deviceId).toBe(device.id);
     const hb = await call(`/v1/devices/${device.id}/heartbeat`, { body: {}, bearer: deviceToken, origin: false });
     expect(hb.status).toBe(200);
-  });
-
-  it('snapshot put stores the blob on the filesystem', async () => {
-    const { buildSnapshotUpload } = await import('@cordis-accounts/domain');
-    const up = await buildSnapshotUpload({ accountId: adaId, deviceId: device.id, parentId: null, files: { 'profiles/default/package.json': '{"name":"p"}\n' } });
-    const put = await call('/v1/profile/snapshots', { method: 'PUT', body: up, bearer: deviceToken, origin: false, headers: { 'if-match': '""' } });
-    expect(put.status, await put.clone().text()).toBe(201);
-    expect(readdirSync(join(blobDir, adaId))).toHaveLength(1);
   });
 
   it('revoking the device session via /v1/sessions/:id/revoke revokes the device; its Bearer then hears device_revoked', async () => {
@@ -243,22 +281,31 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
     expect(Account.parse(await (await call('/v1/me', { jar: ada })).json()).links.map((l) => l.provider)).toEqual(['google']);
   });
 
-  it('delete-user cascades through the domain and fires the signed deletion webhook to the local receiver', async () => {
-    const del = await call('/api/auth/delete-user', { body: {}, jar: ada });
+  it("Better Auth's delete-user is not served; DELETE /v1/me removes every row of the account", async () => {
+    expect((await call('/api/auth/delete-user', { body: {}, jar: ada })).status).toBe(404);
+    expect(await srv.service.store.getAccount(adaId)).not.toBeNull();
+    const db = srv.service.db.db;
+    // A code ada opened but did not approve yet: bound to her, its details kept.
+    const pending = (await (await call('/api/auth/device/code', { body: { client_id: 'cordis-host', hostname: 'later-box' }, origin: false })).json()) as { user_code: string };
+    expect((await call(`/api/auth/device?user_code=${pending.user_code}`, { jar: ada })).status).toBe(200);
+    const codes = (await sql<{ userCode: string }>`select userCode from deviceCode where userId = ${adaId}`.execute(db)).rows.map((r) => `device-request:${r.userCode}`);
+    expect(codes).toContain(`device-request:${pending.user_code}`);
+    expect((await sql`select 1 from verification where identifier = ${`device-request:${pending.user_code}`}`.execute(db)).rows).toHaveLength(1);
+    const sessionIds = (await srv.service.store.listSessions(adaId)).map((x) => x.id);
+    const del = await call('/v1/me', { method: 'DELETE', jar: ada });
     expect(del.status, await del.clone().text()).toBe(200);
-    await srv.service.services.deliverDue();
-    expect(hits).toHaveLength(1);
-    const h = hits[0];
-    expect(await srv.service.services.verifyWebhookToken(String(h.headers.authorization).replace(/^Bearer /, ''), 'sync')).toMatchObject({ accountId: adaId, event: 'account.deleted' });
-    expect(JSON.parse(h.body)).toMatchObject({ type: 'account.deleted', accountId: adaId, service: 'sync' });
-    const rec = await srv.service.services.listDeliveries({ accountId: adaId });
-    expect(rec.map((r) => [r.service, r.state, r.attempts.length, r.attempts.at(-1)?.status])).toEqual([['sync', 'delivered', 1, 204]]);
+    expect(await del.json()).toEqual({ ok: true, devices: 1, links: 1, sessions: sessionIds.length });
     expect(await srv.service.store.getAccount(adaId)).toBeNull();
-    expect(readdirSync(join(blobDir, adaId))).toHaveLength(0);
+    expect(await srv.service.store.listEvents({ accountId: adaId })).toEqual([]);
+    const left = async (q: ReturnType<typeof sql>) => (await q.execute(db)).rows;
+    expect(await left(sql`select id from user where id = ${adaId}`)).toEqual([]);
+    for (const t of ['account', 'session', 'deviceCode']) expect(await left(sql`select 1 from ${sql.table(t)} where userId = ${adaId}`), t).toEqual([]);
+    expect(await left(sql`select identifier from verification where identifier in (${sql.join([...codes, `takeover:${adaId}`])})`)).toEqual([]);
+    expect(await left(sql`select session_id from ca_revoked_token where session_id in (${sql.join(sessionIds)})`)).toEqual([]);
     expect((await call('/v1/me', { jar: ada })).status).toBe(401);
   });
 
-  it('DELETE /v1/me removes the domain account and the Better Auth user, and fires the webhook', async () => {
+  it('DELETE /v1/me removes the domain account and the Better Auth user', async () => {
     const bramId = Account.parse(await (await call('/v1/me', { jar: bram })).json()).id;
     const res = await call('/v1/me', { method: 'DELETE', jar: bram });
     expect(res.status, await res.clone().text()).toBe(200);
@@ -267,8 +314,36 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
     expect(await ctx.internalAdapter.findUserById(bramId)).toBeNull();
     expect((await call('/api/auth/get-session', { jar: bram })).status).toBe(200); // null body: no session
     expect((await call('/v1/me', { jar: bram })).status).toBe(401);
-    await srv.service.services.deliverDue();
-    expect(hits.map((h) => JSON.parse(h.body).accountId)).toContain(bramId);
+  });
+
+  it('pages, API and auth responses carry HSTS', async () => {
+    for (const path of ['/signin', '/v1/health', '/api/auth/ok']) {
+      expect((await call(path)).headers.get('strict-transport-security'), path).toBe('max-age=31536000; includeSubDomains');
+    }
+  });
+
+  it('stores no provider access, refresh or ID token', async () => {
+    const rows = (await sql<Record<string, unknown>>`select accessToken, refreshToken, idToken from account`.execute(srv.service.db.db)).rows;
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(r).toEqual({ accessToken: null, refreshToken: null, idToken: null });
+  });
+
+  it('the daily clean-up removes expired device codes and records and revoked-token rows older than a session lives', async () => {
+    const db = srv.service.db.db;
+    const day = 86_400_000;
+    const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+    await sql`insert into deviceCode (id, deviceCode, userCode, status, expiresAt, pollingInterval, clientId) values
+      ('dc-old', 'dc-old', 'OLDCODE1', 'pending', ${iso(-60_000)}, 5000, 'cordis-host'),
+      ('dc-new', 'dc-new', 'NEWCODE1', 'pending', ${iso(600_000)}, 5000, 'cordis-host')`.execute(db);
+    await sql`insert into verification (id, identifier, value, expiresAt, createdAt, updatedAt) values
+      ('v-old', 'device-request:OLDCODE1', '{}', ${iso(-60_000)}, ${iso(-day)}, ${iso(-day)}),
+      ('v-new', 'device-request:NEWCODE1', '{}', ${iso(600_000)}, ${iso(0)}, ${iso(0)})`.execute(db);
+    await sql`insert into ca_revoked_token (token_hash, session_id, revoked_at) values
+      ('h-old', 's-old', ${iso(-181 * day)}), ('h-new', 's-new', ${iso(-179 * day)})`.execute(db);
+    await srv.service.cleanup();
+    expect((await sql<{ id: string }>`select id from deviceCode where id in ('dc-old', 'dc-new')`.execute(db)).rows).toEqual([{ id: 'dc-new' }]);
+    expect((await sql<{ id: string }>`select id from verification where id in ('v-old', 'v-new')`.execute(db)).rows).toEqual([{ id: 'v-new' }]);
+    expect((await sql<{ token_hash: string }>`select token_hash from ca_revoked_token where token_hash in ('h-old', 'h-new')`.execute(db)).rows).toEqual([{ token_hash: 'h-new' }]);
   });
 
   it('every request this test made went to loopback', () => {
@@ -276,28 +351,121 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite, fs blobs)', () => {
   });
 });
 
-describe('self-hosted server boot on PGlite (Postgres) with database blobs', () => {
-  it('boots on 127.0.0.1:0, creates the Better Auth and ca_* tables, answers /v1/health', async () => {
-    const s = await startServer({
+describe('taking over an empty account (self-hosted)', () => {
+  it('a link that proves a sign-in held by an empty account offers it; confirming deletes that account and attaches the sign-in', async () => {
+    const holder = new Jar();
+    await signInWith(holder, 'github', 'bram');
+    const holderId = Account.parse(await (await call('/v1/me', { jar: holder })).json()).id;
+    const me = new Jar();
+    await signInWith(me, 'google', 'ada');
+    const meId = Account.parse(await (await call('/v1/me', { jar: me })).json()).id;
+    const refused = await providerRoundTrip(me, 'github', 'bram', '/api/auth/link-social');
+    expect(refused.headers.get('location')).toContain('error=account_already_linked_to_different_user');
+    const offer = TakeoverOffer.parse(await (await call('/v1/me/takeover', { jar: me })).json());
+    expect(offer).toMatchObject({ refusal: null, identity: { provider: 'github', subject: '4100002' }, account: { id: holderId, plugins: 0, devices: 0 } });
+    const done = await call('/v1/me/takeover', { method: 'POST', jar: me });
+    expect(done.status, await done.clone().text()).toBe(200);
+    const ctx = await srv.service.auth.$context;
+    expect(await ctx.internalAdapter.findUserById(holderId)).toBeNull();
+    expect((await call('/v1/me', { jar: holder })).status).toBe(401);
+    expect(Account.parse(await (await call('/v1/me', { jar: me })).json()).links.map((l) => l.provider).sort()).toEqual(['github', 'google']);
+    // Bram's GitHub sign-in now reaches this account.
+    const again = new Jar();
+    await signInWith(again, 'github', 'bram');
+    expect(Account.parse(await (await call('/v1/me', { jar: again })).json()).id).toBe(meId);
+    await call('/v1/me', { method: 'DELETE', jar: me });
+  });
+
+  it('refused with a plain reason when the account holding the sign-in has a server; nothing changes', async () => {
+    const holder = new Jar();
+    await signInWith(holder, 'github', 'ada');
+    const holderId = Account.parse(await (await call('/v1/me', { jar: holder })).json()).id;
+    await makeHost(holder);
+    const me = new Jar();
+    await signInWith(me, 'google', 'bram');
+    await providerRoundTrip(me, 'github', 'ada', '/api/auth/link-social');
+    expect(TakeoverOffer.parse(await (await call('/v1/me/takeover', { jar: me })).json()).refusal).toBe('account_not_empty');
+    const r = await call('/v1/me/takeover', { method: 'POST', jar: me });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: 'account_not_empty', plugins: 0, devices: 1 });
+    expect(Account.parse(await (await call('/v1/me', { jar: holder })).json()).id).toBe(holderId);
+    expect(Account.parse(await (await call('/v1/me', { jar: me })).json()).links.map((l) => l.provider)).toEqual(['google']);
+  });
+});
+
+describe('rate limits (self-hosted, with the in-memory limiter)', () => {
+  it('limits device-code requests per socket address', async () => {
+    const limited = await startServer({
+      host: '127.0.0.1',
       port: 0,
-      database: { kind: 'pglite' },
-      blobs: { kind: 'db' },
+      database: { path: ':memory:' },
       secret: secret(),
       providers: mockProviders({ googleIssuer: mocks.google.issuer, githubUrl: mocks.github.url }),
-      webhookRetryIntervalMs: 0,
+      rateLimiter: new MemoryRateLimiter({ limit: 2, periodSeconds: 60 }),
     });
     try {
-      expect(s.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-      const res = await fetch(`${s.url}/v1/health`);
-      expect(await res.json()).toMatchObject({ ok: true, mode: 'mock' });
-      const v = (await (await fetch(`${s.url}/v1/variant`)).json()) as { database: string };
-      expect(v.database).toBe('pglite');
-      const { sql } = await import('kysely');
-      const tables = await sql<{ table_name: string }>`select table_name from information_schema.tables where table_schema = 'public' order by table_name`.execute(s.service.db.db);
-      const names = tables.rows.map((r) => r.table_name);
-      for (const t of ['user', 'session', 'account', 'verification', 'deviceCode', 'ca_account', 'ca_link', 'ca_snapshot', 'ca_service_delivery']) expect(names).toContain(t);
+      const ask = () => fetch(`${limited.url}/api/auth/device/code`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"client_id":"cordis-host"}' });
+      expect([(await ask()).status, (await ask()).status]).toEqual([200, 200]);
+      const third = await ask();
+      expect(third.status).toBe(429);
+      expect(await third.json()).toEqual({ error: 'too_many_requests' });
     } finally {
-      await s.close();
+      await limited.close();
     }
-  }, 60_000);
+  });
+});
+
+describe('GitHub sign-in without the e-mail permission (self-hosted)', () => {
+  const FIXTURE_EMAIL = findUser(loadFixtureUsers(), 'bram')!.email;
+  /** Every row of the tables that could hold an identity's details, as one string. */
+  const storedRows = async () => {
+    const { sql } = await import('kysely');
+    const out: unknown[] = [];
+    for (const t of ['user', 'account', 'ca_account', 'ca_link', 'ca_event']) out.push((await sql`select * from ${sql.table(t)}`.execute(srv.service.db.db)).rows);
+    return JSON.stringify(out);
+  };
+
+  it('the mock refuses /user/emails; sign-in keys on the numeric id and stores the login, name and avatar, never an e-mail', async () => {
+    mocks.github.handle.setFail('emails_forbidden');
+    try {
+      const jar = new Jar();
+      await signInWith(jar, 'github', 'bram');
+      const me = Account.parse(await (await call('/v1/me', { jar })).json());
+      const avatar = `${mocks.github.url}/avatars/4100002.svg`;
+      expect(me).toMatchObject({ displayName: 'Bram Fixture', avatarUrl: avatar });
+      expect(me.links).toHaveLength(1);
+      expect(me.links[0]).toMatchObject({ provider: 'github', subject: '4100002', providerLogin: 'bram-gh', displayName: 'Bram Fixture', avatarUrl: avatar });
+      expect(await storedRows()).not.toContain(FIXTURE_EMAIL);
+
+      // A rename on GitHub: the next sign-in finds the same account and refreshes what it shows.
+      mocks.github.handle.setProfile('bram', { login: 'bram-renamed', name: 'Bram Renamed', avatarUrl: 'https://example.invalid/bram.png' });
+      const again = new Jar();
+      await signInWith(again, 'github', 'bram');
+      const renamed = Account.parse(await (await call('/v1/me', { jar: again })).json());
+      expect(renamed.id).toBe(me.id);
+      expect(renamed).toMatchObject({ displayName: 'Bram Renamed', avatarUrl: 'https://example.invalid/bram.png' });
+      expect(renamed.links).toEqual([{ ...me.links[0], providerLogin: 'bram-renamed', displayName: 'Bram Renamed', avatarUrl: 'https://example.invalid/bram.png', lastSeenAt: renamed.links[0].lastSeenAt }]);
+      const rows = await storedRows();
+      expect(rows).not.toContain(FIXTURE_EMAIL);
+      expect(rows).not.toContain('bram-gh');
+    } finally {
+      mocks.github.handle.setFail(null);
+      mocks.github.handle.setProfile('bram', null);
+    }
+  });
+});
+
+describe('self-hosted server boot', () => {
+  it('creates exactly the Better Auth and ca_* tables in use, from one migration, and has no route for the cut features', async () => {
+    const { sql } = await import('kysely');
+    const { CA_TABLES, SCHEMA_VERSION } = await import('../src/schema.ts');
+    const tables = await sql<{ name: string }>`select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name`.execute(srv.service.db.db);
+    const names = tables.rows.map((r) => r.name);
+    expect(names).toEqual(['account', 'ca_account', 'ca_device', 'ca_event', 'ca_link', 'ca_migration', 'ca_plugin_list', 'ca_revoked_token', 'ca_session', 'deviceCode', 'session', 'user', 'verification']);
+    expect([...CA_TABLES].sort()).toEqual(names.filter((n) => n.startsWith('ca_') && n !== 'ca_migration'));
+    expect(SCHEMA_VERSION).toBe(1);
+    const linkColumns = await sql<{ name: string }>`select name from pragma_table_info('ca_link') order by cid`.execute(srv.service.db.db);
+    expect(linkColumns.rows.map((r) => r.name)).not.toContain('email_at_link');
+    for (const path of ['/v1/profile/head', '/v1/services', '/v1/keys', '/v1/signin-options', '/api/auth/reference']) expect((await call(path)).status, path).toBe(404);
+  });
 });

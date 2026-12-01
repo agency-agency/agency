@@ -8,7 +8,7 @@ import { betterAuth } from 'better-auth';
 import { getMigrations } from 'better-auth/db/migration';
 import { exportJWK, generateKeyPair, SignJWT, calculateJwkThumbprint } from 'jose';
 import type { SyntheticUser } from '@cordis-accounts/contracts';
-import { createAuthOptions, type AuthProviders, type AuthHooks, type SignInPolicy } from '../src/index.ts';
+import { createAuthOptions, type AuthProviders, type AuthHooks } from '../src/index.ts';
 
 export const BASE_URL = 'http://127.0.0.1:4800';
 
@@ -18,26 +18,19 @@ export function testSecret(): string {
   return Buffer.from(b).toString('base64url');
 }
 
-export async function makeAuth(providers: AuthProviders, hooks?: Partial<AuthHooks>, extra: { policy?: SignInPolicy } = {}) {
+export async function makeAuth(providers: AuthProviders, hooks?: AuthHooks) {
   const db = new DatabaseSync(':memory:');
-  const deleted: string[] = [];
   const options = createAuthOptions({
     database: db,
     baseURL: BASE_URL,
     secret: testSecret(),
     providers,
-    hooks: {
-      beforeDelete: async (user) => {
-        deleted.push(user.id);
-      },
-      ...hooks,
-    },
-    ...(extra.policy ? { policy: extra.policy } : {}),
+    ...(hooks ? { hooks } : {}),
   });
   const { runMigrations } = await getMigrations(options);
   await runMigrations();
   const auth = betterAuth(options);
-  return { auth, db, options, deleted };
+  return { auth, db, options };
 }
 
 export class Jar {

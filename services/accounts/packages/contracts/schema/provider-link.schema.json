@@ -26,7 +26,12 @@
     "providerLogin": {
       "type": "string"
     },
-    "emailAtLink": {
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "avatarUrl": {
       "type": "string"
     },
     "linkedAt": {

@@ -1,9 +1,8 @@
-// Storage interfaces for the account domain. Small and async so Kysely (Postgres / SQLite / D1)
-// and R2-style blob adapters can implement them. Runtime-neutral: Web APIs only.
-import type { Device, Provider, ProviderLink, Session, TreeManifest } from '@cordis-accounts/contracts';
-import type { JWK } from 'jose';
+// Storage interfaces for the account domain. Small and async so Kysely (SQLite) and D1 adapters can
+// implement them. Runtime-neutral: Web APIs only.
+import type { Device, PluginEntry, Provider, ProviderLink, Session } from '@cordis-accounts/contracts';
 
-/** Account row. Links, devices and snapshots are separate collections keyed by `accountId`. */
+/** Account row. Links and devices are separate collections keyed by `accountId`. */
 export interface AccountRecord {
   id: string; // acct_…
   createdAt: string;
@@ -29,24 +28,15 @@ export interface SessionRecord {
   createdAt: string;
   expiresAt: string;
   userAgent?: string;
-  /**
-   * Session version ("phase" the session was issued in, after brave/accounts). Sessions below the
-   * domain's `minSessionVersion` are refused and hidden from the list. Absent = 1.
-   */
-  version?: number;
   revokedAt?: string;
 }
 
-/** Snapshot metadata. The file bytes live in the BlobStore under `blobKey`, opaque to the store. */
-export interface SnapshotRecord {
-  id: string; // snap_…
+/** The account's plugin list: one row per account. Revision 0 is the list no one has written yet. */
+export interface PluginListRecord {
   accountId: string;
-  parentId: string | null;
-  manifest: TreeManifest;
-  createdByDeviceId: string;
-  createdAt: string;
-  bytes: number;
-  blobKey: string;
+  revision: number;
+  plugins: PluginEntry[];
+  updatedAt: string;
 }
 
 export const DOMAIN_EVENT_TYPES = [
@@ -68,23 +58,19 @@ export interface DomainEvent {
   data: Record<string, string | number | boolean | null>;
 }
 
-export type PutSnapshotResult = { ok: true } | { ok: false; head: string | null };
-
 export interface CascadeResult {
   links: number;
   devices: number;
   sessions: string[]; // session ids that belonged to the account
-  snapshots: number;
-  blobKeys: string[]; // blob keys the caller must delete from the BlobStore
-  /** Per-service key slots removed (stores that implement ServiceStore). */
-  keySlots?: number;
 }
 
 export interface AccountStore {
   // accounts
   createAccount(account: AccountRecord): Promise<void>;
   getAccount(id: string): Promise<AccountRecord | null>;
-  /** Removes the account and every row it owns (links, devices, sessions view, snapshots, head). Events stay. */
+  /** Replaces the display name and avatar of an existing account; a missing account is left missing. */
+  updateAccount(account: AccountRecord): Promise<void>;
+  /** Removes the account and every row it owns: links, devices, sessions view, plugin list and its events. */
   deleteAccountCascade(id: string): Promise<CascadeResult>;
 
   // provider links (+ display meta)
@@ -103,113 +89,20 @@ export interface AccountStore {
 
   // sessions view
   putSession(session: SessionRecord): Promise<void>;
+  /** Sets one session's expiry and nothing else (a revocation written meanwhile stays). No-op for an unknown id. */
+  setSessionExpiry(id: string, expiresAt: string): Promise<void>;
   getSession(id: string): Promise<SessionRecord | null>;
   listSessions(accountId: string): Promise<SessionRecord[]>;
 
-  // snapshots metadata + head pointer
+  // plugin list
+  getPluginList(accountId: string): Promise<PluginListRecord | null>;
   /**
-   * Conditional put: inserts `snapshot` and moves the account head to it only if the current head
-   * equals `expectedHead` (null = no snapshot yet). Must be atomic with respect to concurrent puts.
+   * Compare-and-swap: stores `list` (whose revision is `expected + 1`) only if the stored revision is `expected`
+   * (0: no row yet) and the account exists. `false` when another write came first.
    */
-  putSnapshotIfHead(snapshot: SnapshotRecord, expectedHead: string | null): Promise<PutSnapshotResult>;
-  getSnapshot(id: string): Promise<SnapshotRecord | null>;
-  listSnapshots(accountId: string): Promise<SnapshotRecord[]>; // ordered by createdAt ascending
-  getHead(accountId: string): Promise<string | null>;
-  /** Deletes every snapshot of the account and resets the head. Returns the blob keys to delete. */
-  deleteSnapshots(accountId: string): Promise<string[]>;
+  putPluginListIfRevision(list: PluginListRecord, expected: number): Promise<boolean>;
 
   // event log
   appendEvent(event: DomainEvent): Promise<void>;
   listEvents(filter?: { accountId?: string; type?: DomainEventType }): Promise<DomainEvent[]>;
 }
-
-/** Opaque snapshot bytes. Keys are chosen by the domain; values are never parsed by the store. */
-export interface BlobStore {
-  put(key: string, bytes: Uint8Array): Promise<void>;
-  get(key: string): Promise<Uint8Array | null>;
-  delete(key: string): Promise<void>;
-}
-
-// ---------------------------------------------------------------- service features
-
-/**
- * Per-service key slot (after brave/accounts `user_keys`). At most two slots per (account, service);
- * the serial number starts at 1 and increments on every overwrite of the same slot. Reserved for
- * end-to-end encryption: the domain never puts anything here into `Account.e2eKeySlot` (stays null).
- */
-export interface KeySlotRecord {
-  accountId: string;
-  service: string;
-  keyName: string;
-  keyMaterial: string; // base64, opaque to the service
-  serialNumber: number;
-  updatedAt: string;
-}
-
-export type PutKeySlotResult = { ok: true; slot: KeySlotRecord } | { ok: false; reason: 'full' };
-
-export type WebhookDeliveryState = 'pending' | 'delivered' | 'failed';
-
-/** One attempt of a webhook delivery. `status` is the HTTP status, or null when the request threw. */
-export interface WebhookAttempt {
-  at: string;
-  status: number | null;
-  error?: string; // short class of error ('network', 'timeout', 'http'), never a response body
-}
-
-/**
- * Delivery log row for a per-service deletion webhook. Carries opaque ids only. Survives account
- * deletion (it is the record that the services were told).
- */
-export interface WebhookDeliveryRecord {
-  id: string; // whk_…
-  service: string;
-  url: string;
-  event: 'account.deleted';
-  eventId: string; // evt_… of the domain event
-  accountId: string;
-  createdAt: string;
-  state: WebhookDeliveryState;
-  attempts: WebhookAttempt[];
-  nextAttemptAt: string | null; // null once delivered or failed
-}
-
-/** Store extension for the brave/accounts-style service features. MemoryStore implements it. */
-export interface ServiceStore {
-  /**
-   * Atomic upsert of (accountId, service, keyName). Refuses (`full`) when the account already holds
-   * `max` other slots for the service. On overwrite the serial number becomes previous + 1.
-   */
-  putKeySlot(slot: Omit<KeySlotRecord, 'serialNumber'>, max: number): Promise<PutKeySlotResult>;
-  getKeySlot(accountId: string, service: string, keyName: string): Promise<KeySlotRecord | null>;
-  listKeySlots(accountId: string, service?: string): Promise<KeySlotRecord[]>;
-  deleteKeySlot(accountId: string, service: string, keyName: string): Promise<boolean>;
-
-  putDelivery(delivery: WebhookDeliveryRecord): Promise<void>;
-  getDelivery(id: string): Promise<WebhookDeliveryRecord | null>;
-  /** Ordered by createdAt ascending. `dueBy` selects pending deliveries with nextAttemptAt <= dueBy. */
-  listDeliveries(filter?: { service?: string; accountId?: string; state?: WebhookDeliveryState; dueBy?: string }): Promise<WebhookDeliveryRecord[]>;
-}
-
-/** Private JWKs are service credentials. Keep them in the private database; never return or log them. */
-export interface SigningKeyRecord {
-  kid: string;
-  publicJwk: JWK;
-  privateJwk: JWK;
-  createdAt: string;
-}
-
-export interface SigningKeyStore {
-  getActiveSigningKey(): Promise<SigningKeyRecord | null>;
-  getSigningKey(kid: string): Promise<SigningKeyRecord | null>;
-  /** Includes previous keys so unexpired tokens remain verifiable after rotation. */
-  listSigningKeys(): Promise<SigningKeyRecord[]>;
-  /**
-   * Atomic compare-and-swap: insert the immutable key and switch the active pointer only when its
-   * current kid equals expectedKid (null means no active key). A concurrent winner returns false.
-   * Initialization uses this too, so two processes cannot initialize different active keys.
-   */
-  rotateSigningKey(next: SigningKeyRecord, expectedKid: string | null): Promise<boolean>;
-}
-
-export type FullStore = AccountStore & ServiceStore & SigningKeyStore;

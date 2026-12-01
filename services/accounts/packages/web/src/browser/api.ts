@@ -4,12 +4,22 @@ import type { PageEnv } from './dom.ts';
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string | undefined;
-  constructor(status: number, message: string, code?: string) {
+  /** The parsed JSON body of the refusal, when it had one (409 account_not_empty carries `plugins` and `devices`). */
+  readonly body: Record<string, unknown> | undefined;
+  constructor(status: number, message: string, code?: string, body?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }
+
+/** What the person is told for the refusals the pages know by code; other messages come from the service. */
+export const REFUSAL_MESSAGES: Readonly<Record<string, string>> = {
+  too_many_requests: 'Too many requests from your address. Wait a minute and try again.',
+  session_not_fresh: 'This needs a recent sign-in.',
+  browser_session_required: 'This can only be done from the account page in a browser, not by a server.',
+};
 
 function allowed(path: string): boolean {
   return path.startsWith('/v1/') || path.startsWith('/api/auth/');
@@ -40,8 +50,10 @@ async function call(env: PageEnv, method: string, path: string, body?: unknown):
   if (!res.ok) {
     const d = (data ?? {}) as { message?: unknown; code?: unknown; error?: unknown };
     const code = typeof d.code === 'string' ? d.code : typeof d.error === 'string' ? d.error : undefined;
-    const message = typeof d.message === 'string' ? d.message : code ?? `Request failed (${res.status}).`;
-    throw new ApiError(res.status, message, code);
+    const known = code !== undefined && Object.hasOwn(REFUSAL_MESSAGES, code) ? REFUSAL_MESSAGES[code] : undefined;
+    const message = known ?? (typeof d.message === 'string' ? d.message : code ?? `Request failed (${res.status}).`);
+    const body = data !== null && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined;
+    throw new ApiError(res.status, message, code, body);
   }
   return data;
 }

@@ -1,27 +1,37 @@
 // Composition for the cloudflare variant: Better Auth (D1 through the Kysely D1Dialect) +
-// AccountDomain (D1AccountStore + R2BlobStore) + the shared Hono /v1 app, behind one Hono router.
+// AccountDomain (D1AccountStore) + the shared Hono /v1 app, behind one Hono router.
 //
-//   /api/auth/*            Better Auth (OAuth callbacks, device authorization, bearer, openAPI)
+//   /api/auth/*            Better Auth (OAuth callbacks, device authorization, bearer), behind the shared
+//                          auth routes (bearer limits, rate limits on RATE_LIMIT, device-request details)
 //   /api/auth/device/token gated first by the DevicePollLimiter Durable Object
 //   /v1/*                  @cordis-accounts/app over the domain
-import type { D1Database, DurableObjectNamespace, R2Bucket } from '@cloudflare/workers-types';
-import { Hono } from 'hono';
+//   cleanup()              the daily clean-up the Worker's cron runs
+import type { D1Database, DurableObjectNamespace } from '@cloudflare/workers-types';
+import { Hono, type Context } from 'hono';
 import { Kysely, sql } from 'kysely';
 import { betterAuth } from 'better-auth';
-import { createApp, type ResolvedSession, type SessionResolver } from '@cordis-accounts/app';
-import { createAuthOptions, liveProviders, mockProviders, parseSignInPolicy, signInOptions, type AuthProviders } from '@cordis-accounts/auth';
+import {
+  createApp,
+  createAuthRoutes,
+  recordTakeoverOffer,
+  type ClientInfo,
+  type RateLimiter,
+  type ResolvedSession,
+  type SessionResolver,
+  type Verifications,
+} from '@cordis-accounts/app';
+import { PendingIdentities, SESSION_EXPIRES_IN, createAuthOptions, liveProviders, mockProviders, type AuthProviders } from '@cordis-accounts/auth';
 import { Provider } from '@cordis-accounts/contracts';
-import { AccountDomain, DomainError, ServiceFeatures, accountSnapshotValidator, type ServiceConfig } from '@cordis-accounts/domain';
+import { AccountDomain, DomainError } from '@cordis-accounts/domain';
 import { D1Dialect, runBatch } from './d1-dialect.ts';
 import { D1AccountStore } from './d1-store.ts';
-import { R2BlobStore } from './r2-blobs.ts';
-import { D1WaitlistStore } from './d1-waitlist.ts';
 import { deviceCodeOf, type DevicePollLimiter } from './poll-limiter.ts';
 
 export interface Env {
   DB: D1Database;
-  BLOBS: R2Bucket;
   DEVICE_POLL: DurableObjectNamespace<DevicePollLimiter>;
+  /** The Workers rate-limit binding (wrangler `[[ratelimits]]`), keyed on the client's address. */
+  RATE_LIMIT: RateLimiter;
   /** Public origin of this Worker, e.g. http://127.0.0.1:8787 in `wrangler dev`. */
   CA_BASE_URL: string;
   /** Better Auth secret (>= 32 chars). The local mock launcher generates and persists it in .work/. */
@@ -30,10 +40,6 @@ export interface Env {
   CA_MODE?: string;
   /** Canonical provider mode; CA_MODE remains a compatibility alias. */
   CA_PROVIDERS?: string;
-  /** Registered service audiences and optional deletion webhook URLs, as a JSON array. */
-  CA_SERVICES?: string;
-  CA_SESSION_VERSION?: string;
-  CA_MIN_SESSION_VERSION?: string;
   CA_VERSION?: string;
   /** Extra trusted origins, comma separated. */
   CA_TRUSTED_ORIGINS?: string;
@@ -44,10 +50,6 @@ export interface Env {
   CA_GITHUB_CLIENT_ID?: string;
   CA_GITHUB_CLIENT_SECRET?: string;
   CA_GITHUB_APP_TYPE?: 'github-app' | 'oauth-app';
-  /** 'open' or 'provider:subject' entries (see @cordis-accounts/auth policy). Required in live mode; a secret binding there. */
-  CA_SIGNIN_ALLOWLIST?: string;
-  /** 'enabled' or 'waitlist'; default waitlist in live mode, enabled in mock mode. */
-  CA_GOOGLE_SIGNIN?: string;
 }
 
 /** Better Auth's own tables, as far as the composition reads them. */
@@ -55,7 +57,19 @@ interface AuthTables {
   user: { id: string; name: string; image: string | null };
   account: { id: string; userId: string; providerId: string; accountId: string; createdAt: string };
   session: { id: string; userId: string; token: string };
+  deviceCode: { id: string; userCode: string; userId: string | null };
+  verification: { id: string; identifier: string };
   ca_revoked_tokens: { token_hash: string; session_id: string; revoked_at: string };
+}
+
+/** Where the request came from: Cloudflare's client address header and its rough location of that address. */
+export function cloudflareClient(c: Context): ClientInfo {
+  const ip = c.req.header('cf-connecting-ip')?.trim() || null;
+  const cf = (c.req.raw as { cf?: Record<string, unknown> }).cf;
+  const pick = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 100) : undefined);
+  const location = { city: pick(cf?.city), region: pick(cf?.region), country: pick(cf?.country) };
+  const known = Object.fromEntries(Object.entries(location).filter(([, v]) => v !== undefined));
+  return { ip: ip && ip.length <= 64 ? ip : null, location: Object.keys(known).length ? known : null };
 }
 
 function providersFor(env: Env): AuthProviders {
@@ -66,17 +80,12 @@ function providersFor(env: Env): AuthProviders {
   return mockProviders({ googleIssuer: env.MOCK_GOOGLE_ISSUER, githubUrl: env.MOCK_GITHUB_URL });
 }
 
-export function createService(env: Env, config: { testHooks?: boolean } = {}) {
+export function createService(env: Env) {
   const store = new D1AccountStore(env.DB);
-  const blobs = new R2BlobStore(env.BLOBS);
   const authDb = new Kysely<AuthTables>({ dialect: new D1Dialect({ database: env.DB }) });
 
   const domain = new AccountDomain({
     store,
-    blobs,
-    validator: accountSnapshotValidator,
-    sessionVersion: Number(env.CA_SESSION_VERSION ?? 1),
-    minSessionVersion: Number(env.CA_MIN_SESSION_VERSION ?? 1),
     authLinkRemover: {
       remove: async (link) => {
         // Every Worker composes its own domain. Enforce the final-provider invariant inside one
@@ -100,7 +109,51 @@ export function createService(env: Env, config: { testHooks?: boolean } = {}) {
         await authDb.deleteFrom('session').where('id', '=', sessionId).execute();
       },
     },
+    authAccounts: {
+      // The Better Auth user behind the account, its provider rows, sessions and device codes, the records kept for
+      // its device codes and its takeover offer, and the revoked-token rows of its sessions.
+      remove: async (accountId, owned) => {
+        const users = new Set<string>();
+        for (const l of owned.links) {
+          const row = await authDb.selectFrom('account').select('userId').where('providerId', '=', l.provider).where('accountId', '=', l.subject).executeTakeFirst();
+          if (row) users.add(row.userId);
+        }
+        const ids = [...users];
+        const codes = ids.length ? await authDb.selectFrom('deviceCode').select('userCode').where('userId', 'in', ids).execute() : [];
+        const records = [`takeover:${accountId}`, ...codes.map((c) => `device-request:${c.userCode}`)];
+        await runBatch(env.DB, [
+          authDb.deleteFrom('verification').where('identifier', 'in', records).compile(),
+          ...(owned.sessions.length ? [authDb.deleteFrom('ca_revoked_tokens').where('session_id', 'in', owned.sessions).compile()] : []),
+          ...(ids.length
+            ? [
+                authDb.deleteFrom('deviceCode').where('userId', 'in', ids).compile(),
+                authDb.deleteFrom('session').where('userId', 'in', ids).compile(),
+                authDb.deleteFrom('account').where('userId', 'in', ids).compile(),
+                authDb.deleteFrom('user').where('id', 'in', ids).compile(),
+              ]
+            : []),
+        ]);
+      },
+      // A sign-in taken over from an emptied account: a new provider row on this account's user, which the
+      // account.create hook below links in the domain with the identity held here.
+      add: async (accountId, identity) => {
+        const userId = await userIdForAccount(accountId);
+        if (!userId) throw new DomainError('not_found');
+        pending.hold(identity);
+        const ctx = await auth.$context;
+        await ctx.internalAdapter.createAccount({ userId, providerId: identity.provider, accountId: identity.subject });
+      },
+    },
   });
+
+  /** The Better Auth user behind a domain account: the owner of its links' provider rows. */
+  async function userIdForAccount(accountId: string): Promise<string | null> {
+    for (const l of await store.listLinks(accountId)) {
+      const row = await authDb.selectFrom('account').select('userId').where('providerId', '=', l.provider).where('accountId', '=', l.subject).executeTakeFirst();
+      if (row) return row.userId;
+    }
+    return null;
+  }
 
   /** The domain account behind a Better Auth user: found through the user's (provider, subject) links. */
   async function accountIdForUser(userId: string): Promise<string | null> {
@@ -113,12 +166,16 @@ export function createService(env: Env, config: { testHooks?: boolean } = {}) {
     return null;
   }
 
+  // Identities this request's provider callback proved before their first link (see onProfile below).
+  const pending = new PendingIdentities();
+
   /** A new Better Auth provider link becomes a domain sign-in (first link) or a domain link (later ones). */
   async function onProviderLinked(row: { userId: string; providerId: string; accountId: string }): Promise<void> {
     if (!isProvider(row.providerId)) return; // validateUserInfo already refuses other providers
     const provider: Provider = row.providerId;
-    const user = await authDb.selectFrom('user').select(['name', 'image']).where('id', '=', row.userId).executeTakeFirst();
-    const identity = {
+    const proved = pending.take(provider, row.accountId);
+    const user = proved ? undefined : await authDb.selectFrom('user').select(['name', 'image']).where('id', '=', row.userId).executeTakeFirst();
+    const identity = proved ?? {
       provider,
       subject: row.accountId,
       displayName: user?.name || 'Agency user',
@@ -130,21 +187,43 @@ export function createService(env: Env, config: { testHooks?: boolean } = {}) {
   }
 
   const providers = providersFor(env);
-  // Sign-in policy: throws SignInPolicyConfigError in live mode without CA_SIGNIN_ALLOWLIST.
-  const policy = parseSignInPolicy(env as unknown as Record<string, unknown>, providers.mode);
   const trustedOrigins = [new URL(env.CA_BASE_URL).origin, ...(env.CA_TRUSTED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean)];
+
+  /** Better Auth's verification rows, for the records the service keeps briefly. */
+  const verifications: Verifications = {
+    put: async (identifier, value, expiresAt) => {
+      await (await auth.$context).internalAdapter.createVerificationValue({ identifier, value, expiresAt });
+    },
+    find: async (identifier) => {
+      const v = await (await auth.$context).internalAdapter.findVerificationValue(identifier);
+      return v && new Date(v.expiresAt).getTime() > Date.now() ? { value: v.value, expiresAt: new Date(v.expiresAt) } : null;
+    },
+    consume: async (identifier) => {
+      const v = await (await auth.$context).internalAdapter.consumeVerificationValue(identifier);
+      return v ? { value: v.value, expiresAt: new Date(v.expiresAt) } : null;
+    },
+    remove: async (identifier) => {
+      await (await auth.$context).internalAdapter.deleteVerificationByIdentifier(identifier);
+    },
+  };
 
   const options = createAuthOptions({
     database: { dialect: new D1Dialect({ database: env.DB }), type: 'sqlite', transaction: false },
     baseURL: env.CA_BASE_URL,
     secret: env.CA_AUTH_SECRET,
     providers,
-    policy,
     trustedOrigins,
+    ipAddressHeaders: ['cf-connecting-ip'],
     hooks: {
-      beforeDelete: async (user) => {
-        const accountId = await accountIdForUser(user.id);
-        if (accountId) await domain.deleteAccount(accountId);
+      // A link that proved a sign-in another account holds: offer to take that account over.
+      onLink: async (userId, identity) => {
+        const accountId = await accountIdForUser(userId);
+        const held = await store.findLink(identity.provider, identity.subject);
+        if (accountId && held && held.accountId !== accountId) await recordTakeoverOffer(verifications, accountId, identity);
+      },
+      // Each sign-in refreshes a linked identity's login, name and avatar; a new one waits for its link.
+      onProfile: async (identity) => {
+        if (!(await domain.refreshIdentity(identity))) pending.hold(identity);
       },
       databaseHooks: {
         account: {
@@ -174,7 +253,6 @@ export function createService(env: Env, config: { testHooks?: boolean } = {}) {
                 kind,
                 createdAt: new Date(session.createdAt).toISOString(),
                 expiresAt: new Date(session.expiresAt).toISOString(),
-                version: domain.sessionVersion,
                 ...(session.userAgent ? { userAgent: session.userAgent } : {}),
               });
             },
@@ -199,7 +277,7 @@ export function createService(env: Env, config: { testHooks?: boolean } = {}) {
         if (!hit) return null;
         const rec = await store.getSession(hit.session_id);
         if (!rec) return null; // deleted accounts are unauthorized, never reconstituted
-        return { sessionId: rec.id, accountId: rec.accountId, kind: rec.kind, createdAt: rec.createdAt, expiresAt: rec.expiresAt, version: rec.version, via: 'bearer' };
+        return { sessionId: rec.id, accountId: rec.accountId, kind: rec.kind, createdAt: rec.createdAt, expiresAt: rec.expiresAt, via: 'bearer' };
       }
       const rec = await store.getSession(r.session.id);
       const accountId = rec?.accountId ?? (await accountIdForUser(r.user.id));
@@ -210,19 +288,14 @@ export function createService(env: Env, config: { testHooks?: boolean } = {}) {
         kind: rec?.kind ?? 'browser',
         createdAt: new Date(r.session.createdAt).toISOString(),
         expiresAt: new Date(r.session.expiresAt).toISOString(),
-        ...(rec?.version !== undefined ? { version: rec.version } : {}),
         ...(r.session.userAgent ? { userAgent: r.session.userAgent } : {}),
         via: bearer ? 'bearer' : 'cookie',
       };
     },
   };
 
-  // Per-composition promises stay in this request's I/O context. The private key material and
-  // service records themselves are durable in D1, so a new Worker composition verifies old tokens.
-  let servicesPromise: Promise<ServiceFeatures> | undefined;
-  const services = () => servicesPromise ??= ServiceFeatures.create({ domain, services: serviceConfig(env), issuer: new URL(env.CA_BASE_URL).origin });
-  let v1Promise: Promise<ReturnType<typeof createApp>> | undefined;
-  const v1 = () => v1Promise ??= services().then((features) => createApp({ domain, sessions, services: features, trustedOrigins, mode: providers.mode, version: env.CA_VERSION ?? '0.1.0', testHooks: config.testHooks, signIn: signInOptions(policy), waitlist: new D1WaitlistStore(env.DB) }));
+  const v1 = createApp({ domain, sessions, trustedOrigins, mode: providers.mode, version: env.CA_VERSION ?? '0.1.0', verifications });
+  const authRoutes = createAuthRoutes({ handler: (r) => auth.handler(r), sessions, verifications, limiter: env.RATE_LIMIT, client: cloudflareClient, v1 });
 
   const router = new Hono();
   // Settle Better Auth's async init (plugin init, OIDC discovery, lazy imports) inside this request's
@@ -230,7 +303,6 @@ export function createService(env: Env, config: { testHooks?: boolean } = {}) {
   // finished context, and workerd then hangs the next request that awaits it.
   router.use('*', async (_c, next) => {
     await auth.$context;
-    await v1(); // install the deletion-webhook sink before Better Auth can delete a user
     await next();
   });
   router.post('/api/auth/device/token', async (c, next) => {
@@ -244,29 +316,24 @@ export function createService(env: Env, config: { testHooks?: boolean } = {}) {
     }
     return next();
   });
-  // Keep Better Auth's public unlink shape, but enforce authorization and the atomic final-link
-  // rule through the shared app before its generic auth handler can delete the provider row.
-  router.post('/api/auth/unlink-account', async (c) => (await v1()).fetch(c.req.raw));
-  router.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw));
-  // DELETE /v1/me: the app runs the domain cascade (links, devices, sessions, snapshots, R2 blobs) with
-  // its own authz; on success the Better Auth user goes too, so a later sign-in starts a new account.
-  router.delete('/v1/me', async (c) => {
-    const who = await auth.api.getSession({ headers: c.req.raw.headers }).catch(() => null);
-    const res = await (await v1()).fetch(c.req.raw);
-    if (res.ok && who) await deleteAuthUser(who.user.id);
-    return res;
-  });
-  router.all('*', async (c) => (await v1()).fetch(c.req.raw));
+  // Better Auth behind the shared auth routes; `POST /api/auth/unlink-account` is answered by the /v1 app there.
+  router.route('/', authRoutes);
+  router.all('*', async (c) => v1.fetch(c.req.raw));
 
-  async function deleteAuthUser(userId: string): Promise<void> {
-    await runBatch(env.DB, [
-      authDb.deleteFrom('session').where('userId', '=', userId).compile(),
-      authDb.deleteFrom('account').where('userId', '=', userId).compile(),
-      authDb.deleteFrom('user').where('id', '=', userId).compile(),
-    ]);
+  /**
+   * The daily clean-up: expired device codes and short-lived records, and revoked-token rows older than a session
+   * could have lived (past that, the token would have lapsed anyway).
+   */
+  async function cleanup(now = new Date()): Promise<void> {
+    const ctx = await auth.$context;
+    for (const model of ['deviceCode', 'verification']) {
+      await ctx.adapter.deleteMany({ model, where: [{ field: 'expiresAt', operator: 'lt', value: now }] });
+    }
+    const cutoff = new Date(now.getTime() - SESSION_EXPIRES_IN * 1000).toISOString();
+    await authDb.deleteFrom('ca_revoked_tokens').where('revoked_at', '<', cutoff).execute();
   }
 
-  return { router, auth, domain, store, blobs, authDb, options, accountIdForUser, services };
+  return { router, auth, domain, store, authDb, options, accountIdForUser, cleanup };
 }
 
 export type Service = ReturnType<typeof createService>;
@@ -279,12 +346,6 @@ async function sha256(s: string): Promise<string> {
 function tokenHash(token: string): Promise<string> {
   // Better Auth bearer may include a cookie signature suffix; the stored token is the first part.
   return sha256(token.split('.')[0]);
-}
-
-function serviceConfig(env: Env): ServiceConfig[] {
-  const value: unknown = JSON.parse(env.CA_SERVICES ?? '[]');
-  if (!Array.isArray(value) || value.some((s) => !s || typeof s !== 'object' || typeof s.name !== 'string')) throw new Error('CA_SERVICES must be a JSON array of service configurations');
-  return value as ServiceConfig[];
 }
 
 function isProvider(v: string): v is Provider {
