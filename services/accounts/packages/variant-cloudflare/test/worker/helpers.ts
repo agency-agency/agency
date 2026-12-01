@@ -1,5 +1,7 @@
 import { applyD1Migrations, env, reset } from 'cloudflare:test';
 import type { D1Migration } from '@cloudflare/vitest-plugin';
+import { mockProviders } from '@cordis-accounts/auth';
+import { createService, type Env } from '../../src/service.ts';
 
 export interface TestEnv {
   DB: D1Database;
@@ -14,6 +16,11 @@ export interface TestEnv {
 }
 
 export const testEnv = env as unknown as TestEnv;
+
+/** The service over `bindings` (the test bindings by default) with the mock Google and GitHub, as the local Worker composes it. */
+export function mockService(bindings: Env = testEnv as unknown as Env) {
+  return createService(bindings, mockProviders({ googleIssuer: testEnv.MOCK_GOOGLE_ISSUER, githubUrl: testEnv.MOCK_GITHUB_URL }));
+}
 
 /** Wipe every local binding and re-apply the D1 migrations: a fresh database per call. */
 export async function freshDb(): Promise<void> {

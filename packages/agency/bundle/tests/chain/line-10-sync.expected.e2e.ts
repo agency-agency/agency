@@ -1,9 +1,10 @@
 // Donors: cordis-accounts@bf7414f packages/demo/src/journey.ts (the person's half of the journey over HTTP: sign in with each provider, approve a device, link, take over, remove a server, delete the account; the runner stays with the donor) and
 // cordis-accounts@8072e55 packages/host-plugin/scripts/real-dsh-restore.ts (a real host against the real service); packages/agency/bundle/tests/chain/line-10-account.expected.e2e.ts for the launcher, the sandbox and `login`.
-// Proof line 10 (README.md, "What is proved"), the sync half: what plugins an account holds is kept by the servers signed in to it. The service is the real one of services/accounts (self-hosted, SQLite, the mock GitHub and Google) and the plugins
-// come from its mock npm registry, all on loopback and started by this suite; the person's browser is `Browser` of ../service.ts. Every call a server makes goes through the real `agency` launcher in a scratch home.
+// Proof line 10 (README.md, "What is proved"), the sync half: what plugins an account holds is kept by the servers signed in to it. The service is the real one of services/accounts (self-hosted on SQLite; or, with
+// AGENCY_ACCOUNTS_VARIANT=cloudflare, the Worker under workerd on a local D1; with the mock GitHub and Google either way) and the plugins come from its mock npm registry, all on loopback and started by this suite
+// (`startStack` of ../service.ts); the person's browser is `Browser` of ../service.ts. Every call a server makes goes through the real `agency` launcher in a scratch home.
 // The account and the service answer to each other as the wire contract says: the plugin list with its revision, the device code with the host name, the server's credential and the browser's session.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -88,9 +89,10 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
     expect([done.status, done.stdout]).toEqual([0, ''])
     expect(done.stderr).toMatch(/Success\.\n$/)
     expect(shown).toHaveLength(1)
-    const request = shown[0]!.request as { hostname: string; ip: string; requestedAt: string }
+    const request = shown[0]!.request as { hostname: string; ip: string; location: unknown; requestedAt: string }
     expect(request.hostname).toBe(hostname())
     expect(request.ip).toMatch(/^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/)
+    expect(request.location).toEqual(stack.location)
     expect(Math.abs(Date.now() - Date.parse(request.requestedAt))).toBeLessThan(120_000)
     expect((await agency(a, 'status')).stdout).toMatch(/^Signed in as ada-gh@github\.\n/)
   })
@@ -211,6 +213,7 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
   describe('a person who only has Google', () => {
     const e = sandbox()
     let coreE: Core
+    let person: Browser
     beforeAll(async () => {
       mkdirSync(e.agencyHome, { recursive: true })
       writeFileSync(join(e.agencyHome, SETTINGS_FILE), JSON.stringify({ serviceUrl: stack.url }))
@@ -221,15 +224,48 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
       e.destroy()
     })
 
-    it('a server signed in through Google alone says who by the name Google gave, and is not given a GitHub login', async () => {
-      const person = new Browser(stack.url)
+    it('a login denied on the approval page prints one plain line, exits 1, and keeps no credential', async () => {
+      person = new Browser(stack.url)
       await person.signIn('google', 'bram')
+      const done = await login(e, { approve: (code) => { void person.deny(code).catch((error: unknown) => { refused.push(error) }) } })
+      expect(refused).toEqual([])
+      expect([done.stdout, done.status]).toEqual(['', 1])
+      expect(done.stderr).toMatch(/\n\nThe sign-in request was denied\.\n$/)
+      expect(await agency(e, 'status')).toMatchObject({ stdout: 'Logged out.\n', status: 1 })
+      expect(existsSync(join(e.agencyHome, '.credentials.yaml')) ? readFileSync(join(e.agencyHome, '.credentials.yaml'), 'utf8') : '').not.toContain('sessionToken')
+    })
+
+    it('a server signed in through Google alone says who by the name Google gave, and is not given a GitHub login', async () => {
       const done = await signIn(e, person)
       expect(refused).toEqual([])
       expect(done.status).toBe(0)
       const status = await until(() => agency(e, 'status'), r => r.stdout.includes('Plugins: in sync'), 200)
       expect(status.stdout).toMatch(/^Signed in as Bram Fixture\.\n/)
       expect(status.stdout).not.toContain('@github')
+    })
+
+    it('status names the service, and this server by the name the account page lists it under; a second login says who on one line and exits 0', async () => {
+      const devices = (await person.get('/v1/devices')).body as { alias: string }[]
+      expect(devices).toHaveLength(1)
+      const status = await agency(e, 'status')
+      const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      expect(status.status).toBe(0)
+      expect(status.stdout).toMatch(new RegExp(`^Signed in as Bram Fixture\\.\\nService: ${literal(stack.url)}\\nThis server: ${literal(devices[0]!.alias)} \\(\\w+\\)\\nPlugins: in sync at revision 0\\.\\n$`))
+      expect(await agency(e, 'login')).toEqual({ stdout: '', stderr: 'Already signed in as Bram Fixture.\n', status: 0 })
+    })
+
+    it('logout removes this server from the account and forgets the credential; the plugins stay installed', async () => {
+      const { result } = await ask(e, 'install_bundle', GREETER, '--registry', stack.registry)
+      expect(result.status, result.stderr).toBe(0)
+      expect(names(await listed(person, l => l.plugins.length === 1))).toEqual([GREETER])
+      const token = credential(e)
+      expect(await agency(e, 'logout')).toEqual({ stdout: '', stderr: '', status: 0 })
+      const devices = (await person.get('/v1/devices')).body as { revokedAt?: string }[]
+      expect(devices.map(device => typeof device.revokedAt)).toEqual(['string'])
+      expect((await bearer(token, 'GET', '/v1/plugins')).status).toBe(401)
+      expect(await agency(e, 'status')).toMatchObject({ stdout: 'Logged out.\n', status: 1 })
+      expect(await verb(e, 'chain.greeter')).toMatchObject({ greeting: 'hello from the account' })
+      expect(names(await plugins(person))).toEqual([GREETER])
     })
   })
 

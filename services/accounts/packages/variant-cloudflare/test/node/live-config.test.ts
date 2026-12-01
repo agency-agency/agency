@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { LIVE_ENV_KEYS } from '@cordis-accounts/auth';
+import { LIVE_ENV_KEYS, MOCK_GITHUB_CLIENT_ID, MOCK_GOOGLE_CLIENT_ID } from '@cordis-accounts/auth';
 
 const pkg = (p: string) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const read = (p: string) => readFileSync(pkg(p), 'utf8');
@@ -89,8 +89,11 @@ describe('scripts/deploy-dry-run.sh', () => {
     expect(s).not.toMatch(/wrangler (secret|login|d1 migrations apply)/);
   });
 
-  it('builds the live bundle without credentials', () => {
+  it('builds the live bundle without credentials; the local entry and the mock providers are not in it', () => {
     const out = execFileSync('bash', [pkg('scripts/deploy-dry-run.sh')], { encoding: 'utf8', env: { ...process.env, CLOUDFLARE_API_TOKEN: '' }, timeout: 120_000 });
     expect(out).toMatch(/deploy-dry-run: .*cf-live-bundle\/worker\.js \d+ bytes/);
+    const bundle = readFileSync(pkg('../../.work/cf-live-bundle/worker.js'), 'utf8');
+    expect(bundle).toContain('CA_PROVIDERS must be live');
+    for (const text of ['dev-worker', '(mock)', 'MOCK_GOOGLE_ISSUER', 'MOCK_GITHUB_URL', MOCK_GOOGLE_CLIENT_ID, MOCK_GITHUB_CLIENT_ID]) expect(bundle, text).not.toContain(text);
   }, 150_000);
 });

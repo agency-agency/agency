@@ -1,12 +1,12 @@
-// The Worker as wrangler.toml builds it (main = src/worker.ts), called through SELF inside workerd:
+// The Worker as wrangler.toml builds it (main = src/dev-worker.ts), called through SELF inside workerd:
 // /v1/health, Better Auth on D1, and the Durable Object device-code polling limit.
 import { SELF, createExecutionContext, runInDurableObject, waitOnExecutionContext } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
 import { DevicePollLimiter } from '../../src/poll-limiter.ts';
-import { CLEANUP_CHUNK, createService, type Env } from '../../src/service.ts';
-import worker from '../../src/worker.ts';
-import { freshDb, testEnv } from './helpers.ts';
+import { CLEANUP_CHUNK, type Env } from '../../src/service.ts';
+import worker from '../../src/dev-worker.ts';
+import { freshDb, mockService, testEnv } from './helpers.ts';
 
 const BASE = 'http://127.0.0.1:8787';
 
@@ -39,7 +39,7 @@ describe('worker routes', () => {
     const seen: string[] = [];
     const db = testEnv.DB;
     const recording = { prepare: (q: string) => (seen.push(q), db.prepare(q)), batch: (s: D1PreparedStatement[]) => db.batch(s), exec: (q: string) => db.exec(q) };
-    const service = createService({ ...(testEnv as unknown as Env), DB: recording as unknown as Env['DB'] });
+    const service = mockService({ ...(testEnv as unknown as Env), DB: recording as unknown as Env['DB'] });
     const res = await service.router.fetch(new Request(`${BASE}/v1/me`, { headers: { authorization: 'Bearer not-a-session' } }));
     expect(res.status).toBe(401);
     expect(seen.length).toBeGreaterThan(0); // the session lookup went through the recording binding
@@ -91,6 +91,37 @@ describe('rate limits, headers and the daily clean-up', () => {
     expect(lookup.status).not.toBe(429);
   });
 
+  it('every limited route answers 429 after 20 requests a minute from one address; lookups, approvals and denials share one count', async () => {
+    const post = (path: string, body: unknown) => (ip: string) =>
+      SELF.fetch(`${BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, 'cf-connecting-ip': ip }, body: JSON.stringify(body) });
+    const routes: [string, (ip: string) => Promise<Response>][] = [
+      ['device code', post('/api/auth/device/code', { client_id: 'cordis-host' })],
+      ['code lookup', (ip) => SELF.fetch(`${BASE}/api/auth/device?user_code=ABCDEFGH`, { headers: { 'cf-connecting-ip': ip } })],
+      ['approval', post('/api/auth/device/approve', { userCode: 'ABCDEFGH' })],
+      ['denial', post('/api/auth/device/deny', { userCode: 'ABCDEFGH' })],
+      ['sign-in', post('/api/auth/sign-in/social', { provider: 'github', callbackURL: '/' })],
+      ['generic sign-in', post('/api/auth/sign-in/oauth2', { providerId: 'github', callbackURL: '/' })],
+      ['link', post('/api/auth/link-social', { provider: 'google', callbackURL: '/' })],
+      ['generic link', post('/api/auth/oauth2/link', { providerId: 'google', callbackURL: '/' })],
+    ];
+    let n = 10;
+    for (const [name, send] of routes) {
+      const ip = `192.0.2.${n++}`;
+      for (let i = 0; i < 20; i++) expect((await send(ip)).status, `${name} ${i}`).not.toBe(429);
+      const refused = await send(ip);
+      expect(refused.status, name).toBe(429);
+      expect(refused.headers.get('retry-after'), name).toBe('60');
+      expect(refused.headers.get('strict-transport-security'), name).toBe('max-age=31536000; includeSubDomains');
+      expect(await refused.json(), name).toEqual({ error: 'too_many_requests' });
+    }
+    const shared = '192.0.2.99';
+    for (let i = 0; i < 10; i++) expect((await routes[1][1](shared)).status).not.toBe(429);
+    for (let i = 0; i < 10; i++) expect((await routes[2][1](shared)).status).not.toBe(429);
+    expect((await routes[3][1](shared)).status).toBe(429);
+    expect((await routes[0][1](shared)).status).not.toBe(429);
+    expect((await routes[4][1](shared)).status).not.toBe(429);
+  });
+
   it('pages, API and auth responses carry HSTS and nosniff', async () => {
     for (const path of ['/signin', '/v1/health', '/api/auth/ok', '/v1/me']) {
       const res = await SELF.fetch(`${BASE}${path}`);
@@ -125,7 +156,7 @@ describe('rate limits, headers and the daily clean-up', () => {
     await testEnv.DB.prepare(
       `with recursive k(i) as (select 1 union all select i + 1 from k where i < ${n}) insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") select 'v' || i, 'device-request:X' || i, '{}', ?, ?, ? from k`,
     ).bind(past, past, past).run();
-    await createService(testEnv as unknown as Env).cleanup();
+    await mockService(testEnv as unknown as Env).cleanup();
     expect((await testEnv.DB.prepare('select count(*) n from verification').first<{ n: number }>())?.n).toBe(0);
   });
 
@@ -138,7 +169,7 @@ describe('rate limits, headers and the daily clean-up', () => {
       // The first step now fails.
       testEnv.DB.prepare(`create trigger refuse_code_delete before delete on "deviceCode" begin select raise(abort, 'injected failure'); end`),
     ]);
-    await expect(createService(testEnv as unknown as Env).cleanup()).rejects.toThrow('clean-up failed for deviceCode');
+    await expect(mockService(testEnv as unknown as Env).cleanup()).rejects.toThrow('clean-up failed for deviceCode');
     expect((await testEnv.DB.prepare('select count(*) n from "deviceCode"').first<{ n: number }>())?.n).toBe(1);
     expect((await testEnv.DB.prepare('select count(*) n from verification').first<{ n: number }>())?.n).toBe(0);
     expect((await testEnv.DB.prepare('select count(*) n from ca_revoked_tokens').first<{ n: number }>())?.n).toBe(0);
@@ -218,6 +249,21 @@ describe('device-code polling limit (Durable Object)', () => {
     await runInDurableObject(a, async (inst: DevicePollLimiter) => expect((await inst.poll(t + 20)).allowed).toBe(false));
   });
 
+  it('two polls at once for one device code: one reaches Better Auth, the other is slow_down; a third at once widens the interval again', async () => {
+    const code = await SELF.fetch(`${BASE}/api/auth/device/code`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: 'cordis-host' }) });
+    const { device_code } = (await code.json()) as { device_code: string };
+    const poll = async () => {
+      const res = await SELF.fetch(`${BASE}/api/auth/device/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code, client_id: 'cordis-host' }) });
+      return (await res.json()) as { error: string; interval?: number };
+    };
+    const both = await Promise.all([poll(), poll()]);
+    expect(both.map((b) => b.error).sort()).toEqual(['authorization_pending', 'slow_down']);
+    expect(both.find((b) => b.error === 'slow_down')?.interval).toBe(10);
+    const three = await Promise.all([poll(), poll(), poll()]);
+    expect(three.map((b) => b.error)).toEqual(['slow_down', 'slow_down', 'slow_down']);
+    expect(three.map((b) => b.interval).sort()).toEqual([15, 20, 25]);
+  });
+
   it('POST /api/auth/device/token: the second rapid poll for one device_code is answered slow_down by the limiter', async () => {
     const code = await SELF.fetch(`${BASE}/api/auth/device/code`, {
       method: 'POST',
@@ -241,7 +287,7 @@ describe('device-code polling limit (Durable Object)', () => {
 
   it('a poll limiter that cannot be reached does not stop sign-ins: the poll goes on to Better Auth', async () => {
     const unreachable = { idFromName: () => ({}), get: () => ({ poll: async () => Promise.reject(new Error('Durable Object is overloaded')) }) };
-    const service = createService({ ...(testEnv as unknown as Env), DEVICE_POLL: unreachable as unknown as Env['DEVICE_POLL'] });
+    const service = mockService({ ...(testEnv as unknown as Env), DEVICE_POLL: unreachable as unknown as Env['DEVICE_POLL'] });
     const code = await SELF.fetch(`${BASE}/api/auth/device/code`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: 'cordis-host' }) });
     const { device_code } = (await code.json()) as { device_code: string };
     const poll = () =>
