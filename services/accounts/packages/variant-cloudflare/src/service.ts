@@ -63,6 +63,17 @@ interface AuthTables {
   ca_sessions: { id: string; account_id: string };
 }
 
+/** Rows one clean-up statement removes at most, and the statements the daily clean-up runs per table at most. */
+export const CLEANUP_CHUNK = 5000;
+export const CLEANUP_ROUNDS = 100;
+/** Expired device codes, and expired records, that each device code issued removes at most. */
+export const ISSUE_PRUNE = 10;
+
+/** Deletes at most `limit` rows of `table` whose `column` (an ISO time) is before `before`, oldest rows first by rowid. */
+function rowsBefore(table: 'deviceCode' | 'verification' | 'ca_revoked_tokens', column: string, before: string, limit: number) {
+  return sql`DELETE FROM ${sql.table(table)} WHERE rowid IN (SELECT rowid FROM ${sql.table(table)} WHERE ${sql.ref(column)} < ${before} LIMIT ${limit})`;
+}
+
 /** Where the request came from: Cloudflare's client address header and its rough location of that address. */
 export function cloudflareClient(c: Context): ClientInfo {
   const ip = c.req.header('cf-connecting-ip')?.trim() || null;
@@ -324,21 +335,47 @@ export function createService(env: Env) {
     }
     return next();
   });
+  // Each device code issued also removes up to ISSUE_PRUNE expired codes and as many expired records: more than one
+  // issue adds, so expired rows go about as fast as they come and the tables hold little more than the codes still
+  // live, rather than a day of them until the clean-up.
+  router.post('/api/auth/device/code', async (c, next) => {
+    await next();
+    if (c.res.status !== 200) return;
+    const before = new Date().toISOString();
+    await runBatch(env.DB, [rowsBefore('deviceCode', 'expiresAt', before, ISSUE_PRUNE).compile(authDb), rowsBefore('verification', 'expiresAt', before, ISSUE_PRUNE).compile(authDb)]).catch((e: unknown) =>
+      console.error('pruning expired device codes failed:', String(e)),
+    );
+  });
   // Better Auth behind the shared auth routes; `POST /api/auth/unlink-account` is answered by the /v1 app there.
   router.route('/', authRoutes);
   router.all('*', async (c) => v1.fetch(c.req.raw));
 
   /**
    * The daily clean-up: expired device codes and short-lived records, and revoked-token rows older than a session
-   * could have lived (past that, the token would have lapsed anyway).
+   * could have lived (past that, the token would have lapsed anyway). Each table is cleaned in statements of at most
+   * CLEANUP_CHUNK rows, at most CLEANUP_ROUNDS of them, so no statement nears D1's 30 seconds and a run stays under its
+   * queries per invocation. A table that fails does not stop the others; the run then fails, naming it.
    */
   async function cleanup(now = new Date()): Promise<void> {
-    const ctx = await auth.$context;
-    for (const model of ['deviceCode', 'verification']) {
-      await ctx.adapter.deleteMany({ model, where: [{ field: 'expiresAt', operator: 'lt', value: now }] });
-    }
     const cutoff = new Date(now.getTime() - SESSION_EXPIRES_IN * 1000).toISOString();
-    await authDb.deleteFrom('ca_revoked_tokens').where('revoked_at', '<', cutoff).execute();
+    const steps = [
+      ['deviceCode', 'expiresAt', now.toISOString()],
+      ['verification', 'expiresAt', now.toISOString()],
+      ['ca_revoked_tokens', 'revoked_at', cutoff],
+    ] as const;
+    const failed: string[] = [];
+    for (const [table, column, before] of steps) {
+      try {
+        for (let round = 0; round < CLEANUP_ROUNDS; round++) {
+          const r = await rowsBefore(table, column, before, CLEANUP_CHUNK).execute(authDb);
+          if (Number(r.numAffectedRows ?? 0) < CLEANUP_CHUNK) break;
+        }
+      } catch (e) {
+        console.error(`clean-up of ${table} failed:`, String(e));
+        failed.push(table);
+      }
+    }
+    if (failed.length) throw new Error(`clean-up failed for ${failed.join(', ')}`);
   }
 
   return { router, auth, domain, store, authDb, options, accountIdForUser, cleanup };

@@ -4,7 +4,7 @@ import { SELF, createExecutionContext, runInDurableObject, waitOnExecutionContex
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
 import { DevicePollLimiter } from '../../src/poll-limiter.ts';
-import { createService, type Env } from '../../src/service.ts';
+import { CLEANUP_CHUNK, createService, type Env } from '../../src/service.ts';
 import worker from '../../src/worker.ts';
 import { freshDb, testEnv } from './helpers.ts';
 
@@ -105,6 +105,57 @@ describe('rate limits, headers and the daily clean-up', () => {
     expect((await testEnv.DB.prepare('select id from "deviceCode"').all()).results).toEqual([{ id: 'dc-new' }]);
     expect((await testEnv.DB.prepare('select id from verification').all()).results).toEqual([{ id: 'v-new' }]);
     expect((await testEnv.DB.prepare('select token_hash from ca_revoked_tokens').all()).results).toEqual([{ token_hash: 'h-new' }]);
+  });
+
+  it('the clean-up removes more expired rows than one of its statements may, in several', async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const n = CLEANUP_CHUNK + 7;
+    // One statement per row would pass the queries a test may run; recursive inserts make them in one.
+    await testEnv.DB.prepare(
+      `with recursive k(i) as (select 1 union all select i + 1 from k where i < ${n}) insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") select 'v' || i, 'device-request:X' || i, '{}', ?, ?, ? from k`,
+    ).bind(past, past, past).run();
+    await createService(testEnv as unknown as Env).cleanup();
+    expect((await testEnv.DB.prepare('select count(*) n from verification').first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it('a clean-up step that fails does not keep the others from running, and the run reports the failure', async () => {
+    const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+    await testEnv.DB.batch([
+      testEnv.DB.prepare('insert into "deviceCode" (id, "deviceCode", "userCode", status, "expiresAt", "pollingInterval", "clientId") values (?, ?, ?, ?, ?, ?, ?)').bind('dc-old', 'dc-old', 'OLDCODE1', 'pending', iso(-60_000), 5000, 'cordis-host'),
+      testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind('v-old', 'device-request:OLDCODE1', '{}', iso(-60_000), iso(-60_000), iso(-60_000)),
+      testEnv.DB.prepare('insert into ca_revoked_tokens (token_hash, session_id, revoked_at) values (?, ?, ?)').bind('h-old', 's-old', iso(-181 * 86_400_000)),
+      // The first step now fails.
+      testEnv.DB.prepare(`create trigger refuse_code_delete before delete on "deviceCode" begin select raise(abort, 'injected failure'); end`),
+    ]);
+    await expect(createService(testEnv as unknown as Env).cleanup()).rejects.toThrow('clean-up failed for deviceCode');
+    expect((await testEnv.DB.prepare('select count(*) n from "deviceCode"').first<{ n: number }>())?.n).toBe(1);
+    expect((await testEnv.DB.prepare('select count(*) n from verification').first<{ n: number }>())?.n).toBe(0);
+    expect((await testEnv.DB.prepare('select count(*) n from ca_revoked_tokens').first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it('each device code issued also removes the expired codes and records, which then do not wait for the daily clean-up', async () => {
+    const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+    await testEnv.DB.batch([
+      testEnv.DB.prepare('insert into "deviceCode" (id, "deviceCode", "userCode", status, "expiresAt", "pollingInterval", "clientId") values (?, ?, ?, ?, ?, ?, ?)').bind('dc-old', 'dc-old', 'OLDCODE1', 'pending', iso(-60_000), 5000, 'cordis-host'),
+      testEnv.DB.prepare('insert into "deviceCode" (id, "deviceCode", "userCode", status, "expiresAt", "pollingInterval", "clientId") values (?, ?, ?, ?, ?, ?, ?)').bind('dc-new', 'dc-new', 'NEWCODE1', 'pending', iso(600_000), 5000, 'cordis-host'),
+      testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind('v-old', 'device-request:OLDCODE1', '{}', iso(-60_000), iso(-60_000), iso(-60_000)),
+      testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind('v-new', 'device-request:NEWCODE1', '{}', iso(600_000), iso(0), iso(0)),
+    ]);
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(
+      new Request(`${BASE}/api/auth/device/code`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.90' }, body: JSON.stringify({ client_id: 'cordis-host' }) }),
+      testEnv as never,
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    await waitOnExecutionContext(ctx);
+    const codes = (await testEnv.DB.prepare('select id from "deviceCode"').all<{ id: string }>()).results.map((r) => r.id);
+    expect(codes).toHaveLength(2);
+    expect(codes).toContain('dc-new');
+    expect(codes).not.toContain('dc-old');
+    const records = (await testEnv.DB.prepare('select id from verification').all<{ id: string }>()).results.map((r) => r.id);
+    expect(records).toHaveLength(3); // v-new and the new code's two
+    expect(records).toContain('v-new');
   });
 });
 
