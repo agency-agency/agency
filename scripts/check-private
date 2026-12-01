@@ -52,7 +52,7 @@ escape() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
 status=0
 if grep -i -E -f "$tmp/patterns" "$tmp/lines"; then status=1; fi
 
-# E-mail addresses other than the commits' own people.
+# E-mail addresses other than the commits' own people and the account service's public contact address.
 {
   for r in range pristine; do
     declare -n refs=$r
@@ -62,7 +62,7 @@ if grep -i -E -f "$tmp/patterns" "$tmp/lines"; then status=1; fi
   done
 } | tr 'A-Z' 'a-z' | sort -u > "$tmp/people"
 grep -o -i -E '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' "$tmp/lines" | tr 'A-Z' 'a-z' | sort -u \
-  | grep -v -E '^git@|@(.+\.)?example\.(com|org|net)$|\.(example|invalid|test|localhost)$' \
+  | grep -v -E '^git@|^support@agency\.agency$|@(.+\.)?example\.(com|org|net)$|\.(example|invalid|test|localhost)$' \
   | grep -v -x -F -f "$tmp/people" > "$tmp/emails" || true
 if [ -s "$tmp/emails" ]; then
   while IFS= read -r email; do grep -i -F -e "$email" "$tmp/lines"; done < "$tmp/emails"
