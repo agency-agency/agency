@@ -43,6 +43,8 @@ describe('line 10, pinned Git plugins: on the account, on a second home, and che
       shas.push(git('rev-parse', 'HEAD'))
     }
     git('init', '--initial-branch=main')
+    // As GitHub does, the stand-in serves a commit that is no branch's tip: the read before an install fetches the first commit by itself.
+    git('config', 'uploadpack.allowReachableSHA1InWant', 'true')
     commit('version 1.0.0')
     for (const [file, from, to] of [['package.json', '"1.0.0"', '"1.1.0"'], ['index.mjs', "'1.0.0'", "'1.1.0'"]] as const) {
       writeFileSync(join(repository, file), readFileSync(join(repository, file), 'utf8').replace(from, to))
