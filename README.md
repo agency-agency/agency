@@ -78,10 +78,12 @@ prints the error on the core's output; the next good edit reloads again.
 
 ### An account
 
-Everything works without one. An agency account adds one thing, as a signed-in browser profile does over a guest one:
-the account knows which plugins are tied to it. A server that is signed in writes its plugin list to the account after
-every install, removal, update or on/off switch, and reads it at sign-in and at start, so a server that signs in with the
-same account gets the same plugins installed, with no command and no restart.
+Everything works without one: every command, install and plugin works signed out, and the core sends nothing to the
+account service until `agency login`. An agency account adds one thing, as a signed-in browser profile does over a guest
+one: the plugin list follows the account. A server that is signed in writes its plugin list to the account after every
+install, removal, update or on/off switch, and reads it at sign-in and at start, so a server that signs in with the same
+account gets the same plugins installed, with no command and no restart. Nothing else follows the account: no config,
+no keys, no files.
 
 ```sh
 agency login     # prints "To authenticate, visit:" and an address to open in any browser, waits, then prints "Success."
@@ -93,6 +95,20 @@ agency logout    # removes this server from the account and forgets its credenti
 
 The keys `status` names are the secret fields a plugin declares in its settings that hold no value on this machine; only
 plugins that are running are asked.
+
+The account holds the GitHub or Google sign-in (the provider's id for you, your GitHub login, display name and avatar;
+no e-mail address and no GitHub or Google token), the plugin list (each plugin's name, version or commit, where it comes
+from, and whether it is on; a plugin installed from a folder is never listed, and an address with a token in it is never
+sent), the servers signed in (a generated name, the platform, when each was registered and last seen) and your browser
+sessions on the account page. While a sign-in waits for approval, the service also keeps the host name the server sent,
+the address it called from and a rough location of that address, so that the approval page can show which machine is asking; they go when the sign-in
+completes. On the server, the sign-in is one record, `cordis-accounts/session`, in `<home>/.credentials.yaml` (mode
+0600), which `agency logout` deletes. The privacy page, <https://account.agency.agency/privacy>, says all of this, and
+Delete account on the account page removes it.
+
+The account service is `https://account.agency.agency`. To use another one, a self-hosted service or a test's, write
+its address into `cordis-accounts.settings.json` at the root of the home: `{"serviceUrl": "https://accounts.example.org"}`.
+Nothing else sets it: not a plugin's config, not the service's answers.
 
 The hosted service is in `services/accounts`, beside the core and not part of it (VENDORED.md, "The account service").
 
