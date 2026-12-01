@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/service-client.ts.
-// Changed: the import of `@cordis-accounts/contracts` points at the contracts file beside this one; `head` and `snapshot` (the profile snapshots) left out, and the heartbeat sends no `lastSnapshotApplied`; `deviceCode` also sends the host name of this machine (`hostname`, from the `hostname` option), which the service shows on its approval page; added `getPlugins` and `putPlugins`, the plugin list of the account: `GET /v1/plugins` and `PUT /v1/plugins` with `If-Match: "<revision>"`, where a 412 answers the current list (`stale`) and a 422 names the entry the service refused and why (`refused`), after the If-Match the donor's `PUT /v1/profile/snapshots` takes (packages/host-plugin/scripts/service-fixture.ts `publishSnapshot`, 93-96); the rest is as written. `me` also reads the linked sign-ins (`links`, loose) and answers `identity` (`<login>@github`, state.ts `identityOf`).
+// Changed: the import of `@cordis-accounts/contracts` points at the contracts file beside this one; `head` and `snapshot` (the profile snapshots) left out, and the heartbeat sends no `lastSnapshotApplied`; `deviceCode` also sends the host name of this machine (`hostname`, from the `hostname` option), which the service shows on its approval page; added `getPlugins` and `putPlugins`, the plugin list of the account: `GET /v1/plugins` and `PUT /v1/plugins` with `If-Match: "<revision>"`, where a 412 answers the current list (`stale`) and a 422 names the entry the service refused and why (`refused`), after the If-Match the donor's `PUT /v1/profile/snapshots` takes (packages/host-plugin/scripts/service-fixture.ts `publishSnapshot`, 93-96); the rest is as written. `me` also reads the linked sign-ins (`links`, loose) and answers `identity` (`<login>@github`, state.ts `identityOf`). `ServiceError` gains `signedOut` (a 401 with one of the service's own codes for a credential it no longer takes: `device_revoked`, `session_revoked`, `unauthorized`) and `foreign` (an answer whose body carries no code: not the service's), and the code of such an answer is the constant `NO_CODE`, the donor's `'error'`.
 // The host's only outbound path: calls to the account service (PLAN §3 HTTP table). Every call
 // goes through the injected `fetch`, so the unsigned no-network guarantee is testable with a spy.
 import { Device, type DeviceCapabilityReport } from './contracts-device.ts';
@@ -22,7 +22,21 @@ export class ServiceError extends Error {
   get revoked(): boolean {
     return this.status === 401 && this.code === 'device_revoked';
   }
+  /** The service itself says this server's credential is no longer good: removed, ended, lapsed, or its account gone. */
+  get signedOut(): boolean {
+    return this.status === 401 && SIGNED_OUT.has(this.code);
+  }
+  /** An answer that does not carry the service's own error code: something in between answered, not the service. */
+  get foreign(): boolean {
+    return this.kind === 'http' && this.code === NO_CODE;
+  }
 }
+
+/** The codes of the service's 401: the server was removed (`device_revoked`), a session was ended (`session_revoked`), or no credential it accepts was presented: lapsed, or its account deleted (`unauthorized`). */
+const SIGNED_OUT = new Set(['device_revoked', 'session_revoked', 'unauthorized']);
+
+/** The code of an answer whose body names none. */
+const NO_CODE = 'error';
 
 export const DeviceCodeResponse = z
   .object({
@@ -100,7 +114,7 @@ export class ServiceClient {
       const j = json as Record<string, unknown>;
       for (const k of ['error', 'code']) if (typeof j[k] === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(j[k] as string)) return (j[k] as string).toLowerCase();
     }
-    return 'error';
+    return NO_CODE;
   }
 
   private ok(r: { status: number; json: unknown }): unknown {

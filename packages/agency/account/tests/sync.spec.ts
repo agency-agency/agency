@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
-// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, an entry carrying credentials never sent, a plugin of the account that does not install here, the service unreachable or failing, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, and the host name sent with the device-code request.
+// Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an entry the service refuses, an entry carrying credentials never sent, a plugin of the account that does not install here, the service unreachable or failing, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), and the host name sent with the device-code request.
 import os from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
@@ -445,6 +445,30 @@ describe('sign-out and a refused credential', () => {
     await settled(r);
     expect(r.host.state).toMatchObject({ state: 'signed-out', lastError: { code: 'revoked', message: 'The account service no longer accepts this server\'s sign-in. Log in again.' }, plugins: null });
     expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
+  });
+
+  it('a 401 that is not the service\'s own word (a page from something in between, or a code the service does not send) keeps the credential: the service did not answer, and the next heartbeat it answers picks up again', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    const record = JSON.stringify(r.ctx.records.get(CREDENTIAL_KEY));
+    for (const answer of [
+      { status: 401, body: '<html><body><h1>401 Authorization Required</h1></body></html>' },
+      { status: 401, body: JSON.stringify({ error: 'invalid_token' }), contentType: 'application/json' },
+    ]) {
+      svc.fault = () => answer;
+      await r.host.beat();
+      await pm.installBundle(`${answer.contentType ? 'j' : 'h'}-plugin@^1.0.0`);
+      await settled(r);
+      expect(r.host.state).toMatchObject({ state: 'error', account: { displayName: 'Ada Fixture' }, lastError: { code: 'service-unreachable' } });
+      expect(JSON.stringify(r.ctx.records.get(CREDENTIAL_KEY))).toBe(record);
+    }
+    svc.fault = null;
+    await r.host.beat();
+    await settled(r);
+    expect(r.host.state).toMatchObject({ state: 'device-registered', lastError: null, plugins: { pending: [] } });
+    expect(names(svc.plugins)).toEqual(['h-plugin', 'j-plugin']);
   });
 });
 
