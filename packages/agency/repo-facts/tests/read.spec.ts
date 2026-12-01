@@ -31,10 +31,19 @@ it('runs no repository code: no hook, filter or checkout, and the temporary fold
   repo.write({ 'package.json': '{}', '.gitattributes': '* filter=marker\n', 'run.sh': 'echo hi' })
   const commit = repo.commit()
   routeAddresses({ [ADDRESS]: repo }, `[filter "marker"]\n\tsmudge = touch '${marker}'; cat\n\tclean = touch '${marker}'; cat\n\trequired = true\n`)
-  const before = readdirSync(tmpdir()).filter(name => name.startsWith('repo-facts-') && !name.startsWith('repo-facts-test-'))
-  await readAt(ADDRESS, commit, ['package.json'], FILE)
+  // A temporary folder of this test's own: other test files make and remove `repo-facts-` folders in the shared one at the same time.
+  const own = scratch()
+  const shared = process.env.TMPDIR
+  process.env.TMPDIR = own
+  try {
+    expect(tmpdir()).toBe(own)
+    await readAt(ADDRESS, commit, ['package.json'], FILE)
+  } finally {
+    if (shared === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = shared
+  }
   expect(existsSync(marker)).toBe(false)
-  expect(readdirSync(tmpdir()).filter(name => name.startsWith('repo-facts-') && !name.startsWith('repo-facts-test-'))).toEqual(before)
+  expect(readdirSync(own)).toEqual([])
 })
 
 it('fetches by ref name when the server serves tips only, and fails and cleans up for a commit it does not have', GIT, async () => {
