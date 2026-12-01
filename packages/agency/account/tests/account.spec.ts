@@ -1,6 +1,7 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts: "unsigned use makes no outbound request" (259-283), the device-code cases (285-403: the whole flow with a measured report, interval and slow_down, a denied request, cancel, a revoked record, an outage, a record found at start, a declared darwin device) and sign-out in mode keep (561-603: revoke at the service, delete the record, the service down).
-// Changed: the request helper is a command call (`ctx.call('login')` and the other verbs; helpers.ts); `signin.start` is `login`, `/account-state/v1` and the host page are `status`; `signin.cancel` is `logout` while the sign-in is pending (the call ending only stops the wait, as tailscale's Ctrl-C does), and an approval after it is checked to sign nothing in; the case of a settings file inside the profile tree (236-247) asks `status`; the cases for the web routes, admission, the seam document and its JSON schema, the host page's text are not carried (cut); the capability case expects the two capabilities agency reports, without the restore's; the plugin list is in sync.spec.ts. New: the verbs' own answers (login's notification and end, login while signed in (answers who, flagged `alreadySignedIn`; the donor refused), status in each state, logout silent), a service that is down at login, a misconfigured host, the Config schema's defaults, and that no record but the account's own is touched.
+// Changed: the request helper is a command call (`ctx.call('login')` and the other verbs; helpers.ts); `signin.start` is `login`, `/account-state/v1` and the host page are `status`; `signin.cancel` is `logout` while the sign-in is pending (the call ending only stops the wait, as tailscale's Ctrl-C does), and an approval after it is checked to sign nothing in; the case of a settings file inside the profile tree (236-247) asks `status`; the cases for the web routes, admission, the seam document and its JSON schema, the host page's text are not carried (cut); the capability case expects the two capabilities agency reports, without the restore's; the plugin list is in sync.spec.ts. New: the verbs' own answers (login's notification and end, login while signed in (answers who, flagged `alreadySignedIn`; the donor refused), status in each state, logout silent), a service that is down at login, a misconfigured host, the Config schema's defaults, and that no record but the account's own is touched. New also: a service whose rate limit refuses the device-code request.
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -291,6 +292,19 @@ describe('service unreachable', () => {
     const end = await r.ctx.call('login');
     expect(end.error).toMatchObject({ message: 'The account service did not answer. This host keeps working without it.' });
     expect(r.host.state).toMatchObject({ state: 'error', lastError: { code: 'service-unreachable' } });
+  });
+
+  it('a service whose rate limit refuses the device-code request (429): login fails with one plain sentence, and status says the same', async () => {
+    const limited = http.createServer((_req, res) => {
+      res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '60' });
+      res.end(JSON.stringify({ error: 'too_many_requests' }));
+    });
+    await new Promise<void>((resolve) => limited.listen(0, '127.0.0.1', resolve));
+    closers.push(() => new Promise<void>((resolve) => limited.close(() => resolve())));
+    const r = rig(await service(), { serviceUrl: `http://127.0.0.1:${(limited.address() as net.AddressInfo).port}` });
+    const end = await r.ctx.call('login');
+    expect(end.error).toMatchObject({ message: 'The account service has had too many sign-in requests from this address. Try again in a minute.' });
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'error', account: null, lastError: { code: 'too-many-requests', message: 'The account service has had too many sign-in requests from this address. Try again in a minute.' } });
   });
 
   it('a record found at start with the service down starts as the error state, still showing the account', async () => {
