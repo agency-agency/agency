@@ -42,7 +42,8 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
   const listed = (person: Browser, done: (list: Listed) => boolean): Promise<Listed> => until(() => plugins(person), done, 200)
   const names = (list: Listed): string[] => list.plugins.map(entry => entry.name).sort()
   /** The credential a server holds: the account service's token in the server's own credentials file. */
-  const credential = (box: Sandbox): string => /sessionToken:\s*(\S+)/.exec(readFileSync(join(box.agencyHome, '.credentials.yaml'), 'utf8'))![1]!
+  // The record is YAML, in block or in flow style (`{ sessionToken: …, accountId: … }`): the token ends before a comma or a brace.
+  const credential = (box: Sandbox): string => /sessionToken:\s*["']?([^\s,"'}]+)/.exec(readFileSync(join(box.agencyHome, '.credentials.yaml'), 'utf8'))![1]!
   const bearer = (token: string, method: string, path: string, body?: unknown): Promise<Response> => fetch(new URL(path, stack.url), {
     method, headers: { authorization: `Bearer ${token}`, ...body === undefined ? {} : { 'content-type': 'application/json' } }, ...body === undefined ? {} : { body: JSON.stringify(body) },
   })
@@ -259,6 +260,7 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
       expect(result.status, result.stderr).toBe(0)
       expect(names(await listed(person, l => l.plugins.length === 1))).toEqual([GREETER])
       const token = credential(e)
+      expect((await bearer(token, 'GET', '/v1/plugins')).status).toBe(200)
       expect(await agency(e, 'logout')).toEqual({ stdout: '', stderr: '', status: 0 })
       const devices = (await person.get('/v1/devices')).body as { revokedAt?: string }[]
       expect(devices.map(device => typeof device.revokedAt)).toEqual(['string'])
@@ -326,6 +328,7 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
 
     it('deleting the account asks for a fresh sign-in, removes everything, and the other servers report signed out', async () => {
       const token = credential(a)
+      expect((await bearer(token, 'GET', '/v1/plugins')).status).toBe(200)
       const again = new Browser(stack.url)
       await again.signIn('github', 'ada')
       const gone = await again.delete('/v1/me')
