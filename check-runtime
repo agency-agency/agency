@@ -5,7 +5,9 @@
 # specs never touch the live session.
 #
 # The runtime specs are the suites DSH runs as `test:expected` (vitest.expected.config.ts:
-# *.expected.e2e.ts). They start the built launcher, so the workspace is built first. HOME,
+# *.expected.e2e.ts), and the built-artifact suites of the lifted packages (*.e2e.ts, as dsh's
+# vitest.e2e.config.ts globs them; VENDORED.md P28). They start the built launcher or read the
+# built output, so the workspace is built first. HOME,
 # AGENCY_HOME and the XDG folders point into a fresh scratch folder under ${TMPDIR:-/tmp}.
 #
 # The proof suites (packages/agency/bundle/tests/chain, one per line of README.md's "What is

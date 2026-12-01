@@ -1,4 +1,6 @@
-# macOS tests: the unit check and the proof chain (scripts/prove, lines 1 to 10 and 12 of README.md's "What is proved") on GitHub's own Macs.
+# macOS tests on GitHub's own Macs: the unit check (./check), the runtime suites (the plain job runs the whole list of
+# vitest.expected.config.ts, which ./check-runtime runs on Linux inside its isolation wrapper) and the proof chain
+# (scripts/prove, lines 1 to 10 and 12 of README.md's "What is proved").
 # No donor in dsh (dsh's macOS jobs are switched off at the pin: `serial-macos` has `if: false` in ci-master.yml).
 # Test only: no secrets, no release, no publish, no deploy, no cache. The runner label macos-26 is arm64 (Apple silicon).
 name: macos
@@ -48,6 +50,14 @@ jobs:
         run: pnpm run build
       - name: Unit check
         run: ./check
+      - name: Runtime suites (the whole list of vitest.expected.config.ts, as ./check-runtime runs it)
+        if: ${{ !cancelled() }}
+        run: |
+          S="$(mktemp -d /tmp/agency-home.XXXXXX)"
+          mkdir -p "$S/home" "$S/config" "$S/data" "$S/state" "$S/cache"
+          env HOME="$S/home" AGENCY_HOME="$S/home/.agency/core" \
+            XDG_CONFIG_HOME="$S/config" XDG_DATA_HOME="$S/data" XDG_STATE_HOME="$S/state" XDG_CACHE_HOME="$S/cache" \
+            TMPDIR=/tmp pnpm -s run test:expected
       - name: Proof chain against the built output
         if: ${{ !cancelled() }}
         run: |
@@ -83,6 +93,10 @@ jobs:
         run: scripts/with-node pnpm install --frozen-lockfile
       - name: Versions of the shell's Node and pnpm
         run: scripts/with-node sh -c 'node --version; pnpm --version'
+      - name: Build the workspace (as the plain job does before ./check)
+        run: scripts/with-node pnpm run build
+      - name: Unit check (through the flake's Node and pnpm)
+        run: TMPDIR=/tmp scripts/with-node ./check
       - name: Proof chain against the package
         run: |
           S="$(mktemp -d /tmp/agency-home.XXXXXX)"

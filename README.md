@@ -47,8 +47,10 @@ agency list_bundles
 agency status
 ```
 
-`agency tree` lists every plugin entry with its phase and, for one that failed, its error. An unknown command, or
-`--help`, prints the client's flags and the commands the running core has, each with its summary. With no core
+`agency tree` lists every plugin entry with its phase and, for one that failed, its error. `agency --help` prints the
+launcher's own usage and options, and no commands. `agency <command> --help`, for example `agency tree --help`, prints
+the client's flags and the commands the running core has, each with its summary; an unknown command prints
+`agency: no command <name>` and the same list, and exits 1. With no core
 running, every command exits 1 with `failed to connect to local agency core; it doesn't appear to be running`.
 
 ### Plugins from a checkout
