@@ -10,8 +10,10 @@
 // cover, and exits 1 when any is Not done or the run itself failed. A line is Done only when every one of its cases passed: a case
 // that was skipped or did not run makes it Not done. Line 8 is scripts/check-boundary, and line 12 is its suite together with
 // scripts/lineage-check (its first half); both run only when no vitest arguments narrow the run.
-// Line 10 has two suites: the account verbs against a fake of the service, and the plugin list (two homes, the mock providers and the mock registry) against the real account service of services/accounts, which the second suite starts and which is installed first with `pnpm install --frozen-lockfile --dir services/accounts`.
-// It runs on macOS with plain Node: no bash, no pnpm. On Linux it wraps itself in ~/.local/bin/runtime-test, and refuses to run without
+// Line 10 has two suites: the account verbs against a fake of the service, and the plugin list (two homes, the mock providers and the mock registry) against the real account service of services/accounts, which the second suite starts.
+// That service has its own workspace and lockfile: prove installs it first, as ./check-runtime does (`pnpm install --frozen-lockfile --dir services/accounts`,
+// with the pnpm on the PATH), and says so when it cannot; line 10 is then Not done.
+// It runs on macOS with plain Node: no bash, and pnpm only for that install. On Linux it wraps itself in ~/.local/bin/runtime-test, and refuses to run without
 // it, as ./check-runtime does: the suites start cores, which must not share the live session's runtime folder.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -44,6 +46,20 @@ if (process.platform === 'linux' && process.env.AGENCY_PROVE_WRAPPED !== '1' && 
   console.error(`prove: ${wrapper} is missing; refusing to run runtime specs without it`)
   process.exit(1)
 }
+
+// The account service the plugin list suite of line 10 starts, installed as ./check-runtime installs it: once, outside the wrapper.
+if (process.env.AGENCY_PROVE_WRAPPED !== '1') {
+  const install = spawnSync('pnpm', ['-s', 'install', '--frozen-lockfile', '--dir', join(root, 'services', 'accounts')], {
+    cwd: root, stdio: 'inherit',
+    // As scripts/with-node runs pnpm: it must not swap itself for another version, or ask before recreating node_modules.
+    env: { ...process.env, npm_config_manage_package_manager_versions: 'false', pnpm_config_pm_on_fail: 'ignore', npm_config_confirm_modules_purge: 'false' },
+  })
+  if (install.error !== undefined || install.status !== 0) {
+    const why = install.error !== undefined ? install.error.message : `pnpm exited ${String(install.status)}`
+    console.log(`prove: line 10 needs the account service of services/accounts installed; \`pnpm install --frozen-lockfile --dir services/accounts\` did not run (${why})`)
+  }
+}
+
 if (process.platform === 'linux' && process.env.AGENCY_PROVE_WRAPPED !== '1') {
   const again = spawnSync(wrapper, ['--', process.execPath, fileURLToPath(import.meta.url), ...args], {
     stdio: 'inherit', env: { ...process.env, AGENCY_PROVE_WRAPPED: '1' },

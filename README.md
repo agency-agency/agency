@@ -147,7 +147,9 @@ VENDORED.md; it compares against the branch `upstream/dsh`), `scripts/check-boun
 web or gateway package is named or imported), the typecheck and the unit specs. `./check-runtime` builds the workspace
 and runs the specs that start the built launcher, inside the isolation wrapper the script names, with a scratch home.
 `scripts/prove` runs the proof suites against one binary and prints `line N: Done` or `line N: Not done: …` for each
-line below.
+line below. It needs the workspace installed and built and the `upstream/dsh` branch (line 12); the account service of
+`services/accounts`, which line 10 starts, has its own lockfile, and `scripts/prove` installs it first, as
+`./check-runtime` does.
 
 ## What is proved
 
