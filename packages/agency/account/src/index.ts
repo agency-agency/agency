@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/index.ts.
-// Changed: `CONTRACTS_VERSION` comes from the contracts file beside this one; left out the exports of the web routes (`buildRoutes`, `runAction`, `accountStateHandler`, `internalView`, `ActionBody`), `etagOf` and `toAccountState`, and `probeDshVersion`; `probeDsh` and the restore engine's exports (`RestoreEngine`, `restorePaths`, `spawnInstall`, `NPMRC_MARKER`) left out with the restore; added `accountCommands` and `accountView`, `RowConfig` (what a row may hold), and the plugin list sync (`PluginSync`, the wire contract `PluginEntry` and `PluginList`, and the sync's view); the rest is as written.
+// Changed: `CONTRACTS_VERSION` comes from the contracts file beside this one; left out the exports of the web routes (`buildRoutes`, `runAction`, `accountStateHandler`, `internalView`, `ActionBody`), `etagOf` and `toAccountState`, and `probeDshVersion`; `probeDsh` and the restore engine's exports (`RestoreEngine`, `restorePaths`, `spawnInstall`, `NPMRC_MARKER`) left out with the restore; added `accountCommands` and `accountView`, `RowConfig` (what a row may hold), and the plugin list sync (`PluginSync`, the wire contract `PluginEntry` and `PluginList`, and the sync's view); the rest is as written. Added `repoReader` and its types.
 // @agency-agency/account: the agency account plugin (the donor's host plugin, as a plugin of the core with three verbs).
 import { CONTRACTS_VERSION } from './contracts-index.ts';
 
@@ -12,6 +12,8 @@ export type { HostPluginConfigInput, RowConfigInput } from './config.ts';
 export { accountCommands, accountView } from './commands.ts';
 export type { AccountView } from './commands.ts';
 export { PluginSync } from './sync.ts';
+export { repoReader } from './repository.ts';
+export type { ManifestRead, RepoReader, RepoReaderOptions } from './repository.ts';
 export { PluginEntry, PluginList } from './contracts-plugins.ts';
 export { AccountHost } from './host.ts';
 export type { HostEvent } from './host.ts';

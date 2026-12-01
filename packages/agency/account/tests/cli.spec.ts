@@ -289,6 +289,14 @@ describe('status: the lines about the plugin list and the keys', () => {
       .toBe(`${head}Plugins: in sync at revision 7.\n  d-plugin: left off the account (credentials)\n`)
   })
 
+  it('a third-party plugin is named as third-party; a plugin installed without its repository read says so; an index that could not be read says so once', () => {
+    expect(say(view({ revision: 7, ...none, thirdParty: ['e-plugin', 'f-plugin'], unchecked: [{ name: 'e-plugin', reason: 'installed without reading its package.json first (no route)' }], index: null })).out)
+      .toBe(`${head}Plugins: in sync at revision 7.\n  e-plugin: installed without reading its package.json first (no route)\n  e-plugin: third-party\n  f-plugin: third-party\n`)
+    expect(say(view({ revision: 7, ...none, thirdParty: ['e-plugin'], unchecked: [], index: 'the index answered HTTP 404' })).out)
+      .toBe(`${head}Plugins: in sync at revision 7.\n  e-plugin: third-party\n  agency's index could not be read (the index answered HTTP 404): every plugin that is not a folder shows as third-party\n`)
+    expect(say(view({ revision: 7, ...none, thirdParty: [], unchecked: [], index: 'the index answered HTTP 404' })).out).toBe(`${head}Plugins: in sync at revision 7.\n`)
+  })
+
   it('the keys the plugins expect that this machine does not have are named under "Missing keys:"', () => {
     expect(say(view({ revision: 7, ...none }, [{ plugin: 'llm-x', key: 'apiKey' }, { plugin: 'llm-x', key: 'auth.token' }])).out)
       .toBe(`${head}Plugins: in sync at revision 7.\nMissing keys:\n  llm-x: apiKey\n  llm-x: auth.token\n`)
