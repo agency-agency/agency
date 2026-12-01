@@ -210,12 +210,12 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     expect(json).toMatchObject({ changed: false, application: 'failed', stage: 'install', target: UNLISTED, error: { code: 'approval-required' } })
     const { diagnostic, approval } = (json as { error: Asked }).error
     expect(approval).toMatchObject({
-      standing: 'third-party', kind: 'git', name: 'chain-addon', version: '1.0.0', repository: UNLISTED, publisher: 'acme', commit: shas.unlisted,
+      standing: 'third-party', kind: 'git', name: 'chain-addon', version: '1.0.0', repository: `${UNLISTED}.git`, publisher: 'acme', commit: shas.unlisted,
       spec: pinned(UNLISTED, shas.unlisted), bundle: true, rows: [{ id: 'chain-addon', name: 'chain-addon' }], scripts: {}, trust: TRUST,
     })
     expect(approval.command).toBe(`agency install_bundle ${pinned(UNLISTED, shas.unlisted)} --approve ${approval.token}`)
     expect(diagnostic.split('\n')).toEqual(expect.arrayContaining([
-      `Source: ${UNLISTED} (default branch main) at commit ${shas.unlisted}.`, 'Publisher: acme.', 'Scripts pnpm could ask to run: none.', TRUST, `To go ahead, run: ${approval.command}`,
+      `Source: ${UNLISTED}.git (default branch main) at commit ${shas.unlisted}.`, 'Publisher: acme.', 'Scripts pnpm could ask to run: none.', TRUST, `To go ahead, run: ${approval.command}`,
     ]))
     expect(await verb(box, 'chain.addon')).toBeUndefined()
   })

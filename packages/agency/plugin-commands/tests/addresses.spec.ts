@@ -123,7 +123,7 @@ describe('install_bundle of a repository', () => {
     expect(code).toBe('approval-required')
     expect(approval).toMatchObject({
       standing: 'third-party', kind: 'git', spec: pinned(commit), name: 'acme-addon', version: '1.0.0', description: 'An addon for tests.',
-      repository: ORIGIN, publisher: 'acme', commit, ref: 'main', refKind: 'head', bundle: true, license: 'MIT',
+      repository: `${ORIGIN}.git`, publisher: 'acme', commit, ref: 'main', refKind: 'head', bundle: true, license: 'MIT',
       rows: [{ id: 'acme-addon', name: 'acme-addon' }], overrides: [], peers: { '@deepseek-ai/cordis': '*' }, scripts: { postinstall: 'node setup.mjs' },
       trust: INSTALL_TRUST, index: { url: index.url },
     })
@@ -132,7 +132,7 @@ describe('install_bundle of a repository', () => {
     expect(approval.command).toBe(`agency install_bundle ${pinned(commit)} --no-enabled --approve ${approval.token}`)
     const lines = diagnostic.split('\n')
     expect(lines[0]).toBe('acme-addon@1.0.0 is third-party: agency\'s index does not list it, so it is installed only once you approve it. Nothing was written.')
-    expect(lines).toContain(`Source: ${ORIGIN} (default branch main) at commit ${commit}.`)
+    expect(lines).toContain(`Source: ${ORIGIN}.git (default branch main) at commit ${commit}.`)
     expect(lines).toContain('Publisher: acme.')
     expect(lines).toContain('Rows its patch adds: acme-addon (acme-addon).')
     expect(lines).toContain('Scripts pnpm could ask to run: postinstall: node setup.mjs.')

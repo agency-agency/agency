@@ -1,5 +1,5 @@
 // Donors: Orca src/cli/specs/plugin-install.ts (the spellings `owner/repo[@ref]`, a Git URL; "Without a version Orca installs the newest version tag, else the default branch"); lazy.nvim's `"owner/repo"`; packages/boot/plugin-manager/src/install-spec.ts of deepseek-ai/deepseek-harness@841f76d3 (the spellings pnpm accepts: `github:owner/repo#ref`, `git+https://`, `git+ssh://`, and the pinned forms `pinnedGitOrigin` reads).
-// Changed: no donor splits an address into a Git address and a ref; this does, for the spellings of the store's scope, and refuses the rest of what pnpm would take (a `semver:` range, a `path:` directory, credentials, plain http).
+// Changed: no donor splits an address into a Git address and a ref; this does, for the spellings of the store's scope, and refuses the rest of what pnpm would take (a `semver:` range, a `path:` directory, credentials, plain http); Git reads an https repository at the address its pin installs from (`.git` added, as a forge such as GitLab serves it without a redirect).
 import { RepoFactsError } from './error.ts'
 
 /** A repository the person pointed at: where Git reads it, the ref they named, and how a commit of it is spelled to install. */
@@ -64,5 +64,5 @@ export function parseAddress(text: string): RepositoryAddress | undefined {
   const owned = /^github\.com$/i.test(parsed.hostname) ? /^\/([^/]+)\/([^/]+?)(?:\.git)?$/.exec(path) : null
   if (owned !== null) return github(owned[1] as string, owned[2] as string, ref)
   const git = `https://${parsed.host}${path.endsWith('.git') ? path : `${path}.git`}`
-  return { url: location.replace(/\/+$/, ''), ...ref === undefined ? {} : { ref }, pin: commit => `git+${git}#${commit}` }
+  return { url: git, ...ref === undefined ? {} : { ref }, pin: commit => `git+${git}#${commit}` }
 }

@@ -125,6 +125,12 @@ it('accepts the spellings of an address and pins as github: or git+https:', () =
     expect(parsed?.ref, text).toBe(ref)
   }
   expect(parseAddress('github:O/R')?.url).toBe('https://github.com/O/R.git')
+  // Git reads an https repository at the very address the plugin manager installs it from, `.git` included (GitLab redirects without it).
+  for (const text of ['https://gitlab.example/group/sub/r', 'HTTPS://Host.example/O/R', 'https://host.example/a/b/../../o/r', 'https://host.example\\other.example/o/r', 'https://host.example/o/r x', 'https://host.example:8443/o/r/']) {
+    const parsed = parseAddress(text)
+    expect(`git+${parsed?.url ?? ''}#${commit}`, text).toBe(parsed?.pin(commit))
+  }
+  expect(parseAddress('https://gitlab.example/group/sub/r')?.url).toBe('https://gitlab.example/group/sub/r.git')
 })
 
 it('leaves registry names, tarballs and folders alone, and refuses the addresses it cannot use', () => {
