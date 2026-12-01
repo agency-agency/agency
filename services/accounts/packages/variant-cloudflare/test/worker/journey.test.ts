@@ -5,7 +5,8 @@ import { SELF } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Account, Device, PluginList, Session, TakeoverOffer } from '@cordis-accounts/contracts';
 import { GIT_PLUGIN, LINUX_REPORT, REGISTRY_PLUGIN } from '@cordis-accounts/domain/conformance';
-import { freshDb, testEnv } from './helpers.ts';
+import { createService, type Env } from '../../src/service.ts';
+import { d1FailingOnce, freshDb, testEnv } from './helpers.ts';
 
 const BASE = 'http://127.0.0.1:8787';
 /** The fixture people's shared e-mail: no table may ever hold it. */
@@ -404,4 +405,80 @@ describe('journey on the cloudflare variant (workerd + D1 + DO, mock providers)'
     const authRows = await testEnv.DB.prepare('select "providerId" from account').all<{ providerId: string }>();
     expect(authRows.results.map((row) => row.providerId)).toEqual(retained.links.map((link) => link.provider));
   });
+});
+
+describe('account deletion on D1: a large account, and a deletion that fails part way', () => {
+  beforeEach(freshDb);
+
+  /** What is left of an account, and of the sign-in rows behind it, anywhere in D1 (each test has one person). */
+  async function leftOf(accountId: string): Promise<Record<string, number>> {
+    const n = async (q: string, ...v: string[]) => (await testEnv.DB.prepare(q).bind(...v).first<{ n: number }>())!.n;
+    return {
+      accounts: await n('select count(*) n from ca_accounts where id = ?', accountId),
+      links: await n('select count(*) n from ca_links where account_id = ?', accountId),
+      devices: await n('select count(*) n from ca_devices where account_id = ?', accountId),
+      sessions: await n('select count(*) n from ca_sessions where account_id = ?', accountId),
+      plugins: await n('select count(*) n from ca_plugin_lists where account_id = ?', accountId),
+      events: await n('select count(*) n from ca_events where account_id = ?', accountId),
+      users: await n('select count(*) n from "user"'),
+      authAccounts: await n('select count(*) n from account'),
+      authSessions: await n('select count(*) n from session'),
+      revoked: await n('select count(*) n from ca_revoked_tokens'),
+      boundCodes: await n('select count(*) n from "deviceCode" where "userId" is not null'),
+      records: await n(`select count(*) n from verification where identifier like 'device-request:%' or identifier like 'takeover:%'`),
+    };
+  }
+  const NOTHING = { accounts: 0, links: 0, devices: 0, sessions: 0, plugins: 0, events: 0, users: 0, authAccounts: 0, authSessions: 0, revoked: 0, boundCodes: 0, records: 0 };
+
+  it('removes an account with more past sessions and opened codes than one D1 statement may bind (100)', async () => {
+    const jar = new Jar();
+    await oauth(jar, 'github', 'ada');
+    const me = Account.parse(await json(await call('/v1/me', { jar }), 200));
+    const userId = (await testEnv.DB.prepare('select "userId" u from account where "providerId" = ? and "accountId" = ?').bind('github', '4100001').first<{ u: string }>())!.u;
+    // What years of use leave behind: 150 ended sessions with their revoked-token rows, and 120 codes ada opened.
+    const at = new Date().toISOString();
+    const later = new Date(Date.now() + 600_000).toISOString();
+    const rows: D1PreparedStatement[] = [];
+    for (let i = 0; i < 150; i++) {
+      const id = `sess-past-${i}`;
+      const data = JSON.stringify({ id, accountId: me.id, kind: 'browser', createdAt: at, expiresAt: at, revokedAt: at });
+      rows.push(testEnv.DB.prepare('insert into ca_sessions (id, account_id, data) values (?, ?, ?)').bind(id, me.id, data));
+      rows.push(testEnv.DB.prepare('insert into ca_revoked_tokens (token_hash, session_id, revoked_at) values (?, ?, ?)').bind(`hash-${i}`, id, at));
+    }
+    for (let i = 0; i < 120; i++) {
+      const code = `CODE${String(i).padStart(4, '0')}`;
+      rows.push(
+        testEnv.DB.prepare('insert into "deviceCode" (id, "deviceCode", "userCode", "userId", status, "expiresAt", "pollingInterval", "clientId") values (?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(`dc-${i}`, `device-code-${i}`, code, userId, 'pending', later, 5000, 'cordis-host'),
+      );
+      rows.push(testEnv.DB.prepare('insert into verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)').bind(`v-${i}`, `device-request:${code}`, '{}', later, at, at));
+    }
+    await testEnv.DB.batch(rows);
+    expect(await json(await call('/v1/me', { method: 'DELETE', jar, origin: true }), 200)).toMatchObject({ ok: true, links: 1 });
+    expect(await leftOf(me.id)).toEqual(NOTHING);
+  });
+
+  for (const [step, marker] of [
+    ['its sign-in rows', 'delete from "user"'],
+    ['its account rows', 'delete from "ca_accounts"'],
+  ] as const) {
+    it(`a deletion that fails at ${step} leaves an account the next sign-in reaches; deleting again removes everything`, async () => {
+      let jar = new Jar();
+      await oauth(jar, 'github', 'ada');
+      const me = Account.parse(await json(await call('/v1/me', { jar }), 200));
+      const host = await makeHost(jar);
+      await json(await call('/v1/plugins', { method: 'PUT', bearer: host.token, headers: { 'if-match': '"0"' }, body: JSON.stringify({ plugins: [REGISTRY_PLUGIN] }) }), 200);
+      const failing = createService({ ...(testEnv as unknown as Env), DB: d1FailingOnce(testEnv.DB, marker) });
+      const headers = new Headers({ cookie: jar.header(), origin: BASE, 'cf-connecting-ip': clientIp });
+      expect((await failing.router.fetch(new Request(`${BASE}/v1/me`, { method: 'DELETE', headers }))).status).toBe(500);
+      // Still signed in, or signed in again: either way the same account, which a second deletion removes.
+      if ((await call('/v1/me', { jar })).status !== 200) {
+        jar = new Jar();
+        await oauth(jar, 'github', 'ada');
+      }
+      expect(Account.parse(await json(await call('/v1/me', { jar }), 200)).id).toBe(me.id);
+      expect(await json(await call('/v1/me', { method: 'DELETE', jar, origin: true }), 200)).toMatchObject({ ok: true });
+      expect(await leftOf(me.id)).toEqual(NOTHING);
+    });
+  }
 });

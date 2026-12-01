@@ -60,6 +60,7 @@ interface AuthTables {
   deviceCode: { id: string; userCode: string; userId: string | null };
   verification: { id: string; identifier: string };
   ca_revoked_tokens: { token_hash: string; session_id: string; revoked_at: string };
+  ca_sessions: { id: string; account_id: string };
 }
 
 /** Where the request came from: Cloudflare's client address header and its rough location of that address. */
@@ -111,19 +112,20 @@ export function createService(env: Env) {
     },
     authAccounts: {
       // The Better Auth user behind the account, its provider rows, sessions and device codes, the records kept for
-      // its device codes and its takeover offer, and the revoked-token rows of its sessions.
+      // its device codes and its takeover offer, and the revoked-token rows of its sessions: one batch, so all or none.
+      // The domain's rows are still there (they go after this), so the sessions and codes are named by subqueries:
+      // a list of them as bound values would pass D1's 100 bound parameters per statement on a long-used account.
       remove: async (accountId, owned) => {
         const users = new Set<string>();
         for (const l of owned.links) {
           const row = await authDb.selectFrom('account').select('userId').where('providerId', '=', l.provider).where('accountId', '=', l.subject).executeTakeFirst();
           if (row) users.add(row.userId);
         }
-        const ids = [...users];
-        const codes = ids.length ? await authDb.selectFrom('deviceCode').select('userCode').where('userId', 'in', ids).execute() : [];
-        const records = [`takeover:${accountId}`, ...codes.map((c) => `device-request:${c.userCode}`)];
+        const ids = [...users]; // one per provider at most
+        const codesOf = authDb.selectFrom('deviceCode').select(sql<string>`'device-request:' || "userCode"`.as('identifier')).where('userId', 'in', ids);
         await runBatch(env.DB, [
-          authDb.deleteFrom('verification').where('identifier', 'in', records).compile(),
-          ...(owned.sessions.length ? [authDb.deleteFrom('ca_revoked_tokens').where('session_id', 'in', owned.sessions).compile()] : []),
+          authDb.deleteFrom('verification').where((eb) => eb.or([eb('identifier', '=', `takeover:${accountId}`), ...(ids.length ? [eb('identifier', 'in', codesOf)] : [])])).compile(),
+          authDb.deleteFrom('ca_revoked_tokens').where('session_id', 'in', authDb.selectFrom('ca_sessions').select('id').where('account_id', '=', accountId)).compile(),
           ...(ids.length
             ? [
                 authDb.deleteFrom('deviceCode').where('userId', 'in', ids).compile(),
