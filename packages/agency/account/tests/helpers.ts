@@ -11,8 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import type { CommandCall, CommandSpec } from '@agency-agency/commands';
 import type { BundleInfo, ChangeResult, InstallBundleOptions, PluginChange, PluginInstallLogChunk, PluginOperation, PluginOperationId } from '@agency-agency/plugin-manager';
+import { fetchAgencyIndex, type AgencyIndex } from '@agency-agency/repo-facts';
 import { newId } from '../src/contracts-ids.ts';
 import type { SettingsSeam } from '../src/keys.ts';
+import type { ManifestRead, RepoReader } from '../src/repository.ts';
 import type { DeviceCapabilityReport } from '../src/contracts-device.ts';
 import type { PluginEntry } from '../src/contracts-plugins.ts';
 import type { AuthorizationFlow, AuthorizationInteraction, CredentialRecord, HostContext, PluginManagerContext, PluginManagerEvents, PluginManagerSeam } from '../src/seams.ts';
@@ -557,4 +559,64 @@ export function fakePluginManager(): FakePluginManager {
     return applied('remove', name);
   };
   return pm;
+}
+
+// ---------------------------------------------------------------------- fake repositories and agency's index
+
+export interface FakeRepo extends RepoReader {
+  /** What a commit's package.json declares, by `<location>#<commit>`; a location the plugin manager knows a package name for (`gitNames`) answers that name at 1.0.0 unless this says otherwise. */
+  manifests: Map<string, ManifestRead>;
+  /** Every read asked, as `<location>#<commit>`. */
+  reads: string[];
+  /** The address of agency's index; a failing one answers 404. */
+  indexUrl: string | null;
+  /** How many times agency's index was asked for. */
+  indexReads: number;
+}
+
+/**
+ * Stands in for the repositories and for agency's index. A Git entry reads as the package the fake plugin manager names for its
+ * location, unless `manifests` says otherwise; agency's index is the one at `indexUrl` (read through repo-facts' own fetch), which
+ * is not readable until a test serves one.
+ */
+export function fakeRepo(pm?: FakePluginManager): FakeRepo {
+  const repo: FakeRepo = {
+    manifests: new Map(),
+    reads: [],
+    indexUrl: null,
+    indexReads: 0,
+    async manifestAt(location, commit) {
+      repo.reads.push(`${location}#${commit}`);
+      const named = repo.manifests.get(`${location}#${commit}`);
+      if (named !== undefined) return named;
+      const name = pm?.gitNames.get(location);
+      return name === undefined ? { ok: false, why: 'the repository is not served' } : { ok: true, name, version: '1.0.0' };
+    },
+    async index(): Promise<AgencyIndex> {
+      repo.indexReads++;
+      return fetchAgencyIndex(repo.indexUrl ?? 'http://127.0.0.1:9/index.json', { timeoutMs: 2000 });
+    },
+  };
+  return repo;
+}
+
+/** An index document of format 1 listing Git repositories: each as `{ name, url, commit }`. */
+export function indexDocument(listed: { name: string; url: string; commit: string }[]): unknown {
+  return {
+    format: 1,
+    title: 'Test index',
+    plugins: listed.map(({ name, url, commit }) => ({ name, versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url, commit } }] })),
+  };
+}
+
+/** Serve a JSON document on loopback; returns its address and a way to stop. */
+export async function serveJson(document: unknown): Promise<{ url: string; close(): Promise<void> }> {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(document));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/index.json`,
+    close: () => new Promise<void>((resolve) => (server.close(() => resolve()), server.closeAllConnections())),
+  };
 }

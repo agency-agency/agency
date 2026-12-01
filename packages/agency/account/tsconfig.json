@@ -32,6 +32,9 @@
     },
     {
       "path": "../../util/home-paths"
+    },
+    {
+      "path": "../repo-facts"
     }
   ]
 }

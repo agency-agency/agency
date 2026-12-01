@@ -6,7 +6,7 @@ import type { PluginEntry } from '../src/contracts-plugins.ts';
 import type { CredentialRecord } from '../src/seams.ts';
 import type { FetchLike } from '../src/service-client.ts';
 import { carriesCredentials } from '../src/sync.ts';
-import { fakeCtx, fakePluginManager, fakeService, removeHomes, tmpHome, until, type Fault, type FakeCtx, type FakePluginManager, type FakeService } from './helpers.ts';
+import { fakeCtx, fakePluginManager, fakeRepo, fakeService, removeHomes, tmpHome, until, type Fault, type FakeCtx, type FakePluginManager, type FakeService } from './helpers.ts';
 
 const SEEDS = 24;
 const STEPS = 30;
@@ -241,7 +241,7 @@ async function scenario(seed: number): Promise<{ failures: string[]; trace: stri
     };
     s.core = core;
     trace.push(`${s.label}: the core starts (record ${damage}${trap ? `, stops ${trap}` : ''})`);
-    createPlugin({ sleep: fastSleep, fetch: through, onHost: (h) => (host = h), serviceUrl: svc.url })(ctx, { heartbeatMs: 0, hostVersion: '0.1.0', requestTimeoutMs: TIMEOUT_MS });
+    createPlugin({ repo: fakeRepo(pm), sleep: fastSleep, fetch: through, onHost: (h) => (host = h), serviceUrl: svc.url })(ctx, { heartbeatMs: 0, hostVersion: '0.1.0', requestTimeoutMs: TIMEOUT_MS });
     core.host = host;
     if (record !== undefined) return;
     // No record: signed out. The person signs in again, while the service answers.

@@ -26,6 +26,7 @@
     "@agency-agency/app-boot": "workspace:*",
     "@agency-agency/commands": "workspace:*",
     "@agency-agency/home-paths": "workspace:*",
+    "@agency-agency/repo-facts": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6"
   },
