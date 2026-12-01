@@ -54,6 +54,7 @@ const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 /** pnpm's host shorthands for a Git repository. */
 const GIT_SHORTHAND = /^(?:github|gitlab|bitbucket|gist):[^\s#?:]+$/i;
 /** The scp-like Git address the plugin manager reads (`git@host:path`). */
+const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i;
 const GIT_SCP = /^git@[^\s/:@]+:[^\s#?]+$/i;
 
 export function isPackageName(name: string): boolean {
@@ -71,7 +72,7 @@ function isRange(spec: string): boolean {
 }
 
 /**
- * Checks an address: 'location' when it is not one or is not https (a Git address may be ssh too), 'credentials' when it carries a user, a password or a query
+ * Checks an address: 'location' when it is not one or is not https (a Git address may be ssh too; a registry may be http on a loopback address), 'credentials' when it carries a user, a password or a query
  * string (where tokens travel). A Git address over SSH may name a user, which is not a credential.
  */
 function checkAddress(location: string, source: PluginSource): PluginCheck | null {
@@ -84,9 +85,11 @@ function checkAddress(location: string, source: PluginSource): PluginCheck | nul
   } catch {
     return 'location';
   }
-  // Never http: or git://, which anyone on the path can rewrite; the other servers install what an address serves.
+  // Never http: or git:// except a registry on this machine's own loopback address (a registry run for tests or by a developer):
+  // anyone on the path can rewrite the others, and the other servers install what an address serves.
   const protocols = source === 'git' ? ['https:', 'ssh:'] : ['https:'];
-  if (!protocols.includes(url.protocol) || url.hostname === '') return 'location';
+  const loopbackRegistry = source === 'registry' && url.protocol === 'http:' && LOOPBACK_HOST.test(url.hostname);
+  if (!(protocols.includes(url.protocol) || loopbackRegistry) || url.hostname === '') return 'location';
   if (source === 'git' && !/^(?:git\+)?[a-z]+:\/\//i.test(location)) return 'location';
   if (url.password !== '' || url.search !== '' || location.includes('?')) return 'credentials';
   if (url.username !== '' && url.protocol !== 'ssh:') return 'credentials';
