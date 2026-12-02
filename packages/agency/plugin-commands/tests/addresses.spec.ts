@@ -628,6 +628,21 @@ describe('install_bundle of a registry package agency\'s index may list, by name
   })
 })
 
+describe('a plugin installed in one form, asked for in the other', () => {
+  it('a registry name the profile already has is refused before anything is read, in the words of any second install', async () => {
+    const { ctx, manager } = await core((await agencyIndex([])).url, { profileContext: profileWithView(process.cwd(), {}) })
+    manager.inspect.mockResolvedValue({ status: 'refused', problem: 'already-installed', reason: '@agency-agency/registry-plugin is already installed' })
+    for (const target of ['@agency-agency/registry-plugin@1.0.0', '@agency-agency/registry-plugin']) {
+      expect(await run(ctx, 'install_bundle', { target }), target).toMatchObject({
+        changed: false, application: 'failed', error: {
+          code: 'already-installed', diagnostic: '@agency-agency/registry-plugin is already installed in this profile: update_bundle changes its version, remove_bundle removes it.',
+        },
+      })
+    }
+    expect(manager.installBundle).not.toHaveBeenCalled()
+  })
+})
+
 describe('update_bundle of a plugin installed from a Git commit, with no version', () => {
   const installed = (commit: string) => [{ name: 'acme-addon', installed: true, source: pinned(commit), version: '1.0.0', update: 'git' }]
 
