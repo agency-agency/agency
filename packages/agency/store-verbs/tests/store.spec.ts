@@ -195,6 +195,16 @@ describe('the registry form of a version agency\'s index lists', () => {
     }
   })
 
+  it('a package member on another owner\'s repository, or on a plugin outside the @agency-agency scope, is not believed: the Git target is installed and nothing is shown', async () => {
+    const theirsWithPackage = { ...withPackage(NAME), versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: theirs, commit }, package: { type: 'npm', integrity: INTEGRITY } }] }
+    for (const [name, entry, target] of [[NAME, theirsWithPackage, `git+${theirs}.git#${commit}`], ['widget', withPackage('widget'), `git+${mine}.git#${commit}`]] as const) {
+      const { run, installs } = await core({ documents: { '/agency.json': indexDocument([entry]) } })
+      await run('plugin_market.install', { name })
+      expect(installs, name).toEqual([{ target, expected: { name, version: '1.0.0' } }])
+      expect((await run('plugin_market.show', { name })).versions[0], name).not.toHaveProperty('package')
+    }
+  })
+
   it('an index that is not agency\'s gives no registry form, whatever its version carries: the market\'s install target is installed', async () => {
     const documents = { '/agency.json': indexDocument([first('widget')]), '/mine.json': indexDocument([withPackage(NAME)]) }
     const { run, installs, server } = await core({ documents, entries: listed([version(mine, commit)]) })

@@ -531,10 +531,13 @@ describe('install_bundle of a registry package agency\'s index may list, by name
     expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(`${NAME}@1.0.0`, { saveExact: true, expected: { name: NAME, version: '1.0.0', integrity: READ } })
   })
 
-  it('listed in another scope installs at once too: listed, not first-party, is a client\'s word for it', async () => {
-    const { ctx, manager } = await registryCore([built('@acme/registry-plugin', READ)], viewed('@acme/registry-plugin', READ), '@acme/registry-plugin')
-    expect(await run(ctx, 'install_bundle', { target: '@acme/registry-plugin@1.0.0' })).toMatchObject({ application: 'applied' })
-    expect(manager.installBundle).toHaveBeenCalledOnce()
+  it('a member the index carries in another scope, or on another owner\'s repository, is not believed: two steps, as for a package it does not list', async () => {
+    const elsewhere = { ...built(NAME, READ), versions: built(NAME, READ).versions.map(version => ({ ...version, source: { ...version.source, url: 'https://github.com/someone/registry-plugin' } })) }
+    for (const [name, plugins] of [['@acme/registry-plugin', [built('@acme/registry-plugin', READ)]], [NAME, [elsewhere]]] as const) {
+      const { ctx, manager } = await registryCore([...plugins], viewed(name, READ), name)
+      expect(approvalIn(await run(ctx, 'install_bundle', { target: `${name}@1.0.0` })), name).toMatchObject({ code: 'approval-required', approval: { standing: 'third-party', integrity: READ } })
+      expect(manager.installBundle, name).not.toHaveBeenCalled()
+    }
   })
 
   it('other bytes under the listed name and version take two steps: the answer says the index lists other bytes and names both integrities, and the token binds the integrity', async () => {

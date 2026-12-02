@@ -59,10 +59,26 @@ const built = (name: string, more: Record<string, unknown> = {}, source: Record<
 })
 const registry = listingOf([built('@agency-agency/registry-plugin'), built('@acme/listed-plugin', {}, { type: 'git', url: 'https://github.com/acme/listed-plugin', commit: B })])
 
-it('is first-party for a registry package agency\'s index lists by name, version and equal integrity in the @agency-agency scope, and listed in another scope', () => {
+it('is first-party for a registry package agency\'s index lists by name, version and equal integrity in the @agency-agency scope, and never listed: a member in another scope is not believed', () => {
   expect(registryStandingOf({ name: '@agency-agency/registry-plugin', version: '1.0.0', integrity: READ }, registry)).toBe('first-party')
-  expect(registryStandingOf({ name: '@acme/listed-plugin', version: '1.0.0', integrity: READ }, registry)).toBe('listed')
+  expect(registryStandingOf({ name: '@acme/listed-plugin', version: '1.0.0', integrity: READ }, registry)).toBe('third-party')
   expect(listedPackage(registry, '@agency-agency/registry-plugin', '1.0.0')).toEqual({ integrity: READ })
+  expect(listedPackage(registry, '@acme/listed-plugin', '1.0.0')).toBeUndefined()
+})
+
+it('believes a member only on a version of a repository of agency-agency, whatever the host, as the index\'s own rule writes one', () => {
+  const name = '@agency-agency/registry-plugin'
+  const from = (url: string) => listingOf([built(name, {}, { type: 'git', url, commit: A })])
+  // The owner is compared without regard to letter case, on any host, as the publisher compares it.
+  for (const url of ['https://github.com/agency-agency/registry-plugin', 'https://github.com/Agency-Agency/registry-plugin', 'https://git.example.invalid/agency-agency/registry-plugin']) {
+    expect(registryStandingOf({ name, version: '1.0.0', integrity: READ }, from(url)), url).toBe('first-party')
+  }
+  // A third-party repository that names itself into the scope, or a look-alike owner, lists no registry form: the index check refuses it
+  // (scope-owner, package), and the client does not take a forged or mistaken index's word for it.
+  for (const url of ['https://github.com/someone/registry-plugin', 'https://github.com/agency-agnecy/registry-plugin', 'https://github.com/agency-agency-x/registry-plugin', 'https://agency-agency.example/someone/registry-plugin']) {
+    expect(listedPackage(from(url), name, '1.0.0'), url).toBeUndefined()
+    expect(registryStandingOf({ name, version: '1.0.0', integrity: READ }, from(url)), url).toBe('third-party')
+  }
 })
 
 it('is third-party for other bytes under a listed name and version, for none, and for a version or a name the index does not list with a package', () => {
@@ -77,10 +93,10 @@ it('is third-party for other bytes under a listed name and version, for none, an
 })
 
 it('is never first-party under a look-alike of the scope, even listed with the integrity read, and the scope is one exact segment', () => {
-  // Names a stranger can publish on npmjs.org: listed with the integrity read, the most they get is `listed`.
+  // Names a stranger can publish on npmjs.org: even an index that carries a member for one, with the integrity read, lists nothing.
   for (const name of ['@agency-agnecy/registry-plugin', 'agency-registry-plugin', 'registry-plugin', '@agency-agency-x/registry-plugin', '@agency/registry-plugin']) {
     expect(inFirstPartyScope(name), name).toBe(false)
-    expect(registryStandingOf({ name, version: '1.0.0', integrity: READ }, listingOf([built(name)])), name).toBe('listed')
+    expect(registryStandingOf({ name, version: '1.0.0', integrity: READ }, listingOf([built(name)])), name).toBe('third-party')
     expect(registryStandingOf({ name, version: '1.0.0', integrity: READ }, registry), name).toBe('third-party')
   }
   // Spellings that are no npm name, or are not this scope: letter case, a Cyrillic letter, the scope alone, a path.
@@ -160,7 +176,7 @@ it('an installed copy stands by what it is: a registry copy by its exact saved v
   const listing = listingOf([built('@agency-agency/registry-plugin'), built('@acme/listed-plugin', {}, { type: 'git', url: 'https://github.com/acme/listed-plugin', commit: B }), entry('agency-example-plugin', 'https://github.com/agency-agency/example-plugin', A)])
   const dir = profileWith({ '@agency-agency/registry-plugin@1.0.0': READ, '@acme/listed-plugin@1.0.0': READ })
   expect(installedStandingOf('@agency-agency/registry-plugin@1.0.0', listing, dir)).toBe('first-party')
-  expect(installedStandingOf('@acme/listed-plugin@1.0.0', listing, dir)).toBe('listed')
+  expect(installedStandingOf('@acme/listed-plugin@1.0.0', listing, dir)).toBe('third-party')
   // Other bytes recorded under the listed name and version, a copy saved with a range, no lockfile, an index that could not be read: third-party.
   expect(installedStandingOf('@agency-agency/registry-plugin@1.0.0', listing, profileWith({ '@agency-agency/registry-plugin@1.0.0': OTHER }))).toBe('third-party')
   expect(installedStandingOf('@agency-agency/registry-plugin@^1.0.0', listing, dir)).toBe('third-party')

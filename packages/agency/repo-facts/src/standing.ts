@@ -1,5 +1,5 @@
 // Donors: Orca's catalog ("Trust comes from the catalog's address"; "The publisher is the repository owner, like a Go module path", stablyai/orca-community-plugins README; "Orca installs only the exact files listed here"); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/install-spec.ts (`pinnedGitOrigin` and `parseInstallSpec`, imported) and packages/util/plugin-market-index/src/index.ts (`marketInstallTarget`, imported); packages/boot/plugin-manager/src/operations.ts in this repository (`lockedIntegrity`, VENDORED.md P60: `packages["<name>@<version>"].resolution.integrity` of the profile's `pnpm-lock.yaml`, read with `yaml`'s `parse`).
-// Changed: no donor decides a plugin's standing; this compares the repository and the commit, never the name, as the store's scope says. A registry package (`registryStandingOf`) has no repository and no commit: it is compared by name, exact version and the integrity of its tarball (npm's `dist.integrity`, which pnpm records in the lockfile) with the `package` member a version of agency's index carries (`listedPackage`, read from the raw entries, since the lifted parser drops members it does not define); the publisher of a registry package is its npm scope, which only the organisation of that name can publish into, as the publisher of a repository is its owner. An installed copy (`installedStandingOf`) is known by its saved spec: a Git copy by its repository and commit, a registry copy by its name, the exact version its saved spec names and the integrity pnpm recorded for that version in the profile's `pnpm-lock.yaml`; a copy saved with a range names no exact version and is third-party.
+// Changed: no donor decides a plugin's standing; this compares the repository and the commit, never the name, as the store's scope says. A registry package (`registryStandingOf`) has no repository and no commit: it is compared by name, exact version and the integrity of its tarball (npm's `dist.integrity`, which pnpm records in the lockfile) with the `package` member a version of agency's index carries (`listedPackage`, read from the raw entries, since the lifted parser drops members it does not define, and believed only where the index's own `package` rule lets the publisher write it: the `@agency-agency` scope, on a version of an `agency-agency` repository); the publisher of a registry package is its npm scope, which only the organisation of that name can publish into, as the publisher of a repository is its owner. An installed copy (`installedStandingOf`) is known by its saved spec: a Git copy by its repository and commit, a registry copy by its name, the exact version its saved spec names and the integrity pnpm recorded for that version in the profile's `pnpm-lock.yaml`; a copy saved with a range names no exact version and is third-party.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import semver from 'semver'
@@ -82,13 +82,18 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * @param listing - agency's index as read.
  * @param name - the package name, compared exactly.
  * @param version - the exact version.
- * @returns its integrity, or undefined when the index does not list one. A member is believed only when the parsed index lists that
- * name and version from a Git repository and the member is exactly `{"type": "npm", "integrity": "sha512-…"}`: one that names a
- * registry, carries another member, or has another type or a malformed integrity lists nothing.
+ * @returns its integrity, or undefined when the index does not list one. A member is believed only where the index's own rule
+ * (`package`, scripts/store-index.ts) lets the publisher write one: on a plugin named `@agency-agency/<x>`, on a version the parsed index
+ * lists from a Git repository whose owner is `agency-agency`, and exactly `{"type": "npm", "integrity": "sha512-…"}`. One on another
+ * name or another owner's repository, one that names a registry, carries another member, or has another type or a malformed integrity
+ * lists nothing.
  */
 export function listedPackage(listing: IndexListing, name: string, version: string): { readonly integrity: string } | undefined {
+  if (!inFirstPartyScope(name)) return undefined
   const parsed = listing.index.plugins.find(plugin => plugin.name === name)?.versions.find(candidate => candidate.version === version)
   if (parsed?.source.type !== 'git') return undefined
+  // The origin is `host/owner/repo#directory`, the owner compared without regard to letter case, as `standingOf` and the publisher compare it.
+  if (pinnedGitOrigin(marketInstallTarget(name, parsed).spec)?.split('/')[1]?.toLowerCase() !== FIRST_PARTY_OWNER) return undefined
   const raw = listing.entries.find(entry => entry.name === name)?.versions
   const member = (Array.isArray(raw) ? raw : []).find(candidate => isRecord(candidate) && candidate.version === version)?.package
   if (!isRecord(member) || Object.keys(member).sort().join(',') !== 'integrity,type' || member.type !== 'npm') return undefined
@@ -99,15 +104,15 @@ export function listedPackage(listing: IndexListing, name: string, version: stri
  * Tell what a registry package is from what agency's index lists.
  * @param found - the package's name, exact version and integrity, as read from the registry or from the profile's lockfile.
  * @param listing - agency's index as read, or undefined when it could not be read (then nothing is listed).
- * @returns `first-party` when agency's index lists that name and version with a `package` of equal integrity and the name is in the
- * `@agency-agency` scope; `listed` when it lists it so in another scope; else `third-party`. The name is compared exactly, so a name
- * that only looks like the scope (another spelling, letter case or character) is not in it.
+ * @returns `first-party` when agency's index lists that name and version with a `package` of equal integrity (`listedPackage`, which
+ * believes one only in the `@agency-agency` scope and on a version of an `agency-agency` repository); else `third-party`. A registry
+ * package is never `listed`: the index carries no registry form for another scope or another owner's repository. The name is compared
+ * exactly, so a name that only looks like the scope (another spelling, letter case or character) is not in it.
  */
-export function registryStandingOf(found: RegistryPackage, listing: IndexListing | undefined): Exclude<Standing, 'folder'> {
+export function registryStandingOf(found: RegistryPackage, listing: IndexListing | undefined): Exclude<Standing, 'folder' | 'listed'> {
   if (listing === undefined || found.integrity === undefined) return 'third-party'
   const listed = listedPackage(listing, found.name, found.version)
-  if (listed === undefined || listed.integrity !== found.integrity) return 'third-party'
-  return inFirstPartyScope(found.name) ? 'first-party' : 'listed'
+  return listed !== undefined && listed.integrity === found.integrity ? 'first-party' : 'third-party'
 }
 
 /**
