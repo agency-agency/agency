@@ -181,7 +181,7 @@ The same call answers with the same bytes, apart from `fetchedAt` in a listing (
 - `publisher` is the repository owner (`publisher`).
 - The optional members have the shape above (`license`, `bugs`, `categories`, `changelog`, `cover`, `screenshots`, `image`), at most six screenshots (`image-count`), and every picture and changelog address is at the commit its entry lists (`pin`).
 
-And, when the index is made from the network (not by `--check`):
+And, when the index is made from the network (the checks above need no network and run on any index document):
 
 - A picture member that is wrong is named by `image-shape`, `image-path`, `image-missing` or `image-count`, with the plugin and the problem.
 - Every source has at least one version tag, `vX.Y.Z` or `X.Y.Z` (`no-version-tag`: "push a version tag"). A version whose commit is no version tag's is dropped: DSH's generator also lists the head of the default branch as a version, and `plugin_market.install` would then install a commit that `install_bundle owner/repo` (the newest version tag) never installs.
