@@ -8,7 +8,9 @@ namespace `agency-store`. It holds two documents and nothing more, `index.json` 
 reads it, is in [docs/store-index.md](../../docs/store-index.md).
 
 Nothing in the service decides what is listed. The publisher, `scripts/store-publish`, makes the index from the
-repositories of the `agency-agency` organisation and the approved list, and writes both documents here with the secret;
+repositories of the `agency-agency` organisation and the approved list (and, for a plugin named `@agency-agency/<x>`, adds
+the `package` member of each version the npm registry holds, [docs/store-index.md](../../docs/store-index.md#the-package-member)),
+and writes both documents here with the secret;
 `.github/workflows/store-index.yml` runs it every hour and on request, and `scripts/store-approve` changes the approved
 list through that workflow (docs/store-index.md, "How a first-party plugin gets listed" and "How a third-party plugin
 gets listed").
@@ -28,6 +30,10 @@ the validator's source, so this folder needs no install or build of the root wor
 | `GET /sources.txt` | the current list, `text/plain; charset=utf-8`, `cache-control: no-store`. Before the first write: empty. |
 | `PUT /index.json`, `PUT /sources.txt` | with `Authorization: Bearer <STORE_PUBLISH_SECRET>` only. A document that is not valid is refused and nothing changes. |
 | `GET /v1/health` | `{"ok":true,"version":"0.1.0"}`. |
+
+The service stores the index as it is given and checks it with the lifted validator of DSH's index format, which ignores members it
+does not define, so the `package` member of a version passes through a PUT and comes back from a GET unchanged; the service neither reads
+nor checks it.
 
 No other route, no page. Every refusal is JSON, `{"error":"<code>"}`:
 
@@ -102,10 +108,15 @@ Cloudflare.
 The live description is `wrangler.live.toml`: the Worker `agency-store` on the custom domain `store.agency.agency`, the
 KV namespace `agency-store` (`7e16053066c14d3297e6cb5c1801037d`, an identifier, not a secret), observability on,
 workers.dev and Version (preview) URLs off. The one secret is `STORE_PUBLISH_SECRET` (`deploy/secrets.names`), which
-the config also requires: a deploy refuses to go out while it is not set on the Worker. The same value is the
-repository's Actions secret `STORE_PUBLISH_SECRET`, which the publish workflow sends.
+the config also requires: a deploy refuses to go out while it is not set on the Worker. The same value is the secret
+`STORE_PUBLISH_SECRET` of the GitHub environment `store-publish` of `agency-agency/agency`, which the publish workflow
+sends. It is the environment's and not the repository's: the environment allows deployments from `main` only, so a
+workflow started from another branch cannot read it. How the environment and its branch rule are created, and the
+secret moved or changed, is in [docs/store-index.md](../../docs/store-index.md#the-secret).
 
-With a Cloudflare API token in `CLOUDFLARE_API_TOKEN`, from this folder. The first deploy carries the secret with it
+With a Cloudflare API token in `CLOUDFLARE_API_TOKEN`, from this folder, and the environment created with its branch rule
+(the two `gh api` commands of [docs/store-index.md](../../docs/store-index.md#creating-the-environment-and-its-branch-rule)).
+The first deploy carries the secret with it
 (wrangler refuses to deploy a new Worker whose required secret is not set, and says to do it this way); the value goes
 to the Worker and to the repository from a 0600 file and is never printed or put in an argument:
 
@@ -118,7 +129,7 @@ secrets_json=$(mktemp)
 openssl rand -hex 32 | tr -d '\n' > "$secret_file"
 printf '{"STORE_PUBLISH_SECRET":"%s"}\n' "$(cat "$secret_file")" > "$secrets_json"
 pnpm exec wrangler deploy --config wrangler.live.toml --secrets-file "$secrets_json"
-gh secret set STORE_PUBLISH_SECRET --repo agency-agency/agency < "$secret_file"
+gh secret set STORE_PUBLISH_SECRET --env store-publish --repo agency-agency/agency < "$secret_file"
 rm -f "$secret_file" "$secrets_json"
 pnpm exec wrangler secret list --config wrangler.live.toml        # expect STORE_PUBLISH_SECRET
 curl -fsS https://store.agency.agency/v1/health                   # expect {"ok":true,"version":"0.1.0"}
@@ -142,7 +153,7 @@ umask 077
 secret_file=$(mktemp)
 openssl rand -hex 32 | tr -d '\n' > "$secret_file"
 pnpm exec wrangler secret put STORE_PUBLISH_SECRET --config wrangler.live.toml < "$secret_file"
-gh secret set STORE_PUBLISH_SECRET --repo agency-agency/agency < "$secret_file"
+gh secret set STORE_PUBLISH_SECRET --env store-publish --repo agency-agency/agency < "$secret_file"
 rm -f "$secret_file"
 ```
 
