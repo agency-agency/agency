@@ -53,7 +53,14 @@ a plugin: it is passed over and named in the output of the run (`passed over …
 The publisher reads the repository with Git and runs none of its code.
 
 The plugin is listed at the next run of the workflow, which is at minute 17 of every hour. To have it listed at once,
-run the workflow yourself:
+approve it like a third-party repository (below): the run checks that it qualifies, adds nothing to the approved list,
+and publishes.
+
+```sh
+scripts/store-approve agency-agency/REPO
+```
+
+Or run the workflow with no input, which publishes without checking one repository first:
 
 ```sh
 gh workflow run store-index.yml --repo agency-agency/agency
@@ -107,9 +114,9 @@ store-index: https://github.com/acme/widget qualifies (v1.0.0)
 store-index: approved https://github.com/acme/widget
 ```
 
-Approving a repository that is in `agency-agency` adds nothing and publishes nothing: the scan lists it already
-(`… belongs to agency-agency: the scan lists it, so it is not added to the approved list`). Approving one that is
-already approved says `… is already approved` and publishes.
+Approving a repository that is in `agency-agency` adds nothing to the list, since the scan lists it already, and
+publishes at once (`… belongs to agency-agency: the scan lists it, so it is not added to the approved list; publishing
+now`). Approving one that is already approved says `… is already approved` and publishes.
 
 To take a repository off the list:
 
@@ -209,7 +216,7 @@ Exit codes of `scripts/store-publish`, which the workflow turns into a green or 
 
 | code | meaning |
 |---|---|
-| 0 | done: published, or nothing to change. An approval of a repository that `agency-agency` already owns also ends 0 |
+| 0 | done: published, or nothing to change |
 | 1 | published, and a repository was left out; or an approval was refused; or a removal found nothing to remove |
 | 2 | usage |
 | 3 | nothing published: a repository could not be read, or the index could not be made |

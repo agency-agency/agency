@@ -488,14 +488,16 @@ describe('approve and remove', () => {
     expect(found.service.puts).toEqual([])
   })
 
-  it('does not add a repository the scan lists, and does not add one twice', async () => {
+  it('does not add a repository the scan lists, but publishes at once; and does not add one twice', async () => {
     reset()
     const org = [make(first('example'), plugin('example'))]
     const widget = make(third('widget'), plugin('widget'))
     const found = await world({ org, approved: `${widget.address}\n` })
     expect((await approve('agency-agency/example', found.context)).code).toBe(0)
+    expect(found.service.index).toContain('agency-example')
+    expect(text(found)).toContain('the scan lists it, so it is not added to the approved list; publishing now')
     expect((await approve('acme/widget', found.context)).code).toBe(0)
-    expect(found.service.puts.map(put => put.path)).toEqual(['/index.json'])
+    expect(found.service.puts.filter(put => put.path === '/sources.txt')).toEqual([])
     expect(found.service.sources).toBe(`${widget.address}\n`)
   })
 

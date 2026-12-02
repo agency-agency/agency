@@ -363,7 +363,8 @@ export function editList(text: string, source: string, action: 'add' | 'remove')
 
 /**
  * Approve a third-party repository: refuse, changing nothing, unless it qualifies and an index made of it alone passes the rules of the
- * curated store; else add it to the approved list and publish.
+ * curated store; else add it to the approved list and publish. A repository of the organisation is not added: the scan lists it, and
+ * the approval publishes at once.
  * @returns the same codes as `publish`; 1 also when the repository was refused.
  */
 export async function approve(text: string, context: Context = {}): Promise<{ code: 0 | 1 | 3 | 4 }> {
@@ -381,8 +382,8 @@ export async function approve(text: string, context: Context = {}): Promise<{ co
   if (verdict.kind === 'passed') { log(`store-index: refused ${source}: ${verdict.reason}; the approved list is unchanged`); return { code: 1 } }
   log(`store-index: ${source} qualifies (${verdict.ref})`)
   if (new URL(source).pathname.split('/').find(part => part !== '')?.toLowerCase() === ORGANISATION) {
-    log(`store-index: ${source} belongs to ${ORGANISATION}: the scan lists it, so it is not added to the approved list`)
-    return { code: 0 }
+    log(`store-index: ${source} belongs to ${ORGANISATION}: the scan lists it, so it is not added to the approved list; publishing now`)
+    return { code: (await publish(context)).code }
   }
   // The rules of the curated store, on an index of this repository alone, before anything is written.
   const trial = await makeIndex([source], context, log)
