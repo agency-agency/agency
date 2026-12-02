@@ -141,9 +141,7 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
   })
 
   it('with agency\'s index at a stand-in, the store lists its plugin with no index named, and plugin_market.install installs it in one step, pinned to the commit', async () => {
-    // The store row's list of indexes is a person's (settings.update replaces it); agency's own index, for standing and the verbs' default, is the same stand-in.
-    const set = await agency(box, 'settings.update', 'plugin-market', '--patch', JSON.stringify({ indexes: [`${index.url}/index.json`] }))
-    expect([set.status, set.stderr]).toEqual([0, ''])
+    // The one variable moves agency's index: the market's list is not touched (it still names the shipped address, which the stand-in is not), and the verbs read the stand-in.
     const listed = await ask(box, 'plugin_market.list_plugins')
     expect(listed.result.status, listed.result.stderr).toBe(0)
     expect((listed.json as { entries: { name: string }[] }).entries.map(entry => entry.name)).toEqual(['agency-example-plugin'])
@@ -355,8 +353,9 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     expect((await agency(box, 'tree')).status).toBe(0)
     expect(await verb(box, 'example.hello')).toEqual({ hello: 'agency', version: '1.1.0' })
     expect(await verb(box, 'chain.addon')).toEqual({ version: '1.0.0' })
-    const { result } = await ask(box, 'update_bundle', 'agency-example-plugin')
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain('agency\'s index could not be read')
+    const { json, result } = await ask(box, 'update_bundle', 'agency-example-plugin')
+    // Nothing newer is an answer, not a failure, and it says why it could not look in the index.
+    expect(result.status).toBe(0)
+    expect(json).toMatchObject({ upToDate: true, message: expect.stringContaining('agency\'s index could not be read') })
   })
 })
