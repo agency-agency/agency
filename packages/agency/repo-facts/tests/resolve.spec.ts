@@ -1,6 +1,6 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator/tests/git.spec.ts (repositories built in a scratch folder, tags and annotated tags read through `ls-remote`, a moved tag); Orca's ref rule (newest version tag, else the default branch).
 import net from 'node:net'
-import { writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { RepoFactsError, parseAddress, printable, resolveRef } from '../src/index.ts'
@@ -169,6 +169,55 @@ it('says a host that does not finish within the deadline did not, and stops Git 
   expect(connections.length).toBeGreaterThan(0)
   // Git's https helper held the connection; it is gone with Git, so the host sees the connection closed.
   await vi.waitFor(() => { expect(open.size).toBe(0) }, { timeout: 10000 })
+})
+
+/** The pids of processes that still carry `mark` in their environment, which every child of a Git command copies; Linux, where /proc says, and none elsewhere. */
+function carrying(mark: string): number[] {
+  if (!existsSync('/proc/self/environ')) return []
+  const found: number[] = []
+  for (const entry of readdirSync('/proc')) {
+    if (!/^\d+$/u.test(entry) || Number(entry) === process.pid) continue
+    try { if (readFileSync(`/proc/${entry}/environ`, 'latin1').includes(mark)) found.push(Number(entry)) } catch { /* it ended, or is not ours */ }
+  }
+  return found
+}
+
+/** Whether a process of that id is there. */
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' }
+}
+
+it('leaves no ssh running when a read over ssh passes its deadline: the program Git started and what that started are gone', GIT, async () => {
+  // An ssh that connects to nothing and never returns, as one waiting on a dead host does; it records its own id and its child's.
+  const folder = scratch()
+  const mark = `AGENCY_TEST_MARK=${String(process.pid)}-${String(Date.now())}`
+  const pids = join(folder, 'pids')
+  const hang = join(folder, 'ssh-hangs')
+  writeFileSync(hang, `#!/bin/sh\necho "$$" >> "${pids}"\nsleep 300 &\necho "$!" >> "${pids}"\nwait\n`)
+  chmodSync(hang, 0o755)
+  vi.stubEnv('GIT_SSH_COMMAND', hang)
+  vi.stubEnv('AGENCY_TEST_MARK', mark)
+  onCleanup(() => { vi.unstubAllEnvs() })
+  await expect(resolveRef('git+ssh://git@host.example/o/r.git', undefined, { timeoutMs: 1000 })).rejects.toMatchObject({ code: 'git-failed', message: 'git ls-remote failed: it did not finish within 1000 ms' })
+  const started = readFileSync(pids, 'utf8').split('\n').filter(line => line !== '').map(Number)
+  // The scripted ssh ran, and so did what it started.
+  expect(started).toHaveLength(2)
+  await vi.waitFor(() => { expect(started.filter(alive)).toEqual([]) }, { timeout: 10000 })
+  await vi.waitFor(() => { expect(carrying(mark)).toEqual([]) }, { timeout: 10000 })
+})
+
+it('leaves no git, git-remote-https or ssh running when a read from a host that never answers passes its deadline', GIT, async () => {
+  const silent = net.createServer((socket) => { socket.resume() })
+  await new Promise<void>((resolve) => { silent.listen(0, '127.0.0.1', resolve) })
+  const sockets = new Set<net.Socket>()
+  silent.on('connection', (socket) => { sockets.add(socket); socket.once('close', () => { sockets.delete(socket) }) })
+  onCleanup(() => new Promise<void>((resolve) => { for (const socket of sockets) socket.destroy(); silent.close(() => { resolve() }) }))
+  const mark = `AGENCY_TEST_MARK=${String(process.pid)}-${String(Date.now())}`
+  vi.stubEnv('AGENCY_TEST_MARK', mark)
+  onCleanup(() => { vi.unstubAllEnvs() })
+  const address = `https://127.0.0.1:${String((silent.address() as net.AddressInfo).port)}/o/r`
+  await expect(resolveRef(address, undefined, { timeoutMs: 1000 })).rejects.toMatchObject({ code: 'git-failed', message: 'git ls-remote failed: it did not finish within 1000 ms' })
+  await vi.waitFor(() => { expect(carrying(mark)).toEqual([]) }, { timeout: 10000 })
 })
 
 it('says what a refused credential prompt means: the repository does not exist, or it is private', GIT, async () => {
