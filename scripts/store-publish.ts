@@ -316,6 +316,9 @@ export async function publish(context: Context = {}, options: PublishOptions = {
   try {
     const current = await readDocument('/index.json', client(context)).catch(() => undefined)
     if (current !== undefined && canonicalJson(current) === canonicalJson(contents)) {
+      // The held bytes are written back: the service answers that nothing changed and writes nothing, and a secret it does not take
+      // ends the run red on an hour when nothing changed, not only on the next day something does.
+      await writeDocument('/index.json', current, client(context))
       log('store-index: the service already has this index; nothing to publish')
     } else {
       await writeDocument('/index.json', contents, client(context))

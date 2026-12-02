@@ -328,14 +328,31 @@ describe('publish', () => {
     expect(text(found)).not.toContain('store/index.json')
   })
 
-  it('does not write an index the service already has', async () => {
+  it('does not write an index the service already has: it hands back the bytes the service holds, which change nothing', async () => {
     reset()
     const found = await world({ org: [make(first('example'), plugin('example'))] })
     expect((await publish(found.context)).code).toBe(0)
     expect(found.service.puts).toHaveLength(1)
+    const held = found.service.index
     expect((await publish(found.context)).code).toBe(0)
-    expect(found.service.puts).toHaveLength(1)
+    expect(found.service.puts.map(put => put.body)).toEqual([held, held])
+    expect(found.service.index).toBe(held)
     expect(text(found)).toContain('already has this index')
+  })
+
+  it('ends red on an hour when nothing changed if the service does not take the secret', async () => {
+    reset()
+    const found = await world({ org: [make(first('example'), plugin('example'))] })
+    expect((await publish(found.context)).code).toBe(0)
+    const held = found.service.index
+    for (const wrong of ['wrong', 'short']) {
+      const log: string[] = []
+      const result = await publish({ ...found.context, log: (line) => { log.push(line) }, env: { ...found.context.env, [STORE_SECRET_NAME]: wrong } })
+      expect(result.code, wrong).toBe(4)
+      expect(log.join('\n'), wrong).toContain('PUT /index.json answered HTTP 401: unauthorized')
+      expect(log.join('\n'), wrong).not.toContain('already has this index')
+    }
+    expect(found.service.index).toBe(held)
   })
 
   it('leaves out an approved repository that breaks a rule of the curated store, names the rule and publishes the rest', async () => {

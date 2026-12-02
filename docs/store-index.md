@@ -143,8 +143,10 @@ STORE_PUBLISH_SECRET=<the secret> scripts/store-publish --remove OWNER/REPO
    repository is gone or private.
 4. If every repository was read, it makes the index from the repositories that qualify with DSH's own generator and
    agency's rules for the curated store ([store.md](store.md#the-rules-agencys-index-must-pass)), and checks the result.
-5. It writes the index to the service (`PUT /index.json`), unless the service already holds an index that is the same
-   JSON. An hourly run of an unchanged store therefore writes nothing, and keeps no extra copy.
+5. It writes the index to the service (`PUT /index.json`). When the service already holds an index that is the same
+   JSON, it sends back the bytes the service holds instead, which the service answers with `"changed":false` and writes
+   nothing for. An hourly run of an unchanged store therefore keeps no extra copy, and still shows each hour that the
+   service takes the secret: a wrong one ends the run red (exit 4) even when nothing changed.
 
 The run prints one line for each repository, then what it did. This is a run against the organisation as it is, with a
 local service:
