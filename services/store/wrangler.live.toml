@@ -1,0 +1,30 @@
+# Donor: services/accounts/packages/variant-cloudflare/wrangler.live.toml (this repository, at d531ba1).
+# agency-store: the LIVE Worker description. Committed, complete and secret-free: the KV namespace id below is an
+# identifier, not a credential. The secret is a binding named in deploy/secrets.names and is never written in this
+# file. Deploying is the operator's step; the commands are in README.md ("Deploy").
+name = "agency-store"
+main = "src/worker.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+# Version (preview) URLs answer on workers.dev; an existing Worker keeps its own setting unless this names one.
+preview_urls = false
+send_metrics = false
+routes = [
+  { pattern = "store.agency.agency", custom_domain = true },
+]
+
+# The lifted validator and generator are imported from their place in this repository (as in wrangler.toml).
+[alias]
+"semver" = "semver"
+"@agency-agency/plugin-market-index" = "../../packages/util/plugin-market-index/src/index.ts"
+
+[observability]
+enabled = true
+
+# The secret binding of deploy/secrets.names: a deploy refuses to go out while it is not set on the Worker.
+[secrets]
+required = ["STORE_PUBLISH_SECRET"]
+
+[[kv_namespaces]]
+binding = "STORE"
+id = "7e16053066c14d3297e6cb5c1801037d"

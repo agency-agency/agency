@@ -1,0 +1,6 @@
+# Donor: services/accounts/.gitignore and services/accounts/packages/variant-cloudflare/.gitignore (this repository, at d531ba1).
+node_modules/
+.wrangler/
+.work/
+.dev.vars
+.dev.vars.*
