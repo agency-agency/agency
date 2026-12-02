@@ -1,6 +1,10 @@
-// Donors: Orca's catalog ("Trust comes from the catalog's address"; "The publisher is the repository owner, like a Go module path", stablyai/orca-community-plugins README; "Orca installs only the exact files listed here"); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/install-spec.ts (`pinnedGitOrigin`, imported) and packages/util/plugin-market-index/src/index.ts (`marketInstallTarget`, imported).
-// Changed: no donor decides a plugin's standing; this compares the repository and the commit, never the name, as the store's scope says. A registry package (`registryStandingOf`) has no repository and no commit: it is compared by name, exact version and the integrity of its tarball (npm's `dist.integrity`, which pnpm records in the lockfile) with the `package` member a version of agency's index carries (`listedPackage`, read from the raw entries, since the lifted parser drops members it does not define); the publisher of a registry package is its npm scope, which only the organisation of that name can publish into, as the publisher of a repository is its owner.
-import { pinnedGitOrigin } from '@agency-agency/plugin-manager'
+// Donors: Orca's catalog ("Trust comes from the catalog's address"; "The publisher is the repository owner, like a Go module path", stablyai/orca-community-plugins README; "Orca installs only the exact files listed here"); deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/install-spec.ts (`pinnedGitOrigin` and `parseInstallSpec`, imported) and packages/util/plugin-market-index/src/index.ts (`marketInstallTarget`, imported); packages/boot/plugin-manager/src/operations.ts in this repository (`lockedIntegrity`, VENDORED.md P60: `packages["<name>@<version>"].resolution.integrity` of the profile's `pnpm-lock.yaml`, read with `yaml`'s `parse`).
+// Changed: no donor decides a plugin's standing; this compares the repository and the commit, never the name, as the store's scope says. A registry package (`registryStandingOf`) has no repository and no commit: it is compared by name, exact version and the integrity of its tarball (npm's `dist.integrity`, which pnpm records in the lockfile) with the `package` member a version of agency's index carries (`listedPackage`, read from the raw entries, since the lifted parser drops members it does not define); the publisher of a registry package is its npm scope, which only the organisation of that name can publish into, as the publisher of a repository is its owner. An installed copy (`installedStandingOf`) is known by its saved spec: a Git copy by its repository and commit, a registry copy by its name, the exact version its saved spec names and the integrity pnpm recorded for that version in the profile's `pnpm-lock.yaml`; a copy saved with a range names no exact version and is third-party.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import semver from 'semver'
+import { parse } from 'yaml'
+import { InvalidInstallSpecError, parseInstallSpec, pinnedGitOrigin } from '@agency-agency/plugin-manager'
 import { marketInstallTarget, type MarketIndex } from '@agency-agency/plugin-market-index'
 
 /** Where an installed or about-to-be-installed plugin stands. */
@@ -104,4 +108,53 @@ export function registryStandingOf(found: RegistryPackage, listing: IndexListing
   const listed = listedPackage(listing, found.name, found.version)
   if (listed === undefined || listed.integrity !== found.integrity) return 'third-party'
   return inFirstPartyScope(found.name) ? 'first-party' : 'listed'
+}
+
+/**
+ * The integrity the profile's lockfile records for one version of a registry package: `packages["<name>@<version>"].resolution.integrity`
+ * of the `pnpm-lock.yaml` pnpm 11 writes, the same `sha512-…` value as npm's `dist.integrity`.
+ * @param profileDir - the profile's directory.
+ * @param name - the package name.
+ * @param version - the exact version.
+ * @returns the integrity, or undefined when the lockfile is missing or cannot be read, or records none for that version.
+ */
+export function lockedIntegrity(profileDir: string, name: string, version: string): string | undefined {
+  let lock: unknown
+  try { lock = parse(readFileSync(join(profileDir, 'pnpm-lock.yaml'), 'utf8')) } catch { return undefined }
+  const packages = isRecord(lock) && isRecord(lock.packages) ? lock.packages : undefined
+  const entry = packages !== undefined && Object.hasOwn(packages, `${name}@${version}`) ? packages[`${name}@${version}`] : undefined
+  const integrity = isRecord(entry) && isRecord(entry.resolution) ? entry.resolution.integrity : undefined
+  return typeof integrity === 'string' ? integrity : undefined
+}
+
+/**
+ * An installed registry copy as its standing knows it: its name, the exact version its saved spec names, and the integrity the
+ * profile's lockfile records for that version.
+ * @param source - the saved spec of an installed bundle, as the plugin manager lists it (`<name>@<version>`).
+ * @param profileDir - the profile's directory; undefined when there is none, and then no integrity is known.
+ * @returns undefined for a spec that is not a registry package saved at an exact version: one saved with a range or a tag, a Git spec, a
+ * folder or a tarball.
+ */
+export function installedRegistryPackage(source: string, profileDir: string | undefined): RegistryPackage | undefined {
+  let parsed
+  try { parsed = parseInstallSpec(source) } catch (error) {
+    if (error instanceof InvalidInstallSpecError) return undefined
+    throw error
+  }
+  if (parsed.kind !== 'registry' || parsed.range === undefined || semver.valid(parsed.range) !== parsed.range) return undefined
+  const integrity = profileDir === undefined ? undefined : lockedIntegrity(profileDir, parsed.name, parsed.range)
+  return { name: parsed.name, version: parsed.range, ...integrity === undefined ? {} : { integrity } }
+}
+
+/**
+ * Where an installed copy stands: a Git copy by its repository and commit (`standingOf`); a registry copy by its name, the exact version
+ * its saved spec names and the integrity the profile's lockfile records for it (`registryStandingOf`), so that one saved with a range,
+ * which names no exact version, is third-party.
+ * @param source - the saved spec of an installed bundle, as the plugin manager lists it.
+ * @param listing - agency's index as read, or undefined when it could not be read.
+ * @param profileDir - the profile's directory.
+ */
+export function installedStandingOf(source: string, listing: IndexListing | undefined, profileDir: string | undefined): Standing {
+  const copy = installedRegistryPackage(source, profileDir)
+  return copy === undefined ? standingOf(source, listing?.index) : registryStandingOf(copy, listing)
 }

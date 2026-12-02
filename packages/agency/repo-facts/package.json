@@ -25,7 +25,8 @@
   "dependencies": {
     "@agency-agency/plugin-manager": "workspace:*",
     "@agency-agency/plugin-market-index": "workspace:*",
-    "semver": "^7.8.5"
+    "semver": "^7.8.5",
+    "yaml": "^2.9.0"
   },
   "devDependencies": {
     "@types/semver": "^7.8.0"
