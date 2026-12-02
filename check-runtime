@@ -26,6 +26,8 @@ mkdir -p "$scratch/home" "$scratch/config" "$scratch/data" "$scratch/state" "$sc
 scripts/with-node pnpm -s run build
 # The plugin list suite of proof line 10 (the integration step) starts the account service of services/accounts, which has its own workspace and lockfile.
 scripts/with-node pnpm -s install --frozen-lockfile --dir services/accounts
+# The proof suite of the index (line 13) starts the Worker of services/store, which has its own workspace and lockfile too.
+scripts/with-node pnpm -s install --frozen-lockfile --dir services/store
 scripts/with-node "$rt" -- env HOME="$scratch/home" AGENCY_HOME="$scratch/home/.agency/core" \
   XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" \
   XDG_STATE_HOME="$scratch/state" XDG_CACHE_HOME="$scratch/cache" \
