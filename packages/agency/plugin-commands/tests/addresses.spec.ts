@@ -652,10 +652,16 @@ describe('a plugin installed in one form, asked for in the other', () => {
       changed: false, application: 'failed', stage: 'install', target: ORIGIN,
       error: { code: 'already-installed', diagnostic: 'acme-addon is already installed in this profile: update_bundle changes its version, remove_bundle removes it.' },
     })
-    // A bundle the profile does not have under that name, or one it only offers, is no obstacle.
-    manager.listBundles.mockResolvedValue([{ name: 'acme-addon', installed: false, availability: 'installation' }, { name: 'other', installed: true }])
-    expect(await run(ctx, 'install_bundle', { target: ORIGIN })).toEqual(applied(pinned(commit)))
-    expect(manager.installBundle).toHaveBeenCalledOnce()
+    // A bundle the profile does not have under that name, or one it only offers, is no obstacle; nor is a copy from another commit, which
+    // the manager answers for as before.
+    for (const bundles of [
+      [{ name: 'acme-addon', installed: false, availability: 'installation' }, { name: 'other', installed: true, update: 'registry' }],
+      [{ name: 'acme-addon', installed: true, source: pinned('f'.repeat(40)), version: '0.9.0', update: 'git' }],
+    ]) {
+      manager.listBundles.mockResolvedValue(bundles)
+      expect(await run(ctx, 'install_bundle', { target: ORIGIN })).toEqual(applied(pinned(commit)))
+    }
+    expect(manager.installBundle).toHaveBeenCalledTimes(2)
   })
 })
 
