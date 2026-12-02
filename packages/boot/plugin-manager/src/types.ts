@@ -219,8 +219,9 @@ export interface InstallBundleOptions {
    * another version, or that adds or changes another direct dependency, is undone with its profile files and modules
    * before its bundle loads, and fails with `unexpected-package`; one whose package declares no bundle is undone the
    * same way and fails with `not-bundle`, and one whose bundle patches cannot load fails as an operation error.
+   * With `integrity`, one whose lockfile records another integrity for that version is undone the same way and fails with `unexpected-package`.
    */
-  expected?: { readonly name: string; readonly version: string }
+  expected?: { readonly name: string; readonly version: string; readonly integrity?: string }
 }
 
 /** Where an inspection asks. */
