@@ -10,13 +10,13 @@ export type Standing = 'first-party' | 'listed' | 'third-party' | 'folder'
 export const FIRST_PARTY_OWNER = 'agency-agency'
 
 /** The full commit a pinned Git spec names. */
-function pinnedCommit(spec: string): string | undefined {
+export function pinnedCommit(spec: string): string | undefined {
   const hash = spec.indexOf('#')
   return spec.slice(hash + 1).split('&').find(part => !part.startsWith('path:'))?.toLowerCase()
 }
 
 /** GitHub names its owners and repositories without regard to letter case; other hosts are compared as written. */
-function comparable(origin: string): string {
+export function comparable(origin: string): string {
   return origin.startsWith('github.com/') ? origin.toLowerCase() : origin
 }
 
