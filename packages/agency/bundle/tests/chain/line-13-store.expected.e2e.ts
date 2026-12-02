@@ -6,7 +6,7 @@
 // not list answers with the facts, the trust sentence and one exact command, and installs nothing until that command is run; a package that declares only `dsh.bundle`, from Git or from a registry,
 // is refused before pnpm installs anything; `update_bundle` moves a listed plugin to the newest version the index lists; with the index unreachable the core starts and the other commands work.
 // Proof line 13 (README.md, "What is proved"): the plugin store. A fresh home names agency's index with no setup; the store verbs list what that index lists, show one entry
-// (publisher, licence, repository, commit, long description) and install it through install_bundle in one step; the committed store/index.json passes the store's rules,
+// (publisher, licence, repository, commit, long description) and install it through install_bundle in one step; the store's rules,
 // which refuse an entry with a path, an engine range or no full commit (scripts/store-index).
 // The index, the repositories and the registry are stand-ins on this machine: nothing here reads GitHub or the public npm registry. `owner/repo` is GitHub's own spelling, which pnpm fetches from
 // GitHub, so it is seen in packages/agency/plugin-commands/tests/addresses.spec.ts (pinned to `github:owner/repo#<commit>`) and against the real repository by hand, not here.
@@ -167,12 +167,19 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
     expect(await verb(box, 'example.hello')).toBeUndefined()
   })
 
-  it('the committed store/index.json passes the store\'s rules, and the rules refuse an entry with a path, an engine range or no full commit', () => {
-    const checked = execFileSync(join(root, 'scripts', 'store-index'), ['--check'], { cwd: root, encoding: 'utf8' })
-    expect(checked).toMatch(/^store-index: ok \(\d+ plugin\(s\)\)$/m)
-    const committed = JSON.parse(readFileSync(join(root, 'store', 'index.json'), 'utf8')) as { plugins: { versions: Record<string, unknown>[] }[] }
+  it('the store\'s rules pass an entry pinned to a full commit at a repository root, and refuse an entry with a path, an engine range or no full commit', () => {
+    const address = 'https://github.com/agency-agency/example-plugin'
+    const served = JSON.stringify({
+      format: 1, title: 'agency', metadata: { labels: { 'first-party': { title: 'First-party' } } },
+      plugins: [{
+        name: 'agency-example-plugin', title: 'Example plugin', description: 'The smallest agency plugin.', repository: { url: address },
+        versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: address, commit: '9437b7ea94b0330167e37bca0ae2f855606e00cf' } }],
+        publisher: 'agency-agency', license: 'MIT', metadata: { labels: ['first-party'] },
+      }],
+    })
+    expect(checkIndex(served).map(describeProblem)).toEqual([])
     const broken = (change: (version: Record<string, unknown>) => void): string[] => {
-      const copy = structuredClone(committed)
+      const copy = structuredClone(JSON.parse(served) as { plugins: { versions: Record<string, unknown>[] }[] })
       change(copy.plugins[0]!.versions[0]!)
       return checkIndex(JSON.stringify(copy)).map(describeProblem)
     }

@@ -12,7 +12,7 @@ const document = {
 }
 
 it('names agency\'s own address by default', () => {
-  expect(AGENCY_INDEX_URL).toBe('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json')
+  expect(AGENCY_INDEX_URL).toBe('https://store.agency.agency/index.json')
 })
 
 it('takes the address for this core from AGENCY_INDEX_URL when it is set, and the constant otherwise', () => {
@@ -32,6 +32,21 @@ it('returns the parsed index and the raw entries, optional members included, fro
   expect(result.index.plugins[0]).not.toHaveProperty('license')
   expect(result.entries).toEqual(document.plugins)
   expect(server.requests).toEqual(['/store/index.json'])
+})
+
+it('reads the answers of the shipped address that are not the index as failures: not found before the first publish (even with an index in its body), a server error, a page, JSON that is not an object, an empty body', async () => {
+  const server = await serve((request, response) => {
+    if (request.url === '/not-found') response.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify(document))
+    else if (request.url === '/unavailable') response.writeHead(503).end('try later')
+    else if (request.url === '/page') response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>sign in</title>')
+    else if (request.url === '/null') response.writeHead(200).end('null')
+    else if (request.url === '/array') response.writeHead(200).end('[]')
+    else response.writeHead(200).end()
+  })
+  const [missing, unavailable, page, nothing, array, empty] = await Promise.all(['/not-found', '/unavailable', '/page', '/null', '/array', '/empty'].map(path => fetchAgencyIndex(`${server.url}${path}`)))
+  expect(missing).toMatchObject({ ok: false, error: 'the index answered HTTP 404' })
+  expect(unavailable).toMatchObject({ ok: false, error: 'the index answered HTTP 503' })
+  for (const failure of [page, nothing, array, empty]) expect(failure).toMatchObject({ ok: false, error: expect.any(String) })
 })
 
 it('reports a failure as a value: refused redirect, 404, not an index, not JSON, no listener, a deadline, and addresses it will not use', async () => {

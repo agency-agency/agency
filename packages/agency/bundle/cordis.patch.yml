@@ -54,7 +54,7 @@
 - id: plugin-market
   config:
     indexes:
-      - 'https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json'
+      - 'https://store.agency.agency/index.json'
 
 - id: plugin-manager
   config:

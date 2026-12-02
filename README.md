@@ -101,7 +101,7 @@ refused before anything is installed; a tarball's package.json is read only when
 manager then refuses it as declaring no `agency.bundle`. A folder with no `package.json` or no `agency.bundle`, or a path with nothing there, is refused
 the same way, before pnpm links anything.
 
-agency ships the address of one curated index, agency's index (`store/index.json` in this repository). Where a plugin
+agency ships the address of one curated index, agency's index (served at `https://store.agency.agency/index.json`). Where a plugin
 stands is decided against that index alone, by repository and commit, never from the plugin's own text:
 
 - **first-party**: agency's index lists that commit of the repository, and its owner is `agency-agency`;
@@ -216,8 +216,7 @@ scripts/with-node node scripts/prove --bin ./result/bin/agency
 
 `./check` runs `scripts/lineage-check` (every lifted file equals dsh's at the pin but for the recorded edits in
 VENDORED.md; it compares against the branch `upstream/dsh`), `scripts/check-boundary` (no agent, model, tool, sandbox,
-web or gateway package is named or imported), `scripts/store-index --check` (the committed `store/index.json` passes
-the store's rules), the typecheck and the unit specs. `./check-runtime` builds the workspace
+web or gateway package is named or imported), the typecheck and the unit specs. `./check-runtime` builds the workspace
 and runs the specs that start the built launcher, inside the isolation wrapper the script names, with a scratch home.
 `scripts/prove` runs the proof suites against one binary and prints `line N: Done` or `line N: Not done: …` for each
 line below. It needs the workspace installed and built and the `upstream/dsh` branch (line 12); the account service of
@@ -266,6 +265,5 @@ Each line has a suite in `packages/agency/bundle/tests/chain/` named after it, o
     commit, from its default branch or a branch; one it does not list installs nothing until the printed command with
     its token is run, and a changed token is refused as stale; a package that declares only `dsh.bundle`, from Git or
     a registry, is refused before pnpm runs; `update_bundle` answers up to date, then moves to a newer listed version;
-    with the index unreachable the plugin counts as third-party and the core and other commands go on; the committed
-    `store/index.json` passes `scripts/store-index --check`, whose rules refuse a path, an engine range and a short
-    commit.
+    with the index unreachable the plugin counts as third-party and the core and other commands go on; the store's
+    rules refuse a path, an engine range and a short commit.

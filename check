@@ -5,8 +5,6 @@
 #   and the edits VENDORED.md records.
 #   Boundary: scripts/check-boundary, no package names, imports or mounts an agent, model, tool,
 #   sandbox, web, gateway or connection package.
-#   Store: scripts/store-index --check, the committed store/index.json passes the rules of the curated store
-#   (no network).
 #   The workspace typecheck: tsc -b tsconfig.json, the shape of DSH's `typecheck` (packages build
 #   to lib/types, then the Host aggregate checks the tests and scripts against them).
 #   Every unit spec: vitest run over vitest.config.ts.
@@ -46,7 +44,6 @@ unit() {
 
 step lineage node scripts/lineage-check
 step boundary node scripts/check-boundary
-step store scripts/store-index --check
 step typecheck pnpm -s exec tsc -b tsconfig.json
 step unit unit
 echo 'check: all ok'
