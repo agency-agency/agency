@@ -101,7 +101,7 @@ Only the plugin's own build at that commit is allowed: the package name, the rep
 
 ### What is refused, and what a failure leaves
 
-- **No entry file and no build.** A Git package whose `main` and `exports` name files that are not in the repository at the commit, and that has no `prepare` script, would install and not start. It is refused before pnpm runs, with nothing written:
+- **No entry file and no build.** A Git package whose `main` and `exports` name files that are not in the repository at the commit, and that has no `prepare` script, would install and not start. It is refused before pnpm runs, with nothing written, by `install_bundle`, `plugin_market.install` and `update_bundle` (a newer listed version is read for it too):
 
   ```
   <name>@<version> from <repository> at commit <commit> names lib/index.js (main) and lib/index.js (exports) as its entry points, none of which is in the repository at that commit, and it has no prepare script to build them, so it would install and not start. Nothing was written.

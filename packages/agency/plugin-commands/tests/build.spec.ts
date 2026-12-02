@@ -251,6 +251,24 @@ describe('update_bundle to a version that builds at install', () => {
     ])
   })
 
+  it('a listed newer version whose entry is not committed and which has no prepare script is refused before the plugin manager is called', async () => {
+    const { fixture, commit } = built()
+    fixture.write({ 'package.json': manifest('1.1.0', { scripts: {} }) })
+    const newer = fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const index = await agencyIndex([{
+      name: '@acme/built', title: 'built', description: 'listed twice',
+      versions: [['1.0.0', commit], ['1.1.0', newer]].map(([version, at]) => ({ version, publishTimestamp: 1, source: { type: 'git', url: ORIGIN, commit: at } })),
+    }])
+    const manager = standIn(() => [])
+    manager.listBundles.mockResolvedValue(installed(commit))
+    const ctx = await core(index, manager, profile(true))
+    const answer = await run(ctx, 'update_bundle', { target: '@acme/built' }) as PluginUpdateResult
+    expect(answer).toMatchObject({ from: '1.0.0', to: '1.1.0', step: 'check', result: { changed: false, application: 'failed', error: { code: 'invalid-spec' } } })
+    expect(answer.result.error?.diagnostic).toContain(`@acme/built@1.1.0 from ${ORIGIN}.git at commit ${newer} names lib/index.js (main) and lib/index.js (exports) as its entry points, none of which is in the repository at that commit, and it has no prepare script to build them, so it would install and not start. Nothing was written.`)
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+  })
+
   it('a third-party newer version is approved once; its own build comes with the approval; a failed build is said in words', async () => {
     const { fixture, commit } = built()
     fixture.git(['tag', 'v1.0.0'])
