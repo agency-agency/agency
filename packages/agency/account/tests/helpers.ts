@@ -428,6 +428,8 @@ export interface FakePluginManager extends PluginManagerSeam {
   configured: { registry: string | null; fallbackRegistries: string[] };
   /** The package a Git repository declares, by its address. */
   gitNames: Map<string, string>;
+  /** The `allowBuilds` keys an install spec waits for, as pnpm names them when it stops for build scripts; allowed through `approvedBuilds`. */
+  buildKeys: Map<string, string[]>;
   /** A plugin installed before the core started. */
   add(bundle: FakeBundle): void;
   /** The plugin manager's update with hot reload: the installed version is removed, the target installed, and the removed one installed again when the target fails. */
@@ -477,6 +479,7 @@ export function fakePluginManager(): FakePluginManager {
     beforeInstall: null,
     configured: { registry: null, fallbackRegistries: ['https://registry.npmmirror.com/'] },
     gitNames: new Map(),
+    buildKeys: new Map(),
     add(bundle) {
       pm.bundles.set(bundle.name, bundleInfo(bundle));
     },
@@ -512,6 +515,8 @@ export function fakePluginManager(): FakePluginManager {
       return operation('remove', 'remove', name, () => remove(name));
     },
   };
+  /** The build keys allowed in this profile, as `approveBuilds` saves them. */
+  const allowedBuilds = new Set<string>();
   const install = async (spec: string, options: InstallBundleOptions | undefined): Promise<ChangeResult> => {
     const hook = pm.beforeInstall;
     pm.beforeInstall = null;
@@ -526,6 +531,14 @@ export function fakePluginManager(): FakePluginManager {
     const argv = ['pnpm', 'add', spec, ...(registry === null || git ? [] : [`--registry=${registry}`])];
     if (pm.hmr && pm.bundles.get(name)?.installed) return { changed: false, application: 'failed', stage: 'install', target: spec, error: { code: 'already-installed' } };
     if (pm.installDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, pm.installDelayMs));
+    for (const key of options?.approvedBuilds ?? []) allowedBuilds.add(key);
+    const waiting = (pm.buildKeys.get(spec) ?? []).filter((key) => !allowedBuilds.has(key));
+    if (waiting.length > 0) {
+      return {
+        changed: false, application: 'failed', stage: 'install', target: spec, error: { code: 'operation-error' }, pendingBuilds: waiting,
+        packageResult: { exitCode: 1, output: 'ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED', truncated: false, logPath: '/profile/install.log', kind: 'build-blocked' },
+      };
+    }
     if (pm.failInstall.has(name) || pm.failInstall.has(spec)) {
       const chunk: PluginInstallLogChunk = { jobId: 'job', argv, cwd: '/profile', stream: 'stderr', text: 'ECONNREFUSED', exitCode: 1 };
       emit('plugin-manager/install-log', chunk);

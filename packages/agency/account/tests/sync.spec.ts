@@ -937,6 +937,31 @@ describe('what a Git entry of the account declares', () => {
     expect(r.host.state.plugins?.thirdParty).toContain('g-plugin');
   });
 
+  it('a plugin that builds at install: pnpm\'s key for its own build at that commit is allowed with the install, and a key of any other package is not', async () => {
+    const svc = await service();
+    svc.plugins = { revision: 1, plugins: [gitEntry('g-plugin'), gitEntry('h-plugin', SHA, 'git+https://example.com/o/h.git')] };
+    const pm = fakePluginManager();
+    pm.gitNames.set(REPO, 'g-plugin');
+    pm.gitNames.set('git+https://example.com/o/h.git', 'h-plugin');
+    const own = `g-plugin@${REPO}#${SHA}`;
+    pm.buildKeys.set(`${REPO}#${SHA}`, [own]);
+    // h-plugin's install waits for a dependency's build and for its own at another commit: neither is the account's to allow.
+    const others = [`left-pad@${REPO}#${SHA}`, `h-plugin@git+https://example.com/o/h.git#${OTHER}`];
+    pm.buildKeys.set(`git+https://example.com/o/h.git#${SHA}`, others);
+    const repo = fakeRepo(pm);
+    repo.manifests.set(`${REPO}#${SHA}`, { ok: true, name: 'g-plugin', version: '2.3.4' });
+    repo.manifests.set(`git+https://example.com/o/h.git#${SHA}`, { ok: true, name: 'h-plugin', version: '1.0.0' });
+    const r = rig(svc, pm, { repo });
+    await signIn(r);
+    expect(pm.installs).toEqual([
+      { spec: `${REPO}#${SHA}`, options: { enabled: true, expected: { name: 'g-plugin', version: '2.3.4' } } },
+      { spec: `${REPO}#${SHA}`, options: { enabled: true, expected: { name: 'g-plugin', version: '2.3.4' }, approvedBuilds: [own] } },
+      { spec: `git+https://example.com/o/h.git#${SHA}`, options: { enabled: true, expected: { name: 'h-plugin', version: '1.0.0' } } },
+    ]);
+    expect(pm.bundles.get('g-plugin')?.installed).toBe(true);
+    expect(r.host.state.plugins?.failed).toEqual([{ name: 'h-plugin', reason: 'did not install: build-blocked' }]);
+  });
+
   it('a commit whose package.json has a name and no version installs with no `expected` (the plugin manager\'s own check of the package stays)', async () => {
     const svc = await service();
     svc.plugins = { revision: 1, plugins: [gitEntry('g-plugin')] };
