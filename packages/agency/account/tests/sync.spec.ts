@@ -1069,7 +1069,7 @@ describe('where this server\'s plugins stand', () => {
     expect(r.host.state.plugins?.index).toBeNull();
   });
 
-  it('a registry copy stands by its exact saved version and the integrity the profile\'s lockfile records: a first-party or listed one is not named, other bytes or a range are', async () => {
+  it('a registry copy stands by its exact saved version and the integrity the profile\'s lockfile records: a first-party one is not named; other bytes, a range, or a member the index carries outside the @agency-agency scope are', async () => {
     const ONE = `sha512-${'a'.repeat(86)}==`;
     const OTHER_BYTES = `sha512-${'o'.repeat(86)}==`;
     const listed = (name: string, owner: string) => ({
@@ -1094,7 +1094,8 @@ describe('where this server\'s plugins stand', () => {
     fs.writeFileSync(path.join(profile, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'\n\npackages:\n\n${locked('@agency-agency/r-plugin', ONE)}${locked('@agency-agency/o-plugin', OTHER_BYTES)}${locked('@agency-agency/q-plugin', ONE)}${locked('l-plugin', ONE)}`);
     await signIn(r);
     await until(() => (r.host.state.plugins?.thirdParty.length ?? 0) > 0);
-    expect([...r.host.state.plugins!.thirdParty].sort()).toEqual(['@agency-agency/o-plugin', '@agency-agency/q-plugin']);
+    // l-plugin's member is on an unscoped plugin of another owner's repository, which the index's own rule never lets the publisher write: not believed.
+    expect([...r.host.state.plugins!.thirdParty].sort()).toEqual(['@agency-agency/o-plugin', '@agency-agency/q-plugin', 'l-plugin']);
   });
 
   it('an index that cannot be read is said once, in status and in the log, shows every plugin that is not a folder as third-party, does not fail status, and is asked for once while it works', async () => {

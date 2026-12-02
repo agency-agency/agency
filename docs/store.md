@@ -280,7 +280,7 @@ When the index lists the same name and version with other bytes, the first line 
 
 `update_bundle` of a registry copy, with no `--version`, follows the standing of the copy:
 
-- A first-party or listed copy moves to the newest version agency's index lists with `package`, in one step. The version is read with `pnpm view` first, and its integrity must equal the one the index lists; the integrity read is also expected of what pnpm installs. When no listed version is newer, the answer is `<name> is up to date at <version>: no version of <name> is newer than <version> in agency's index`, as above.
+- A first-party copy moves to the newest version agency's index lists with `package`, in one step. The version is read with `pnpm view` first, and its integrity must equal the one the index lists; the integrity read is also expected of what pnpm installs. When no listed version is newer, the answer is `<name> is up to date at <version>: no version of <name> is newer than <version> in agency's index`, as above.
 - A third-party copy moves to the newest version its registry lists, in the two steps of any third-party install: the first call prints the facts and a command that names the version (`agency update_bundle <name> --version <v> --approve ap1-…`), and the second installs it.
 - A `--version` is read the same way: one step when agency's index lists that version with an equal integrity, the approval otherwise.
 - `--spec` is refused for a registry copy, as above; an update never changes the path of a copy.
