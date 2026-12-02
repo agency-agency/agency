@@ -8,7 +8,8 @@
 // step and saved exact, and the same version installs from its repository in one step, built at install. What a stranger can and cannot do with that: other bytes under a listed name and version
 // take two steps and the answer names both integrities, and a token printed for other bytes is stale; a package that only has the name of a listed plugin, without its scope, is third-party; a
 // listing does not allow a package's own install scripts; a registry that no longer serves the listed version, or does not answer, installs nothing; a registry that shows `pnpm view` the listed
-// bytes and gives pnpm's install other ones is undone before the plugin starts; with agency's index unreachable, a registry package is third-party, with words.
+// bytes and gives pnpm's install other ones is undone before the plugin starts; with agency's index unreachable, a registry package is third-party, with words. After an install: a registry copy agency's index lists updates to the newest version the index lists with its built package
+// in one step, and is then up to date; a stranger's registry copy updates through the two steps; no update moves a copy to a repository, and either form is refused while the other is installed, in one sentence.
 // The index, the repositories and the registries are stand-ins on this machine: nothing here reads GitHub or the public npm registry. pnpm's registry is set for the core by
 // `npm_config_registry`, so the core is started again whenever the registry moves.
 import { execFileSync, spawn } from 'node:child_process'
@@ -24,6 +25,9 @@ import { agency, alive, approved, ask, closedIndex, routeGit, sandbox, startCore
 
 const root = fileURLToPath(new URL('../../../../../', import.meta.url))
 const accounts = join(root, 'services', 'accounts')
+
+/** What a second install of the plugin answers, whichever form is installed and whichever is asked for. */
+const ALREADY = '@agency-agency/registry-plugin is already installed in this profile: update_bundle changes its version, remove_bundle removes it.'
 
 /** DSH's `installTrust`, verbatim, as the answer must print it. */
 const TRUST = 'Plugins run on this machine with your permissions. Make sure you trust where this one comes from.'
@@ -144,6 +148,11 @@ const built = (version: string, marker: string): Packed => pack({
   ...manifest(PLUGIN.name, 'registry-plugin', version),
   'lib/index.js': `// ${marker}\n${code(PLUGIN.name, 'registry-plugin', version, '\'the registry\'')}`,
 })
+
+/** A stranger's plugin agency's index does not list, at two versions: its registry copy updates through the two steps. */
+const STRANGER = 'acme-stranger-plugin'
+let strangerPacks: Packed[] | undefined
+const strangerPacked = (): Packed[] => strangerPacks ??= ['1.0.0', '1.1.0'].map(version => pack({ ...manifest(STRANGER, 'stranger-plugin', version), 'lib/index.js': code(STRANGER, 'stranger-plugin', version, '\'a stranger\'') }))
 
 /** The mock npm registry of services/accounts serving `tarballs` (line-13-store.expected.e2e.ts `startRegistry`). */
 async function startRegistry(tarballs: readonly Packed[]): Promise<{ url: string; stop: () => Promise<void> }> {
@@ -317,10 +326,12 @@ describe('line 13: one plugin by two paths, the built package from the registry 
     expect(json).toMatchObject({ bundle: PLUGIN.name, version: '1.0.0', changed: true, application: 'applied' })
     expect(dependencies()[PLUGIN.name]).toBe(pinned(PLUGIN.address, commits.plugin))
     expect(await verb(box, 'registry-plugin.hello')).toEqual({ version: '1.0.0', builtBy: 'built at install' })
-    // While one form is installed, the other is refused as any second install is.
+    // While one form is installed, the other is refused as any second install is, in the same words.
+    const before = profileState()
     const again = await ask(box, 'install_bundle', `${PLUGIN.name}@1.0.0`)
     expect(again.result.status).toBe(1)
-    expect(again.result.stdout + again.result.stderr).toContain(`${PLUGIN.name} is already installed`)
+    expect(asked(again.json)).toMatchObject({ code: 'already-installed', diagnostic: ALREADY })
+    expect(profileState()).toEqual(before)
     expect((await ask(box, 'remove_bundle', PLUGIN.name)).result.status).toBe(0)
   })
 
@@ -472,5 +483,61 @@ describe('line 13: one plugin by two paths, the built package from the registry 
     expect(second.result.status, second.result.stdout + second.result.stderr).toBe(0)
     expect(dependencies()[PLUGIN.name]).toBe('1.0.0')
     expect(await verb(box, 'registry-plugin.hello')).toEqual({ version: '1.0.0', builtBy: 'the registry' })
+  })
+
+  it('update_bundle of a registry copy agency\'s index lists moves to the newest version the index lists with its built package, in one step, saved exact; then it is up to date, exit 0', async () => {
+    // agency's index now lists 1.1.0 with its built package too; the registry also serves a 1.2.0 the index does not list, and a stranger's package.
+    const entry = (documents['/index.json'] as { plugins: { name: string; versions: unknown[] }[] }).plugins.find(plugin => plugin.name === PLUGIN.name)
+    entry?.versions.push({ version: '1.1.0', publishTimestamp: 2, source: { type: 'git', url: PLUGIN.address, commit: 'e'.repeat(40) }, package: { type: 'npm', integrity: packed.newer.integrity } })
+    await registry?.stop()
+    registry = await startRegistry([packed.listed, packed.newer, built('1.2.0', 'a version agency\'s index does not list'), ...strangerPacked()])
+    await restart(registry.url, `${index.url}/index.json`)
+    // The copy installed while the index could not be read is the listed one, by the integrity the lockfile records.
+    expect((await ask(box, 'plugin_market.show', PLUGIN.name)).json).toMatchObject({ installation: { status: 'update-available', installedVersion: '1.0.0', standing: 'first-party' } })
+    const { json, result } = await ask(box, 'update_bundle', PLUGIN.name)
+    expect(result.status, result.stdout + result.stderr).toBe(0)
+    expect(json).toMatchObject({ from: '1.0.0', to: '1.1.0', step: 'install', result: { application: 'applied', version: '1.1.0' } })
+    expect(dependencies()[PLUGIN.name]).toBe('1.1.0')
+    expect(locked(PLUGIN.name, '1.1.0')).toBe(packed.newer.integrity)
+    expect(await verb(box, 'registry-plugin.hello')).toEqual({ version: '1.1.0', builtBy: 'the registry' })
+    const before = profileState()
+    const again = await agency(box, 'update_bundle', PLUGIN.name)
+    expect(again.status, again.stdout + again.stderr).toBe(0)
+    expect(again.stdout).toContain(`${PLUGIN.name} is up to date at 1.1.0: no version of ${PLUGIN.name} is newer than 1.1.0 in agency's index`)
+    expect(profileState()).toEqual(before)
+    expect((await ask(box, 'plugin_market.show', PLUGIN.name)).json).toMatchObject({ installation: { status: 'installed', installedVersion: '1.1.0', standing: 'first-party' } })
+  })
+
+  it('no update moves a registry copy to a repository, and the repository form is refused while the registry copy is installed, in the words of any second install', async () => {
+    const before = profileState()
+    const bySpec = await ask(box, 'update_bundle', PLUGIN.name, '--version', '1.2.0', '--spec', pinned(PLUGIN.address, commits.plugin))
+    expect(bySpec.result.status).toBe(1)
+    expect(bySpec.result.stdout + bySpec.result.stderr).toContain(`${PLUGIN.name} is installed from a registry and updates only to ${PLUGIN.name}@1.2.0`)
+    expect(profileState()).toEqual(before)
+    const git = await ask(box, 'install_bundle', `${PLUGIN.address}#v1.0.0`)
+    expect(git.result.status).toBe(1)
+    expect(asked(git.json)).toMatchObject({ code: 'already-installed', diagnostic: ALREADY })
+    expect(profileState()).toEqual(before)
+    expect(dependencies()[PLUGIN.name]).toBe('1.1.0')
+  })
+
+  it('update_bundle of a registry copy agency\'s index does not list moves to the newest version its registry lists, through the two steps', async () => {
+    const installed = await approved(box, 'install_bundle', `${STRANGER}@1.0.0`)
+    expect(installed.result.status, installed.result.stdout + installed.result.stderr).toBe(0)
+    const before = profileState()
+    const first = await ask(box, 'update_bundle', STRANGER)
+    expect(first.result.status).toBe(1)
+    expect(profileState()).toEqual(before)
+    const { code, diagnostic, approval } = (first.json as { result: { error: Asked } }).result.error
+    expect(code).toBe('approval-required')
+    expect(approval).toMatchObject({ standing: 'third-party', kind: 'registry', spec: `${STRANGER}@1.1.0`, integrity: strangerPacked()[1]?.integrity })
+    expect(diagnostic.split('\n')[0]).toBe(`${STRANGER}@1.1.0 is third-party: agency's index does not list it, so it is installed only once you approve it. Nothing was written.`)
+    expect(approval.command).toMatch(new RegExp(`^agency update_bundle ${STRANGER} --version 1\\.1\\.0 (--registry \\S+ )?--approve ${approval.token}$`, 'u'))
+    const second = await ask(box, ...approval.next)
+    expect(second.result.status, second.result.stdout + second.result.stderr).toBe(0)
+    expect(second.json).toMatchObject({ from: '1.0.0', to: '1.1.0', step: 'install', result: { application: 'applied', version: '1.1.0' } })
+    expect(dependencies()[STRANGER]).toBe('1.1.0')
+    expect(locked(STRANGER, '1.1.0')).toBe(strangerPacked()[1]?.integrity)
+    expect(await verb(box, 'stranger-plugin.hello')).toEqual({ version: '1.1.0', builtBy: 'a stranger' })
   })
 })
