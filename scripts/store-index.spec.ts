@@ -364,6 +364,48 @@ describe('checkIndex: addresses pin the listed commit', () => {
   })
 })
 
+describe('checkIndex: the registry form of a version, and the scope that is the organisation\'s', () => {
+  const commit = 'a'.repeat(40)
+  const integrity = `sha512-${'A'.repeat(86)}==`
+  const check = (name: string, address: string, member: unknown, label = address.includes('agency-agency') ? [FIRST_PARTY_LABEL] : []) => checkIndex(JSON.stringify({
+    format: 1, title: 'agency', metadata: { labels: { [FIRST_PARTY_LABEL]: { title: 'First-party' } } },
+    plugins: [{
+      name, publisher: address.split('/')[3], ...label.length > 0 ? { metadata: { labels: label } } : {},
+      versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: address, commit }, ...member === undefined ? {} : { package: member } }],
+    }],
+  })).map(problem => `${problem.entry}: ${problem.rule}: ${problem.message}`)
+  const own = 'https://github.com/agency-agency/widget'
+
+  it('accepts a version whose package is {type: npm, integrity: sha512} on an organisation repository named @agency-agency/<x>', () => {
+    expect(check('@agency-agency/widget', own, { type: 'npm', integrity })).toEqual([])
+    expect(check('@agency-agency/widget', own, undefined)).toEqual([])
+  })
+
+  it.each([
+    ['in another scope', '@acme/widget', own, { type: 'npm', integrity }, /package is for a plugin named @agency-agency\/<x>, not @acme\/widget/u],
+    ['unscoped', 'widget', own, { type: 'npm', integrity }, /not widget/u],
+    ['on another owner\'s repository', '@agency-agency/widget', 'https://github.com/acme/widget', { type: 'npm', integrity }, /only for a version of a repository of agency-agency/u],
+    ['with a registry', '@agency-agency/widget', own, { type: 'npm', integrity, registry: 'https://registry.example/' }, /a member "registry": it carries type and integrity only/u],
+    ['with another member', '@agency-agency/widget', own, { type: 'npm', integrity, tarball: 'https://x' }, /member "tarball"/u],
+    ['of another type', '@agency-agency/widget', own, { type: 'git', integrity }, /package\.type must be "npm", not "git"/u],
+    ['with no integrity', '@agency-agency/widget', own, { type: 'npm' }, /package\.integrity must be a sha512- value/u],
+    ['with an integrity that is sha1', '@agency-agency/widget', own, { type: 'npm', integrity: 'sha1-AAAAAAAAAAAAAAAAAAAAAAAAAAA=' }, /package\.integrity must be a sha512- value/u],
+    ['with an integrity that is cut short', '@agency-agency/widget', own, { type: 'npm', integrity: 'sha512-AAAA' }, /package\.integrity must be a sha512- value/u],
+    ['that is text', '@agency-agency/widget', own, 'sha512-x', /package must be \{"type": "npm"/u],
+  ])('fails a package %s', (_label, name, address, member, words) => {
+    const found = check(name, address, member)
+    expect(found.some(line => line.includes(': package: ') && words.test(line)), found.join('\n')).toBe(true)
+  })
+
+  it('fails a plugin named @agency-agency/<x> that comes from a repository of another owner, whatever its versions carry', () => {
+    const found = check('@agency-agency/widget', 'https://github.com/acme/widget', undefined)
+    expect(found).toEqual([expect.stringContaining('@agency-agency/widget: scope-owner: the name is in the @agency-agency/ scope, which only repositories of agency-agency may use')])
+    expect(found[0]).toContain('and it comes from acme')
+    expect(check('@agency-agency/widget', own, undefined)).toEqual([])
+    expect(check('@acme/widget', 'https://github.com/acme/widget', undefined)).toEqual([])
+  })
+})
+
 describe('generatorEnvironment', () => {
   it('keeps the environment but not the GitHub token, so the index does not depend on star counts or the API\'s rate limit', () => {
     expect(generatorEnvironment({ PATH: '/bin', GITHUB_TOKEN: 'secret', TSX_TSCONFIG_PATH: 'x', HOME: '/h' })).toEqual({ PATH: '/bin', HOME: '/h' })

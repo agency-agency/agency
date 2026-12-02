@@ -2,6 +2,8 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator (the index of format 1, run as it is: `src/bin.ts`, and its README "Usage"); Orca's community catalog (stablyai/orca-community-plugins: `cover` and `screenshots` with `alt`, `caption` and `theme`; the publisher is the repository owner, never the manifest's text); VS Code's `categories` and `publisher`; npm's `license` and `bugs`.
 // Changed: DSH's generator lists the head of the default branch as a version beside the version tags; agency's index lists version tags only (a version whose commit is no version tag's is dropped, and a source with no version tag fails the build). No donor adds members to a generated index. The generator's index is read back, each plugin's package.json is read at the commit its highest version lists (through packages/agency/repo-facts, without running any code), and the optional members, the `first-party` label and the rules of the store are applied here.
 //
+// Registry packages: a version of a plugin that an agency-agency repository lists under the name `@agency-agency/<x>` also carries `package`, the built package of the same name and version on the npm registry and its integrity, when the registry has exactly that version and it passes the checks of `registryForm`. DSH's generator lists a registry version as a version of its own (`source.type` npm); agency keeps every `source` a Git repository at a commit and adds the member, so every rule and standing of the Git form is unchanged. The registry filter is the generator's (`generate.ts`: not deprecated, not private, declares a bundle, has a publish time) and the tarball is read and checked by its `npmTarball` (integrity, name, version).
+//
 // This module is a library: scripts/store-publish makes the index through `build` (on a temporary folder) and publishes it to the store service. No index or source list is committed to this repository.
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,6 +17,9 @@ import { gitRefs, type GitOptions } from '../packages/agency/repo-facts/src/git.
 import { manifestFacts } from '../packages/agency/repo-facts/src/manifest.ts'
 import { resolveRef } from '../packages/agency/repo-facts/src/resolve.ts'
 import { readAt } from '../packages/agency/repo-facts/src/read.ts'
+import { entryWords, missingEntries, packageEntries } from '../packages/agency/repo-facts/src/build.ts'
+import { npmPackument, npmTarball, PUBLIC_NPM_REGISTRY, type FetchLimits, type Packument } from '../apps/plugin-market-generator/src/fetchers.ts'
+import { isBundle, isPrivate, type Manifest } from '../apps/plugin-market-generator/src/packages.ts'
 import { STORE_SECRET_NAME } from './store-service.ts'
 
 /** The owner whose entries are first-party (repo-facts' `FIRST_PARTY_OWNER`, not imported: its module pulls in the plugin manager). */
@@ -53,6 +58,12 @@ function ownerOf(address: string): string | undefined {
 }
 
 const isFirstParty = (address: string): boolean => ownerOf(address)?.toLowerCase() === FIRST_PARTY_OWNER
+
+/** The npm scope that belongs to the organisation: a package `@agency-agency/<x>` is first-party only from a repository of the organisation. */
+export const FIRST_PARTY_SCOPE = `@${FIRST_PARTY_OWNER}/`
+const inFirstPartyScope = (name: string): boolean => name.startsWith(FIRST_PARTY_SCOPE) && name.length > FIRST_PARTY_SCOPE.length && !name.slice(FIRST_PARTY_SCOPE.length).includes('/')
+/** What npm's `dist.integrity` of a package is: a SHA-512 subresource integrity value (64 bytes, base64). */
+const SHA512_INTEGRITY = /^sha512-[A-Za-z0-9+/]{86}==$/u
 
 /** The address of `path` in a GitHub repository at `commit`, as raw.githubusercontent.com serves it. */
 function rawAddress(github: { owner: string; repo: string }, commit: string, path: string): string {
@@ -213,6 +224,18 @@ export function parseSources(contents: string): string[] {
 
 const isHttps = (value: unknown): boolean => typeof value === 'string' && URL.canParse(value) && new URL(value).protocol === 'https:'
 
+/** What is wrong with the `package` member of one version, in words; none when it is as the publisher writes it. */
+function packageProblems(name: string, source: Json, member: unknown): string[] {
+  const found: string[] = []
+  if (!inFirstPartyScope(name)) found.push(`package is for a plugin named ${FIRST_PARTY_SCOPE}<x>, not ${name}`)
+  if (typeof source.url !== 'string' || !isFirstParty(source.url)) found.push(`package is only for a version of a repository of ${FIRST_PARTY_OWNER}`)
+  if (!isObject(member)) return [...found, 'package must be {"type": "npm", "integrity": "sha512-..."}']
+  if (member.type !== 'npm') found.push(`package.type must be "npm", not ${JSON.stringify(member.type)}`)
+  if (typeof member.integrity !== 'string' || !SHA512_INTEGRITY.test(member.integrity)) found.push(`package.integrity must be a sha512- value, not ${JSON.stringify(member.integrity)}`)
+  for (const other of Object.keys(member).filter(key => key !== 'type' && key !== 'integrity')) found.push(`package has a member ${JSON.stringify(other)}: it carries type and integrity only (it never names a registry)`)
+  return found
+}
+
 /**
  * The rules of the curated store, with no network.
  * @param contents - the text of an index file.
@@ -242,6 +265,7 @@ export function checkIndex(contents: string, sources?: readonly string[]): Probl
     const from = isObject(versions[0]?.source) && typeof versions[0].source.url === 'string' ? versions[0].source.url : undefined
     const problem = (rule: string, message: string): void => { problems.push({ entry: name, rule, message, ...from === undefined ? {} : { source: from } }) }
     let owner: string | undefined
+    const sourceOwners = new Set<string | undefined>()
     for (const version of versions) {
       const label = `version ${typeof version.version === 'string' ? version.version : '?'}`
       const source = isObject(version.source) ? version.source : {}
@@ -252,10 +276,15 @@ export function checkIndex(contents: string, sources?: readonly string[]): Probl
       // A commit that is not a full lowercase 40-hex one fails the lifted parser above, which names the member.
       if (source.path !== undefined) problem('root', `${label} names a path (${JSON.stringify(source.path)}): the repository root only, because the account cannot carry a subdirectory`)
       if (version.engines !== undefined) problem('no-engines', `${label} declares engines (${JSON.stringify(version.engines)}): agency is unversioned, so a range would be compared with DSH's number`)
+      if (version.package !== undefined) for (const message of packageProblems(name, source, version.package)) problem('package', `${label}: ${message}`)
       if (typeof source.url === 'string') {
+        sourceOwners.add(ownerOf(source.url)?.toLowerCase())
         owner ??= ownerOf(source.url)
         if (sources !== undefined && !known.has(source.url.replace(/\.git$/u, '').toLowerCase())) problem('listed-source', `${source.url} is not in store/sources.txt`)
       }
+    }
+    if (inFirstPartyScope(name) && [...sourceOwners].some(found => found !== FIRST_PARTY_OWNER)) {
+      problem('scope-owner', `the name is in the ${FIRST_PARTY_SCOPE} scope, which only repositories of ${FIRST_PARTY_OWNER} may use (a plugin cannot call itself first-party), and it comes from ${[...sourceOwners].filter(found => found !== FIRST_PARTY_OWNER).map(found => String(found)).join(', ')}`)
     }
     const url = typeof (versions[0]?.source as Json | undefined)?.url === 'string' ? (versions[0]?.source as Json).url as string : undefined
     if (url !== undefined) {
@@ -289,6 +318,111 @@ export function checkIndex(contents: string, sources?: readonly string[]): Probl
   return problems
 }
 
+/** The limits of a read of the registry: the generator's own (`cli.ts`). */
+const REGISTRY_LIMITS: FetchLimits = { timeoutMs: 30_000, maxTarballBytes: 64 * 1024 * 1024 }
+
+export interface RegistryOptions {
+  /** The registry's address (`https://registry.npmjs.org/`); tests give a loopback stand-in. */
+  readonly registry?: string
+  /** Receives each line about a version that is listed without its registry form, and each that is listed with it. */
+  readonly warn?: (message: string) => void
+}
+
+/** Why a manifest, from the registry's document or from the tarball, keeps a version from being installed in one step; none when it may be. */
+function manifestReasons(manifest: Manifest & { readonly scripts?: unknown }): string[] {
+  const why: string[] = []
+  if (typeof manifest.deprecated === 'string' && manifest.deprecated !== '') why.push('it is deprecated')
+  if (isPrivate(manifest)) why.push('it is private')
+  if (!isBundle(manifest)) why.push('it declares no agency.bundle')
+  if (isObject(manifest.engines) && manifest.engines.agency !== undefined) why.push(`it declares engines.agency (${JSON.stringify(manifest.engines.agency)}): agency is unversioned`)
+  const peers = isObject(manifest.peerDependencies) ? Object.entries(manifest.peerDependencies).filter(([peer, range]) => peer.startsWith(FIRST_PARTY_SCOPE) && range !== '*') : []
+  if (peers.length > 0) why.push(`it has a peer dependency on ${peers.map(([peer, range]) => `${peer}@${String(range)}`).join(', ')}: only "*" is allowed on an agency package`)
+  const scripts = isObject(manifest.scripts) ? manifest.scripts : {}
+  const installs = ['preinstall', 'install', 'postinstall'].filter(script => scripts[script] !== undefined)
+  if (installs.length > 0) why.push(`it declares ${installs.join(', ')}: an install script is not run for a listed package`)
+  return why
+}
+
+/** A read that failed for a reason that says nothing about the package: the network, a deadline, the registry's own failure. */
+function unreadable(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return error instanceof TypeError || (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'))
+    || /answered HTTP (?:5\d\d|429|408|401|403)\b/u.test(message) || error instanceof SyntaxError
+}
+
+/**
+ * Whether one listed version has a registry form.
+ * @returns its integrity; or the words for why it has none; or `read` when the registry could not be read, which is not an answer about the version.
+ */
+async function registryForm(name: string, version: string, packument: Packument | undefined): Promise<{ integrity: string } | { why: string } | { read: string }> {
+  if (packument === undefined) return { why: `the registry has no package ${name}` }
+  const entry = packument.versions?.[version]
+  if (!isObject(entry)) return { why: `the registry has no version ${version}` }
+  const first = manifestReasons(entry as Manifest)
+  if (first.length > 0) return { why: first.join('; ') }
+  const published = packument.time?.[version]
+  if (typeof published !== 'string' || Number.isNaN(Date.parse(published))) return { why: 'the registry gives it no publish time' }
+  const integrity = (entry.dist as { integrity?: unknown } | undefined)?.integrity
+  if (typeof integrity !== 'string' || !SHA512_INTEGRITY.test(integrity)) return { why: 'its registry integrity is not a sha512- value' }
+  let tarball
+  try {
+    tarball = await npmTarball(name, version, entry.dist as { tarball?: unknown; integrity?: unknown } | undefined, REGISTRY_LIMITS)
+  } catch (error) {
+    return unreadable(error) ? { read: (error as Error).message } : { why: (error as Error).message }
+  }
+  const second = manifestReasons(tarball.manifest)
+  if (second.length > 0) return { why: `its tarball's package.json: ${second.join('; ')}` }
+  const missing = missingEntries(packageEntries(tarball.manifest), file => tarball.files.file(file) !== undefined)
+  if (missing.length > 0) return { why: `its tarball holds no file for ${entryWords(missing)}, so it would install and not start` }
+  return { integrity }
+}
+
+/**
+ * Add `package` to each version of an `agency-agency` repository's plugin named `@agency-agency/<x>` that the registry has, as the built package of the same name and version.
+ * A version that fails a check gets none and is named; a registry that cannot be read is a `read` problem, which stops the run (the current index stays).
+ * @param document - the decorated index document; it is not changed.
+ * @returns the document, and the problems.
+ */
+export async function addRegistryForms(document: Json, options: RegistryOptions = {}): Promise<{ document: Json; problems: Problem[] }> {
+  const problems: Problem[] = []
+  const warn = options.warn ?? ((message: string) => { console.error(message) })
+  const registry = (options.registry ?? PUBLIC_NPM_REGISTRY).replace(/\/*$/u, '/')
+  const out: Json[] = []
+  for (const plugin of plugins(document)) {
+    const name = typeof plugin.name === 'string' ? plugin.name : ''
+    const listed = listedVersion(plugin)
+    if (listed === undefined || !isFirstParty(listed.address) || !inFirstPartyScope(name)) { out.push(plugin); continue }
+    let packument: Packument | undefined
+    let stopped = false
+    try {
+      packument = await npmPackument(registry, name, REGISTRY_LIMITS)
+    } catch (error) {
+      if (!/registry answered HTTP 404$/u.test((error as Error).message)) {
+        problems.push({ entry: name, rule: 'read', message: `the registry ${registry} could not be read: ${(error as Error).message}`, source: listed.address })
+        stopped = true
+      }
+    }
+    if (stopped) { out.push(plugin); continue }
+    const versions: Json[] = []
+    for (const version of asArray(plugin.versions).filter(isObject)) {
+      const number = typeof version.version === 'string' ? version.version : ''
+      const found = await registryForm(name, number, packument)
+      if ('read' in found) {
+        problems.push({ entry: name, rule: 'read', message: `the registry ${registry} could not be read: ${found.read}`, source: listed.address })
+        versions.push(version)
+      } else if ('why' in found) {
+        warn(`store-index: listed ${name} ${number} without its registry form: ${found.why}`)
+        versions.push(version)
+      } else {
+        warn(`store-index: listed ${name} ${number} with its registry form (${found.integrity})`)
+        versions.push({ ...version, package: { type: 'npm', integrity: found.integrity } })
+      }
+    }
+    out.push({ ...plugin, versions })
+  }
+  return { document: { ...document, plugins: out }, problems }
+}
+
 /** The root of the repository this script is in. */
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -309,6 +443,30 @@ async function whyUnlisted(address: string, commit: string, git: GitOptions | un
   }
 }
 
+/** The repository that lists a plugin named `name` other than `source`, if one does: the generator keeps the first source that lists a name and drops the later ones. */
+function otherListing(document: Json, name: string, source: string): string | undefined {
+  for (const plugin of plugins(document)) {
+    if (plugin.name !== name) continue
+    for (const version of asArray(plugin.versions).filter(isObject)) {
+      const from = isObject(version.source) ? version.source.url : undefined
+      if (typeof from === 'string' && sameRepository(from) !== sameRepository(source)) return from
+    }
+  }
+  return undefined
+}
+
+/** The name a source's package at `commit` has and the repository that already lists it, when the generator dropped the source for that reason. */
+async function nameTakenBy(document: Json, source: string, commit: string, git: GitOptions | undefined): Promise<{ name: string; by: string } | undefined> {
+  try {
+    const manifest = (await readAt(source, commit, ['package.json'], git)).get('package.json')
+    const name = manifest === undefined ? undefined : manifestFacts(manifest).name
+    const by = name === undefined ? undefined : otherListing(document, name, source)
+    return name === undefined || by === undefined ? undefined : { name, by }
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Every source must be listed as it is installed by pointing at it: it must give at least one entry, and the commit that
  * pointing at the repository installs (the newest release tag, else the default branch's head) must be a listed version.
@@ -323,6 +481,11 @@ export async function checkSources(document: Json, sources: readonly string[], g
     try {
       const { commit, ref } = await resolveRef(source, undefined, git)
       if (commits.has(commit)) continue
+      const taken = await nameTakenBy(document, source, commit, git)
+      if (taken !== undefined) {
+        problems.push({ entry: source, rule: 'duplicate-name', message: `its package is named ${taken.name}, which ${taken.by} already lists: one name is one repository, and the first source the index reads keeps it (the organisation's repositories, then the approved list in order)`, source })
+        continue
+      }
       const why = await whyUnlisted(source, commit, git)
       problems.push(commits.size === 0
         ? { entry: source, rule: 'source-empty', message: `the source lists no plugin; what pointing at it installs (${ref}, ${commit}) is not one: ${why}`, source }
@@ -374,6 +537,8 @@ export async function keepVersionTags(document: unknown, sources: readonly strin
 }
 
 export interface BuildOptions extends DecorateOptions {
+  /** The npm registry the registry forms are read from; defaults to registry.npmjs.org. */
+  readonly registry?: string
   /** Receives each warning (a member left out because it was unusable); defaults to standard error. */
   readonly warn?: (message: string) => void
   /** Runs the generator over `sources`, writing `output` (and `icons/` beside it); returns its exit status. */
@@ -424,9 +589,13 @@ export async function build(root: string, options: BuildOptions = {}): Promise<P
     }
     const sources = parseSources(readFileSync(sourcesFile, 'utf8'))
     const tagged = await keepVersionTags(JSON.parse(readFileSync(output, 'utf8')), sources, options.git)
-    const { document, problems, warnings } = await decorate(tagged.document, options)
+    const decorated = await decorate(tagged.document, options)
+    const { problems, warnings } = decorated
     problems.unshift(...tagged.problems)
     for (const warning of warnings) (options.warn ?? console.error)(warning)
+    const registered = await addRegistryForms(decorated.document, { ...options.registry === undefined ? {} : { registry: options.registry }, ...options.warn === undefined ? {} : { warn: options.warn } })
+    const document = registered.document
+    problems.push(...registered.problems)
     const contents = `${JSON.stringify(document, null, 2)}\n`
     problems.push(...checkIndex(contents, sources))
     if (problems.length === 0) problems.push(...await checkSources(document, sources, options.git))
@@ -443,34 +612,5 @@ export async function build(root: string, options: BuildOptions = {}): Promise<P
     return []
   } finally {
     rmSync(work, { recursive: true, force: true })
-/** The repository that lists a plugin named `name` other than `source`, if one does: the generator keeps the first source that lists a name and drops the later ones. */
-function otherListing(document: Json, name: string, source: string): string | undefined {
-  for (const plugin of plugins(document)) {
-    if (plugin.name !== name) continue
-    for (const version of asArray(plugin.versions).filter(isObject)) {
-      const from = isObject(version.source) ? version.source.url : undefined
-      if (typeof from === 'string' && sameRepository(from) !== sameRepository(source)) return from
-    }
-  }
-  return undefined
-}
-
-/** The name a source's package at `commit` has and the repository that already lists it, when the generator dropped the source for that reason. */
-async function nameTakenBy(document: Json, source: string, commit: string, git: GitOptions | undefined): Promise<{ name: string; by: string } | undefined> {
-  try {
-    const manifest = (await readAt(source, commit, ['package.json'], git)).get('package.json')
-    const name = manifest === undefined ? undefined : manifestFacts(manifest).name
-    const by = name === undefined ? undefined : otherListing(document, name, source)
-    return name === undefined || by === undefined ? undefined : { name, by }
-  } catch {
-    return undefined
   }
 }
-
-  }
-}
-      const taken = await nameTakenBy(document, source, commit, git)
-      if (taken !== undefined) {
-        problems.push({ entry: source, rule: 'duplicate-name', message: `its package is named ${taken.name}, which ${taken.by} already lists: one name is one repository, and the first source the index reads keeps it (the organisation's repositories, then the approved list in order)`, source })
-        continue
-      }

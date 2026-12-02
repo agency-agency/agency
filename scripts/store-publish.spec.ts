@@ -10,6 +10,7 @@ import { FILE, repository, routeAddresses, scratch, serve } from '../packages/ag
 import { parseSources, ROOT } from './store-index.ts'
 import { approve, canonicalSource, editList, judgeSource, listOrganisation, main, publish, remove, scanOrganisation, withoutFileIcons, type Context } from './store-publish.ts'
 import { readDocument, storeAddress, STORE_ADDRESS, STORE_SECRET_NAME } from './store-service.ts'
+import { manifest as registryManifest, registry as registryStandIn, type Release } from './registry-stand-in.ts'
 
 const SECRET = 'test-secret-value'
 const manifest = (extra: object = {}) => JSON.stringify({ name: 'widget', version: '1.0.0', agency: { bundle: { patch: './cordis.patch.yml' } }, ...extra })
@@ -108,7 +109,7 @@ async function store(state: Store) {
 
 interface World { context: Context; log: string[]; gh: GitHub; service: Store; urls: { github: string; store: string } }
 
-async function world(options: { org?: Made[]; extraListed?: GitHub['repositories']; approved?: string; env?: NodeJS.ProcessEnv; index?: string; names?: Record<string, string> } = {}): Promise<World> {
+async function world(options: { org?: Made[]; extraListed?: GitHub['repositories']; approved?: string; env?: NodeJS.ProcessEnv; index?: string; names?: Record<string, string>; registry?: string } = {}): Promise<World> {
   route()
   const gh: GitHub = {
     repositories: [...(options.org ?? []).map(made => ({ html_url: made.address })), ...options.extraListed ?? []],
@@ -122,6 +123,7 @@ async function world(options: { org?: Made[]; extraListed?: GitHub['repositories
   const context: Context = {
     git: FILE, log: (line) => { log.push(line) },
     generate: generator(commits, options.names),
+    ...options.registry === undefined ? {} : { registry: options.registry },
     env: { GITHUB_API_URL: github_.url, AGENCY_STORE_URL: store_.url, [STORE_SECRET_NAME]: SECRET, ...options.env },
   }
   return { context, log, gh, service, urls: { github: github_.url, store: store_.url } }
@@ -446,6 +448,85 @@ describe('publish', () => {
     expect(storeAddress({ env: {} })).toBe(STORE_ADDRESS)
     expect(() => storeAddress({ address: 'http://example.com' })).toThrow(/https/u)
     expect(storeAddress({ address: 'http://127.0.0.1:9/' })).toBe('http://127.0.0.1:9')
+  })
+})
+
+describe('publish: the registry form of a first-party plugin', () => {
+  const scoped = (name: string): Record<string, string> => ({ 'package.json': manifest({ name }) })
+  const release = (extra: Release = {}): Record<string, Release> => ({ '1.0.0': extra })
+  const indexOf = (found: World) => JSON.parse(found.service.puts.find(put => put.path === '/index.json')?.body ?? '{}') as { plugins: { name: string; versions: { package?: unknown }[] }[] }
+
+  it('writes `package` on the version the registry holds, with the registry\'s integrity', async () => {
+    reset()
+    const example = make(first('example'), scoped('@agency-agency/example'))
+    const registry = await registryStandIn({ '@agency-agency/example': release() })
+    const found = await world({ org: [example], names: { [example.address]: '@agency-agency/example' }, registry: registry.url })
+    expect((await publish(found.context)).code).toBe(0)
+    expect(indexOf(found).plugins[0]?.versions[0]?.package).toEqual({ type: 'npm', integrity: expect.stringMatching(/^sha512-/u) as string })
+    expect(text(found)).toMatch(/store-index: listed @agency-agency\/example 1\.0\.0 with its registry form \(sha512-/u)
+    expect(registry.requests).toContain('/@agency-agency%2fexample')
+  })
+
+  it('names a version that fails a check, publishes the index without its `package`, and stays green', async () => {
+    reset()
+    const example = make(first('example'), scoped('@agency-agency/example'))
+    const registry = await registryStandIn({ '@agency-agency/example': release({ manifest: registryManifest({ deprecated: 'x' }, '@agency-agency/example') }) })
+    const found = await world({ org: [example], names: { [example.address]: '@agency-agency/example' }, registry: registry.url })
+    const result = await publish(found.context)
+    expect(result.code).toBe(0)
+    expect(indexOf(found).plugins[0]?.versions[0]).not.toHaveProperty('package')
+    expect(text(found)).toContain('store-index: listed @agency-agency/example 1.0.0 without its registry form: it is deprecated')
+  })
+
+  it('publishes nothing when the registry cannot be read, and the current index stays', async () => {
+    reset()
+    const example = make(first('example'), scoped('@agency-agency/example'))
+    const registry = await registryStandIn({ '@agency-agency/example': release() })
+    registry.mode.packument = 503
+    const found = await world({ org: [example], names: { [example.address]: '@agency-agency/example' }, registry: registry.url, index: '{"old":true}' })
+    expect((await publish(found.context)).code).toBe(3)
+    expect(found.service.puts).toEqual([])
+    expect(found.service.index).toBe('{"old":true}')
+    expect(text(found)).toContain('@agency-agency/example: read: the registry')
+    expect(text(found)).toContain('registry answered HTTP 503')
+    expect(text(found)).toContain('the index could not be made, so nothing is published and the current index stays')
+  })
+
+  it('never gives an approved repository a registry form, and never asks the registry about one', async () => {
+    reset()
+    const org = [make(first('example'), plugin('example'))]
+    const widget = make(third('widget'), plugin('widget'))
+    const registry = await registryStandIn({ 'agency-widget': release({ manifest: registryManifest({}, 'agency-widget') }) })
+    const found = await world({ org, approved: `${widget.address}\n`, registry: registry.url })
+    expect((await publish(found.context)).code).toBe(0)
+    expect(JSON.stringify(indexOf(found))).not.toContain('"package"')
+    expect(registry.requests).toEqual([])
+  })
+
+  it('leaves out an approved repository that names itself in the organisation\'s scope, and the registry is not asked', async () => {
+    reset()
+    const org = [make(first('example'), plugin('example'))]
+    const widget = make(third('widget'), scoped('@agency-agency/widget'))
+    const registry = await registryStandIn({ '@agency-agency/widget': release({ manifest: registryManifest({}, '@agency-agency/widget') }) })
+    const found = await world({ org, approved: `${widget.address}\n`, registry: registry.url, names: { [widget.address]: '@agency-agency/widget' } })
+    const result = await publish(found.context)
+    expect(result.code).toBe(1)
+    expect(result.leftOut.map(verdict => verdict.source)).toEqual([widget.address])
+    expect(text(found)).toContain(`LEFT OUT approved ${widget.address}: it breaks a rule of the curated store: scope-owner:`)
+    expect(indexOf(found).plugins.map(entry => entry.name)).toEqual(['agency-example'])
+    expect(registry.requests).toEqual([])
+  })
+
+  it('refuses to approve a repository that names itself in the organisation\'s scope, and changes nothing', async () => {
+    reset()
+    const org = [make(first('example'), plugin('example'))]
+    const widget = make(third('widget'), scoped('@agency-agency/widget'))
+    const found = await world({ org, approved: '# approved\n', names: { [widget.address]: '@agency-agency/widget' } })
+    expect((await approve('acme/widget', found.context)).code).toBe(1)
+    expect(found.service.puts).toEqual([])
+    expect(found.service.sources).toBe('# approved\n')
+    expect(text(found)).toContain('@agency-agency/widget: scope-owner: the name is in the @agency-agency/ scope')
+    expect(text(found)).toContain(`refused ${widget.address}: it breaks the rules of the curated store above; the approved list is unchanged`)
   })
 })
 
