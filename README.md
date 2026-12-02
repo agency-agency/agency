@@ -104,9 +104,9 @@ the same way, before pnpm links anything.
 agency ships the address of one curated index, agency's index (served at `https://store.agency.agency/index.json`). Where a plugin
 stands is decided against that index alone, by repository and commit, never from the plugin's own text:
 
-- **first-party**: agency's index lists that commit of the repository, and its owner is `agency-agency`;
+- **first-party**: agency's index lists that commit of the repository, and its owner is `agency-agency`; or lists a registry package of that name, exact version and integrity in the `@agency-agency` scope;
 - **listed**: agency's index lists that commit of the repository;
-- **third-party**: anything else that is not a folder: an unlisted repository or commit, a registry package, a tarball.
+- **third-party**: anything else that is not a folder: an unlisted repository or commit, a registry package agency's index does not list with that integrity, a tarball.
 
 First-party and listed plugins, and folders, install in one step. A third-party plugin installs on a second call: the
 first writes nothing, exits 1 and prints what was read (name, version, repository, publisher, commit, the rows its
@@ -124,7 +124,9 @@ says the plugin is up to date and exits 0 (an already installed plugin stays a r
 
 A registry package (`agency install_bundle <name>[@<version>]`) comes from the registry pnpm is configured with and
 from no other: agency sets the plugin manager's `fallbackRegistries` to none, so a name that registry does not have
-fails there and is asked of no mirror. `--registry <url>` names the one to ask instead.
+fails there and is asked of no mirror. `--registry <url>` names the one to ask instead. A plugin of the organisation that is also
+published on the registry as `@agency-agency/<x>` can be installed as that built package or from its repository, built at
+install; the two are not mixed by an update ([docs/store.md](docs/store.md#two-ways-to-install-one-plugin)).
 
 A plugin whose code is built declares a `prepare` script, and pnpm builds it when it installs: a listed plugin in one
 step, a third-party plugin in the two steps of any third-party install, the approving command allowing its build.
