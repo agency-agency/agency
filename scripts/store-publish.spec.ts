@@ -71,7 +71,7 @@ async function github(state: GitHub) {
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-interface Store { index?: string; sources: string | undefined; puts: { path: string; body: string; authorization: string | undefined }[]; refuse?: number; answerSha?: string }
+interface Store { index?: string; sources: string | undefined; puts: { path: string; body: string; authorization: string | undefined }[]; refuse?: number; answerSha?: string; noList?: boolean }
 
 /** The store service as a stand-in: GET and PUT of /index.json and /sources.txt, the PUT with the bearer secret. */
 async function store(state: Store) {
@@ -83,7 +83,8 @@ async function store(state: Store) {
       if (request.method === 'GET') {
         const body = path === '/index.json' ? state.index : path === '/sources.txt' ? state.sources : undefined
         // As the service answers: a missing index is a JSON 404; a list never written is an empty 200.
-        if (path === '/sources.txt' && body === undefined) send(response, 200, '', { 'content-type': 'text/plain; charset=utf-8' })
+        if (path === '/sources.txt' && state.noList === true) send(response, 404, { error: 'not_found' })
+        else if (path === '/sources.txt' && body === undefined) send(response, 200, '', { 'content-type': 'text/plain; charset=utf-8' })
         else if (body === undefined) send(response, 404, { error: 'not_found' })
         else send(response, 200, body)
         return
@@ -311,7 +312,8 @@ describe('publish', () => {
   it('publishes nothing when the approved list cannot be read from the service', async () => {
     reset()
     const found = await world({ org: [make(first('example'), plugin('example'))] })
-    found.service.sources = undefined
+    // The real service answers an empty list before the first write; a 404 is an address that is not the service's.
+    found.service.noList = true
     expect((await publish(found.context)).code).toBe(4)
     expect(found.service.puts).toEqual([])
   })
