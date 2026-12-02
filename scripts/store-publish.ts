@@ -3,7 +3,7 @@
 // Changed: new. No donor scans an organisation or writes to a service.
 //
 // Two kinds of failure are kept apart:
-//   a definite answer about a source (gone, private, no version tag, no agency.bundle, "private": true): the source is left out, named, the rest is published and the run ends red;
+//   a definite answer about a source (gone, private, no version tag, no agency.bundle, "private": true, and for an approved source a rule of the curated store it breaks): the source is left out, named, the rest is published and the run ends red;
 //   a source that could not be read (network, rate limit, deadline, the service): nothing is published and the current index stays.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,7 +15,7 @@ import type { GitOptions } from '../packages/agency/repo-facts/src/git.ts'
 import { manifestFacts } from '../packages/agency/repo-facts/src/manifest.ts'
 import { readAt } from '../packages/agency/repo-facts/src/read.ts'
 import { resolveRef } from '../packages/agency/repo-facts/src/resolve.ts'
-import { build, describeProblem, parseSources, sameRepository, type BuildOptions } from './store-index.ts'
+import { build, describeProblem, parseSources, sameRepository, type BuildOptions, type Problem } from './store-index.ts'
 import { readDocument, storeAddress, storeSecret, STORE_ADDRESS_ENV, STORE_SECRET_NAME, StoreServiceError, writeDocument, type StoreClientOptions } from './store-service.ts'
 
 /** The organisation whose public repositories are scanned; its plugins are first-party. */
@@ -218,6 +218,35 @@ const client = (context: Context): StoreClientOptions => ({
 /** The same JSON, whatever its spacing. */
 const canonicalJson = (text: string): string | undefined => { try { return JSON.stringify(JSON.parse(text)) } catch { return undefined } }
 
+/** The index of `sources`, made on a temporary folder by `build` with no file icon left in it; or the problems that kept it from being made. */
+async function makeIndex(sources: readonly string[], context: Context, log: (line: string) => void): Promise<{ contents: string } | { problems: Problem[] }> {
+  const root = mkdtempSync(join(tmpdir(), 'store-publish-'))
+  try {
+    mkdirSync(join(root, 'store'))
+    writeFileSync(join(root, 'store', 'sources.txt'), `${sources.join('\n')}\n`)
+    const problems = await build(root, { ...context.git === undefined ? {} : { git: context.git }, ...context.generate === undefined ? {} : { generate: context.generate }, warn: (message) => { log(message) } })
+    if (problems.length > 0) return { problems }
+    return { contents: withoutFileIcons(readFileSync(join(root, 'store', 'index.json'), 'utf8'), log) }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+/**
+ * The approved sources the problems are about, each with its problems, when every problem is a rule one of them breaks: a definite
+ * answer about that source. Undefined when any problem is a read that failed, is about the index as a whole, or is about a source
+ * that is not approved (the organisation's own repositories stop the run, as before).
+ */
+export function approvedAtFault(problems: readonly Problem[], approved: ReadonlySet<string>): Map<string, Problem[]> | undefined {
+  const found = new Map<string, Problem[]>()
+  for (const problem of problems) {
+    const key = problem.source === undefined ? undefined : sameRepository(problem.source)
+    if (problem.rule === 'read' || key === undefined || !approved.has(key)) return undefined
+    found.set(key, [...found.get(key) ?? [], problem])
+  }
+  return found
+}
+
 /**
  * Scan the organisation, read the approved list, make the index and publish it.
  * Nothing is written to the service unless every source was read; a source that answers "no" is left out and named.
@@ -250,42 +279,53 @@ export async function publish(context: Context = {}, options: PublishOptions = {
     for (const verdict of unreadable) log(`store-index: could not read ${verdict.source}: ${(verdict as { reason: string }).reason}`)
     return fail(3, 'a source could not be read, so nothing is published and the current index stays')
   }
-  const leftOut = approvedVerdicts.filter(verdict => verdict.kind === 'passed')
+  const leftOut: Verdict[] = approvedVerdicts.filter(verdict => verdict.kind === 'passed')
   for (const verdict of leftOut) log(`store-index: LEFT OUT approved ${verdict.source}: ${(verdict as { reason: string }).reason}`)
   const sources = new Map<string, string>()
   for (const verdict of [...scanned, ...approvedVerdicts]) if (verdict.kind === 'listed' && !sources.has(sameRepository(verdict.source))) sources.set(sameRepository(verdict.source), verdict.source)
-  if (sources.size === 0) return fail(3, 'no source lists, which is not a state to publish (a scan that finds nothing is taken for a failed one); nothing is published')
-  const root = mkdtempSync(join(tmpdir(), 'store-publish-'))
-  try {
-    mkdirSync(join(root, 'store'))
-    writeFileSync(join(root, 'store', 'sources.txt'), `${[...sources.values()].join('\n')}\n`)
-    const problems = await build(root, { ...context.git === undefined ? {} : { git: context.git }, ...context.generate === undefined ? {} : { generate: context.generate }, warn: (message) => { log(message) } })
-    if (problems.length > 0) {
-      for (const problem of problems) log(describeProblem(problem))
+  const empty = 'no source lists, which is not a state to publish (a scan that finds nothing is taken for a failed one); nothing is published'
+  if (sources.size === 0) return fail(3, empty)
+  // An approved repository that breaks a rule of the curated store is a definite answer about it: it is left out, and the rest is made
+  // again, until no such problem is left (some rules are checked only once the others pass). Each round leaves out one source or more.
+  // A repository the scan lists is the organisation's own even when the list names it too, and its problem stops the run.
+  const scannedKeys = new Set(scanned.filter(verdict => verdict.kind === 'listed').map(verdict => sameRepository(verdict.source)))
+  const approvedOnly = new Set(approvedVerdicts.filter(verdict => verdict.kind === 'listed').map(verdict => sameRepository(verdict.source)).filter(key => !scannedKeys.has(key)))
+  let made = await makeIndex([...sources.values()], context, log)
+  while ('problems' in made) {
+    const atFault = approvedAtFault(made.problems, approvedOnly)
+    if (atFault === undefined || ![...atFault.keys()].every(key => sources.has(key))) {
+      for (const problem of made.problems) log(describeProblem(problem))
       return fail(3, 'the index could not be made, so nothing is published and the current index stays')
     }
-    const contents = withoutFileIcons(readFileSync(join(root, 'store', 'index.json'), 'utf8'), log)
-    const result = { listed: [...sources.values()], leftOut, index: contents }
-    if (options.dryRun === true) {
-      log(`store-index: dry run; ${String(sources.size)} source(s) would be published`)
-      return { code: leftOut.length > 0 ? 1 : 0, ...result }
+    for (const [key, problems] of atFault) {
+      const source = sources.get(key) as string
+      const reason = problems.map(problem => `${problem.rule}: ${problem.message}`).join('; ')
+      log(`store-index: LEFT OUT approved ${source}: it breaks a rule of the curated store: ${reason}`)
+      leftOut.push({ kind: 'passed', source, reason })
+      sources.delete(key)
     }
-    try {
-      const current = await readDocument('/index.json', client(context)).catch(() => undefined)
-      if (current !== undefined && canonicalJson(current) === canonicalJson(contents)) {
-        log('store-index: the service already has this index; nothing to publish')
-      } else {
-        await writeDocument('/index.json', contents, client(context))
-        log(`store-index: published the index of ${String(sources.size)} source(s) to ${storeAddress(client(context))}/index.json`)
-      }
-    } catch (error) {
-      if (!(error instanceof StoreServiceError)) throw error
-      return fail(4, `the service did not take the index: ${error.message}; the current index stays`)
-    }
-    return { code: leftOut.length > 0 ? 1 : 0, ...result }
-  } finally {
-    rmSync(root, { recursive: true, force: true })
+    if (sources.size === 0) return fail(3, empty)
+    made = await makeIndex([...sources.values()], context, log)
   }
+  const contents = made.contents
+  const result = { listed: [...sources.values()], leftOut, index: contents }
+  if (options.dryRun === true) {
+    log(`store-index: dry run; ${String(sources.size)} source(s) would be published`)
+    return { code: leftOut.length > 0 ? 1 : 0, ...result }
+  }
+  try {
+    const current = await readDocument('/index.json', client(context)).catch(() => undefined)
+    if (current !== undefined && canonicalJson(current) === canonicalJson(contents)) {
+      log('store-index: the service already has this index; nothing to publish')
+    } else {
+      await writeDocument('/index.json', contents, client(context))
+      log(`store-index: published the index of ${String(sources.size)} source(s) to ${storeAddress(client(context))}/index.json`)
+    }
+  } catch (error) {
+    if (!(error instanceof StoreServiceError)) throw error
+    return fail(4, `the service did not take the index: ${error.message}; the current index stays`)
+  }
+  return { code: leftOut.length > 0 ? 1 : 0, ...result }
 }
 
 /**
@@ -319,7 +359,8 @@ export function editList(text: string, source: string, action: 'add' | 'remove')
 }
 
 /**
- * Approve a third-party repository: refuse, changing nothing, unless it qualifies; else add it to the approved list and publish.
+ * Approve a third-party repository: refuse, changing nothing, unless it qualifies and an index made of it alone passes the rules of the
+ * curated store; else add it to the approved list and publish.
  * @returns the same codes as `publish`; 1 also when the repository was refused.
  */
 export async function approve(text: string, context: Context = {}): Promise<{ code: 0 | 1 | 3 | 4 }> {
@@ -339,6 +380,17 @@ export async function approve(text: string, context: Context = {}): Promise<{ co
   if (new URL(source).pathname.split('/').find(part => part !== '')?.toLowerCase() === ORGANISATION) {
     log(`store-index: ${source} belongs to ${ORGANISATION}: the scan lists it, so it is not added to the approved list`)
     return { code: 0 }
+  }
+  // The rules of the curated store, on an index of this repository alone, before anything is written.
+  const trial = await makeIndex([source], context, log)
+  if ('problems' in trial) {
+    for (const problem of trial.problems) log(describeProblem(problem))
+    if (trial.problems.some(problem => problem.rule === 'read' || problem.entry === 'index')) {
+      log(`store-index: could not make an index of ${source}; the approved list is unchanged`)
+      return { code: 3 }
+    }
+    log(`store-index: refused ${source}: it breaks the rules of the curated store above; the approved list is unchanged`)
+    return { code: 1 }
   }
   try {
     const current = await readDocument('/sources.txt', client(context))

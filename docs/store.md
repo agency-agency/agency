@@ -230,7 +230,7 @@ The same call answers with the same bytes, apart from `fetchedAt` in a listing (
 
 ## The rules agency's index must pass
 
-The publisher (`scripts/store-publish`, through the library `scripts/store-index.ts`) applies these when it makes the index, and the tests of that library run them on fixtures; no index file is committed to this repository. It prints one line per failure, `store-index: <entry>: <rule>: <message>`, naming the entry and the rule, publishes nothing and exits 3. The store service applies the first rule to every index it is given, and refuses one that fails it.
+The publisher (`scripts/store-publish`, through the library `scripts/store-index.ts`) applies these when it makes the index, and the tests of that library run them on fixtures; no index file is committed to this repository. It prints one line per failure, `store-index: <entry>: <rule>: <message>`, naming the entry and the rule, publishes nothing and exits 3, with one exception: a rule that an approved third-party repository breaks is a definite answer about that repository, so it is left out, named, the rest is published and the run exits 1 (see [store-index.md](store-index.md#when-it-refuses-and-what-stays)). An approval is refused, changing nothing, when an index of that repository alone breaks a rule. The store service applies the first rule to every index it is given, and refuses one that fails it.
 
 - The file parses with agency's own `parseMarketIndex` (so every commit is a full lowercase 40-hex commit).
 - Every version is a Git repository (`git-source`).

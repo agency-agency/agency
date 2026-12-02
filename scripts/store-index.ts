@@ -24,11 +24,12 @@ export const FIRST_PARTY_LABEL = 'first-party'
 const INDEX_TITLE = 'agency'
 const INDEX_DESCRIPTION = 'The plugins agency lists.'
 
-/** One failed rule: the entry (or `index`), the rule, and what is wrong. */
+/** One failed rule: the entry (or `index`), the rule, and what is wrong; `source`, the repository it is about, when one is. */
 export interface Problem {
   readonly entry: string
   readonly rule: string
   readonly message: string
+  readonly source?: string
 }
 
 export const describeProblem = (problem: Problem): string => `store-index: ${problem.entry}: ${problem.rule}: ${problem.message}`
@@ -141,9 +142,9 @@ export async function decorate(generated: unknown, options: DecorateOptions = {}
   const decorated: Json[] = []
   for (const [position, plugin] of plugins(document).entries()) {
     const name = nameOf(plugin, position)
-    const problem = (rule: string, message: string): void => { problems.push({ entry: name, rule, message }) }
-    const warn = (message: string): void => { warnings.push(`store-index: ${name}: ${message}`) }
     const listed = listedVersion(plugin)
+    const problem = (rule: string, message: string): void => { problems.push({ entry: name, rule, message, ...listed === undefined ? {} : { source: listed.address } }) }
+    const warn = (message: string): void => { warnings.push(`store-index: ${name}: ${message}`) }
     const owner = listed === undefined ? undefined : ownerOf(listed.address)
     const extra: Json = {}
     if (listed !== undefined && owner !== undefined) {
@@ -237,8 +238,9 @@ export function checkIndex(contents: string, sources?: readonly string[]): Probl
   const known = new Set(sources?.map(source => source.replace(/\.git$/u, '').toLowerCase()))
   for (const [position, plugin] of plugins(document as Json).entries()) {
     const name = nameOf(plugin, position)
-    const problem = (rule: string, message: string): void => { problems.push({ entry: name, rule, message }) }
     const versions = asArray(plugin.versions).filter(isObject)
+    const from = isObject(versions[0]?.source) && typeof versions[0].source.url === 'string' ? versions[0].source.url : undefined
+    const problem = (rule: string, message: string): void => { problems.push({ entry: name, rule, message, ...from === undefined ? {} : { source: from } }) }
     let owner: string | undefined
     for (const version of versions) {
       const label = `version ${typeof version.version === 'string' ? version.version : '?'}`
@@ -323,10 +325,10 @@ export async function checkSources(document: Json, sources: readonly string[], g
       if (commits.has(commit)) continue
       const why = await whyUnlisted(source, commit, git)
       problems.push(commits.size === 0
-        ? { entry: source, rule: 'source-empty', message: `the source lists no plugin; what pointing at it installs (${ref}, ${commit}) is not one: ${why}` }
-        : { entry: source, rule: 'newest-unlisted', message: `${ref} (${commit}), which pointing at the repository installs, is not a listed version: ${why}` })
+        ? { entry: source, rule: 'source-empty', message: `the source lists no plugin; what pointing at it installs (${ref}, ${commit}) is not one: ${why}`, source }
+        : { entry: source, rule: 'newest-unlisted', message: `${ref} (${commit}), which pointing at the repository installs, is not a listed version: ${why}`, source })
     } catch (error) {
-      problems.push({ entry: source, rule: 'read', message: (error as Error).message })
+      problems.push({ entry: source, rule: 'read', message: (error as Error).message, source })
     }
   }
   return problems
@@ -354,9 +356,9 @@ export async function keepVersionTags(document: unknown, sources: readonly strin
       const { tags } = await gitRefs(address.url, git ?? {})
       const commits = new Set([...tags].filter(([tag]) => VERSION_TAG.test(tag)).map(([, commit]) => commit))
       tagged.set(sameRepository(source), commits)
-      if (commits.size === 0) problems.push({ entry: source, rule: 'no-version-tag', message: `${source} has no version tag, so nothing of it can be listed: push a version tag (vX.Y.Z or X.Y.Z) on the commit to list` })
+      if (commits.size === 0) problems.push({ entry: source, rule: 'no-version-tag', message: `${source} has no version tag, so nothing of it can be listed: push a version tag (vX.Y.Z or X.Y.Z) on the commit to list`, source })
     } catch (error) {
-      problems.push({ entry: source, rule: 'read', message: (error as Error).message })
+      problems.push({ entry: source, rule: 'read', message: (error as Error).message, source })
     }
   }
   const kept = plugins(document).flatMap((plugin) => {

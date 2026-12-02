@@ -87,13 +87,17 @@ store-approve: a refusal is the run ending red; the approved list is then unchan
 ```
 
 The run checks the repository first and changes nothing if it does not qualify. The repository must be public, have a
-version tag, and declare `agency.bundle` at its newest version tag without `"private": true`, exactly as above. The
-words of a refusal, as the run prints them:
+version tag, and declare `agency.bundle` at its newest version tag without `"private": true`, exactly as above, and an
+index made of it alone must pass the rules of the curated store
+([store.md](store.md#the-rules-agencys-index-must-pass); a cover without its alt text, say). The words of a refusal, as
+the run prints them:
 
 ```
 store-index: refused https://github.com/agency-agency/agency: it has no version tag (push vX.Y.Z or X.Y.Z on the commit to list); the approved list is unchanged
 store-index: refused https://github.com/agency-agency/factory-floor: the repository does not exist, or it is private; the approved list is unchanged
 store-index: refused: acme/widget@v1: a source is a repository, not a ref; agency lists its newest version tag; the approved list is unchanged
+store-index: agency-widget: image-shape: agency.cover (cover.png) needs an alt text
+store-index: refused https://github.com/acme/widget: it breaks the rules of the curated store above; the approved list is unchanged
 ```
 
 and the run ends red. A repository that qualifies is added to `sources.txt`, and the run goes on to publish:
@@ -162,11 +166,13 @@ publish`.
 The publisher keeps two kinds of failure apart.
 
 **A definite answer about an approved repository** (it is gone or private, has no version tag, its newest tag declares
-no `agency.bundle`, it says `"private": true`, or it is a DSH plugin that declares `dsh.bundle` and no `agency.bundle`)
-leaves that repository out. The run names it, publishes the rest and ends red, so you see it:
+no `agency.bundle`, it says `"private": true`, it is a DSH plugin that declares `dsh.bundle` and no `agency.bundle`, or
+its newest tag breaks a rule of the curated store) leaves that repository out. The run names it, publishes the rest and
+ends red, so you see it:
 
 ```
 store-index: LEFT OUT approved https://github.com/acme/widget: it has no version tag (push vX.Y.Z or X.Y.Z on the commit to list)
+store-index: LEFT OUT approved https://github.com/acme/widget: it breaks a rule of the curated store: no-engines: version 1.1.0 declares engines (…)
 ```
 
 The repository stays on the approved list. When it qualifies again, the next run lists it again.
@@ -186,9 +192,9 @@ Other refusals publish nothing and leave the current index:
 
 - The organisation scan lists no plugin and no approved repository qualifies: a scan that finds nothing is taken for a
   failed one (`no source lists, which is not a state to publish …`).
-- The generator fails, or the index breaks a rule of the curated store: each problem prints as
-  `store-index: <entry>: <rule>: <message>`, then `the index could not be made, so nothing is published and the current
-  index stays`.
+- The generator fails, a repository of `agency-agency` breaks a rule of the curated store, or a repository could not
+  be read while the index was made: each problem prints as `store-index: <entry>: <rule>: <message>`, then `the index
+  could not be made, so nothing is published and the current index stays`.
 - The service refuses the document (a wrong secret, a document that is not valid) or cannot be reached: the current
   index stays, and the run ends 4:
   `store-index: the service did not take the index: PUT /index.json answered HTTP 401: unauthorized; the current index stays`.

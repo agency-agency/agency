@@ -338,6 +338,41 @@ describe('publish', () => {
     expect(text(found)).toContain('already has this index')
   })
 
+  it('leaves out an approved repository that breaks a rule of the curated store, names the rule and publishes the rest', async () => {
+    reset()
+    const org = [make(first('example'), plugin('example'))]
+    // A cover without its alt text: agency's strict reading of its own members refuses it.
+    const pictured = make(third('pictured'), { 'package.json': manifest({ name: 'pictured', agency: { bundle: { patch: './cordis.patch.yml' }, cover: { path: 'cover.png' } } }) })
+    const widget = make(third('widget'), plugin('widget'))
+    const found = await world({ org, approved: `${pictured.address}\n${widget.address}\n` })
+    const result = await publish(found.context)
+    expect(result.code).toBe(1)
+    expect(result.leftOut.map(verdict => verdict.source)).toEqual([pictured.address])
+    expect(found.service.puts.map(put => put.path)).toEqual(['/index.json'])
+    const index = JSON.parse(found.service.puts[0]?.body ?? '{}') as { plugins: { name: string }[] }
+    expect(index.plugins.map(entry => entry.name).sort()).toEqual(['agency-example', 'agency-widget'])
+    expect(text(found)).toContain(`LEFT OUT approved ${pictured.address}: it breaks a rule of the curated store: image-shape: agency.cover (cover.png) needs an alt text`)
+    // A rule checked only once the others pass (the newest tag is not the listed version) leaves a second one out in a later round.
+    reset()
+    const tagged = make(third('retagged'), plugin('retagged'))
+    fixtures[tagged.address]?.write({ 'package.json': manifest({ name: 'retagged', version: '2.0.0' }) })
+    fixtures[tagged.address]?.commit()
+    fixtures[tagged.address]?.git(['tag', 'v2.0.0'])
+    const again = make(third('pictured'), { 'package.json': manifest({ name: 'pictured', agency: { bundle: { patch: './cordis.patch.yml' }, cover: { path: 'cover.png' } } }) })
+    const rounds = await world({ org: [make(first('example'), plugin('example'))], approved: `${again.address}\n${tagged.address}\n` })
+    const both = await publish(rounds.context)
+    expect(both.code).toBe(1)
+    expect(both.leftOut.map(verdict => verdict.source)).toEqual([again.address, tagged.address])
+    expect(text(rounds)).toContain(`LEFT OUT approved ${tagged.address}: it breaks a rule of the curated store: newest-unlisted:`)
+    expect((JSON.parse(rounds.service.puts[0]?.body ?? '{}') as { plugins: { name: string }[] }).plugins.map(entry => entry.name)).toEqual(['agency-example'])
+    // The organisation's own repository breaking a rule still stops the run, the approved list naming it too or not: nothing is published.
+    reset()
+    const own = make(first('pictured'), { 'package.json': manifest({ name: 'pictured', agency: { bundle: { patch: './cordis.patch.yml' }, cover: { path: 'cover.png' } } }) })
+    const stopped = await world({ org: [make(first('example'), plugin('example')), own], approved: `${own.address}\n`, index: '{"old":true}' })
+    expect((await publish(stopped.context)).code).toBe(3)
+    expect(stopped.service.puts).toEqual([])
+  })
+
   it('ends with the service\'s refusal, and never prints the secret', async () => {
     reset()
     const found = await world({ org: [make(first('example'), plugin('example'))] })
@@ -445,6 +480,18 @@ describe('approve and remove', () => {
     expect((await approve('acme/widget', found.context)).code).toBe(0)
     expect(found.service.puts.map(put => put.path)).toEqual(['/index.json'])
     expect(found.service.sources).toBe(`${widget.address}\n`)
+  })
+
+  it('refuses a repository that qualifies but breaks a rule of the curated store, before the list is written', async () => {
+    reset()
+    const org = [make(first('example'), plugin('example'))]
+    make(third('pictured'), { 'package.json': manifest({ name: 'pictured', agency: { bundle: { patch: './cordis.patch.yml' }, cover: { path: 'cover.png' } } }) })
+    const found = await world({ org, approved: '# approved\n' })
+    expect((await approve('acme/pictured', found.context)).code).toBe(1)
+    expect(found.service.puts).toEqual([])
+    expect(found.service.sources).toBe('# approved\n')
+    expect(text(found)).toContain('agency.cover (cover.png) needs an alt text')
+    expect(text(found)).toContain(`refused ${third('pictured')}: it breaks the rules of the curated store above; the approved list is unchanged`)
   })
 
   it('removes a repository and publishes without it; one that is not on the list changes nothing', async () => {
