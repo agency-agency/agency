@@ -151,22 +151,140 @@ agency plugin_market.show <name>
 agency plugin_market.install <name> [--version <v>]
 ```
 
-`plugin_market.install` hands the listed version to `install_bundle`, so it behaves exactly as pointing at the same repository and commit does. `list_plugins`, `list_versions` and `show` read agency's index when no index is named.
+`plugin_market.install` hands the listed version to `install_bundle`: the built package from the registry when the version carries `package` (below), otherwise the repository at the listed commit, as pointing at it does. `list_plugins`, `list_versions` and `show` read agency's index when no index is named.
+
+By package name, from the registry pnpm's configuration names:
+
+```
+agency install_bundle @agency-agency/my-plugin
+agency install_bundle @agency-agency/my-plugin@1.2.0
+agency install_bundle my-plugin@^1.0.0
+```
+
+agency reads the registry's answer for the name first (`pnpm view`) and installs the exact version it read, as `<name>@<version>`, saved exact in the profile's `package.json`, whatever range was typed. A name with no version, or a range, installs the version pnpm resolves it to. `--registry <url>` names another registry, and agency sets no fallback registry.
+
+## Two ways to install one plugin
+
+A plugin that an `agency-agency` repository offers can be installed from the built package on the registry or from its repository, built at install. The two are different copies of one plugin, and a copy stays on the path it was installed by.
+
+| | quick: the built package | granular: the repository, built at install |
+|---|---|---|
+| installs | `<name>@<version>` from the registry pnpm's configuration names, saved exact | `<owner>/<repo>` at one commit; a `prepare` script runs at install |
+| command | `agency plugin_market.install <name> [--version <v>]` when that version carries `package`; `agency install_bundle <name>[@<version>]` | `agency install_bundle <owner>/<repo>[@<ref>]` (any tag, branch or commit, or a fork); `agency plugin_market.install <name>` of a version that carries no `package` |
+| listed | one step | one step (a listed commit) |
+| not listed | two steps; the approval binds the name, the version and the integrity | two steps; the approval binds the repository, the commit, the name and the version |
+| `update_bundle <name>` | the newest version agency's index lists with `package`, in one step | the newest listed commit, as for any Git copy |
+| offered in agency's index by | an `agency-agency` repository whose plugin is named `@agency-agency/<x>` and whose version the registry holds | any listed repository |
+
+An update never moves a copy from one path to the other. To change path, run `agency remove_bundle <name>` and install the other form. While one form is installed, the other is refused with `<name> is already installed in this profile: update_bundle changes its version, remove_bundle removes it.`, and `update_bundle <name> --spec <repository>` of a registry copy is refused by the plugin manager with `<name> is installed from a registry and updates only to <name>@<version>`.
+
+A third-party author who offers both gets both commands too: the repository can be approved for the listed Git path (see [store-index.md](store-index.md#how-a-third-party-plugin-gets-listed)), and the registry package installs in two steps. agency's index never carries a registry form for a third-party repository.
+
+## Offering the built package (the quick path)
+
+For the plugin of an `agency-agency` repository. Nothing here is needed for the repository to be listed and installable: the quick path is an addition to it.
+
+1. Name the plugin `@agency-agency/<x>` in `package.json`. A plugin of an `agency-agency` repository may have another name, and then has no quick path; a plugin of any other repository may not use the scope at all (`scope-owner`, below).
+2. Put a version tag `vX.Y.Z` on the commit, as for the repository's listing, and publish `@agency-agency/<x>` on npmjs.org at that same version, from that tag. A registry version that no version tag declares is never listed.
+3. Put the built files in `files`: the code `main` and `exports["."]` name, and the patch file. The publisher reads the published tarball, and a tarball without the file `main` (or `exports["."]`) names is listed without its registry form, since it would install and not start.
+4. Declare no `preinstall`, `install` or `postinstall` script, no `engines.agency` and no `@agency-agency/*` peer range other than `*`. A registry package's own install scripts are never allowed by a listing; pnpm 11 stops for them, and the install would take the person's `--approvedBuilds`. A `prepare` script is not run for a registry package, so the built files must be in the tarball.
+5. Keep `agency.bundle` in the published `package.json`, do not deprecate the version, and do not mark the package `"private": true`.
+
+At each run the publisher asks the registry for the name `@agency-agency/<x>` and, for each version the repository lists, adds the `package` member to that version when the registry holds exactly that version and it passes every check. The checks:
+
+- the registry document has the version, with a publish time, and it is not deprecated and not private;
+- it declares `agency.bundle`, no `engines.agency` and no `@agency-agency/*` peer other than `*`, and none of `preinstall`, `install` and `postinstall`;
+- its `dist.integrity` is a `sha512-` value (the prefix, 86 base64 characters and `==`);
+- the tarball at `dist.tarball` is read, its bytes match that integrity, its own `package.json` names that name and version and passes the checks of the previous two lines, and it holds the file `main` or `exports["."]` names.
+
+There is no minimum age: a version qualifies at the first run after the registry serves it, and the hourly run lists it then. The publisher keeps no memory between runs, so a version that is later deprecated, or whose registry entry goes away, loses its `package` member at the next run. A version that fails a check is listed without the member, and the run prints why (`listed <name> <version> without its registry form: <why>`); the run stays green. A registry that cannot be read (the network, a deadline, an HTTP 5xx, 429, 408, 401 or 403 answer, a document that is not JSON) stops the run, and nothing is published until it can be read. A name the registry answers 404 for is not published yet: the versions are listed without the member. See [store-index.md](store-index.md#the-package-member) for what the member is and how a run is read.
+
+Installing it is then `agency plugin_market.install @agency-agency/<x>` in one step, which installs `<name>@<version>` and checks the integrity pnpm records against the one listed.
+
+### First-party authors: npm trusted publishing
+
+The scope `@agency-agency` belongs to the npm organisation of that name. Publish from the plugin repository's own GitHub Actions workflow with trusted publishing, so no npm token is stored anywhere and npm records provenance. This is what npm's pages say, as read from [Trusted publishing for npm packages](https://docs.npmjs.com/trusted-publishers), [Generating provenance statements](https://docs.npmjs.com/generating-provenance-statements) and [Creating and publishing scoped public packages](https://docs.npmjs.com/creating-and-publishing-scoped-public-packages).
+
+1. The workflow runs on a GitHub-hosted runner, with npm CLI 11.5.1 or later and Node 22.14.0 or later. Self-hosted runners are not supported.
+2. On npmjs.com open the package's settings: Packages, then the package, then Settings, then "Trusted publishing", and choose GitHub Actions. The fields are the organisation or user (`agency-agency`), the repository name, the workflow filename (the filename only, with `.yml` or `.yaml`, of a file under `.github/workflows/`) and, optionally, an environment name. All of them are case-sensitive and npm does not check them when they are saved: a wrong one shows only when the publish fails.
+3. Under "Allowed actions", allow `npm publish`. Staging is always allowed; a configuration that allows only staging leaves each version unpublished until a maintainer approves it with two-factor authentication, and the publisher lists only what the registry serves.
+4. In the repository, `package.json` has `"repository"` naming exactly that GitHub repository (npm requires `repository.url` to match it), `"files"` holding the built files, and either `"publishConfig": { "access": "public" }` or the workflow passes `--access public`, since a scoped package is private by default.
+5. The workflow, which runs on the version tag and needs `id-token: write`:
+
+   ```yaml
+   name: Publish
+   on:
+     push:
+       tags: ['v*']
+   permissions:
+     id-token: write
+     contents: read
+   jobs:
+     publish:
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v6
+         - uses: actions/setup-node@v6
+           with:
+             node-version: '24'
+             registry-url: 'https://registry.npmjs.org'
+             package-manager-cache: false
+         - run: npm ci
+         - run: npm run build --if-present
+         - run: npm publish --access public
+   ```
+
+   Pin the actions by commit in a real repository. Provenance is made without `--provenance` when the publish is trusted, from a public repository and for a public package.
+6. The first trusted publish must succeed within 2 days of creating the configuration, or the configuration expires and is deleted and made again.
+
+For a package that npm should accept publishes from nowhere else, npm recommends, after the first trusted publish works, setting the package's "Publishing access" to "Require two-factor authentication and disallow tokens".
+
+What npm's pages do not settle:
+
+- Whether a package that has never been published can have a trusted publisher configured. The pages describe the setting under "your package settings" and never say whether the package must already exist. If the settings page is not there for a new package, the first version has to be published by hand by a member of the organisation (`npm publish --access public`, with two-factor authentication), and trusted publishing set up after it; that first version then has no provenance. The pages say that staging a package that does not exist publishes a placeholder version.
+- Whether the Trusted publishing settings of a scoped package need anything of the organisation beyond membership.
+- That a package published with provenance can be checked by agency: it cannot. The publisher compares nothing against the attestation, and the member `package` carries the integrity only. Provenance is for people reading the package page, and npm says it does not guarantee the package has no malicious code.
+
+The provenance statement links a package to the repository and the commit it was built from; `npm audit signatures` checks it for a package installed with npm. agency does not check that an `@agency-agency` tarball was built from the tagged commit: whoever holds the npm organisation is trusted as whoever holds the GitHub organisation is.
 
 ## First-party, listed and third-party
 
 The standing of a plugin comes from where it was found, never from the plugin's own text. A plugin cannot call itself first-party.
 
 - **Folder**: installed from an absolute folder on the machine. It is the person's own code.
-- **First-party**: the repository and commit are a version listed in agency's index, and the repository owner is `agency-agency`.
-- **Listed**: the repository and commit are a version listed in agency's index, and the owner is someone else.
-- **Third-party**: everything else. A repository nobody listed, an unlisted commit of a listed repository, a registry package, a tarball, and anything found only in an index the person added themselves.
+- **First-party**: the repository and commit are a version listed in agency's index, and the repository owner is `agency-agency`. A registry package is first-party when agency's index lists that name and that exact version with a `package` member whose integrity equals the integrity of the package, and the name is `@agency-agency/` followed by one name (case-sensitive).
+- **Listed**: the repository and commit are a version listed in agency's index, and the owner is someone else. A registry package is listed when the index lists it in that way under any other scope; the publisher writes `package` for the `@agency-agency` scope only, so none is today.
+- **Third-party**: everything else. A repository nobody listed, an unlisted commit of a listed repository, a tarball, and anything found only in an index the person added themselves. A registry package is third-party unless it is first-party or listed as above: that includes a package of another name or another scope (`@agency-agnecy/x`, `agency-x`, the unscoped name a repository declares), a version the index does not list with `package`, and the listed name and version served with other bytes.
 
-Each is decided by comparing the repository and the commit with the versions in agency's index. The name is never compared. agency fetches its own index itself, so removing it from the person's list of indexes does not change a decision. If agency's index cannot be read, nothing is listed, and a plugin counts as third-party.
+A Git copy is decided by comparing the repository and the commit with the versions in agency's index. A registry package is decided by its name, its exact version and its integrity: before an install, the integrity the registry gives (`dist.integrity`); for a copy already installed, the integrity pnpm recorded for it in the profile's `pnpm-lock.yaml`. A copy saved with a range rather than an exact version is third-party. The label a plugin carries and the repository it declares are never compared. agency fetches its own index itself, so removing it from the person's list of indexes does not change a decision. If agency's index cannot be read, nothing is listed, and a plugin counts as third-party; the answer says `agency's index could not be read (<why>), so this is treated as third-party.`
 
-First-party and listed plugins install in one step. A third-party plugin takes two: the first call installs nothing and prints what is known and the exact second command, which carries an approval token for that repository, commit, name and version.
+First-party and listed plugins install in one step. A third-party plugin takes two: the first call installs nothing and prints what is known and the exact second command, which carries an approval token. The token binds the repository, commit, name and version of a Git package, and the source, name, version and integrity of a registry package. The first answer of a registry package reads, for the package an index does not list:
 
-`agency update_bundle <name>` with nothing newer is not a failure: it answers `{ "upToDate": true, "message": "<name> is up to date at <version>: …" }` and exits 0, as npm and apt do. A plugin that is already installed, asked to be installed again, stays a refusal that exits 1.
+```
+agency: <name>@<version> is third-party: agency's index does not list it, so it is installed only once you approve it. Nothing was written.
+<name>@<version>: <description>
+Source: the registry that pnpm's configuration names.
+Integrity: sha512-<86 characters>==.
+Repository, as the package declares it: <the package's own claim>.
+License: <license>.
+Declares agency.bundle: yes.
+Engines: none. Peers: none.
+Scripts pnpm could ask to run: none.
+Plugins run on this machine with your permissions. Make sure you trust where this one comes from.
+To go ahead, run: agency install_bundle <name>@<version> --approve ap1-<32 hex digits>
+```
+
+When the index lists the same name and version with other bytes, the first line says `agency's index lists other bytes under that name and version` where it said `agency's index does not list it`, and one more line follows the scripts line: `agency's index lists <name>@<version> with the integrity <listed>; the registry gives <read>.` A token printed before the bytes changed answers `The approval ap1-… is stale: it is not the one for <name>@<version> as it reads now. Nothing was written.`, with the new integrity and the new command. The pinned `<name>@<version>` is what the printed command names, so the second call installs the version that was read. The bytes pnpm installs are compared with the integrity read; other bytes are undone before the plugin loads: `<name>@<version> is installed with the integrity <A> where <B> was expected, so it was undone before it loaded: restored package.json, pnpm-lock.yaml, and node_modules.`
+
+`agency update_bundle <name>` with nothing newer is not a failure: it answers the JSON object `{ "name": "<name>", "installed": "<version>", "upToDate": true, "message": "<name> is up to date at <version>: …" }` and exits 0, as npm and apt do. A plugin that is already installed, asked to be installed again, stays a refusal that exits 1.
+
+`update_bundle` of a registry copy, with no `--version`, follows the standing of the copy:
+
+- A first-party or listed copy moves to the newest version agency's index lists with `package`, in one step. The version is read with `pnpm view` first, and its integrity must equal the one the index lists; the integrity read is also expected of what pnpm installs. When no listed version is newer, the answer is `<name> is up to date at <version>: no version of <name> is newer than <version> in agency's index`, as above.
+- A third-party copy moves to the newest version its registry lists, in the two steps of any third-party install: the first call prints the facts and a command that names the version (`agency update_bundle <name> --version <v> --approve ap1-…`), and the second installs it.
+- A `--version` is read the same way: one step when agency's index lists that version with an equal integrity, the approval otherwise.
+- `--spec` is refused for a registry copy, as above; an update never changes the path of a copy.
+- When agency's index cannot be read, a copy is third-party, and the answer says so.
 
 `plugin_market.show` prints the standing of the version it shows. The index also carries a `first-party` label on entries of `agency-agency`. The label is for display. A client computes standing from the repository owner and does not read the label.
 
@@ -200,6 +318,7 @@ agency's own, written by the publisher from each plugin's `package.json` at the 
 | `screenshots` `[{url, alt, caption?, theme?}]`, at most six | `agency.screenshots` `[{path, alt, caption, theme}]`; `theme` is `light` or `dark` | Orca's `screenshots` (at most 6) |
 | `changelog` | The address of `CHANGELOG.md` at the commit, when the file exists | Orca's `changelog`; VS Code's CHANGELOG tab |
 | label `first-party` | Declared in `metadata.labels`, put on entries of `agency-agency` | DSH's labels; Orca's Official mark |
+| `versions[].package` `{type, integrity}` | The built package of the same name and version on the npm registry, `{"type": "npm", "integrity": "sha512-<86 base64 characters>=="}`, written by the publisher for a version of an `agency-agency` repository's plugin named `@agency-agency/<x>` that the registry holds and that passes the checks in [Offering the built package](#offering-the-built-package-the-quick-path). It never names a registry: the package comes from the registry pnpm's configuration names. The version's `source` stays its Git repository and commit, so every Git rule and standing is unchanged. | DSH's npm `source`, kept beside the Git one |
 
 An address for an image or the changelog is `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<path>` where `<commit>` is the commit of the entry's first (highest) version, so it never changes under a published entry; the check refuses an address that is not exactly of that form. This is made for GitHub repositories only; for another host a plugin that names a picture fails the build (`image-host`) and the changelog is left out. The members are read at that commit and are the same for every version of the plugin the index lists.
 
@@ -219,7 +338,7 @@ The same data through agency's verbs, as JSON, in one call each:
 
 - `plugin_market.list_plugins [<index>] [--query <text>] [--offset <n>] [--limit <n>]` (a lone first word that is not an index address is the query: `list_plugins example`) answers the entries as the plugin market does (with no index named, agency's index is read directly, and the market is asked for an index a person names; see "Where the index is"): the format-1 members, the install address of each version (`versions[].install.spec`, a `git+https://…#<commit>` spec) and whether it is installed. It does not carry the optional members, and no standing. A page that needs them reads the file, or calls `show` per entry.
 - `plugin_market.list_versions [<index>] <name>` answers one entry the same way.
-- `plugin_market.show <name> [--index <url>] [--version <v>]` answers the entry with `shownVersion`, `standing` (`first-party`, `listed` or `third-party`, decided against agency's index whichever index the entry came from), `optional` (every optional member, as the raw file wrote them), and `detail` (`{status: "found", origin, markdown}`, `{status: "none"}`, or `{status: "unavailable", reason}`: a description that cannot be read does not fail the call). When agency's index cannot be read, `standing` is `third-party` and `standingNote` says why.
+- `plugin_market.show <name> [--index <url>] [--version <v>]` answers the entry (each version of agency's own index that carries `package` also carries `package: {spec, integrity}`, the spec `<name>@<version>` that `install` uses) with `shownVersion`, `standing` (`first-party`, `listed` or `third-party`, decided against agency's index whichever index the entry came from), `optional` (every optional member, as the raw file wrote them), and `detail` (`{status: "found", origin, markdown}`, `{status: "none"}`, or `{status: "unavailable", reason}`: a description that cannot be read does not fail the call). When agency's index cannot be read, `standing` is `third-party` and `standingNote` says why.
 
 The same call answers with the same bytes, apart from `fetchedAt` in a listing (the time of the read) and the install state. Failures say what failed, each with a stable `code`:
 
@@ -239,6 +358,9 @@ The publisher (`scripts/store-publish`, through the library `scripts/store-index
 - Every entry comes from a listed source (`listed-source`).
 - The `first-party` label is declared, and sits on exactly the entries whose repository is owned by `agency-agency` (`first-party-label`).
 - `publisher` is the repository owner (`publisher`).
+- `package` is only on a version whose Git source is a repository of `agency-agency`, of a plugin named `@agency-agency/<x>`; it is `{"type": "npm", "integrity": "sha512-…"}` with a real SHA-512 value (the prefix, 86 base64 characters and `==`) and no other member, so a `registry` is refused (`package`).
+- A plugin named `@agency-agency/<x>` comes only from `agency-agency` repositories: a plugin cannot call itself first-party (`scope-owner`). `scripts/store-approve` refuses a third-party repository that names itself so, changing nothing.
+- One package name is one repository (`duplicate-name`): when two sources list the same name, the first source the publisher reads keeps it, the organisation's repositories first and then the approved list in order. A duplicate in the approved list is left out, named, and the run ends red; between two repositories of the organisation the run stops.
 - The optional members have the shape above (`license`, `bugs`, `categories`, `changelog`, `cover`, `screenshots`, `image`), at most six screenshots (`image-count`), and every picture and changelog address is at the commit its entry lists (`pin`).
 
 And, when the index is made from the network (the checks above need no network and run on any index document):
@@ -257,7 +379,9 @@ The index is not a file in this repository: it is served from the store service,
 
 The publisher reads each repository at its version tags, so the commit an entry pins is one the repository has, and runs none of the repository's code. A repository is listed by every version tag `vX.Y.Z` or `X.Y.Z` whose `package.json` declares that version, and by nothing else: the head of the default branch is not a version; a tag whose commit declares another version is not listed. A repository with no version tag is passed over. Running it again on unchanged repositories gives the same bytes, and the service is not written to again for the same index.
 
-A plugin that is not listed is not blocked. It installs as third-party, by pointing at its repository.
+For a first-party repository, the publisher also asks the npm registry for the plugin's built package and adds `package` to each listed version the registry holds ([Offering the built package](#offering-the-built-package-the-quick-path)). An approved third-party repository never gets one.
+
+A plugin that is not listed is not blocked. It installs as third-party, by pointing at its repository (or, for a registry package, by its name).
 
 ## Where the index is
 
