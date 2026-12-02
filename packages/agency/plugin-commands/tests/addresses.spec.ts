@@ -1,6 +1,7 @@
 // Donors: packages/agency/repo-facts/tests/support.ts (a Git repository built in a scratch folder, addresses routed to it with `insteadOf` in a private home, a loopback server) and packages/agency/store-verbs/tests/stand-in.ts (`indexDocument`, `listing`: an index in DSH's format with Git sources); Orca skill-guides/orca-cli/references/plugins.md:158-180 for what the two steps of a third-party install answer (`approval_required` with the facts and the exact command, `--approve`, `approval_stale` with the new facts) and its update rule (the newest version tag; pushes without a new tag change nothing).
 // Changed: new. The plugin manager is the stand-in of verbs.spec.ts, so what is asserted is what the verbs read and decide before it is called, and what they call it with: the repository is read for real, from a scratch repository, and agency's index is a stand-in on loopback.
 import { symlinkSync } from 'node:fs'
+import type { ServerResponse } from 'node:http'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -246,6 +247,31 @@ describe('install_bundle of a repository', () => {
     await run(ctx, 'install_bundle', { target: ORIGIN })
     expect(manager.installBundle).toHaveBeenCalledOnce()
   })
+
+  it('every answer the shipped address can give that is not the index (not found before the first publish, a server error, a redirect, a page, a document of another format, no answer in time) reads as the index being unreachable', async () => {
+    const { fixture, commit } = addon()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const listed = JSON.stringify(indexDocument([listing('acme-addon', '1.0.0', ORIGIN, commit)]))
+    const answers: Record<string, (response: ServerResponse) => void> = {
+      '/ok': response => { response.writeHead(200, { 'content-type': 'application/json' }).end(listed) },
+      '/not-found': response => { response.writeHead(404, { 'content-type': 'application/json' }).end(listed) },
+      '/server-error': response => { response.writeHead(500).end('boom') },
+      '/redirect': response => { response.writeHead(302, { location: '/ok' }).end() },
+      '/page': response => { response.writeHead(200, { 'content-type': 'text/html' }).end('<html><body>sign in to continue</body></html>') },
+      '/other-format': response => { response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ format: 2, plugins: [] })) },
+      '/empty': response => { response.writeHead(200).end() },
+      '/slow': () => { /* never answers */ },
+    }
+    const served = await serve((request, response) => { (answers[request.url ?? ''] ?? answers['/not-found']!)(response) })
+    for (const path of Object.keys(answers).filter(path => path !== '/ok')) {
+      const { ctx, manager } = await core(`${served.url}${path}`)
+      const { code, diagnostic, approval } = approvalIn(await run(ctx, 'install_bundle', { target: ORIGIN }))
+      expect(code, path).toBe('approval-required')
+      expect(approval.index, path).toMatchObject({ url: `${served.url}${path}`, error: expect.any(String) })
+      expect(diagnostic, path).toMatch(/^agency's index could not be read \(.+\), so this is treated as third-party\.$/m)
+      expect(manager.installBundle, path).not.toHaveBeenCalled()
+    }
+  }, 60000)
 
   it('a DSH plugin is refused before anything is installed or the index is asked, naming the DSH packages it uses and what agency has', async () => {
     const fixture = repository()
