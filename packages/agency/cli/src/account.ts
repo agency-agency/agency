@@ -114,12 +114,23 @@ const FAILURES: Record<string, string> = {
   'operation-error': 'the plugin manager reported an error; the core\'s log has the details',
   'not-bundle': 'the package is not an agency plugin',
   'already-installed': 'a plugin of that name is already installed',
+  'invalid-spec': 'its install spec could not be read',
+  'ambiguous-install': 'the install did not add exactly one package',
+  'incompatible-version': 'it does not support this version of agency',
+  'unsupported-platform': 'it does not support this server\'s platform',
+  'unexpected-package': 'the package that installed is not the one the account lists',
+  'management-required': 'agency needs it to manage its plugins',
+  'not-removable': 'this server\'s copy cannot be removed',
+  'stop-profile': 'this server\'s copy can only be removed while agency is stopped',
+  'bundle-in-use': 'this server\'s copy is still running',
   cancelled: 'it was cancelled',
   failed: 'it failed',
 }
 
 /** A failed plugin's reason with the plugin manager's bare codes put in words; what is already a sentence is left as it is. */
 const failedWords = (reason: string): string => reason
+  // The sync's own word for a Git commit that installed another package than the one listed: the code, then that package's name.
+  .replace(/: unexpected-package ([^\s;]+)(?=;|$)/g, (_all, other: string) => `: the package that installed is ${other}, not the one the account lists`)
   .replace(/^((?:did not install|did not start|did not replace this server's copy|could not be switched o(?:n|ff)): )([a-z-]+)(?=;|$)/, (_all, head: string, code: string) => `${head}${FAILURES[code] ?? code}`)
   .replace(/(this server's copy did not come back: )([a-z-]+)$/, (_all, head: string, code: string) => `${head}${FAILURES[code] ?? code}`)
 

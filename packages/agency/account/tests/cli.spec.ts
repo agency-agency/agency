@@ -291,7 +291,19 @@ describe('status: the lines about the plugin list and the keys', () => {
     ['could not be switched off: failed', 'could not be switched off: it failed'],
     ['did not replace this server\'s copy: network; this server\'s copy did not come back: timeout', 'did not replace this server\'s copy: the registry did not answer; this server\'s copy did not come back: it took too long'],
     ['did not install: the commit declares the package a, not b', 'did not install: the commit declares the package a, not b'],
-    ['did not install: unexpected-package other', 'did not install: unexpected-package other'],
+    ['did not install: unexpected-package other', 'did not install: the package that installed is other, not the one the account lists'],
+    ['did not install: unexpected-package', 'did not install: the package that installed is not the one the account lists'],
+    ['did not replace this server\'s copy: unexpected-package other; this server\'s copy did not come back: network', 'did not replace this server\'s copy: the package that installed is other, not the one the account lists; this server\'s copy did not come back: the registry did not answer'],
+    ['did not install: incompatible-version', 'did not install: it does not support this version of agency'],
+    ['did not start: unsupported-platform', 'did not start: it does not support this server\'s platform'],
+    ['did not install: invalid-spec', 'did not install: its install spec could not be read'],
+    ['did not install: ambiguous-install', 'did not install: the install did not add exactly one package'],
+    ['could not be switched off: management-required', 'could not be switched off: agency needs it to manage its plugins'],
+    ['could not be switched on: unsupported-platform', 'could not be switched on: it does not support this server\'s platform'],
+    ['did not replace this server\'s copy: bundle-in-use', 'did not replace this server\'s copy: this server\'s copy is still running'],
+    ['did not replace this server\'s copy: stop-profile', 'did not replace this server\'s copy: this server\'s copy can only be removed while agency is stopped'],
+    ['did not replace this server\'s copy: not-removable', 'did not replace this server\'s copy: this server\'s copy cannot be removed'],
+    ['did not install: a-word-the-table-lacks', 'did not install: a-word-the-table-lacks'],
   ])('a failed plugin reads "%s" as "%s"', (reason, words) => {
     expect(say(view({ revision: 7, pending: [], failed: [{ name: 'h-plugin', reason }], notListed: [] })).out).toBe(`${head}Plugins: not in sync at revision 7:\n  h-plugin: ${words}\n`)
   })
