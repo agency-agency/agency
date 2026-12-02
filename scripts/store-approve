@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# No donor: a thin caller of `gh workflow run`, so the publish secret stays in GitHub and nobody needs it on their machine.
+# scripts/store-approve OWNER/REPO            approve a third-party repository: the workflow checks it qualifies, adds it to the approved list and publishes
+# scripts/store-approve --remove OWNER/REPO   take it off the list and publish
+# Both start .github/workflows/store-index.yml on the repository's default branch through gh, which must be signed in with a token that may run workflows.
+set -euo pipefail
+usage() { echo 'usage: scripts/store-approve [--remove] OWNER/REPO' >&2; exit 2; }
+input=approve
+if [ "${1:-}" = '--remove' ]; then input=remove; shift; fi
+[ $# -eq 1 ] || usage
+repository="$1"
+case "$repository" in
+  -*|*[[:space:]]*|'') usage ;;
+esac
+# owner/repo, or an https address: the workflow reads it again and refuses what is not a repository.
+if ! [[ "$repository" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ || "$repository" =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+$ ]]; then usage; fi
+home="${AGENCY_STORE_WORKFLOW_REPOSITORY:-agency-agency/agency}"
+gh workflow run store-index.yml --repo "$home" -f "$input=$repository"
+echo "store-approve: started store-index.yml with $input=$repository"
+echo "store-approve: watch it with: gh run list --workflow store-index.yml --repo $home --limit 1"
+echo "store-approve: then: gh run watch --repo $home <run id>"
+echo "store-approve: a refusal is the run ending red; the approved list is then unchanged"
