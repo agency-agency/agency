@@ -17,6 +17,11 @@
 # replaces the row's whole config (packages/boot/app-boot/src/config-schema/document.ts), so this names the
 # one index and nothing else. The address is the constant AGENCY_INDEX_URL of @agency-agency/repo-facts; a
 # spec of this package asserts the two are equal.
+#
+# The patch after it sets the config of the plugin manager's row (`plugin-manager`, inserted by the base bundle):
+# no fallback registry. dsh's default asks https://registry.npmmirror.com/ of a name the registry pnpm is configured
+# with does not have; agency asks only the registry pnpm is configured with. The row's other fields are
+# the manager's own defaults, which this config leaves unset.
 
 - insert:
     - id: logger-console
@@ -50,3 +55,7 @@
   config:
     indexes:
       - 'https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json'
+
+- id: plugin-manager
+  config:
+    fallbackRegistries: []
