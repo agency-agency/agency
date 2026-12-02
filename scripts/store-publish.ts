@@ -38,6 +38,8 @@ export interface Context {
   readonly git?: GitOptions
   /** The generator step of `build`, for tests. */
   readonly generate?: BuildOptions['generate']
+  /** The npm registry the registry forms of first-party plugins are read from; defaults to registry.npmjs.org, tests give a loopback stand-in. */
+  readonly registry?: string
   /** Where output goes; defaults to standard output. */
   readonly log?: (line: string) => void
   readonly timeoutMs?: number
@@ -224,7 +226,7 @@ async function makeIndex(sources: readonly string[], context: Context, log: (lin
   try {
     mkdirSync(join(root, 'store'))
     writeFileSync(join(root, 'store', 'sources.txt'), `${sources.join('\n')}\n`)
-    const problems = await build(root, { ...context.git === undefined ? {} : { git: context.git }, ...context.generate === undefined ? {} : { generate: context.generate }, warn: (message) => { log(message) } })
+    const problems = await build(root, { ...context.git === undefined ? {} : { git: context.git }, ...context.generate === undefined ? {} : { generate: context.generate }, ...context.registry === undefined ? {} : { registry: context.registry }, warn: (message) => { log(message) } })
     if (problems.length > 0) return { problems }
     return { contents: withoutFileIcons(readFileSync(join(root, 'store', 'index.json'), 'utf8'), log) }
   } finally {

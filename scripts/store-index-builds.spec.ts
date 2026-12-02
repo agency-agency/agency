@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { generate } from '../apps/plugin-market-generator/src/generate.ts'
 import { FILE, repository, routeAddresses, scratch } from '../packages/agency/repo-facts/tests/support.ts'
+import { manifest as registryManifest, registry as registryStandIn } from './registry-stand-in.ts'
 import { build } from './store-index.ts'
 
 vi.mock('../apps/plugin-market-generator/src/metrics.ts', async original => ({
@@ -64,3 +65,60 @@ describe('store-index: a plugin that builds at install', () => {
     expect([existsSync(ran), existsSync(checkedOut), existsSync(join(fixture.dir, 'lib'))]).toEqual([false, false, false])
   })
 })
+
+/** What the generator writes for `sources`, run as it is over fixtures read through the `file` transport. */
+async function generated(sources: string[]): Promise<unknown> {
+  const made = await generate({
+    sources: sources.map(url => ({ kind: 'git' as const, line: url, url })), cacheDir: scratch(), registry: 'https://registry.invalid/', recordRegistry: false,
+    title: 'agency', inlineIconBytes: 1024, limits: { timeoutMs: 20_000, maxTarballBytes: 1 << 20 }, concurrency: 1, gitTransports: ['file'], warn: () => undefined,
+  })
+  return made.index
+}
+
+function plugin(name: string, tag = 'v1.0.0') {
+  const fixture = repository()
+  fixture.write({ 'package.json': JSON.stringify({ name, version: '1.0.0', main: 'index.js', agency: { bundle: { patch: './cordis.patch.yml' } } }), 'index.js': 'export {}\n' })
+  const commit = fixture.commit()
+  fixture.git(['tag', tag])
+  return { fixture, commit }
+}
+
+async function made(sources: string[], index: unknown, registry?: string) {
+  const root = scratch()
+  mkdirSync(join(root, 'store'))
+  writeFileSync(join(root, 'store', 'sources.txt'), `${sources.join('\n')}\n`)
+  const lines: string[] = []
+  const problems = await build(root, { git: FILE, ...registry === undefined ? {} : { registry }, warn: (line) => { lines.push(line) }, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(index)); return 0 } })
+  return { problems, lines, index: existsSync(join(root, 'store', 'index.json')) ? JSON.parse(readFileSync(join(root, 'store', 'index.json'), 'utf8')) as { plugins: { name: string; versions: { package?: unknown }[] }[] } : undefined }
+}
+
+describe('store-index: two repositories with one package name', () => {
+  it('lists the first and fails the second as duplicate-name, naming the repository that has the name', { timeout: 60_000 }, async () => {
+    const one = 'https://github.com/agency-agency/one'
+    const two = 'https://github.com/acme/two'
+    routeAddresses({ [one]: plugin('shared').fixture, [two]: plugin('shared').fixture })
+    const index = await generated([one, two])
+    expect((index as { plugins: { name: string }[] }).plugins.map(entry => entry.name)).toEqual(['shared'])
+    const { problems, index: written } = await made([one, two], index)
+    expect(written).toBeUndefined()
+    expect(problems).toEqual([expect.objectContaining({ entry: two, rule: 'duplicate-name', source: two, message: expect.stringContaining(`its package is named shared, which ${one} already lists`) as string })])
+  })
+})
+
+describe('store-index: a first-party plugin of the registry\'s scope', () => {
+  it('is listed with `package` where the registry holds the version, and without it where the registry holds nothing', { timeout: 60_000 }, async () => {
+    const address = 'https://github.com/agency-agency/scoped'
+    const one = plugin('@agency-agency/scoped')
+    routeAddresses({ [address]: one.fixture })
+    const index = await generated([address])
+    const registry = await registryStandIn({ '@agency-agency/scoped': { '1.0.0': { manifest: registryManifest({}, '@agency-agency/scoped') } } })
+    const listed = await made([address], index, registry.url)
+    expect(listed.problems).toEqual([])
+    expect(listed.index?.plugins[0]?.versions[0]?.package).toEqual({ type: 'npm', integrity: expect.stringMatching(/^sha512-/u) as string })
+    const none = await made([address], index, (await registryStandIn({})).url)
+    expect(none.problems).toEqual([])
+    expect(none.index?.plugins[0]?.versions[0]).not.toHaveProperty('package')
+    expect(none.lines).toEqual(['store-index: listed @agency-agency/scoped 1.0.0 without its registry form: the registry has no package @agency-agency/scoped'])
+  })
+})
+

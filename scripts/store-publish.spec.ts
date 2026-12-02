@@ -10,6 +10,7 @@ import { FILE, repository, routeAddresses, scratch, serve } from '../packages/ag
 import { parseSources, ROOT } from './store-index.ts'
 import { approve, canonicalSource, editList, judgeSource, listOrganisation, main, publish, remove, scanOrganisation, withoutFileIcons, type Context } from './store-publish.ts'
 import { readDocument, storeAddress, STORE_ADDRESS, STORE_SECRET_NAME } from './store-service.ts'
+import { manifest as registryManifest, registry as registryStandIn, type Release } from './registry-stand-in.ts'
 
 const SECRET = 'test-secret-value'
 const manifest = (extra: object = {}) => JSON.stringify({ name: 'widget', version: '1.0.0', agency: { bundle: { patch: './cordis.patch.yml' } }, ...extra })
@@ -33,12 +34,18 @@ function make(address: string, files: Record<string, string>, tag: string | null
 const route = (): void => { routeAddresses({ ...fixtures }) }
 const plugin = (name: string): Record<string, string> => ({ 'package.json': manifest({ name }) })
 
-/** What `generate` writes: one plugin per source, each at the tagged commit `make` made. */
-const generator = (map: Record<string, string>) => (sources: string, output: string): number => {
+/**
+ * What `generate` writes: one plugin per source, each at the tagged commit `make` made, named `agency-<repository>` unless `names` gives the name.
+ * As the real generator does, a name a source before it lists is not listed again ("listed by more than one source; keeping the first").
+ */
+const generator = (map: Record<string, string>, names: Record<string, string> = {}) => (sources: string, output: string): number => {
   const lines = parseSources(readFileSync(sources, 'utf8'))
-  const plugins = lines.map((address) => {
-    const name = `agency-${address.split('/').at(-1) as string}`
-    return { name, title: name, description: `The ${name} plugin.`, versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: address, commit: map[address] } }] }
+  const seen = new Set<string>()
+  const plugins = lines.flatMap((address) => {
+    const name = names[address] ?? `agency-${address.split('/').at(-1) as string}`
+    if (seen.has(name)) return []
+    seen.add(name)
+    return [{ name, title: name, description: `The ${name} plugin.`, versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: address, commit: map[address] } }] }]
   })
   writeFileSync(output, JSON.stringify({ format: 1, title: 'agency', plugins }))
   return 0
@@ -102,7 +109,7 @@ async function store(state: Store) {
 
 interface World { context: Context; log: string[]; gh: GitHub; service: Store; urls: { github: string; store: string } }
 
-async function world(options: { org?: Made[]; extraListed?: GitHub['repositories']; approved?: string; env?: NodeJS.ProcessEnv; index?: string } = {}): Promise<World> {
+async function world(options: { org?: Made[]; extraListed?: GitHub['repositories']; approved?: string; env?: NodeJS.ProcessEnv; index?: string; names?: Record<string, string>; registry?: string } = {}): Promise<World> {
   route()
   const gh: GitHub = {
     repositories: [...(options.org ?? []).map(made => ({ html_url: made.address })), ...options.extraListed ?? []],
@@ -115,7 +122,8 @@ async function world(options: { org?: Made[]; extraListed?: GitHub['repositories
   const log: string[] = []
   const context: Context = {
     git: FILE, log: (line) => { log.push(line) },
-    generate: generator(commits),
+    generate: generator(commits, options.names),
+    ...options.registry === undefined ? {} : { registry: options.registry },
     env: { GITHUB_API_URL: github_.url, AGENCY_STORE_URL: store_.url, [STORE_SECRET_NAME]: SECRET, ...options.env },
   }
   return { context, log, gh, service, urls: { github: github_.url, store: store_.url } }
@@ -440,6 +448,127 @@ describe('publish', () => {
     expect(storeAddress({ env: {} })).toBe(STORE_ADDRESS)
     expect(() => storeAddress({ address: 'http://example.com' })).toThrow(/https/u)
     expect(storeAddress({ address: 'http://127.0.0.1:9/' })).toBe('http://127.0.0.1:9')
+  })
+})
+
+describe('publish: the registry form of a first-party plugin', () => {
+  const scoped = (name: string): Record<string, string> => ({ 'package.json': manifest({ name }) })
+  const release = (extra: Release = {}): Record<string, Release> => ({ '1.0.0': extra })
+  const indexOf = (found: World) => JSON.parse(found.service.puts.find(put => put.path === '/index.json')?.body ?? '{}') as { plugins: { name: string; versions: { package?: unknown }[] }[] }
+
+  it('writes `package` on the version the registry holds, with the registry\'s integrity', async () => {
+    reset()
+    const example = make(first('example'), scoped('@agency-agency/example'))
+    const registry = await registryStandIn({ '@agency-agency/example': release() })
+    const found = await world({ org: [example], names: { [example.address]: '@agency-agency/example' }, registry: registry.url })
+    expect((await publish(found.context)).code).toBe(0)
+    expect(indexOf(found).plugins[0]?.versions[0]?.package).toEqual({ type: 'npm', integrity: expect.stringMatching(/^sha512-/u) as string })
+    expect(text(found)).toMatch(/store-index: listed @agency-agency\/example 1\.0\.0 with its registry form \(sha512-/u)
+    expect(registry.requests).toContain('/@agency-agency%2fexample')
+  })
+
+  it('names a version that fails a check, publishes the index without its `package`, and stays green', async () => {
+    reset()
+    const example = make(first('example'), scoped('@agency-agency/example'))
+    const registry = await registryStandIn({ '@agency-agency/example': release({ manifest: registryManifest({ deprecated: 'x' }, '@agency-agency/example') }) })
+    const found = await world({ org: [example], names: { [example.address]: '@agency-agency/example' }, registry: registry.url })
+    const result = await publish(found.context)
+    expect(result.code).toBe(0)
+    expect(indexOf(found).plugins[0]?.versions[0]).not.toHaveProperty('package')
+    expect(text(found)).toContain('store-index: listed @agency-agency/example 1.0.0 without its registry form: it is deprecated')
+  })
+
+  it('publishes nothing when the registry cannot be read, and the current index stays', async () => {
+    reset()
+    const example = make(first('example'), scoped('@agency-agency/example'))
+    const registry = await registryStandIn({ '@agency-agency/example': release() })
+    registry.mode.packument = 503
+    const found = await world({ org: [example], names: { [example.address]: '@agency-agency/example' }, registry: registry.url, index: '{"old":true}' })
+    expect((await publish(found.context)).code).toBe(3)
+    expect(found.service.puts).toEqual([])
+    expect(found.service.index).toBe('{"old":true}')
+    expect(text(found)).toContain('@agency-agency/example: read: the registry')
+    expect(text(found)).toContain('registry answered HTTP 503')
+    expect(text(found)).toContain('the index could not be made, so nothing is published and the current index stays')
+  })
+
+  it('never gives an approved repository a registry form, and never asks the registry about one', async () => {
+    reset()
+    const org = [make(first('example'), plugin('example'))]
+    const widget = make(third('widget'), plugin('widget'))
+    const registry = await registryStandIn({ 'agency-widget': release({ manifest: registryManifest({}, 'agency-widget') }) })
+    const found = await world({ org, approved: `${widget.address}\n`, registry: registry.url })
+    expect((await publish(found.context)).code).toBe(0)
+    expect(JSON.stringify(indexOf(found))).not.toContain('"package"')
+    expect(registry.requests).toEqual([])
+  })
+
+  it('leaves out an approved repository that names itself in the organisation\'s scope, and the registry is not asked', async () => {
+    reset()
+    const org = [make(first('example'), plugin('example'))]
+    const widget = make(third('widget'), scoped('@agency-agency/widget'))
+    const registry = await registryStandIn({ '@agency-agency/widget': release({ manifest: registryManifest({}, '@agency-agency/widget') }) })
+    const found = await world({ org, approved: `${widget.address}\n`, registry: registry.url, names: { [widget.address]: '@agency-agency/widget' } })
+    const result = await publish(found.context)
+    expect(result.code).toBe(1)
+    expect(result.leftOut.map(verdict => verdict.source)).toEqual([widget.address])
+    expect(text(found)).toContain(`LEFT OUT approved ${widget.address}: it breaks a rule of the curated store: scope-owner:`)
+    expect(indexOf(found).plugins.map(entry => entry.name)).toEqual(['agency-example'])
+    expect(registry.requests).toEqual([])
+  })
+
+  it('refuses to approve a repository that names itself in the organisation\'s scope, and changes nothing', async () => {
+    reset()
+    const org = [make(first('example'), plugin('example'))]
+    const widget = make(third('widget'), scoped('@agency-agency/widget'))
+    const found = await world({ org, approved: '# approved\n', names: { [widget.address]: '@agency-agency/widget' } })
+    expect((await approve('acme/widget', found.context)).code).toBe(1)
+    expect(found.service.puts).toEqual([])
+    expect(found.service.sources).toBe('# approved\n')
+    expect(text(found)).toContain('@agency-agency/widget: scope-owner: the name is in the @agency-agency/ scope')
+    expect(text(found)).toContain(`refused ${widget.address}: it breaks the rules of the curated store above; the approved list is unchanged`)
+  })
+})
+
+describe('publish: one package name, one repository', () => {
+  const same = (address: string): Record<string, string> => ({ [address]: 'shared' })
+  const indexNames = (found: World) => (JSON.parse(found.service.puts.find(put => put.path === '/index.json')?.body ?? '{"plugins":[]}') as { plugins: { name: string; versions: { source: { url: string } }[] }[] }).plugins.map(entry => `${entry.name} from ${entry.versions[0]?.source.url}`)
+
+  it('leaves out an approved repository whose package name another listed plugin has, names both, publishes the rest and ends red', async () => {
+    reset()
+    const org = [make(first('example'), plugin('shared'))]
+    const copy = make(third('copy'), plugin('shared'))
+    const widget = make(third('widget'), plugin('widget'))
+    const found = await world({ org, approved: `${copy.address}\n${widget.address}\n`, names: { [first('example')]: 'shared', [copy.address]: 'shared' } })
+    const result = await publish(found.context)
+    expect(result.code).toBe(1)
+    expect(result.leftOut.map(verdict => verdict.source)).toEqual([copy.address])
+    expect(text(found)).toContain(`LEFT OUT approved ${copy.address}: it breaks a rule of the curated store: duplicate-name: its package is named shared, which ${first('example')} already lists`)
+    expect(indexNames(found).sort()).toEqual([`agency-widget from ${widget.address}`, `shared from ${first('example')}`])
+  })
+
+  it('keeps the first approved repository of a name and leaves out the next', async () => {
+    reset()
+    const org = [make(first('example'), plugin('example'))]
+    const one = make(third('one'), plugin('shared'))
+    const two = make(third('two'), plugin('shared'))
+    const found = await world({ org, approved: `${one.address}\n${two.address}\n`, names: { ...same(one.address), ...same(two.address) } })
+    const result = await publish(found.context)
+    expect(result.code).toBe(1)
+    expect(result.leftOut.map(verdict => verdict.source)).toEqual([two.address])
+    expect(indexNames(found).sort()).toEqual([`agency-example from ${first('example')}`, `shared from ${one.address}`])
+  })
+
+  it('stops the run, publishing nothing, when two repositories of the organisation have one name', async () => {
+    reset()
+    const one = make(first('one'), plugin('shared'))
+    const two = make(first('two'), plugin('shared'))
+    const found = await world({ org: [one, two], names: { ...same(one.address), ...same(two.address) }, index: '{"old":true}' })
+    expect((await publish(found.context)).code).toBe(3)
+    expect(found.service.puts).toEqual([])
+    expect(found.service.index).toBe('{"old":true}')
+    expect(text(found)).toContain(`store-index: ${two.address}: duplicate-name: its package is named shared, which ${one.address} already lists`)
+    expect(text(found)).toContain('the index could not be made, so nothing is published and the current index stays')
   })
 })
 

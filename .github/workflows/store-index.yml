@@ -1,6 +1,6 @@
 # Publishes the store index: scans the agency-agency organisation, reads the approved third-party list from the store service, makes the index and writes it to the service (scripts/store-publish.ts).
 # On a schedule (hourly) and by hand; by hand with `approve` or `remove` (one repository) it first changes the approved list. scripts/store-approve starts those runs through gh.
-# The one credential is the repository secret STORE_PUBLISH_SECRET; the job's own GITHUB_TOKEN only reads. No pull_request trigger: nothing a pull request carries ever runs with the secret.
+# The one credential is STORE_PUBLISH_SECRET, a secret of the GitHub environment store-publish, which allows deployments from the default branch only: a run started from any other branch is refused before it can read the secret. The job's own GITHUB_TOKEN only reads. No pull_request trigger: nothing a pull request carries ever runs with the secret.
 # Node and pnpm as scripts/with-node expects them without nix (macos.yml's plain job): Node 24 and pnpm 11.
 name: store-index
 
@@ -29,6 +29,8 @@ concurrency:
 jobs:
   publish:
     name: publish the index
+    # The secret is the environment's: only a run of the default branch may use it.
+    environment: store-publish
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
