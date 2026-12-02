@@ -1,11 +1,11 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-market/src/tools.ts (93-169: the tool `plugin_market`, its three actions `list_indexes`, `list_plugins` and `list_versions`, their parameters `target` (an index URL), `name`, `query`, `offset`, `limit`, the page defaults offset 0 and limit 25 (`pageOf`, 59-65), the query's `sort` of `index` for an empty text and `relevance` otherwise, `canListIndex` (70-79) and its filter of `list_indexes` (101), and the refusal for a plugin the index does not list); packages/boot/plugin-market/src/index.ts (`listIndexes` 181, `search` 230, `entry` 265: the three public methods each verb calls, and what the market answers: `install: { spec, registry? }` on every listed version).
 // Donors added for the store: packages/boot/plugin-market/src/index.ts `readEntryDetail` (281: the long description of one listed version, the README or the locale `meta.detail` of the package at its pinned commit); packages/agency/repo-facts (`fetchAgencyIndex`, `standingOf`, `AGENCY_INDEX_URL`: agency's own index and the standing of a listed version); Orca's plugin page (stablyai/orca-community-plugins: publisher, licence, cover, screenshots, changelog and a plain sentence of where a plugin came from).
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the market's own answer, without the tool's English-only, truncated and per-field reshaping or its page of versions. The verbs keep DSH's tool name as the command prefix (`plugin_market.list_plugins`) because `list_plugins` is already the plugin manager's verb. There is no verb that changes the list of indexes (DSH: "Only the user can add or remove index sources"): that is `settings.update` on the store row. `plugin_market.install` is not DSH's (its tool installs nothing): it reads the version the index lists and hands the install target it carries to the command table's own `install_bundle` with `--registry` and `--expected`, so standing, expected and approval are whatever `install_bundle` makes them. `plugin_market.show` is not DSH's either: the market's entry, the standing of the shown version, the optional members of agency's index read from the raw file (the market's parser drops them) and the long description through `readEntryDetail`. Each verb that took the index as its first argument takes it as optional and defaults to agency's index, and a lone first argument that is not an index address is `list_versions`'s name and, without `--query`, `list_plugins`'s query: the constant in packages/agency/repo-facts, or the AGENCY_INDEX_URL environment variable through its `agencyIndexUrl`, read when the plugin starts, as plugin-commands reads it. `canListIndex` calls packages/util/plugin-market-index `parseGitMarketIndexSource` on the trimmed address where DSH calls the market's `normalizeIndexUrl`, which the market does not export; for a `git+` address that is the whole of what `normalizeIndexUrl` does (packages/boot/plugin-market/src/index-url.ts:12-14).
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the market's own answer, without the tool's English-only, truncated and per-field reshaping or its page of versions. The verbs keep DSH's tool name as the command prefix (`plugin_market.list_plugins`) because `list_plugins` is already the plugin manager's verb. There is no verb that changes the list of indexes (DSH: "Only the user can add or remove index sources"): that is `settings.update` on the store row. `plugin_market.install` is not DSH's (its tool installs nothing): it reads the version the index lists and hands the install target it carries to the command table's own `install_bundle` with `--registry` and `--expected`, so standing, expected and approval are whatever `install_bundle` makes them. `plugin_market.show` is not DSH's either: the market's entry, the standing of the shown version, the optional members of agency's index read from the raw file (the market's parser drops them) and the long description through `readEntryDetail`. Each verb that took the index as its first argument takes it as optional and defaults to agency's index, and a lone first argument that is not an index address is `list_versions`'s name and, without `--query`, `list_plugins`'s query: the constant in packages/agency/repo-facts, or the AGENCY_INDEX_URL environment variable through its `agencyIndexUrl`, read when the plugin starts, as plugin-commands reads it. A version of agency's index that carries `package` (its built package on the registry, by integrity; repo-facts' `listedPackage`, read from the raw file) is installed by `plugin_market.install` as `<name>@<version>` with no registry, DSH's `marketInstallTarget` of an npm version, and `plugin_market.show` prints that spec and integrity beside the version's `install`; the member is agency's own, so it is read only from agency's index. `canListIndex` calls packages/util/plugin-market-index `parseGitMarketIndexSource` on the trimmed address where DSH calls the market's `normalizeIndexUrl`, which the market does not export; for a `git+` address that is the whole of what `normalizeIndexUrl` does (packages/boot/plugin-market/src/index-url.ts:12-14).
 import type { Context } from '@deepseek-ai/cordis'
 import { CommandError, type CommandCall, type CommandSpec } from '@agency-agency/commands'
 import type PluginMarket from '@agency-agency/plugin-market'
 import { parseGitMarketIndexSource } from '@agency-agency/plugin-market-index/source'
-import { agencyIndexUrl, fetchAgencyIndex, readAt, standingOf, type AgencyIndex } from '@agency-agency/repo-facts'
+import { agencyIndexUrl, fetchAgencyIndex, listedPackage, readAt, standingOf, type AgencyIndex } from '@agency-agency/repo-facts'
 import { annotate, searchOwn, type InstalledBundle } from './own-index.ts'
 
 export const name = 'store-verbs'
@@ -86,17 +86,27 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
     return read
   }
 
-  /** The entry for `name` and the version to act on: the one asked for, else the one installed by default. With no index named it is agency's own index; a named index goes through the market. */
+  /**
+   * The entry for `name` and the version to act on: the one asked for, else the one installed by default. With no index named it is
+   * agency's own index; a named index goes through the market. `own` is agency's index as read, when the entry is from it.
+   */
   async function listed(url: string | undefined, name: string, version: unknown) {
     const from = url ?? agencyIndex()
+    let read: Extract<AgencyIndex, { ok: true }> | undefined
     const entry = url === undefined
-      ? await (async () => { const read = await own(); const plugin = read.index.plugins.find(candidate => candidate.name === name); return plugin === undefined ? undefined : annotate(plugin, await bundles()) })()
+      ? await (async () => { read = await own(); const plugin = read.index.plugins.find(candidate => candidate.name === name); return plugin === undefined ? undefined : annotate(plugin, await bundles()) })()
       : await market().entry(url, name)
     if (entry === undefined) throw new CommandError('not_found', `${name} is not listed in ${from}`)
     const wanted = version === undefined ? (entry.defaultVersion ?? entry.versions[0]?.version) : text(version)
     const chosen = entry.versions.find(candidate => candidate.version === wanted)
     if (chosen === undefined) throw new CommandError('not_found', `${name} lists no version ${String(wanted)} in ${from}: it lists ${entry.versions.map(candidate => candidate.version).join(', ')}`)
-    return { entry, chosen }
+    return { entry, chosen, own: read }
+  }
+
+  /** The registry form agency's index lists for a version (its `package` member): the spec `install_bundle` takes for it, with no registry, and its integrity. */
+  function registryForm(read: AgencyIndex | undefined, name: string, version: string): { spec: string; integrity: string } | undefined {
+    const form = read?.ok === true ? listedPackage(read, name, version) : undefined
+    return form === undefined ? undefined : { spec: `${name}@${version}`, integrity: form.integrity }
   }
 
   /**
@@ -190,6 +200,12 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
         const raw = url === undefined || url === home ? agency : isFileIndex(url) ? await fetchIndex(url) : undefined
         const rawEntry = raw?.ok === true ? raw.entries.find(candidate => candidate.name === name) : undefined
         const optional = Object.fromEntries(OPTIONAL_MEMBERS.filter(member => rawEntry?.[member] !== undefined).map(member => [member, rawEntry?.[member]]))
+        // A version agency's index lists with its built package shows that spec and integrity beside its install target.
+        const ownIndex = url === undefined || url === home ? agency : undefined
+        const versions = entry.versions.map((candidate) => {
+          const form = registryForm(ownIndex, name, candidate.version)
+          return form === undefined ? candidate : { ...candidate, package: form }
+        })
         let detail: unknown
         try {
           const read = url === undefined ? await ownDetail(name, chosen) : await market().readEntryDetail(url, name, chosen.version, 'en')
@@ -198,7 +214,7 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
           detail = { status: 'unavailable', reason: (error as Error).message }
         }
         return {
-          ...entry, shownVersion: chosen.version, standing,
+          ...entry, versions, shownVersion: chosen.version, standing,
           ...agency.ok ? {} : { standingNote: `agency's index could not be read (${agency.error}), so nothing counts as listed` },
           ...raw === undefined || raw.ok ? {} : { optionalNote: `the index file could not be read for its optional members (${raw.error})` },
           optional, detail,
@@ -207,19 +223,23 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
     },
     {
       name: 'plugin_market.install',
-      summary: 'Install one plugin an index lists (agency\'s, when none is named) through install_bundle, so standing, the expected package and approval are install_bundle\'s own.',
+      summary: 'Install one plugin an index lists (agency\'s, when none is named) through install_bundle, so standing, the expected package and approval are install_bundle\'s own; a version agency\'s index lists with its built package installs that package from the registry.',
       params: {
         name: { type: 'string', description: 'A plugin name from plugin_market.list_plugins.', required: true, positional: true },
         index,
         version: { type: 'string', description: 'The version to install; absent, the one installed by default.' },
       },
       handler: async (params, call: CommandCall) => {
-        const { entry, chosen } = await listed(named(params, 'index'), text(params.name), params.version)
+        const url = named(params, 'index')
+        const { entry, chosen, own: read } = await listed(url, text(params.name), params.version)
+        const expected = { name: entry.name, version: chosen.version }
+        // agency's own index may list the version's built package: that is what is installed, from the registry pnpm's configuration names.
+        const form = registryForm(url === undefined ? read : url === agencyIndex() ? await fetchIndex(url) : undefined, entry.name, chosen.version)
         // The table's own install_bundle: this verb decides nothing install_bundle decides.
-        return ctx.commands.dispatch('install_bundle', {
+        return ctx.commands.dispatch('install_bundle', form !== undefined ? { target: form.spec, expected } : {
           target: chosen.install.spec,
           ...chosen.install.registry === undefined ? {} : { registry: chosen.install.registry },
-          expected: { name: entry.name, version: chosen.version },
+          expected,
         }, call)
       },
     },
