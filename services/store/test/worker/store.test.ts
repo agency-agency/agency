@@ -175,6 +175,22 @@ describe('PUT /index.json', () => {
     expect(await (await call('/index.json?v=2')).text()).toBe(INDEX_A);
   });
 
+  it('keeps the `package` member of a version, which the validator does not read, and serves it byte for byte', async () => {
+    const integrity = `sha512-${'A'.repeat(86)}==`;
+    const document = JSON.parse(INDEX_A) as { plugins: { versions: Record<string, unknown>[] }[] };
+    document.plugins[0]!.versions[0]!.package = { type: 'npm', integrity };
+    const withPackage = `${JSON.stringify(document, null, 2)}\n`;
+    expect(withPackage).toContain('"package"');
+    expect(withPackage).not.toBe(INDEX_A);
+    const res = await put('/index.json', withPackage);
+    expect(res.status).toBe(200);
+    const read = await call('/index.json');
+    const text = await read.text();
+    expect(text).toBe(withPackage);
+    const served = JSON.parse(text) as { plugins: { versions: { package?: unknown }[] }[] };
+    expect(served.plugins[0]?.versions[0]?.package).toEqual({ type: 'npm', integrity });
+  });
+
   it('two accepted documents are both still there, and the second is current', async () => {
     const first = (await (await put('/index.json', INDEX_A)).json()) as { kept: string };
     const second = (await (await put('/index.json', INDEX_B)).json()) as { kept: string; changed: boolean; sha256: string };
