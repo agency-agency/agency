@@ -1,7 +1,7 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/presentation.ts (`sourceFacts`, 92-105: `package` and `registry` for npm; `repository`, `commit` and `directory` for Git) and packages/boot/plugin-manager/src/index.ts (`inspect`, 538-587: what a spec names, read before installing, from the registry for a name and only the form for a Git spec or a tarball; `askRegistries`, the `pnpm view` of a spec in the profile, with ANSI codes removed and an array read by its last entry); packages/agency/repo-facts (`resolveRef`, `readAt`, `manifestFacts`) for a Git spec; Orca src/cli/specs/plugin-install.ts ("Plugins not from Orca's official catalog also show their publisher (the repository owner) and source repository"; the publisher is never the manifest's text).
-// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and reads a registry package's manifest fields through `pnpm view` after the plugin manager's own inspection. A tarball is known only by its file name until pnpm installs it. A refusal's words that come from a repository, a registry or pnpm are written through repo-facts' `printable`.
+// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and for a package with no `prepare` script the files its entry points name (repo-facts' `packageEntries`), since nothing would build one that is not there, and reads a registry package's manifest fields through `pnpm view` after the plugin manager's own inspection. A tarball is known only by its file name until pnpm installs it. A refusal's words that come from a repository, a registry or pnpm are written through repo-facts' `printable`.
 import { basename } from 'node:path'
-import { manifestFacts, printable, readAt, RepoFactsError, resolveRef, type ManifestFacts, type RefKind, type ScriptFacts } from '@agency-agency/repo-facts'
+import { manifestFacts, missingEntries, packageEntries, printable, readAt, RepoFactsError, resolveRef, type ManifestFacts, type PackageEntry, type RefKind, type ScriptFacts } from '@agency-agency/repo-facts'
 import { pinnedGitOrigin, type ManagementError, type PluginManager, type Registry } from '@agency-agency/plugin-manager'
 import { dshPackages, namedPatchFiles, patchFacts, patchFiles, type DshPackage, type PatchRow } from './dsh.ts'
 
@@ -43,6 +43,11 @@ export interface Facts {
   readonly author?: string
   /** Present for a package that declares `dsh.bundle` and no `agency.bundle`: the DSH packages it names. */
   readonly dsh?: DshPackage[]
+  /**
+   * Git, for a package with no `prepare` script: the entry points its package.json names (`main`, `exports`) none of whose
+   * files is in the repository at the commit, so nothing would build them; present only when there is one.
+   */
+  readonly unbuilt?: PackageEntry[]
 }
 
 /** A refusal made before the plugin manager is called, with the manager's own error codes. */
@@ -98,8 +103,11 @@ export async function gitFacts(address: string, ref?: string): Promise<Facts> {
     const raw = JSON.parse(decode(bytes)) as Record<string, { bundle?: unknown } | undefined>
     const bundle = facts.agencyBundle ? raw.agency?.bundle : facts.dshBundle ? raw.dsh?.bundle : undefined
     const files = patchFiles(bundle)
-    const missing = files.filter(file => !first.has(file))
+    // A package that builds nothing at install runs from what the commit holds: its entry files are read with the patch files.
+    const entries = facts.scripts.prepare === undefined ? packageEntries(raw) : []
+    const missing = [...new Set([...files, ...entries.flatMap(entry => entry.files)])].filter(file => !first.has(file))
     const more = missing.length === 0 ? new Map<string, Uint8Array | undefined>() : await readAt(resolved.spec, resolved.commit, missing)
+    const unbuilt = missingEntries(entries, file => (first.get(file) ?? more.get(file)) !== undefined)
     const patch = patchFacts(files.flatMap((file) => {
       const text = first.get(file) ?? more.get(file)
       return text === undefined ? [] : [decode(text)]
@@ -113,7 +121,7 @@ export async function gitFacts(address: string, ref?: string): Promise<Facts> {
       kind: 'git', spec: resolved.spec, ...common(facts), repository: resolved.url,
       ...publisher === undefined ? {} : { publisher }, commit: resolved.commit, ref: resolved.ref, refKind: resolved.kind,
       bundle: facts.agencyBundle, rows: patch.rows, overrides: patch.overrides, ...unreadPatches.length === 0 ? {} : { unreadPatches },
-      scripts: facts.scripts, ...dsh === undefined ? {} : { dsh },
+      scripts: facts.scripts, ...dsh === undefined ? {} : { dsh }, ...unbuilt.length === 0 ? {} : { unbuilt },
     }
   } catch (error) {
     if (error instanceof RepoFactsError) throw refusalOf(error)

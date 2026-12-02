@@ -1,5 +1,5 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/operations.ts (`viewProfilePackage`: the profile's pnpm run as `<command> <args...> view <spec> <fields...> --json` with the registry, in the profile directory, with the environment the profile's `packageManager` gives) and packages/boot/plugin-manager/tests (a stand-in package manager given as the profile's command).
-// Changed: new. The stand-in answers `pnpm view` from a table handed to it in its environment, so a test of a registry install needs neither pnpm nor a registry; and `approved` runs a verb twice, the second time with the token the first answer gave, as a person runs the command it prints. `pluginFolder` is a plugin checkout on disk, since the verbs read a folder's package.json before the manager is called.
+// Changed: new. The stand-in answers `pnpm view` from a table handed to it in its environment, so a test of a registry install needs neither pnpm nor a registry; and `approved` runs a verb twice, the second time with the token the first answer gave, as a person runs the command it prints. `pluginFolder` is a plugin checkout on disk, since the verbs read a folder's package.json before the manager is called, and its entry file after.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,6 +30,8 @@ export function pluginFolder(name = 'pkg'): string {
   const folder = mkdtempSync(join(tmpdir(), 'agency-plugin-folder-'))
   onTestFinished(() => rmSync(folder, { recursive: true, force: true }))
   writeFileSync(join(folder, 'package.json'), JSON.stringify({ name, version: '1.0.0', agency: { bundle: { patch: './cordis.patch.yml' } } }))
+  // Its entry, index.js, as Node takes it for a package that names neither main nor exports.
+  writeFileSync(join(folder, 'index.js'), 'export function apply() {}\n')
   return folder
 }
 
