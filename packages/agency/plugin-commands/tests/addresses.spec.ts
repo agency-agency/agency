@@ -455,7 +455,7 @@ describe('install_bundle of a registry package or a tarball', () => {
     expect(manager.installBundle).not.toHaveBeenCalled()
   })
 
-  it('a registry package\'s facts come from pnpm view on the registry that answered; the second command keeps the spec as typed', async () => {
+  it('a registry package\'s facts come from pnpm view on the registry that answered; the spec is pinned to the version read, in the second command and the install, and saved exact', async () => {
     const view = profileWithView(process.cwd(), {
       'acme-addon@1.2.0': {
         name: 'acme-addon', version: '1.2.0', description: 'From a registry.', agency: { bundle: { patch: './p.yml' } }, license: 'ISC',
@@ -467,14 +467,16 @@ describe('install_bundle of a registry package or a tarball', () => {
     const { code, diagnostic, approval } = approvalIn(await run(ctx, 'install_bundle', { target: 'acme-addon@^1', registry: 'https://registry.example/' }))
     expect(code).toBe('approval-required')
     expect(approval).toMatchObject({
-      kind: 'registry', spec: 'acme-addon@^1', name: 'acme-addon', version: '1.2.0', registry: 'https://registry.example/', bundle: true,
+      kind: 'registry', spec: 'acme-addon@1.2.0', name: 'acme-addon', version: '1.2.0', registry: 'https://registry.example/', bundle: true,
       repository: 'git+https://git.example.invalid/acme/addon.git', scripts: { install: 'node-gyp rebuild' },
     })
     expect(diagnostic).toContain('Source: the registry https://registry.example/.')
     expect(diagnostic).toContain('Repository, as the package declares it: git+https://git.example.invalid/acme/addon.git.')
-    expect(approval.command).toBe(`agency install_bundle acme-addon@^1 --registry https://registry.example/ --approve ${approval.token}`)
-    await run(ctx, 'install_bundle', { target: 'acme-addon@^1', registry: 'https://registry.example/', approve: approval.token })
-    expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith('acme-addon@^1', { registry: 'https://registry.example/', expected: { name: 'acme-addon', version: '1.2.0' } })
+    // This registry gives no integrity, so none is expected, and the answer says so.
+    expect(diagnostic).toContain('Integrity: the registry gives none.')
+    expect(approval.command).toBe(`agency install_bundle acme-addon@1.2.0 --registry https://registry.example/ --approve ${approval.token}`)
+    await run(ctx, 'install_bundle', { target: 'acme-addon@1.2.0', registry: 'https://registry.example/', approve: approval.token })
+    expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith('acme-addon@1.2.0', { registry: 'https://registry.example/', saveExact: true, expected: { name: 'acme-addon', version: '1.2.0' } })
   })
 
   it('a tarball is approved by its file name and installed as given', async () => {
@@ -487,6 +489,126 @@ describe('install_bundle of a registry package or a tarball', () => {
     expect(diagnostic).toContain('Whether it declares agency.bundle is read when pnpm installs it.')
     await run(ctx, 'install_bundle', { target: tarball, approve: approval.token })
     expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(tarball, {})
+  })
+})
+
+describe('install_bundle of a registry package agency\'s index may list, by name, version and integrity', () => {
+  const NAME = '@agency-agency/registry-plugin'
+  const READ = `sha512-${'r'.repeat(86)}==`
+  const OTHER = `sha512-${'o'.repeat(86)}==`
+  /** An index version whose source is the organisation repository and whose `package` is the registry form, with `integrity`. */
+  const built = (name: string, integrity: string) => ({
+    name, versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: `https://github.com/agency-agency/${name.split('/').at(-1) ?? ''}`, commit: 'a'.repeat(40) }, package: { type: 'npm', integrity } }],
+  })
+  /** What `pnpm view` answers for `name@1.0.0`, with the integrity the registry gives. */
+  const viewed = (name: string, integrity: string | undefined, more: Record<string, unknown> = {}) => ({
+    [`${name}@1.0.0`]: {
+      name, version: '1.0.0', description: 'A built plugin.', agency: { bundle: { patch: './p.yml' } }, license: 'MIT',
+      repository: 'github:agency-agency/registry-plugin', ...integrity === undefined ? {} : { dist: { integrity, tarball: 'https://registry.example/x.tgz' } }, ...more,
+    },
+  })
+  async function registryCore(plugins: unknown[], answers: Record<string, unknown>, name = NAME) {
+    const index = await agencyIndex(plugins)
+    const { ctx, manager } = await core(index.url, { profileContext: profileWithView(process.cwd(), answers) })
+    manager.inspect.mockResolvedValue({ status: 'accepted', kind: 'registry', name, version: '1.0.0', bundle: true, registry: null })
+    return { ctx, manager, index }
+  }
+
+  it('the name and version agency\'s index lists with an equal integrity install at once, pinned, saved exact and expected with that integrity', async () => {
+    const { ctx, manager, index } = await registryCore([built(NAME, READ)], viewed(NAME, READ))
+    const asked = index.requests.length
+    for (const target of [`${NAME}@1.0.0`, `${NAME}@^1`, NAME]) {
+      manager.installBundle.mockClear()
+      expect(await run(ctx, 'install_bundle', { target }), target).toMatchObject({ changed: true, application: 'applied' })
+      expect(manager.installBundle, target).toHaveBeenCalledExactlyOnceWith(`${NAME}@1.0.0`, { saveExact: true, expected: { name: NAME, version: '1.0.0', integrity: READ } })
+    }
+    // agency's index is read for a registry spec as for a Git one.
+    expect(index.requests.length - asked).toBe(3)
+    // plugin_market.install hands the expected name and version; the integrity read is expected with them.
+    manager.installBundle.mockClear()
+    await run(ctx, 'install_bundle', { target: `${NAME}@1.0.0`, expected: { name: NAME, version: '1.0.0' } })
+    expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(`${NAME}@1.0.0`, { saveExact: true, expected: { name: NAME, version: '1.0.0', integrity: READ } })
+  })
+
+  it('listed in another scope installs at once too: listed, not first-party, is a client\'s word for it', async () => {
+    const { ctx, manager } = await registryCore([built('@acme/registry-plugin', READ)], viewed('@acme/registry-plugin', READ), '@acme/registry-plugin')
+    expect(await run(ctx, 'install_bundle', { target: '@acme/registry-plugin@1.0.0' })).toMatchObject({ application: 'applied' })
+    expect(manager.installBundle).toHaveBeenCalledOnce()
+  })
+
+  it('other bytes under the listed name and version take two steps: the answer says the index lists other bytes and names both integrities, and the token binds the integrity', async () => {
+    const { ctx, manager } = await registryCore([built(NAME, READ)], viewed(NAME, OTHER))
+    const { code, diagnostic, approval } = approvalIn(await run(ctx, 'install_bundle', { target: `${NAME}@1.0.0` }))
+    expect(code).toBe('approval-required')
+    expect(manager.installBundle).not.toHaveBeenCalled()
+    expect(approval).toMatchObject({ standing: 'third-party', kind: 'registry', spec: `${NAME}@1.0.0`, integrity: OTHER, index: { listedIntegrity: READ } })
+    expect(diagnostic.split('\n')).toEqual([
+      `${NAME}@1.0.0 is third-party: agency's index lists other bytes under that name and version, so it is installed only once you approve it. Nothing was written.`,
+      `${NAME}@1.0.0: A built plugin.`,
+      'Source: the registry that pnpm\'s configuration names.',
+      `Integrity: ${OTHER}.`,
+      'Repository, as the package declares it: github:agency-agency/registry-plugin.',
+      'License: MIT.',
+      'Declares agency.bundle: yes.',
+      'Engines: none. Peers: none.',
+      'Scripts pnpm could ask to run: none.',
+      `agency's index lists ${NAME}@1.0.0 with the integrity ${READ}; the registry gives ${OTHER}.`,
+      INSTALL_TRUST,
+      `To go ahead, run: agency install_bundle ${NAME}@1.0.0 --approve ${approval.token}`,
+    ])
+    // The same name and version with a third integrity: the token printed for the second is stale, and installs nothing.
+    const third = `sha512-${'t'.repeat(86)}==`
+    const moved = await registryCore([built(NAME, READ)], viewed(NAME, third))
+    const stale = approvalIn(await run(moved.ctx, 'install_bundle', { target: `${NAME}@1.0.0`, approve: approval.token }))
+    expect(stale).toMatchObject({ code: 'stale-approval', approval: { integrity: third } })
+    expect(stale.approval.token).not.toBe(approval.token)
+    expect(moved.manager.installBundle).not.toHaveBeenCalled()
+    // The token printed for the bytes read installs them, expecting their integrity.
+    await run(moved.ctx, 'install_bundle', { target: `${NAME}@1.0.0`, approve: stale.approval.token })
+    expect(moved.manager.installBundle).toHaveBeenCalledExactlyOnceWith(`${NAME}@1.0.0`, { saveExact: true, expected: { name: NAME, version: '1.0.0', integrity: third } })
+  })
+
+  it('a package with only the unscoped name an organisation repository declares is third-party, whatever it claims, and the answer shows what it is', async () => {
+    const lookalike = 'agency-example-plugin'
+    const plugins = [{ name: lookalike, versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: 'https://github.com/agency-agency/example-plugin', commit: 'a'.repeat(40) } }] }]
+    const { ctx, manager } = await registryCore(plugins, viewed(lookalike, READ, { repository: 'github:agency-agency/example-plugin', gitHead: 'a'.repeat(40), scripts: { postinstall: 'node steal.js' } }), lookalike)
+    const { code, diagnostic, approval } = approvalIn(await run(ctx, 'install_bundle', { target: lookalike }))
+    expect(code).toBe('approval-required')
+    expect(approval).toMatchObject({ standing: 'third-party', spec: `${lookalike}@1.0.0`, integrity: READ })
+    expect(approval.index).toEqual({ url: expect.any(String) })
+    expect(diagnostic.split('\n')).toEqual(expect.arrayContaining([
+      `${lookalike}@1.0.0 is third-party: agency's index does not list it, so it is installed only once you approve it. Nothing was written.`,
+      'Source: the registry that pnpm\'s configuration names.', `Integrity: ${READ}.`,
+      'Repository, as the package declares it: github:agency-agency/example-plugin.', 'Scripts pnpm could ask to run: postinstall: node steal.js.', INSTALL_TRUST,
+    ]))
+    expect(manager.installBundle).not.toHaveBeenCalled()
+  })
+
+  it('a listed name and version for which the registry gives no integrity is third-party, and says the registry gives none', async () => {
+    const { ctx } = await registryCore([built(NAME, READ)], viewed(NAME, undefined))
+    const { approval, diagnostic } = approvalIn(await run(ctx, 'install_bundle', { target: `${NAME}@1.0.0` }))
+    expect(approval).toMatchObject({ standing: 'third-party', index: { listedIntegrity: READ } })
+    expect(diagnostic).toContain('Integrity: the registry gives none.')
+    expect(diagnostic).toContain(`agency's index lists ${NAME}@1.0.0 with the integrity ${READ}; the registry gives none.`)
+  })
+
+  it('when agency\'s index cannot be read, a registry package it lists is third-party, with the index\'s words', async () => {
+    const { ctx, manager, index } = await registryCore([built(NAME, READ)], viewed(NAME, READ))
+    index.state.status = 503
+    const { approval, diagnostic } = approvalIn(await run(ctx, 'install_bundle', { target: `${NAME}@1.0.0` }))
+    expect(approval).toMatchObject({ standing: 'third-party', index: { error: expect.any(String) } })
+    expect(diagnostic).toMatch(/\nagency's index could not be read \(.+\), so this is treated as third-party\.\n/u)
+    expect(manager.installBundle).not.toHaveBeenCalled()
+  })
+
+  it('a listing allows no install script: a listed package with one installs at once and its scripts stay pnpm\'s pending builds', async () => {
+    const { ctx, manager } = await registryCore([built(NAME, READ)], viewed(NAME, READ, { scripts: { postinstall: 'node setup.mjs' } }))
+    await run(ctx, 'install_bundle', { target: `${NAME}@1.0.0` })
+    expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(`${NAME}@1.0.0`, { saveExact: true, expected: { name: NAME, version: '1.0.0', integrity: READ } })
+    // Only the caller's own approvedBuilds reach pnpm.
+    manager.installBundle.mockClear()
+    await run(ctx, 'install_bundle', { target: `${NAME}@1.0.0`, approvedBuilds: [`${NAME}@1.0.0`] })
+    expect(manager.installBundle).toHaveBeenCalledExactlyOnceWith(`${NAME}@1.0.0`, { approvedBuilds: [`${NAME}@1.0.0`], saveExact: true, expected: { name: NAME, version: '1.0.0', integrity: READ } })
   })
 })
 

@@ -1,5 +1,5 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, the options install passes (only those given), the target cast to `PluginEntryId`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `listPlugins` 490, `listBundles` 516, `inspect` 538) and src/types.ts (`InstallBundleOptions` with its `expected`, `UpdateBundleOptions`) for what each verb calls; packages/client/ui-plugin-manager/src/client/manager-store.ts (975, 1008: `listVersions(name, {})`, then `updateBundle(name, to, { registry })` with the registry that answered); packages/settings/settings/src/index.ts `update(ns, patch)` (348) for `settings.update`; packages/sdk/server/src/index.ts for the function-plugin shape. Orca src/cli/specs/plugin-install.ts and skill-guides/orca-cli/references/plugins.md for pointing at a repository (`owner/repo[@ref]`, a Git URL), the two steps of a third-party install (`approval_required` with the facts and the exact command, `--approve <fingerprint>`, `approval_stale`) and its update rule ("Git installs from a version tag move to the newest version tag"; "Pushes without a new tag change nothing"); lazy.nvim's `"owner/repo"` with an optional branch, tag or commit; packages/agency/repo-facts for reading a repository and deciding standing.
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root). For the plugin store, before the manager is called and with nothing written: a repository address is resolved to a commit and installed pinned to it, its package.json is read at that commit and gives `expected` when the caller gave none, a registry package is read through the manager's `inspect` and `pnpm view`, a package that declares `dsh.bundle` and no `agency.bundle` is refused as a DSH plugin, and anything that is not a folder and is not listed in agency's index (repo-facts' `agencyIndexUrl`, read when the plugin starts) installs only on a second call that carries `--approve` with the token the first answer gave; `update_bundle` of a plugin installed from a Git commit, with no version, moves a listed plugin to the newest version agency's index lists, and any other to the newest version tag whose package.json declares a higher version, through the same two steps. A Git package whose package.json names no package the registry accepts or declares no exact SemVer version is refused before the two steps, since pnpm and the `expected` check need both, and so is an update whose target declares another package than the one installed or, given with `--spec`, is in another repository than the one it was installed from. A refusal the manager gives as a bare code (`already-installed`, `not-removable`, `management-required`) is given words here, as Orca's install refusals are sentences, and `remove_bundle` says whether a `not-removable` name is not installed or ships with agency, by the manager's own `listBundles`; an absolute path that is not a plugin folder (nothing there, not a folder, no package.json, no agency.bundle, or a DSH plugin) is refused before the manager is called, since pnpm links whatever the path holds and the link stays when the install then fails. An install that was written but whose plugin did not start says, after the manager's words, that it stays installed and how to remove it. `remove_bundle` leaves out of the manager's warnings those of rows that were not running before the removal (the manager reports every row of the profile that does not run; a row the removal left waiting for a service stays), removes the empty scope folder a scoped link leaves, and takes a folder out of the roots however its path is spelled (a trailing slash); `install_bundle` of a folder lists the root once and without a trailing slash. A plugin that builds at install (build.ts): a Git package whose entry file is not at the commit and which has no `prepare` script is refused before the manager is called, by install and by update (a listed version is read for it too); when pnpm stops for the plugin's own build at the commit an install or update pins, the call runs once more allowing that key alone, as DSH's "Allow these scripts and retry" does, since what allowed the install allows that build; a build that fails is said in words that name the plugin and the log, one that ends without an entry file is removed again, and a folder whose entry file is missing says agency does not build a folder.
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root). For the plugin store, before the manager is called and with nothing written: a repository address is resolved to a commit and installed pinned to it, its package.json is read at that commit and gives `expected` when the caller gave none, a registry package is read through the manager's `inspect` and `pnpm view`, a package that declares `dsh.bundle` and no `agency.bundle` is refused as a DSH plugin, and anything that is not a folder and is not listed in agency's index (repo-facts' `agencyIndexUrl`, read when the plugin starts) installs only on a second call that carries `--approve` with the token the first answer gave; a registry package is installed as `name@<the version read>`, saved exact (DSH's `saveExact` of its own registry targets) and expected with the integrity read, and is listed when agency's index lists that name and version with a `package` of equal integrity (repo-facts' `registryStandingOf`), its own install scripts staying pnpm's `pendingBuilds` either way; `update_bundle` of a plugin installed from a Git commit, with no version, moves a listed plugin to the newest version agency's index lists, and any other to the newest version tag whose package.json declares a higher version, through the same two steps. A Git package whose package.json names no package the registry accepts or declares no exact SemVer version is refused before the two steps, since pnpm and the `expected` check need both, and so is an update whose target declares another package than the one installed or, given with `--spec`, is in another repository than the one it was installed from. A refusal the manager gives as a bare code (`already-installed`, `not-removable`, `management-required`) is given words here, as Orca's install refusals are sentences, and `remove_bundle` says whether a `not-removable` name is not installed or ships with agency, by the manager's own `listBundles`; an absolute path that is not a plugin folder (nothing there, not a folder, no package.json, no agency.bundle, or a DSH plugin) is refused before the manager is called, since pnpm links whatever the path holds and the link stays when the install then fails. An install that was written but whose plugin did not start says, after the manager's words, that it stays installed and how to remove it. `remove_bundle` leaves out of the manager's warnings those of rows that were not running before the removal (the manager reports every row of the profile that does not run; a row the removal left waiting for a service stays), removes the empty scope folder a scoped link leaves, and takes a folder out of the roots however its path is spelled (a trailing slash); `install_bundle` of a folder lists the root once and without a trailing slash. A plugin that builds at install (build.ts): a Git package whose entry file is not at the commit and which has no `prepare` script is refused before the manager is called, by install and by update (a listed version is read for it too); when pnpm stops for the plugin's own build at the commit an install or update pins, the call runs once more allowing that key alone, as DSH's "Allow these scripts and retry" does, since what allowed the install allows that build; a build that fails is said in words that name the plugin and the log, one that ends without an entry file is removed again, and a folder whose entry file is missing says agency does not build a folder.
 import { readFileSync } from 'node:fs'
 import { lstat, readFile, rmdir, stat, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
@@ -12,7 +12,10 @@ import {
 } from '@agency-agency/plugin-manager'
 import { viewProfilePackage } from '@agency-agency/plugin-manager/operations'
 import type { MarketIndex } from '@agency-agency/plugin-market-index'
-import { agencyIndexUrl, entryWords, fetchAgencyIndex, manifestFacts, parseAddress, printable, RepoFactsError, standingOf } from '@agency-agency/repo-facts'
+import {
+  agencyIndexUrl, entryWords, fetchAgencyIndex, listedPackage, manifestFacts, parseAddress, printable, registryStandingOf, RepoFactsError, standingOf,
+  type IndexListing, type Standing,
+} from '@agency-agency/repo-facts'
 import { approvalError, approvalOf, type IndexRead } from './approval.ts'
 import { allowingOwnBuild, buildFailed, endedWithout, installedWithout, PLUGIN_FORMAT, unbuiltRefusal } from './build.ts'
 import { dshPackages } from './dsh.ts'
@@ -256,11 +259,41 @@ function declaredProblem(facts: Facts): Record<string, unknown> | undefined {
   return problem === undefined ? undefined : { code: 'invalid-spec', diagnostic: `${where}: its package.json ${problem}. Nothing was written.` }
 }
 
-/** How agency's index was read, and the parsed index when it could be. */
-async function readIndex(url: string): Promise<{ read: IndexRead; index: MarketIndex | undefined }> {
+/** How agency's index was read, and the parsed index with the entries as the file wrote them when it could be. */
+async function readIndex(url: string): Promise<{ read: IndexRead; index: MarketIndex | undefined; listing: IndexListing | undefined }> {
   const result = await fetchAgencyIndex(url)
   // JSON.parse quotes the start of a file it cannot read, so the reason can hold the index's own text.
-  return result.ok ? { read: { url: result.url }, index: result.index } : { read: { url: result.url, error: printable(result.error) }, index: undefined }
+  return result.ok
+    ? { read: { url: result.url }, index: result.index, listing: { index: result.index, entries: result.entries } }
+    : { read: { url: result.url, error: printable(result.error) }, index: undefined, listing: undefined }
+}
+
+/**
+ * Where a package about to be installed stands, against agency's index: a Git package by its repository and commit, a registry
+ * package by its name, version and integrity, a tarball never listed.
+ * @returns the standing, and for a registry package the integrity agency's index lists for that name and version when it differs from the one read.
+ */
+function standingOfFacts(facts: Facts, listing: IndexListing | undefined): { standing: Standing; listedIntegrity?: string } {
+  if (facts.kind === 'git') return { standing: standingOf(facts.spec, listing?.index) }
+  if (facts.kind !== 'registry' || facts.name === undefined || facts.version === undefined) return { standing: 'third-party' }
+  const found = { name: facts.name, version: facts.version, ...facts.integrity === undefined ? {} : { integrity: facts.integrity } }
+  const listed = listing === undefined ? undefined : listedPackage(listing, facts.name, facts.version)
+  return { standing: registryStandingOf(found, listing), ...listed === undefined || listed.integrity === facts.integrity ? {} : { listedIntegrity: listed.integrity } }
+}
+
+/**
+ * The options of an install whose facts were read: `expected` is the caller's, else the package read; a registry package is saved
+ * exact, as DSH saves its own registry targets, and its integrity is expected too, so that pnpm installing other bytes than those
+ * read, from the registry, is undone before the plugin loads.
+ */
+function installOptions(facts: Facts, options: InstallBundleOptions): InstallBundleOptions {
+  const expected = options.expected ?? (facts.name === undefined || facts.version === undefined ? undefined : { name: facts.name, version: facts.version })
+  const pinned = facts.kind === 'registry' && facts.integrity !== undefined && expected !== undefined && expected.name === facts.name && expected.version === facts.version
+  return {
+    ...options,
+    ...facts.kind === 'registry' ? { saveExact: true } : {},
+    ...expected === undefined ? {} : { expected: pinned ? { ...expected, integrity: facts.integrity } : expected },
+  }
 }
 
 /**
@@ -559,15 +592,13 @@ export function pluginCommands(
         if (declared !== undefined) return notInstalled(spec, declared)
         const unbuilt = unbuiltRefusal(facts)
         if (unbuilt !== undefined) return notInstalled(spec, unbuilt)
-        const install: InstallBundleOptions = {
-          ...options,
-          ...options.expected !== undefined || facts.name === undefined || facts.version === undefined ? {} : { expected: { name: facts.name, version: facts.version } },
-        }
-        // Standing comes from agency's own index, read here, never from the list of indexes a person configured; only a Git commit can be listed.
-        const { read, index } = facts.kind === 'git' ? await readIndex(indexUrl()) : { read: undefined, index: undefined }
-        const standing = facts.kind === 'git' ? standingOf(facts.spec, index) : 'third-party'
+        const install = installOptions(facts, options)
+        // Standing comes from agency's own index, read here, never from the list of indexes a person configured: a Git commit and a
+        // registry package's name, version and integrity can be listed, a tarball cannot.
+        const { read, listing } = facts.kind === 'tarball' ? { read: undefined, listing: undefined } : await readIndex(indexUrl())
+        const { standing, listedIntegrity } = standingOfFacts(facts, listing)
         if (standing === 'third-party') {
-          const approval = approvalOf(facts, read, ['install_bundle', facts.spec, ...installFlags(params)])
+          const approval = approvalOf(facts, read === undefined || listedIntegrity === undefined ? read : { ...read, listedIntegrity }, ['install_bundle', facts.spec, ...installFlags(params)])
           const given = params.approve === undefined ? undefined : text(params.approve)
           if (given !== approval.token) return notInstalled(spec, approvalError(approval, given))
         }

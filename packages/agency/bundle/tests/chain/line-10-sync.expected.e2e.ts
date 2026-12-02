@@ -102,7 +102,8 @@ describe('line 10, sync: a plugin installed on one server is installed on every 
 
   it('the plugin A already had is on the account, exactly as the contract says', async () => {
     const list = await listed(ada, l => l.plugins.length === 1)
-    expect(list.plugins[0]).toEqual({ name: GREETER, spec: '^1.0.0', source: 'registry', location: new URL(stack.registry).href, enabled: true })
+    // install_bundle saves a registry package as exactly the version it read, so the account holds that version.
+    expect(list.plugins[0]).toEqual({ name: GREETER, spec: '1.0.0', source: 'registry', location: new URL(stack.registry).href, enabled: true })
     expect(list.revision).toBeGreaterThan(0)
     expect((await ada.get('/v1/plugins')).headers.get('etag')).toBe(`"${String(list.revision)}"`)
   })
