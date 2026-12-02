@@ -7,6 +7,12 @@ namespace `agency-store`. It holds two documents and nothing more, `index.json` 
 `sources.txt` (the approved third-party repositories). How the index is made, published and approved, and how agency
 reads it, is in [docs/store-index.md](../../docs/store-index.md).
 
+Nothing in the service decides what is listed. The publisher, `scripts/store-publish`, makes the index from the
+repositories of the `agency-agency` organisation and the approved list, and writes both documents here with the secret;
+`.github/workflows/store-index.yml` runs it every hour and on request, and `scripts/store-approve` changes the approved
+list through that workflow (docs/store-index.md, "How a first-party plugin gets listed" and "How a third-party plugin
+gets listed").
+
 Like `services/accounts`, it sits beside the core and not in it: nothing under `packages/` or `apps/` imports it, the
 Nix package does not include it, and it is its own pnpm workspace with its own lockfile. It imports two lifted files
 from the repository unchanged: the index validator (`packages/util/plugin-market-index/src/index.ts`) and the
@@ -118,6 +124,12 @@ pnpm exec wrangler secret list --config wrangler.live.toml        # expect STORE
 curl -fsS https://store.agency.agency/v1/health                   # expect {"ok":true,"version":"0.1.0"}
 curl -sS -o /dev/null -w '%{http_code}\n' https://store.agency.agency/index.json          # expect 404 until the first publish
 curl -sS -o /dev/null -w '%{http_code}\n' -X PUT https://store.agency.agency/index.json   # expect 401 (503: the secret is not set)
+```
+
+Then the first publish, which writes the index (the service answers 404 on `/index.json` until it has run):
+
+```sh
+gh workflow run store-index.yml --repo agency-agency/agency
 ```
 
 A later deploy is `pnpm exec wrangler deploy --config wrangler.live.toml`: it replaces the Worker's code, bindings,

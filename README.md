@@ -126,8 +126,13 @@ A registry package (`agency install_bundle <name>[@<version>]`) comes from the r
 from no other: agency sets the plugin manager's `fallbackRegistries` to none, so a name that registry does not have
 fails there and is asked of no mirror. `--registry <url>` names the one to ask instead.
 
-What a plugin repository holds, how an entry gets into agency's index, where the index is and how to point a core at
-another one (`AGENCY_INDEX_URL`), and every member of the index format: [docs/store.md](docs/store.md).
+A plugin whose code is built declares a `prepare` script, and pnpm builds it when it installs: a listed plugin in one
+step, a third-party plugin in the two steps of any third-party install, the approving command allowing its build.
+
+What a plugin repository holds, what a plugin that builds at install is allowed, where the index is and how to point a
+core at another one (`AGENCY_INDEX_URL`), and every member of the index format: [docs/store.md](docs/store.md). How the
+index is made and published, how a plugin gets listed and a third-party one approved, and how the service that serves it
+is deployed and run: [docs/store-index.md](docs/store-index.md).
 
 ### An account
 
@@ -167,6 +172,8 @@ its address into `cordis-accounts.settings.json` at the root of the home: `{"ser
 Nothing else sets it: not a plugin's config, not the service's answers.
 
 The hosted service is in `services/accounts`, beside the core and not part of it (VENDORED.md, "The account service").
+The service that serves agency's index is in `services/store`, beside the core and not part of it, with its own
+lockfile ([docs/store-index.md](docs/store-index.md)).
 
 ## Install with Nix
 
@@ -220,8 +227,8 @@ web or gateway package is named or imported), the typecheck and the unit specs. 
 and runs the specs that start the built launcher, inside the isolation wrapper the script names, with a scratch home.
 `scripts/prove` runs the proof suites against one binary and prints `line N: Done` or `line N: Not done: …` for each
 line below. It needs the workspace installed and built and the `upstream/dsh` branch (line 12); the account service of
-`services/accounts`, which line 10 starts, has its own lockfile, and `scripts/prove` installs it first, as
-`./check-runtime` does.
+`services/accounts`, which line 10 starts, and `services/store`, which line 13 starts, have their own lockfiles, and
+`scripts/prove` installs them first, as `./check-runtime` does.
 Line 10 runs against the self-hosted account service on SQLite. To run it against the Cloudflare variant instead (the
 Worker under workerd, as `wrangler dev --local` runs it, on a local D1 made by its migration; nothing is deployed and no
 Cloudflare account is used):
