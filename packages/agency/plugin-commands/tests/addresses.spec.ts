@@ -601,6 +601,22 @@ describe('install_bundle of a registry package agency\'s index may list, by name
     expect(manager.installBundle).not.toHaveBeenCalled()
   })
 
+  it('an install the manager undid because pnpm installed other bytes than those read says so in the manager\'s own line', async () => {
+    const { ctx, manager } = await registryCore([built(NAME, READ)], viewed(NAME, READ))
+    const rejected = `${NAME}@1.0.0 is installed with the integrity ${OTHER} where ${READ} was expected`
+    const output = `+ ${NAME} 1.0.0\n\nagency: installation rejected: ${rejected}\nagency: restored package.json, pnpm-lock.yaml, and node_modules.\n`
+    manager.installBundle.mockResolvedValueOnce({
+      changed: false, application: 'failed', stage: 'install', target: NAME, error: { code: 'unexpected-package' },
+      packageResult: { exitCode: 1, output, truncated: false, logPath: '/install.log', unmet: 'unexpected-package' },
+    } as never)
+    const answer = await run(ctx, 'install_bundle', { target: `${NAME}@1.0.0` }) as ChangeResult
+    expect(answer.error).toEqual({ code: 'unexpected-package', diagnostic: `${rejected}, so it was undone before it loaded: restored package.json, pnpm-lock.yaml, and node_modules.` })
+    // A refusal the manager gave no line for stays its bare code.
+    const bare = { changed: false, application: 'failed', stage: 'install', target: NAME, error: { code: 'unexpected-package' } } as ChangeResult
+    manager.installBundle.mockResolvedValueOnce(bare)
+    expect(await run(ctx, 'install_bundle', { target: `${NAME}@1.0.0` })).toBe(bare)
+  })
+
   it('a listing allows no install script: a listed package with one installs at once and its scripts stay pnpm\'s pending builds', async () => {
     const { ctx, manager } = await registryCore([built(NAME, READ)], viewed(NAME, READ, { scripts: { postinstall: 'node setup.mjs' } }))
     await run(ctx, 'install_bundle', { target: `${NAME}@1.0.0` })
