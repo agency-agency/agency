@@ -2,7 +2,7 @@
 
 Donor: DSH's plugin market index, format 1 (`apps/plugin-market-generator/README.md` and `packages/util/plugin-market-index` at `841f76d3`); Orca's plugin catalog (`stablyai/orca-community-plugins`) for how a repository is pointed at and how trust is decided; lazy.nvim for naming a plugin by `owner/repo`; the VS Code marketplace for the fields a plugin page carries.
 
-This page is for two readers: someone who writes a plugin and wants it installable, and someone who builds a frontend for the store later. No frontend exists. Everything a frontend needs is in `store/index.json`, a plain file.
+This page is for two readers: someone who writes a plugin and wants it installable, and someone who builds a frontend for the store later. No frontend exists. Everything a frontend needs is in the index, a plain document served at `https://store.agency.agency/index.json`.
 
 ## What a plugin is
 
@@ -112,7 +112,7 @@ First-party and listed plugins install in one step. A third-party plugin takes t
 
 ## What the index carries
 
-`store/index.json` is a DSH plugin market index, format 1, written by `scripts/store-index`. The reader ignores members it does not define, at every level, so the optional members below add no new format. The market code agency runs (the lifted parser) drops them; `plugin_market.show` and a frontend read them from the raw file.
+The index served at `https://store.agency.agency/index.json` is a DSH plugin market index, format 1, written by `scripts/store-index`. The reader ignores members it does not define, at every level, so the optional members below add no new format. The market code agency runs (the lifted parser) drops them; `plugin_market.show` and a frontend read them from the served document.
 
 Format 1, written by the lifted generator (donor: DSH index format 1):
 
@@ -153,7 +153,7 @@ Not carried, each can be added later the same way: gallery banner, badges, previ
 
 ## Reading the store from a frontend
 
-The raw file is the source: `store/index.json` has every member above in one request, and what a listing page needs (the standing excepted, below) is in each entry: `name`, `title`, `description`, `icon`, `author`, `homepage`, `repository`, `metadata.keywords` and `metadata.labels`, the optional members, and `versions[]` with the commit each is pinned to. The long description is the one thing not in it: it is the README (or the locale `meta.detail`) of the package at the entry's commit.
+The served document is the source: `https://store.agency.agency/index.json` has every member above in one request, and what a listing page needs (the standing excepted, below) is in each entry: `name`, `title`, `description`, `icon`, `author`, `homepage`, `repository`, `metadata.keywords` and `metadata.labels`, the optional members, and `versions[]` with the commit each is pinned to. The long description is the one thing not in it: it is the README (or the locale `meta.detail`) of the package at the entry's commit.
 
 The same data through agency's verbs, as JSON, in one call each:
 
@@ -170,13 +170,13 @@ The same call answers with the same bytes, apart from `fetchedAt` in a listing (
 
 ## The rules agency's index must pass
 
-`scripts/store-index --check` runs these with no network, and `./check` runs it, so a bad committed index fails the build. It prints one line per failure, naming the entry and the rule, and exits non-zero.
+`scripts/store-index` applies these when it makes the index, and its own tests run them on fixtures; no index file is committed to this repository. It prints one line per failure, naming the entry and the rule, and exits non-zero.
 
 - The file parses with agency's own `parseMarketIndex` (so every commit is a full lowercase 40-hex commit).
 - Every version is a Git repository (`git-source`).
 - No version names a `path` (`root`): the account cannot carry a subdirectory.
 - No version declares `engines` (`no-engines`).
-- Every entry comes from a repository named in `store/sources.txt` (`listed-source`).
+- Every entry comes from a listed source (`listed-source`).
 - The `first-party` label is declared, and sits on exactly the entries whose repository is owned by `agency-agency` (`first-party-label`).
 - `publisher` is the repository owner (`publisher`).
 - The optional members have the shape above (`license`, `bugs`, `categories`, `changelog`, `cover`, `screenshots`, `image`), at most six screenshots (`image-count`), and every picture and changelog address is at the commit its entry lists (`pin`).
@@ -184,19 +184,19 @@ The same call answers with the same bytes, apart from `fetchedAt` in a listing (
 And, when the index is made from the network (not by `--check`):
 
 - A picture member that is wrong is named by `image-shape`, `image-path`, `image-missing` or `image-count`, with the plugin and the problem.
-- Every source in `store/sources.txt` has at least one version tag, `vX.Y.Z` or `X.Y.Z` (`no-version-tag`: "push a version tag"). A version whose commit is no version tag's is dropped: DSH's generator also lists the head of the default branch as a version, and `plugin_market.install` would then install a commit that `install_bundle owner/repo` (the newest version tag) never installs.
+- Every source has at least one version tag, `vX.Y.Z` or `X.Y.Z` (`no-version-tag`: "push a version tag"). A version whose commit is no version tag's is dropped: DSH's generator also lists the head of the default branch as a version, and `plugin_market.install` would then install a commit that `install_bundle owner/repo` (the newest version tag) never installs.
 - Every source lists at least one plugin (`source-empty`), and the commit that pointing at the repository installs (the newest version tag) is a listed version (`newest-unlisted`). A repository whose head or newest tag declares `dsh.bundle` and no `agency.bundle` is a DSH plugin: the generator only warns and lists nothing of it, so without these two rules the plugin would vanish from the index, or its newest release would, in a run that looks successful.
-- Every source could be read. If one cannot be read (a repository that no longer exists, a refused or rate-limited answer, no network) the script prints the generator's line naming the source and Git's reason, exits non-zero and leaves `store/index.json` as it was.
+- Every source could be read. If one cannot be read (a repository that no longer exists, a refused or rate-limited answer, no network) the script prints the generator's line naming the source and Git's reason, exits non-zero and leaves the index as it was.
 
 ## How an entry gets into the index
 
-The list is `store/sources.txt`: one repository address per line, blank lines and lines starting with `#` ignored. The curator adds the address of the repository, runs `scripts/store-index`, and commits `store/sources.txt` and `store/index.json` (and `store/icons/` if there is one). The script reads each repository at its version tags, so the commit an entry pins is one the repository has. It writes nothing when any rule fails. A repository is listed by every version tag `vX.Y.Z` or `X.Y.Z` whose `package.json` declares that version, and by nothing else: the head of the default branch is not a version; a tag whose commit declares another version is not listed. A repository with no version tag fails the build. Running it again on an unchanged repository gives the same bytes.
+The index is no longer a file in this repository: it is served from the store service, and the list of sources is no longer committed here either. The generator `scripts/store-index` reads each source as described below. The script reads each repository at its version tags, so the commit an entry pins is one the repository has. It writes nothing when any rule fails. A repository is listed by every version tag `vX.Y.Z` or `X.Y.Z` whose `package.json` declares that version, and by nothing else: the head of the default branch is not a version; a tag whose commit declares another version is not listed. A repository with no version tag fails the build. Running it again on an unchanged repository gives the same bytes.
 
 A plugin that is not in the list is not blocked. It installs as third-party, by pointing at its repository.
 
 ## Where the index is
 
-agency ships one address, `https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json`. It is the constant `AGENCY_INDEX_URL` in `packages/agency/repo-facts/src/agency-index.ts` and, in the same form, the line of agency's bundle patch (`packages/agency/bundle/cordis.patch.yml`) that sets the plugin market's indexes. A test asserts the two are equal. A change to the index reaches every agency without a release.
+agency ships one address, `https://store.agency.agency/index.json`. It is the constant `AGENCY_INDEX_URL` in `packages/agency/repo-facts/src/agency-index.ts` and, in the same form, the line of agency's bundle patch (`packages/agency/bundle/cordis.patch.yml`) that sets the plugin market's indexes. A test asserts the two are equal. A change to the index reaches every agency without a release.
 
 A fork that serves its own index changes those two lines, the constant and the patch line, to the new address.
 
@@ -205,7 +205,7 @@ The `AGENCY_INDEX_URL` environment variable points one core at another index: se
 The plugin market's list of indexes is the person's own, and it serves the indexes a person names. It starts as agency's index alone, so `agency plugin_market.list_indexes` shows it in a fresh home. `agency settings.update plugin-market --patch '{"indexes":[...]}'` replaces the whole list. To read another index, add it to the list and name it:
 
 ```sh
-agency settings.update plugin-market --patch '{"indexes":["https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json","https://example.com/other/index.json"]}'
+agency settings.update plugin-market --patch '{"indexes":["https://store.agency.agency/index.json","https://example.com/other/index.json"]}'
 agency plugin_market.list_plugins https://example.com/other/index.json
 ```
 

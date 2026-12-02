@@ -1,12 +1,12 @@
-// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/experimental/plugin-market-bundle/tests/patch.spec.ts (a patch file read through the manifest and parsed with parseEntryYaml) and vendor/include/src/patch.ts (`applyPatches`, run here over the market's row exactly as the profile does); the rules of the curated store (store/ and scripts/store-index.ts).
-// Changed: new. agency's bundle patch sets the market's indexes to agency's index; the committed index passes the rules; each rule fails on the entry it forbids.
+// Donors: deepseek-ai/deepseek-harness@841f76d3 packages/experimental/plugin-market-bundle/tests/patch.spec.ts (a patch file read through the manifest and parsed with parseEntryYaml) and vendor/include/src/patch.ts (`applyPatches`, run here over the market's row exactly as the profile does); the rules of the curated store (scripts/store-index.ts).
+// Changed: new. agency's bundle patch sets the market's indexes to agency's index; each rule fails on the entry it forbids.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { AGENCY_INDEX_URL } from '@agency-agency/repo-facts'
-import { checkCommitted, checkIndex, describeProblem, FIRST_PARTY_LABEL, ROOT } from '../../../../scripts/store-index.ts'
+import { checkIndex, describeProblem, FIRST_PARTY_LABEL } from '../../../../scripts/store-index.ts'
 
 const bundleRoot = fileURLToPath(new URL('..', import.meta.url))
 const patches = parseEntryYaml(readFileSync(resolve(bundleRoot, 'cordis.patch.yml'), 'utf8')) as PatchOptions[]
@@ -19,18 +19,10 @@ describe('the default index', () => {
     expect(data.find(row => row.id === 'plugin-market')).toEqual({ ...market, config: { indexes: [AGENCY_INDEX_URL] } })
   })
 
-  it('is the address repo-facts calls agency\'s index, which is where store/index.json is served', () => {
+  it('is the address repo-facts calls agency\'s index, which the store service serves', () => {
     const patch = patches.find(candidate => (candidate as { id?: string }).id === 'plugin-market') as { config?: { indexes?: string[] } } | undefined
     expect(patch?.config?.indexes).toEqual([AGENCY_INDEX_URL])
-    expect(AGENCY_INDEX_URL).toBe('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json')
-  })
-})
-
-describe('the committed index', () => {
-  it('passes the rules of the curated store and lists the example plugin', () => {
-    expect(checkCommitted(ROOT).map(describeProblem)).toEqual([])
-    const index = JSON.parse(readFileSync(resolve(ROOT, 'store', 'index.json'), 'utf8')) as { plugins: { name: string }[] }
-    expect(index.plugins.map(plugin => plugin.name)).toContain('agency-example-plugin')
+    expect(AGENCY_INDEX_URL).toBe('https://store.agency.agency/index.json')
   })
 })
 

@@ -2,8 +2,8 @@
 // Changed: the address is an argument, plain http is allowed only for a loopback address, and the raw plugin entries are returned beside the parsed index, because the optional members of agency's index are not in the lifted parser's result. A failure is a value, never a throw. The one way to point a core at another index is the AGENCY_INDEX_URL environment variable (the name table's `AGENCY_` prefix), which each plugin that reads agency's index reads once through `agencyIndexUrl`, when the core starts it.
 import { parseMarketIndex, type MarketIndex } from '@agency-agency/plugin-market-index'
 
-/** The address of the curated index that agency ships. */
-export const AGENCY_INDEX_URL = 'https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json'
+/** The address of the curated index that agency ships, served by the store service (services/store). */
+export const AGENCY_INDEX_URL = 'https://store.agency.agency/index.json'
 
 /** The environment variable that points a core at another index than the one agency ships, such as a test's stand-in on loopback. */
 export const AGENCY_INDEX_ENV = 'AGENCY_INDEX_URL'

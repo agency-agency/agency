@@ -10,7 +10,7 @@
 // cover, and exits 1 when any is Not done or the run itself failed. A line is Done only when every one of its cases passed: a case
 // that was skipped or did not run makes it Not done. Line 8 is scripts/check-boundary, and line 12 is its suite together with
 // scripts/lineage-check (its first half); both run only when no vitest arguments narrow the run.
-// Line 13 is the plugin store: its suite also runs scripts/store-index --check on the committed index.
+// Line 13 is the plugin store: its suite also shows the store's rules refuse a bad entry, on a fixture index.
 // Line 10 has two suites: the account verbs against a fake of the service, and the plugin list (two homes, the mock providers and the mock registry) against the real account service of services/accounts, which the second suite starts.
 // That service has its own workspace and lockfile: prove installs it first, as ./check-runtime does (`pnpm install --frozen-lockfile --dir services/accounts`,
 // with the pnpm on the PATH), and says so when it cannot; line 10 is then Not done.
