@@ -56,7 +56,10 @@ describe('line 12: a plugin that uses a service of another survives install, rel
   })
 
   it('the provider removed: the consumer waits again; then the consumer removed, and the core is the same process', async () => {
-    expect((await ask(box, 'remove_bundle', 'chain-provider')).json).toMatchObject({ changed: true, application: 'applied' })
+    const removed = (await ask(box, 'remove_bundle', 'chain-provider')).json as { warnings?: string[] }
+    expect(removed).toMatchObject({ changed: true, application: 'applied' })
+    // The removal says what it left waiting: the consumer's row, by its id and the service it now lacks.
+    expect(removed.warnings).toEqual(['chain-consumer (chain-consumer): pending (waiting for service: chainService)'])
     expect(await seen()).toBeUndefined()
     expect((await tree(box)).get('include:chain-consumer')).toMatchObject({ fiberPhase: 'pending' })
     expect((await ask(box, 'remove_bundle', 'chain-consumer')).json).toMatchObject({ changed: true, application: 'applied' })

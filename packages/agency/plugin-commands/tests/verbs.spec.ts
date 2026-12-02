@@ -387,13 +387,29 @@ describe('a folder install is also watched by hot reload', () => {
     expect(editor.state.config).toEqual({ root: ['/elsewhere'] })
   })
 
-  it('remove_bundle does not repeat the warnings the manager gives of rows that were already failing; one that names the bundle stays', async () => {
+  it('remove_bundle does not repeat the warnings the manager gives of rows that were not running before it; what the removal left waiting, and any other warning, stays', async () => {
     const manager = standIn()
-    manager.removeBundle.mockResolvedValueOnce({ ...applied('pkg'), stage: 'remove', warnings: ['unrelated-row (file:///x/loose.mjs): disabled expression failed: Error: it throws', 'include:pkg: could not be stopped'] } as never)
+    // Before the removal, as `list_plugins` names the rows (the entry id, which begins with the Include's): a row whose disabled expression throws, a row that waits for a service nothing provides, and a consumer of the removed bundle that runs.
+    manager.listPlugins.mockResolvedValue([
+      { entryId: 'include:unrelated-row', moduleName: 'file:///x/loose.mjs', enabled: false, fiberPhase: 'failed', diagnostic: 'it throws', patchId: 'a' },
+      { entryId: 'include:waits', moduleName: 'waits', enabled: true, fiberPhase: 'pending', patchId: 'b' },
+      { entryId: 'include:consumer', moduleName: 'consumer', enabled: true, fiberPhase: 'active', patchId: 'c' },
+      { entryId: 'include:off', moduleName: 'off', enabled: false, fiberPhase: null, patchId: 'd' },
+    ] as never)
+    const unrelated = 'unrelated-row (file:///x/loose.mjs): disabled expression failed: Error: it throws'
+    const waiting = 'waits (waits): pending (waiting for service: nothing)'
+    const left = 'consumer (consumer): pending (waiting for service: greeter)'
+    manager.removeBundle.mockResolvedValueOnce({ ...applied('pkg'), stage: 'remove', warnings: [unrelated, waiting, left, 'pkg: could not be stopped'] } as never)
     const { ctx } = await core(manager)
-    expect((await run(ctx, 'remove_bundle', { target: 'pkg' }) as ChangeResult).warnings).toEqual(['include:pkg: could not be stopped'])
-    manager.removeBundle.mockResolvedValueOnce({ ...applied('pkg'), stage: 'remove', warnings: ['unrelated-row (file:///x/loose.mjs): disabled expression failed: Error: it throws'] } as never)
+    expect((await run(ctx, 'remove_bundle', { target: 'pkg' }) as ChangeResult).warnings).toEqual([left, 'pkg: could not be stopped'])
+    manager.removeBundle.mockResolvedValueOnce({ ...applied('pkg'), stage: 'remove', warnings: [unrelated, waiting] } as never)
     expect((await run(ctx, 'remove_bundle', { target: 'pkg' }) as ChangeResult).warnings).toEqual([])
+    // A row that was switched off before and fails after is news; and when the rows cannot be read, every warning stays.
+    manager.removeBundle.mockResolvedValueOnce({ ...applied('pkg'), stage: 'remove', warnings: ['off (off): failed to import'] } as never)
+    expect((await run(ctx, 'remove_bundle', { target: 'pkg' }) as ChangeResult).warnings).toEqual(['off (off): failed to import'])
+    manager.listPlugins.mockRejectedValueOnce(new Error('no rows'))
+    manager.removeBundle.mockResolvedValueOnce({ ...applied('pkg'), stage: 'remove', warnings: [unrelated] } as never)
+    expect((await run(ctx, 'remove_bundle', { target: 'pkg' }) as ChangeResult).warnings).toEqual([unrelated])
   })
 
   it('remove_bundle leaves a registry install alone, and a removal that failed leaves the roots and the link', async () => {

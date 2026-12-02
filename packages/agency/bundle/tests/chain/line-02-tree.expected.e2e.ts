@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { agency, alive, checkout, overlayPath, sandbox, startCore, stopCore, tree, until, type Core } from '../helper.ts'
+import { agency, alive, ask, checkout, overlayPath, sandbox, startCore, stopCore, tree, until, type Core } from '../helper.ts'
 
 const box = sandbox()
 
@@ -48,6 +48,14 @@ describe('line 2: agency tree shows what is loaded and what failed, with its cau
     expect(rows.get('include:chain-disabled-throws')?.diagnostic).toContain('chain disabled expression throws')
     expect(rows.get('include:commands-socket')).toMatchObject({ enabled: 'true', fiberPhase: 'active', diagnostic: '-' })
     expect(rows.get('include:chain-throws')).toMatchObject({ fiberPhase: 'failed' })
+  })
+
+  it('removing one failed plugin does not repeat the failures of the others, which failed before it and still show in tree', async () => {
+    expect((await ask(box, 'remove_bundle', 'chain-broken-import')).json).toMatchObject({ changed: true, application: 'applied', warnings: [] })
+    const rows = await tree(box)
+    expect(rows.has('include:chain-broken-import')).toBe(false)
+    expect(rows.get('include:chain-throws')).toMatchObject({ fiberPhase: 'failed' })
+    expect(rows.get('include:chain-disabled-throws')).toMatchObject({ enabled: 'false', fiberPhase: 'failed' })
   })
 
   it('the core keeps running and answering, and the rows that loaded are still active', async () => {
