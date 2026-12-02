@@ -213,8 +213,9 @@ Exit codes of `scripts/store-publish`, which the workflow turns into a green or 
 inputs, `approve` and `remove`, each one repository address. Giving both is an error (exit 2). It runs on
 `ubuntu-24.04`, with `permissions: contents: read`, one run at a time (a run is never cancelled half way through a
 write), and has no `pull_request` trigger, so nothing a pull request carries runs with the secret. The one credential is
-the repository secret `STORE_PUBLISH_SECRET`; the job's own `GITHUB_TOKEN` only reads GitHub's API. The inputs reach
-the script as environment variables, never spliced into the shell.
+the repository secret `STORE_PUBLISH_SECRET`; the job's own `GITHUB_TOKEN` only reads GitHub's API, and neither the
+token nor the secret is handed to the generator. The inputs reach the script as environment variables, never spliced
+into the shell.
 
 ### The settings of the publisher
 

@@ -15,6 +15,7 @@ import { gitRefs, type GitOptions } from '../packages/agency/repo-facts/src/git.
 import { manifestFacts } from '../packages/agency/repo-facts/src/manifest.ts'
 import { resolveRef } from '../packages/agency/repo-facts/src/resolve.ts'
 import { readAt } from '../packages/agency/repo-facts/src/read.ts'
+import { STORE_SECRET_NAME } from './store-service.ts'
 
 /** The owner whose entries are first-party (repo-facts' `FIRST_PARTY_OWNER`, not imported: its module pulls in the plugin manager). */
 const FIRST_PARTY_OWNER = 'agency-agency'
@@ -380,9 +381,10 @@ export interface BuildOptions extends DecorateOptions {
 /**
  * The environment the generator runs in. Without `GITHUB_TOKEN` it asks GitHub for nothing, so the index it writes depends only on the
  * repositories: with one, star counts become sort keys that change on every run, and a rate-limited run drops them with a warning.
+ * Without the store's publish secret, which the generator has no use for: it reads other people's repositories.
  */
 export function generatorEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { GITHUB_TOKEN: _token, TSX_TSCONFIG_PATH: _config, ...rest } = env
+  const { GITHUB_TOKEN: _token, TSX_TSCONFIG_PATH: _config, [STORE_SECRET_NAME]: _secret, ...rest } = env
   return rest
 }
 

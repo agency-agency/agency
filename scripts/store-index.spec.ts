@@ -368,4 +368,8 @@ describe('generatorEnvironment', () => {
   it('keeps the environment but not the GitHub token, so the index does not depend on star counts or the API\'s rate limit', () => {
     expect(generatorEnvironment({ PATH: '/bin', GITHUB_TOKEN: 'secret', TSX_TSCONFIG_PATH: 'x', HOME: '/h' })).toEqual({ PATH: '/bin', HOME: '/h' })
   })
+
+  it('does not hand the store\'s publish secret to the generator, which reads other people\'s repositories', () => {
+    expect(generatorEnvironment({ PATH: '/bin', STORE_PUBLISH_SECRET: 'x'.repeat(40) })).toEqual({ PATH: '/bin' })
+  })
 })
