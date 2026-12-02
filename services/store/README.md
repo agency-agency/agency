@@ -99,27 +99,40 @@ workers.dev and Version (preview) URLs off. The one secret is `STORE_PUBLISH_SEC
 the config also requires: a deploy refuses to go out while it is not set on the Worker. The same value is the
 repository's Actions secret `STORE_PUBLISH_SECRET`, which the publish workflow sends.
 
-With a Cloudflare API token in `CLOUDFLARE_API_TOKEN`, from this folder, in this order:
+With a Cloudflare API token in `CLOUDFLARE_API_TOKEN`, from this folder. The first deploy carries the secret with it
+(wrangler refuses to deploy a new Worker whose required secret is not set, and says to do it this way); the value goes
+to the Worker and to the repository from a 0600 file and is never printed or put in an argument:
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm run ci
-# The secret: made once, given to the Worker and to the repository, never printed or put in an argument.
+umask 077
+secret_file=$(mktemp)
+secrets_json=$(mktemp)
+openssl rand -hex 32 | tr -d '\n' > "$secret_file"
+printf '{"STORE_PUBLISH_SECRET":"%s"}\n' "$(cat "$secret_file")" > "$secrets_json"
+pnpm exec wrangler deploy --config wrangler.live.toml --secrets-file "$secrets_json"
+gh secret set STORE_PUBLISH_SECRET --repo agency-agency/agency < "$secret_file"
+rm -f "$secret_file" "$secrets_json"
+pnpm exec wrangler secret list --config wrangler.live.toml        # expect STORE_PUBLISH_SECRET
+curl -fsS https://store.agency.agency/v1/health                   # expect {"ok":true,"version":"0.1.0"}
+curl -sS -o /dev/null -w '%{http_code}\n' https://store.agency.agency/index.json          # expect 404 until the first publish
+curl -sS -o /dev/null -w '%{http_code}\n' -X PUT https://store.agency.agency/index.json   # expect 401 (503: the secret is not set)
+```
+
+A later deploy is `pnpm exec wrangler deploy --config wrangler.live.toml`: it replaces the Worker's code, bindings,
+routes, observability and workers.dev and Version URL settings with this file's, and its secret stays.
+
+To change the secret:
+
+```sh
 umask 077
 secret_file=$(mktemp)
 openssl rand -hex 32 | tr -d '\n' > "$secret_file"
 pnpm exec wrangler secret put STORE_PUBLISH_SECRET --config wrangler.live.toml < "$secret_file"
 gh secret set STORE_PUBLISH_SECRET --repo agency-agency/agency < "$secret_file"
 rm -f "$secret_file"
-pnpm exec wrangler secret list --config wrangler.live.toml        # expect STORE_PUBLISH_SECRET
-pnpm exec wrangler deploy --config wrangler.live.toml
-curl -fsS https://store.agency.agency/v1/health                   # expect {"ok":true,"version":"0.1.0"}
-curl -sS -o /dev/null -w '%{http_code}\n' -X PUT https://store.agency.agency/index.json   # expect 401 (503: the secret is not set)
 ```
 
-When no Worker of that name exists yet, `wrangler secret put` creates an empty one, with no route, to hold the
-secret; the deploy then replaces its code and adds the custom domain. A deploy over an existing Worker replaces its
-code, bindings, routes, observability and workers.dev and Version URL settings with this file's; its secret stays.
-
-To change the secret, run the five lines from `secret_file=` to `rm -f` again. A publish that runs between the two
-`put`s is refused (401) and changes nothing.
+`wrangler secret put` reads the value from standard input when that is not a terminal. A publish that runs between the
+two `put`s is refused (401) and changes nothing.
