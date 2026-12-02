@@ -9,7 +9,7 @@ import type { Facts } from './facts.ts'
 export const INSTALL_TRUST = 'Plugins run on this machine with your permissions. Make sure you trust where this one comes from.'
 
 /** For a Git package with a `prepare` script: what the one approving command also does (build.ts allows the plugin's own build with it). */
-export const BUILD_WITH_APPROVAL = 'The command below also builds it at this commit: pnpm installs its devDependencies and runs its prepare script, and nothing more is asked.'
+export const BUILD_WITH_APPROVAL = 'The command below also builds it at this commit: pnpm installs its devDependencies and runs its prepare script, with no second question for that build.'
 
 /** What reading agency's index gave: its address, and why it could not be read when it could not. */
 export interface IndexRead {
