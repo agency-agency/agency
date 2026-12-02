@@ -21,11 +21,11 @@ function generated(address: string, commit: string): unknown {
 }
 
 /** A fixture routed from `address`, with the files committed. */
-function published(address: string, files: Record<string, string>, tag: string | undefined = 'v1.0.0') {
+function published(address: string, files: Record<string, string>, tag: string | null = 'v1.0.0') {
   const fixture = repository()
   fixture.write(files)
   const commit = fixture.commit()
-  if (tag !== undefined) fixture.git(['tag', tag])
+  if (tag !== null) fixture.git(['tag', tag])
   routeAddresses({ [address]: fixture })
   return commit
 }
@@ -228,9 +228,16 @@ describe('build', () => {
 
   it('refuses an entry whose repository is not in the source list', async () => {
     const address = 'https://github.com/agency-agency/widget'
-    const commit = published(address, { 'package.json': manifest() })
+    const widget = repository()
+    widget.write({ 'package.json': manifest() })
+    const commit = widget.commit()
+    widget.git(['tag', 'v1.0.0'])
+    const other = repository()
+    other.write({ 'package.json': manifest() })
+    other.commit()
+    other.git(['tag', 'v1.0.0'])
+    routeAddresses({ [address]: widget, 'https://github.com/agency-agency/other': other })
     const folder = root('https://github.com/agency-agency/other')
-    published('https://github.com/agency-agency/other', { 'package.json': manifest() })
     const problems = await build(folder, { git: FILE, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(generated(address, commit))); return 0 } })
     expect(problems.map(problem => `${problem.entry}: ${problem.rule}`)).toEqual(['widget: listed-source'])
   })
@@ -266,7 +273,7 @@ describe('build: agency\'s index lists version tags only', () => {
   })
 
   it('fails a source with no version tag, names it, and says to push one', async () => {
-    const commit = published(address, { 'package.json': manifest() }, undefined)
+    const commit = published(address, { 'package.json': manifest() }, null)
     const folder = root(address)
     const problems = await build(folder, { git: FILE, warn: () => {}, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(document(version(commit, '1.0.0')))); return 0 } })
     expect(problems.map(problem => `${problem.entry}: ${problem.rule}`)).toEqual([`${address}: no-version-tag`])
