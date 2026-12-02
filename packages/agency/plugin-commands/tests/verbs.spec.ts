@@ -14,6 +14,7 @@ const contexts: Context[] = []
 
 afterEach(async () => {
   for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
+  vi.unstubAllEnvs()
 })
 
 const call = (signal: AbortSignal = AbortSignal.timeout(5000)): CommandCall => ({ signal, notify: () => false })
@@ -53,6 +54,8 @@ async function core(manager = standIn(), settings?: unknown, services: Record<st
   await managerFiber
   if (settings !== undefined) ctx.provide('settings', settings as never)
   for (const [key, service] of Object.entries(services)) ctx.provide(key as never, service as never)
+  // agency's index is read for a registry package too: a loopback port nothing answers, so no test reads the real one.
+  vi.stubEnv('AGENCY_INDEX_URL', 'http://127.0.0.1:9/index.json')
   const verbs = ctx.plugin(PluginCommands)
   await verbs
   return { ctx, manager, managerFiber, verbs }
@@ -88,12 +91,13 @@ describe('plugin verbs', () => {
     })
     // The second command carries the same options, as words.
     expect(first.approval.next).toEqual([
-      'install_bundle', 'pkg@1', '--no-enabled', '--registry', 'https://registry.example/', '--approvedBuilds', 'esbuild', '--approvedBuilds', 'sharp',
+      'install_bundle', 'pkg@1.0.0', '--no-enabled', '--registry', 'https://registry.example/', '--approvedBuilds', 'esbuild', '--approvedBuilds', 'sharp',
       '--expected', '{"name":"pkg","version":"1.0.0"}', '--approve', first.approval.token,
     ])
     expect(manager.installBundle).toHaveBeenCalledTimes(2)
-    expect(manager.installBundle).toHaveBeenLastCalledWith('pkg@1', {
-      enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'], expected: { name: 'pkg', version: '1.0.0' },
+    // A registry package is installed as the version read, saved exact.
+    expect(manager.installBundle).toHaveBeenLastCalledWith('pkg@1.0.0', {
+      enabled: false, registry: 'https://registry.example/', approvedBuilds: ['esbuild', 'sharp'], saveExact: true, expected: { name: 'pkg', version: '1.0.0' },
     })
   })
 
@@ -128,7 +132,7 @@ describe('plugin verbs', () => {
     }
     expect(manager.installBundle).not.toHaveBeenCalled()
     await run(ctx, 'install_bundle', { target: 'pkg', approve: first.approval.token })
-    expect(manager.installBundle).toHaveBeenCalledWith('pkg', { expected: { name: 'pkg', version: '1.0.0' } })
+    expect(manager.installBundle).toHaveBeenCalledWith('pkg@1.0.0', { saveExact: true, expected: { name: 'pkg', version: '1.0.0' } })
   })
 
   it('set_plugin and set_bundle pass the target and the switch', async () => {

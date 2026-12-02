@@ -1,5 +1,5 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/presentation.ts (`sourceFacts`, 92-105: `package` and `registry` for npm; `repository`, `commit` and `directory` for Git) and packages/boot/plugin-manager/src/index.ts (`inspect`, 538-587: what a spec names, read before installing, from the registry for a name and only the form for a Git spec or a tarball; `askRegistries`, the `pnpm view` of a spec in the profile, with ANSI codes removed and an array read by its last entry); packages/agency/repo-facts (`resolveRef`, `readAt`, `manifestFacts`) for a Git spec; Orca src/cli/specs/plugin-install.ts ("Plugins not from Orca's official catalog also show their publisher (the repository owner) and source repository"; the publisher is never the manifest's text).
-// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and for a package with no `prepare` script the files its entry points name (repo-facts' `packageEntries`), since nothing would build one that is not there, and reads a registry package's manifest fields through `pnpm view` after the plugin manager's own inspection. A tarball is known only by its file name until pnpm installs it. A refusal's words that come from a repository, a registry or pnpm are written through repo-facts' `printable`.
+// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and for a package with no `prepare` script the files its entry points name (repo-facts' `packageEntries`), since nothing would build one that is not there, and reads a registry package's manifest fields and `dist.integrity` through `pnpm view` after the plugin manager's own inspection, its spec then pinned to the version read (DSH installs its own registry targets as `name@version`, saved exact), and the target of a registry copy's update the same way without the inspection, which refuses a name the profile has. A tarball is known only by its file name until pnpm installs it. A refusal's words that come from a repository, a registry or pnpm are written through repo-facts' `printable`.
 import { basename } from 'node:path'
 import { manifestFacts, missingEntries, packageEntries, printable, readAt, RepoFactsError, resolveRef, type ManifestFacts, type PackageEntry, type RefKind, type ScriptFacts } from '@agency-agency/repo-facts'
 import { pinnedGitOrigin, type ManagementError, type PluginManager, type Registry } from '@agency-agency/plugin-manager'
@@ -9,7 +9,7 @@ import { dshPackages, namedPatchFiles, patchFacts, patchFiles, type DshPackage, 
 export interface Facts {
   /** How the package is fetched. */
   readonly kind: 'git' | 'registry' | 'tarball'
-  /** The spec the plugin manager is given: a Git spec pinned to the commit, the registry spec as typed, or the tarball. */
+  /** The spec the plugin manager is given: a Git spec pinned to the commit, a registry spec pinned to the version read (`name@version`), or the tarball. */
   readonly spec: string
   readonly name?: string
   readonly version?: string
@@ -25,6 +25,8 @@ export interface Facts {
   readonly refKind?: RefKind
   /** Registry: the registry that answered; null for the one pnpm's own configuration names. */
   readonly registry?: Registry
+  /** Registry: the integrity of the version's tarball, as the registry gives it (`dist.integrity`); absent when it gives none. */
+  readonly integrity?: string
   /** Tarball: its file name. */
   readonly file?: string
   /** Whether the package declares `agency.bundle`; null for a tarball, whose manifest is read only when pnpm installs it. */
@@ -132,12 +134,19 @@ export async function gitFacts(address: string, ref?: string): Promise<Facts> {
 /** `pnpm view <spec> <fields> --json` on one registry: the manifest object it printed. */
 export type View = (spec: string, fields: readonly string[], registry: Registry, signal?: AbortSignal) => Promise<Record<string, unknown>>
 
-/** The manifest fields read for a registry package's facts; `dsh` says whether it is a DSH plugin. */
-export const VIEW_FIELDS = ['name', 'version', 'description', 'agency', 'dsh', 'engines', 'peerDependencies', 'dependencies', 'scripts', 'license', 'repository', 'author'] as const
+/** The manifest fields read for a registry package's facts; `dsh` says whether it is a DSH plugin, and `dist` carries the integrity of its tarball. */
+export const VIEW_FIELDS = ['name', 'version', 'description', 'agency', 'dsh', 'engines', 'peerDependencies', 'dependencies', 'scripts', 'license', 'repository', 'author', 'dist'] as const
 
 /** The registry package's manifest fields as `manifestFacts` reads a package.json. */
 function viewedFacts(viewed: Record<string, unknown>): ManifestFacts {
   return manifestFacts(new TextEncoder().encode(JSON.stringify(viewed)))
+}
+
+/** The integrity of the tarball `pnpm view … dist` printed (`dist.integrity`), or undefined when the registry gives none. */
+function viewedIntegrity(viewed: Record<string, unknown>): string | undefined {
+  const dist = viewed.dist
+  const integrity = typeof dist === 'object' && dist !== null ? (dist as { integrity?: unknown }).integrity : undefined
+  return typeof integrity === 'string' && integrity !== '' ? integrity : undefined
 }
 
 /** What an inspection refusal is as a plugin manager error code. */
@@ -149,24 +158,55 @@ function inspectionError(problem: string, said: string): ManagementError {
 }
 
 /**
+ * Read one version of a registry package through `pnpm view` on one registry, without the plugin manager's inspection, which refuses a
+ * name the profile already has: the target of an update of a registry copy.
+ * @param view - `pnpm view` in the profile.
+ * @param name - the package name.
+ * @param version - the exact version.
+ * @param registry - the registry asked; null for the one pnpm's own configuration names.
+ * @param signal - ends the lookup early.
+ * @returns the facts, the spec `name@version`; for a package that declares `dsh.bundle` and no `agency.bundle`, facts with `dsh`.
+ * @throws {Refusal} a failed view, in pnpm's words.
+ */
+export async function registryVersionFacts(view: View, name: string, version: string, registry: Registry, signal?: AbortSignal): Promise<Facts> {
+  const spec = `${name}@${version}`
+  let viewed
+  try { viewed = await view(spec, VIEW_FIELDS, registry, signal) } catch (error) {
+    throw new Refusal({ code: 'operation-error', diagnostic: printable((error as Error).message) })
+  }
+  const facts = viewedFacts(viewed)
+  const integrity = viewedIntegrity(viewed)
+  const { prepare: _prepare, ...scripts } = facts.scripts
+  const dsh = dshOf(facts, [])
+  return {
+    kind: 'registry', spec, ...common(facts), name, version, ...facts.repository === undefined ? {} : { repository: facts.repository },
+    registry, ...integrity === undefined ? {} : { integrity }, bundle: facts.agencyBundle, scripts, ...dsh === undefined ? {} : { dsh },
+  }
+}
+
+/**
  * Read a registry package or a tarball before installing it: the plugin manager's inspection, then for a registry
- * package its manifest fields through `pnpm view`, from the registry that answered.
+ * package its manifest fields and the integrity of its tarball through `pnpm view` of the version the inspection read, from the
+ * registry that answered.
  * @param manager - the plugin manager.
  * @param view - `pnpm view` in the profile.
  * @param spec - a registry spec or a tarball.
  * @param registry - the registry asked first, as the caller gave it.
  * @param signal - ends a registry lookup early.
- * @returns the facts; for a registry package that declares `dsh.bundle` and no `agency.bundle`, facts with `dsh`.
+ * @returns the facts, a registry package's spec pinned to `name@version`; for a registry package that declares `dsh.bundle` and no `agency.bundle`, facts with `dsh`.
  * @throws {Refusal} what the inspection refused, or a failed view.
  */
 export async function packageFacts(
   manager: Pick<PluginManager, 'inspect'>, view: View, spec: string, registry: Registry | undefined, signal?: AbortSignal,
 ): Promise<Facts> {
   const inspection = await manager.inspect(spec, registry === undefined ? {} : { registry }, signal)
-  const read = async (target: string, from: Registry): Promise<ManifestFacts> => {
-    try { return viewedFacts(await view(target, VIEW_FIELDS, from, signal)) } catch (error) {
+  const read = async (target: string, from: Registry): Promise<{ facts: ManifestFacts; integrity?: string }> => {
+    let viewed
+    try { viewed = await view(target, VIEW_FIELDS, from, signal) } catch (error) {
       throw new Refusal({ code: 'operation-error', diagnostic: printable((error as Error).message) })
     }
+    const integrity = viewedIntegrity(viewed)
+    return { facts: viewedFacts(viewed), ...integrity === undefined ? {} : { integrity } }
   }
   if (inspection.status === 'refused') {
     const registries = inspection.registries === undefined ? {} : { registries: inspection.registries }
@@ -174,7 +214,7 @@ export async function packageFacts(
       // A DSH plugin is said to be one: the view of its bundle key, peers and dependencies, from the registry that answered.
       // A view that fails leaves the inspection's own refusal.
       const answered = inspection.registries?.at(-1) ?? null
-      const facts = await read(spec.trim(), answered).catch(() => undefined)
+      const facts = (await read(spec.trim(), answered).catch(() => undefined))?.facts
       const dsh = facts === undefined ? undefined : dshOf(facts, [])
       if (facts !== undefined && dsh !== undefined) return { kind: 'registry', spec, ...common(facts), registry: answered, bundle: false, dsh }
     }
@@ -184,14 +224,15 @@ export async function packageFacts(
     const file = basename(spec.trim().replace(/^(?:file|link):/, '').replace(/[?#].*$/, ''))
     return { kind: 'tarball', spec, repository: spec.trim(), file, bundle: null }
   }
+  // The version the inspection read is the one installed: a range or a tag is not resolved again when pnpm runs.
   const exact = inspection.name === undefined || inspection.version === undefined ? spec.trim() : `${inspection.name}@${inspection.version}`
-  const facts = await read(exact, inspection.registry)
+  const { facts, integrity } = await read(exact, inspection.registry)
   const { prepare: _prepare, ...scripts } = facts.scripts
   return {
-    kind: 'registry', spec, ...common(facts),
+    kind: 'registry', spec: exact, ...common(facts),
     ...inspection.name === undefined ? {} : { name: inspection.name },
     ...inspection.version === undefined ? {} : { version: inspection.version },
     ...facts.repository === undefined ? {} : { repository: facts.repository },
-    registry: inspection.registry, bundle: inspection.bundle, scripts,
+    registry: inspection.registry, ...integrity === undefined ? {} : { integrity }, bundle: inspection.bundle, scripts,
   }
 }

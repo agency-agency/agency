@@ -1,6 +1,9 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-market/tests/market.spec.ts (the market as a service of a Context; `readEntryDetail`'s shapes `found` and `none`) and this package's stand-in.ts (the index server, here serving agency's index with the members agency adds) and verbs.spec.ts (the market as a stand-in with its method signatures).
-// Changed: new. The market is a stand-in; agency's index is read for real over loopback; `install_bundle` is a recording stand-in on the command table, because what it does with a spec is the plugin commands' own.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+// Changed: new. The market is a stand-in; agency's index is read for real over loopback; `install_bundle` is a recording stand-in on the command table, because what it does with a spec is the plugin commands' own. A version of agency's index that carries `package` is installed and shown as its registry form; a `package` member the format does not allow, or one in an index that is not agency's, is not believed. The plugin manager and the profile are stand-ins where the copy a profile has is shown: its saved spec, and a lockfile written as pnpm 11 writes it.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
 import { repository, routeAddresses } from '../../repo-facts/tests/support.ts'
@@ -26,7 +29,7 @@ const first = (name: string, at = commit) => ({ ...listing(name, '1.0.0', mine, 
 /** A listed version as the market answers it: install target, and the version it belongs to. */
 const version = (origin: string, at: string, id = '1.0.0') => ({ version: id, install: { spec: `git+${origin}.git#${at}` } })
 
-async function core(options: { documents?: Record<string, unknown>; entries?: Record<string, unknown> } = {}) {
+async function core(options: { documents?: Record<string, unknown>; entries?: Record<string, unknown>; services?: Record<string, unknown> } = {}) {
   const server = await serveIndex(options.documents ?? { '/agency.json': indexDocument([first('widget')]) })
   servers.push(server)
   const agency = `${server.url}/agency.json`
@@ -48,11 +51,21 @@ async function core(options: { documents?: Record<string, unknown>; entries?: Re
     handler: (params) => { installs.push(params); return { changed: true } },
   })
   ctx.provide('pluginMarket', market as never)
+  for (const [key, service] of Object.entries(options.services ?? {})) ctx.provide(key as never, service as never)
   // agency's index is the one AGENCY_INDEX_URL names when the plugin starts, as in a core.
   vi.stubEnv('AGENCY_INDEX_URL', agency)
   await ctx.plugin(StoreVerbs)
   return { ctx, market, server, agency, installs, run: (name: string, params: Record<string, unknown> = {}) => ctx.commands.dispatch(name, params, call()) as Promise<Record<string, any>> }
 }
+
+const INTEGRITY = `sha512-${'r'.repeat(86)}==`
+/** An entry of agency's index whose versions carry `package`, the registry form, as the publisher writes it, or the member given. */
+const withPackage = (name: string, member: unknown = { type: 'npm', integrity: INTEGRITY }, ...versions: [string, string][]) => ({
+  ...first(name) as object,
+  versions: (versions.length === 0 ? [['1.0.0', commit] as [string, string]] : versions).map(([id, at], position) => ({
+    version: id, publishTimestamp: 1, source: { type: 'git', url: mine, commit: at }, ...position === 0 ? { package: member } : {},
+  })),
+})
 
 const withVersions = (name: string, ...versions: [string, string][]) => ({
   ...first(name) as object,
@@ -146,6 +159,94 @@ describe('plugin_market.show', () => {
     expect(market.entry).toHaveBeenCalledWith(`${server.url}/mine.json`, 'widget')
     expect(shown.optional).toEqual({ license: 'ISC' })
     expect(shown.standing).toBe('third-party')
+  })
+})
+
+describe('the registry form of a version agency\'s index lists', () => {
+  const NAME = '@agency-agency/widget'
+  const listed = (versions: unknown[]) => ({ [NAME]: { name: NAME, defaultVersion: '1.0.0', versions } })
+
+  it('plugin_market.install hands install_bundle the name and version, expected, with no registry, when the version carries package', async () => {
+    const { run, installs, market } = await core({ documents: { '/agency.json': indexDocument([withPackage(NAME)]) }, entries: listed([version(mine, commit)]) })
+    expect(await run('plugin_market.install', { name: NAME })).toEqual({ changed: true })
+    expect(installs).toEqual([{ target: `${NAME}@1.0.0`, expected: { name: NAME, version: '1.0.0' } }])
+    expect(market.entry).not.toHaveBeenCalled()
+  })
+
+  it('a version without package keeps its Git target, also beside one with it', async () => {
+    const documents = { '/agency.json': indexDocument([withPackage(NAME, undefined, ['2.0.0', other], ['1.0.0', commit])]) }
+    const { run, installs } = await core({ documents })
+    await run('plugin_market.install', { name: NAME, version: '1.0.0' })
+    await run('plugin_market.install', { name: NAME, version: '2.0.0' })
+    expect(installs).toEqual([
+      { target: `git+${mine}.git#${commit}`, expected: { name: NAME, version: '1.0.0' } },
+      { target: `${NAME}@2.0.0`, expected: { name: NAME, version: '2.0.0' } },
+    ])
+  })
+
+  it('a package member the format does not allow is not believed: the Git target is installed and nothing is shown', async () => {
+    for (const member of [
+      { type: 'npm', integrity: INTEGRITY, registry: 'https://registry.example/' }, { type: 'git', integrity: INTEGRITY }, { type: 'npm', integrity: 'sha1-abc=' }, { type: 'npm' }, 'npm',
+    ]) {
+      const { run, installs } = await core({ documents: { '/agency.json': indexDocument([withPackage(NAME, member)]) } })
+      await run('plugin_market.install', { name: NAME })
+      expect(installs, JSON.stringify(member)).toEqual([{ target: `git+${mine}.git#${commit}`, expected: { name: NAME, version: '1.0.0' } }])
+      expect((await run('plugin_market.show', { name: NAME })).versions[0], JSON.stringify(member)).not.toHaveProperty('package')
+    }
+  })
+
+  it('an index that is not agency\'s gives no registry form, whatever its version carries: the market\'s install target is installed', async () => {
+    const documents = { '/agency.json': indexDocument([first('widget')]), '/mine.json': indexDocument([withPackage(NAME)]) }
+    const { run, installs, server } = await core({ documents, entries: listed([version(mine, commit)]) })
+    await run('plugin_market.install', { name: NAME, index: `${server.url}/mine.json` })
+    expect(installs).toEqual([{ target: `git+${mine}.git#${commit}`, expected: { name: NAME, version: '1.0.0' } }])
+    expect((await run('plugin_market.show', { name: NAME, index: `${server.url}/mine.json` })).versions[0]).not.toHaveProperty('package')
+  })
+
+  it('plugin_market.show prints the version\'s package, its spec and integrity, beside its install target', async () => {
+    const { run } = await core({ documents: { '/agency.json': indexDocument([withPackage(NAME, undefined, ['2.0.0', other], ['1.0.0', commit])]) } })
+    const shown = await run('plugin_market.show', { name: NAME })
+    expect(shown.versions).toMatchObject([
+      { version: '2.0.0', install: { spec: `git+${mine}.git#${other}` }, package: { spec: `${NAME}@2.0.0`, integrity: INTEGRITY } },
+      { version: '1.0.0', install: { spec: `git+${mine}.git#${commit}` } },
+    ])
+    expect(shown.versions[1]).not.toHaveProperty('package')
+  })
+})
+
+describe('the copy the profile has', () => {
+  const NAME = '@agency-agency/widget'
+  /** A profile folder whose pnpm 11 lockfile records `integrity` for the name at `version`. */
+  function profile(version: string, integrity: string): string {
+    const dir = mkdtempSync(join(tmpdir(), 'agency-show-profile-'))
+    onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'\n\npackages:\n\n  '${NAME}@${version}':\n    resolution: {integrity: ${integrity}}\n`)
+    return dir
+  }
+  const having = (source: string, dir: string) => ({
+    services: { pluginManager: { listBundles: async () => [{ name: NAME, installed: true, version: '1.0.0', source, update: 'registry' }] }, profileContext: { dir } },
+    documents: { '/agency.json': indexDocument([withPackage(NAME)]) },
+  })
+
+  it('plugin_market.show gives the installed copy\'s standing: a registry copy by its exact saved version and the integrity its lockfile records', async () => {
+    const listedCopy = await core(having(`${NAME}@1.0.0`, profile('1.0.0', INTEGRITY)))
+    expect(await listedCopy.run('plugin_market.show', { name: NAME })).toMatchObject({ standing: 'first-party', installation: { status: 'installed', installedVersion: '1.0.0', standing: 'first-party' } })
+    // Other bytes under the listed name and version: the version shown is first-party, the copy installed is not.
+    const otherBytes = await core(having(`${NAME}@1.0.0`, profile('1.0.0', `sha512-${'o'.repeat(86)}==`)))
+    expect(await otherBytes.run('plugin_market.show', { name: NAME })).toMatchObject({ standing: 'first-party', installation: { standing: 'third-party' } })
+    // A range names no exact version.
+    const ranged = await core(having(`${NAME}@^1.0.0`, profile('1.0.0', INTEGRITY)))
+    expect(await ranged.run('plugin_market.show', { name: NAME })).toMatchObject({ installation: { standing: 'third-party' } })
+  })
+
+  it('a copy from a Git commit stands by its repository and commit; a plugin the profile does not have has no installed standing', async () => {
+    const dir = profile('1.0.0', INTEGRITY)
+    const pinned = await core(having(`git+${mine}.git#${commit}`, dir))
+    expect(await pinned.run('plugin_market.show', { name: NAME })).toMatchObject({ installation: { standing: 'first-party' } })
+    const elsewhere = await core(having(`git+${theirs}.git#${commit}`, dir))
+    expect(await elsewhere.run('plugin_market.show', { name: NAME })).toMatchObject({ installation: { standing: 'third-party' } })
+    const none = await core({ documents: { '/agency.json': indexDocument([withPackage(NAME)]) }, services: { pluginManager: { listBundles: async () => [] } } })
+    expect((await none.run('plugin_market.show', { name: NAME })).installation).toEqual({ status: 'not-installed' })
   })
 })
 

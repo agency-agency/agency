@@ -1,6 +1,8 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/host-plugin.test.ts (a rig of the plugin over a fake ctx and the fake service, signed in through the device-code flow; a record found at start; the revoked device; the service outage).
 // Changed: new file. The plugin list of the account against the fake service, which answers the wire contract (`GET` and `PUT /v1/plugins`, If-Match, 412, 422), and the fake plugin manager: what this server lists (registry and pinned Git installs; never a built-in or a folder), the merge at sign-in and at start, each change written with If-Match and written again onto the list a 412 answers, an update with hot reload written once (the account never loses the plugin), an entry the service refuses, a list over the account's limits (413: what this server adds stays off it, in plain words, until the next change made here), an entry carrying credentials never sent, a removal made while a write is on its way and lost with the core, a removal the list as last read already lacks while another server put the plugin back, an update made as the core starts (not read half done), a removal made while the start's merge installs (sent, not undone), the removal of a plugin on the account that this server no longer lists, a plugin of the account that does not install here or does not start, the replace at sign-in when the account's copy does not start or this server's does not come back, the service unreachable or failing, a device registration that got no answer made at the next heartbeat, nothing while signed out, sign-out (the service first, the plugins kept), a credential the service refuses as removed or lapsed, a 401 that is not the service's own word (the credential kept), a session record with a field this build cannot read, and the host name sent with the device-code request.
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CREDENTIAL_KEY, createPlugin, type AccountHost } from '../src/index.ts';
 import type { PluginEntry } from '../src/contracts-plugins.ts';
@@ -1065,6 +1067,34 @@ describe('where this server\'s plugins stand', () => {
     await until(() => (r.host.state.plugins?.thirdParty.length ?? 0) > 0);
     expect([...r.host.state.plugins!.thirdParty].sort()).toEqual(['b-plugin', 'branchy', 'u-plugin']);
     expect(r.host.state.plugins?.index).toBeNull();
+  });
+
+  it('a registry copy stands by its exact saved version and the integrity the profile\'s lockfile records: a first-party or listed one is not named, other bytes or a range are', async () => {
+    const ONE = `sha512-${'a'.repeat(86)}==`;
+    const OTHER_BYTES = `sha512-${'o'.repeat(86)}==`;
+    const listed = (name: string, owner: string) => ({
+      name, versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: `https://github.com/${owner}/${name.replace(/^@[^/]+\//u, '')}`, commit: SHA }, package: { type: 'npm', integrity: ONE } }],
+    });
+    const names = ['@agency-agency/r-plugin', '@agency-agency/o-plugin', '@agency-agency/q-plugin', 'l-plugin'];
+    const index = await serveJson({ format: 1, title: 'Test index', plugins: [...names.slice(0, 3).map((name) => listed(name, 'agency-agency')), listed('l-plugin', 'acme')] });
+    closers.push(index.close);
+    const svc = await service();
+    const pm = fakePluginManager();
+    pm.add({ name: '@agency-agency/r-plugin', source: '@agency-agency/r-plugin@1.0.0' });
+    pm.add({ name: '@agency-agency/o-plugin', source: '@agency-agency/o-plugin@1.0.0' });
+    pm.add({ name: '@agency-agency/q-plugin', source: '@agency-agency/q-plugin@^1.0.0' });
+    pm.add({ name: 'l-plugin', source: 'l-plugin@1.0.0' });
+    const repo = fakeRepo(pm);
+    repo.indexUrl = index.url;
+    const r = rig(svc, pm, { repo });
+    // The profile's lockfile, as pnpm 11 writes it: the copy of o-plugin has other bytes than the listed ones.
+    const profile = (r.ctx.get!('profileContext') as { dir: string }).dir;
+    fs.mkdirSync(profile, { recursive: true });
+    const locked = (name: string, integrity: string) => `  '${name}@1.0.0':\n    resolution: {integrity: ${integrity}}\n`;
+    fs.writeFileSync(path.join(profile, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'\n\npackages:\n\n${locked('@agency-agency/r-plugin', ONE)}${locked('@agency-agency/o-plugin', OTHER_BYTES)}${locked('@agency-agency/q-plugin', ONE)}${locked('l-plugin', ONE)}`);
+    await signIn(r);
+    await until(() => (r.host.state.plugins?.thirdParty.length ?? 0) > 0);
+    expect([...r.host.state.plugins!.thirdParty].sort()).toEqual(['@agency-agency/o-plugin', '@agency-agency/q-plugin']);
   });
 
   it('an index that cannot be read is said once, in status and in the log, shows every plugin that is not a folder as third-party, does not fail status, and is asked for once while it works', async () => {

@@ -44,6 +44,8 @@ export interface AccountHostOptions {
   settings?: () => SettingsSeam | undefined;
   /** What the plugin list sync reads of a repository and of agency's index; default: the reader of repo-facts (a test passes a stand-in). */
   repo?: RepoReader;
+  /** The profile's folder, whose pnpm-lock.yaml records the integrity of each registry copy; undefined when the core gives none. */
+  profileDir?: string;
   /** One line for the core's log (the plugin list sync's failures). */
   log?: (message: string) => void;
   /** Capability report source (tests inject; default measures this process or declares `config.declarePlatform`). */
@@ -115,6 +117,7 @@ export class AccountHost {
           if (this.session) this.set({ plugins });
         },
         log: (message) => this.opts.log?.(message),
+        profileDir: () => this.opts.profileDir,
       },
       this.service,
       opts.repo,

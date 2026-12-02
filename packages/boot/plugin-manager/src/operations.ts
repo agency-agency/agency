@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, open, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { execa } from 'execa'
+import { parse } from 'yaml'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { withFileLock, writeFileAtomic } from '@agency-agency/atomic-write'
 import {
@@ -57,8 +58,9 @@ export interface PackageOperationOptions {
    * The bundle package and manifest version the run must install. A run that leaves this package missing, at another
    * version, or without a bundle declaration or bundle patches that load, or that adds or changes another direct
    * dependency, is undone like a compatibility rejection after it.
+   * With `integrity`, a run whose lockfile records another integrity for that version is undone the same way.
    */
-  expected?: { readonly name: string; readonly version: string }
+  expected?: { readonly name: string; readonly version: string; readonly integrity?: string }
 }
 
 /** Resolve relative package specs against the caller's directory.
@@ -208,6 +210,14 @@ function optionalFile(path: string): string | undefined {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
+}
+
+/** The integrity the profile's lockfile records for `<name>@<version>` (`packages[key].resolution.integrity`), when it records one. */
+function lockedIntegrity(dir: string, key: string): string | undefined {
+  const text = optionalFile(join(dir, 'pnpm-lock.yaml'))
+  const lock = text === undefined ? undefined : parse(text) as { packages?: Record<string, { resolution?: { integrity?: unknown } } | null> } | null
+  const integrity = lock?.packages?.[key]?.resolution?.integrity
+  return typeof integrity === 'string' ? integrity : undefined
 }
 
 /** Where an operation records the pnpm run it started, for a successor when the operation's own process ends first. */
@@ -513,7 +523,9 @@ export async function runProfilePnpm(
           if (name === expected?.name) {
             seen = true
             if (installedAs !== wanted) fail('unexpected-package', `${installedAs} is installed where ${String(wanted)} was expected`)
-            else if (manifest.agency?.bundle === undefined) fail('not-bundle', `${installedAs} declares no bundle`)
+            else if (expected?.integrity !== undefined && lockedIntegrity(dir, installedAs) !== expected.integrity) {
+              fail('unexpected-package', `${installedAs} is installed with the integrity ${lockedIntegrity(dir, installedAs) ?? 'none'} where ${expected.integrity} was expected`)
+            } else if (manifest.agency?.bundle === undefined) fail('not-bundle', `${installedAs} declares no bundle`)
             // The caller loads these patches next; one that cannot load is refused here, while its modules can go back.
             else for (const file of bundlePatchPaths(packageDir, manifest.agency.bundle)) loadOverlayPatches('agency', file)
           } else if (wanted !== undefined && !untouched) {

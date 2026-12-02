@@ -1,5 +1,5 @@
 // Donors: Orca src/cli/specs/plugin-install.ts:13-14 and skill-guides/orca-cli/references/plugins.md:158-180 ("fails with approval_required before anything is written; it lists ... the publisher and repository, and the exact command to re-run with --approve <fingerprint>"; a fingerprint that no longer matches is `approval_stale` "with the new grants and a new fingerprint"; the fingerprint is the first 32 hex characters of the SHA-256 of a JSON array that starts with a versioned literal, written `ap1-<hex>`; "The same data is in the JSON error.data ... so a program need not parse prose"; the message lines `Source: <repo> (<ref>) at commit <c>.` and `Publisher: <owner>.`); deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/locales.ts:192 (`installTrust`, printed verbatim) and src/client/DiscoverSection.tsx `ConfirmDialog` (the facts shown before an install: title, version, author, source facts, the trust notice); packages/boot/plugin-manager/src/build-approval.ts (agency's own two steps for build scripts: `pendingBuilds`, then the same install with `approvedBuilds`, and `stale-approval` for a name no longer pending).
-// Changed: the fingerprint binds the source (the repository, or the registry, or the tarball), the commit, the name and the version, which is what a person approves here; nothing is stored, so the same facts give the same token on any run. The error codes are the plugin manager's style: `approval-required`, and its own `stale-approval`. The publisher of a repository on a host other than GitHub is named with its host, since an owner's name proves nothing elsewhere. The ref a commit was read from follows the commit, and is not named for a commit given in full, so the stale answer to the printed command states the same facts in the same words as the first answer. Every text read from the package, the repository or the registry is shown through repo-facts' `printable`, in the lines and in the facts the answer carries, so none of it moves the cursor, hides or reorders text, or forges a line; the token is made from the facts as read. A token given that is not of the form agency gives (`ap1-` and 32 hexadecimal digits) keeps the code `stale-approval` and is said to be no approval agency gives, since it was mistyped, not made stale. A Git package with a `prepare` script gets one more line, saying that the approving command builds it with no further question.
+// Changed: the fingerprint binds the source (the repository, or the registry, or the tarball), the commit, the name and the version, which is what a person approves here; nothing is stored, so the same facts give the same token on any run. The error codes are the plugin manager's style: `approval-required`, and its own `stale-approval`. The publisher of a repository on a host other than GitHub is named with its host, since an owner's name proves nothing elsewhere. The ref a commit was read from follows the commit, and is not named for a commit given in full, so the stale answer to the printed command states the same facts in the same words as the first answer. Every text read from the package, the repository or the registry is shown through repo-facts' `printable`, in the lines and in the facts the answer carries, so none of it moves the cursor, hides or reorders text, or forges a line; the token is made from the facts as read. A token given that is not of the form agency gives (`ap1-` and 32 hexadecimal digits) keeps the code `stale-approval` and is said to be no approval agency gives, since it was mistyped, not made stale. A Git package with a `prepare` script gets one more line, saying that the approving command builds it with no further question. A registry package's token binds the integrity of its tarball where a Git package's binds the commit, so other bytes under the same name and version make a token stale; its answer names that integrity, and, when agency's index lists the same name and version with another one, says the index lists other bytes under them and names both.
 import { createHash } from 'node:crypto'
 import { pinnedGitOrigin } from '@agency-agency/plugin-manager'
 import { printable } from '@agency-agency/repo-facts'
@@ -15,6 +15,8 @@ export const BUILD_WITH_APPROVAL = 'The command below also builds it at this com
 export interface IndexRead {
   readonly url: string
   readonly error?: string
+  /** Registry: the integrity agency's index lists for the same name and version, when it lists one other than the registry gives. */
+  readonly listedIntegrity?: string
 }
 
 /**
@@ -24,7 +26,9 @@ export interface IndexRead {
  */
 export function approvalToken(facts: Facts): string {
   const source = facts.kind === 'git' ? pinnedGitOrigin(facts.spec) ?? facts.spec : facts.kind === 'registry' ? facts.registry ?? '' : facts.spec.trim()
-  const identity = ['agency-plugin-approval-v1', facts.kind, source, facts.commit ?? '', facts.name ?? facts.file ?? '', facts.version ?? '']
+  // What pins the content: a Git package's commit, a registry package's integrity.
+  const pin = facts.kind === 'registry' ? facts.integrity ?? '' : facts.commit ?? ''
+  const identity = ['agency-plugin-approval-v1', facts.kind, source, pin, facts.name ?? facts.file ?? '', facts.version ?? '']
   return `ap1-${createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0, 32)}`
 }
 
@@ -73,6 +77,7 @@ function lines(facts: Facts, index: IndexRead | undefined, command: string): str
   return [
     ...facts.description === undefined ? [] : [`${named}: ${facts.description}`],
     where,
+    ...facts.kind === 'registry' ? [facts.integrity === undefined ? 'Integrity: the registry gives none.' : `Integrity: ${facts.integrity}.`] : [],
     ...facts.publisher === undefined ? [] : [`Publisher: ${facts.publisher}${publisherHost(facts)}.`],
     ...facts.kind === 'registry' && facts.repository !== undefined ? [`Repository, as the package declares it: ${facts.repository}.`] : [],
     ...facts.license === undefined ? [] : [`License: ${facts.license}.`],
@@ -84,6 +89,7 @@ function lines(facts: Facts, index: IndexRead | undefined, command: string): str
     ...facts.kind === 'tarball' ? [] : [`Scripts pnpm could ask to run: ${scripts.length === 0 ? 'none' : scripts.map(([name, text]) => `${name}: ${text}`).join('; ')}.`],
     ...facts.kind === 'git' && facts.scripts?.prepare !== undefined ? [BUILD_WITH_APPROVAL] : [],
     ...index?.error === undefined ? [] : [`agency's index could not be read (${index.error}), so this is treated as third-party.`],
+    ...index?.listedIntegrity === undefined ? [] : [`agency's index lists ${named} with the integrity ${index.listedIntegrity}; the registry gives ${facts.integrity ?? 'none'}.`],
     INSTALL_TRUST,
     `To go ahead, run: ${command}`,
   ]
@@ -92,7 +98,7 @@ function lines(facts: Facts, index: IndexRead | undefined, command: string): str
 /**
  * The approval of a third-party install or update.
  * @param facts - what was read of the package.
- * @param index - how agency's index was read, for a Git package.
+ * @param index - how agency's index was read, for a Git or a registry package.
  * @param next - the second command without its `--approve`, as the words after `agency`.
  * @returns the approval, with the token and the full second command.
  */
@@ -122,8 +128,9 @@ const TOKEN = /^ap1-[0-9a-f]{32}$/u
  */
 export function approvalError(approval: Approval, given: string | undefined): { code: 'approval-required' | 'stale-approval'; diagnostic: string; approval: Approval } {
   const named = approval.name === undefined ? approval.file ?? approval.spec : `${approval.name}${approval.version === undefined ? '' : `@${approval.version}`}`
+  const listed = approval.index?.listedIntegrity === undefined ? 'does not list it' : 'lists other bytes under that name and version'
   const head = given === undefined
-    ? `${named} is third-party: agency's index does not list it, so it is installed only once you approve it. Nothing was written.`
+    ? `${named} is third-party: agency's index ${listed}, so it is installed only once you approve it. Nothing was written.`
     : !TOKEN.test(given)
       ? `${printable(given)} is not an approval agency gives (ap1- and 32 hexadecimal digits); the one for ${named} is in the command below. Nothing was written.`
       : `The approval ${given} is stale: it is not the one for ${named} as it reads now. Nothing was written.`

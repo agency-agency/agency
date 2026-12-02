@@ -695,7 +695,7 @@ export class PluginManager extends TypertRemoteService {
       operation.catch((error: unknown) => ({ changed: false, application: 'failed', stage, target, error: managementError(error) }))
     const installTarget = async (): Promise<ChangeResult> => {
       const result = await settled('install', spec, this.installBundle(spec, {
-        saveExact, enabled, expected: { name, version },
+        saveExact, enabled, expected: { name, version, ...target.kind === 'registry' && options?.integrity !== undefined ? { integrity: options.integrity } : {} },
         ...registry === undefined ? {} : { registry }, ...requestId === undefined ? {} : { requestId },
       }))
       return approved === undefined ? result : { ...result, approvedBuilds: approved }

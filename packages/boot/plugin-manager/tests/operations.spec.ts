@@ -435,6 +435,37 @@ it.each([
   expect(command.run).toHaveBeenLastCalledWith(expect.anything(), ['install', '--frozen-lockfile'], expect.anything())
 })
 
+it('undoes a run whose lockfile records another integrity for the expected version than the caller expects, and accepts the same one', async () => {
+  const { dir, context, pnpm } = fixture()
+  const manifestBefore = readFileSync(join(dir, 'package.json'), 'utf8')
+  writeFileSync(join(dir, 'pnpm-lock.yaml'), 'original-lock\n')
+  const [read, other] = [`sha512-${'A'.repeat(86)}==`, `sha512-${'B'.repeat(86)}==`]
+  pnpm.mutate = (target) => {
+    installGuarded(target, '@scope/extra', '@scope/extra', '1.1.0', '*')
+    writeFileSync(join(target, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'\n\npackages:\n\n  '@scope/extra@1.1.0':\n    resolution: {integrity: ${other}}\n`)
+  }
+  const options = { execution: 'service', outputBytes: 8192, activateNewBundles: false } as const
+  const outcome = await runProfilePnpm(context, ['add', '@scope/extra@1.1.0'], { ...options, expected: { name: '@scope/extra', version: '1.1.0', integrity: read } })
+  expect(outcome).toMatchObject({ exitCode: 1, unmet: 'unexpected-package' })
+  expect(outcome.output).toContain(`@scope/extra@1.1.0 is installed with the integrity ${other} where ${read} was expected`)
+  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(manifestBefore)
+  expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe('original-lock\n')
+  expect(command.run).toHaveBeenLastCalledWith(expect.anything(), ['install', '--frozen-lockfile'], expect.anything())
+  // A lockfile that records no integrity for it is not the one expected either.
+  pnpm.mutate = (target) => {
+    installGuarded(target, '@scope/extra', '@scope/extra', '1.1.0', '*')
+    writeFileSync(join(target, 'pnpm-lock.yaml'), 'changed-lock\n')
+  }
+  const unrecorded = await runProfilePnpm(context, ['add', '@scope/extra@1.1.0'], { ...options, expected: { name: '@scope/extra', version: '1.1.0', integrity: read } })
+  expect(unrecorded).toMatchObject({ exitCode: 1, unmet: 'unexpected-package' })
+  expect(unrecorded.output).toContain(`@scope/extra@1.1.0 is installed with the integrity none where ${read} was expected`)
+  pnpm.mutate = (target) => {
+    installGuarded(target, '@scope/extra', '@scope/extra', '1.1.0', '*')
+    writeFileSync(join(target, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'\n\npackages:\n\n  '@scope/extra@1.1.0':\n    resolution: {integrity: ${read}}\n`)
+  }
+  expect(await runProfilePnpm(context, ['add', '@scope/extra@1.1.0'], { ...options, expected: { name: '@scope/extra', version: '1.1.0', integrity: read } })).toMatchObject({ exitCode: 0 })
+})
+
 it('undoes a run that leaves the expected package at another version without changing it', async () => {
   const { dir, context, pnpm } = fixture()
   // Adding the saved spec again leaves the dependency as it was.
