@@ -136,6 +136,8 @@ describe('install_bundle of a plugin that builds at install', () => {
     const first = approvalIn(await run(ctx, 'install_bundle', { target: ORIGIN }))
     expect(first.code).toBe('approval-required')
     expect(first.diagnostic.split('\n')).toContain(`Scripts pnpm could ask to run: prepare: ${PREPARE}.`)
+    // The person is told that the one command they are handed builds it, and that nothing more is asked.
+    expect(first.diagnostic.split('\n')).toContain('The command below also builds it at this commit: pnpm installs its devDependencies and runs its prepare script, and nothing more is asked.')
     expect(manager.installBundle).not.toHaveBeenCalled()
     const answer = await run(ctx, 'install_bundle', { target: pinned(commit), approve: first.approval.token }) as ChangeResult
     expect(answer).toMatchObject({ changed: true, application: 'applied' })
