@@ -346,6 +346,56 @@ describe('a folder install is also watched by hot reload', () => {
     expect(lstatSync(folder).isDirectory()).toBe(true)
   })
 
+  it('remove_bundle of a scoped plugin installed from a folder removes the empty scope folder with the link, and keeps one that holds another link', async () => {
+    const folder = scratch()
+    const other = scratch()
+    const profile = scratch()
+    mkdirSync(join(profile, 'node_modules', '@scope'), { recursive: true })
+    symlinkSync(folder, join(profile, 'node_modules', '@scope', 'pkg'))
+    symlinkSync(other, join(profile, 'node_modules', '@scope', 'other'))
+    const manager = standIn()
+    manager.listBundles.mockResolvedValue([{ name: '@scope/pkg', source: `link:${folder}` }] as never)
+    const { ctx } = await core(manager, undefined, { configEditor: editorStandIn({ root: [folder] }), profileContext: { dir: profile } })
+    await run(ctx, 'remove_bundle', { target: '@scope/pkg' })
+    expect(lstatSync(join(profile, 'node_modules', '@scope', 'pkg'), { throwIfNoEntry: false })).toBeUndefined()
+    expect(lstatSync(join(profile, 'node_modules', '@scope')).isDirectory()).toBe(true)
+    manager.listBundles.mockResolvedValue([{ name: '@scope/other', source: `link:${other}` }] as never)
+    await run(ctx, 'remove_bundle', { target: '@scope/other' })
+    expect(lstatSync(join(profile, 'node_modules', '@scope'), { throwIfNoEntry: false })).toBeUndefined()
+    expect(lstatSync(join(profile, 'node_modules')).isDirectory()).toBe(true)
+    expect(lstatSync(other).isDirectory()).toBe(true)
+  })
+
+  it('a folder spelled with a trailing slash is one root: listed once without it, and taken out whichever way its path is spelled', async () => {
+    const folder = pluginFolder()
+    const editor = editorStandIn({ root: ['/elsewhere'] })
+    const manager = standIn()
+    const profile = scratch()
+    const { ctx } = await core(manager, undefined, { configEditor: editor, profileContext: { dir: profile } })
+    await run(ctx, 'install_bundle', { target: `${folder}/` })
+    await run(ctx, 'install_bundle', { target: folder })
+    expect(editor.state.config).toEqual({ root: ['/elsewhere', folder] })
+    // A root written by hand with the slash, and a source the manager names without it.
+    editor.state.config = { root: ['/elsewhere', `${folder}/`] }
+    manager.listBundles.mockResolvedValue([{ name: 'pkg', source: `link:${folder}` }] as never)
+    await run(ctx, 'remove_bundle', { target: 'pkg' })
+    expect(editor.state.config).toEqual({ root: ['/elsewhere'] })
+    // And a source with the slash against a root without it.
+    editor.state.config = { root: ['/elsewhere', folder] }
+    manager.listBundles.mockResolvedValue([{ name: 'pkg', source: `link:${folder}/` }] as never)
+    await run(ctx, 'remove_bundle', { target: 'pkg' })
+    expect(editor.state.config).toEqual({ root: ['/elsewhere'] })
+  })
+
+  it('remove_bundle does not repeat the warnings the manager gives of rows that were already failing; one that names the bundle stays', async () => {
+    const manager = standIn()
+    manager.removeBundle.mockResolvedValueOnce({ ...applied('pkg'), stage: 'remove', warnings: ['unrelated-row (file:///x/loose.mjs): disabled expression failed: Error: it throws', 'include:pkg: could not be stopped'] } as never)
+    const { ctx } = await core(manager)
+    expect((await run(ctx, 'remove_bundle', { target: 'pkg' }) as ChangeResult).warnings).toEqual(['include:pkg: could not be stopped'])
+    manager.removeBundle.mockResolvedValueOnce({ ...applied('pkg'), stage: 'remove', warnings: ['unrelated-row (file:///x/loose.mjs): disabled expression failed: Error: it throws'] } as never)
+    expect((await run(ctx, 'remove_bundle', { target: 'pkg' }) as ChangeResult).warnings).toEqual([])
+  })
+
   it('remove_bundle leaves a registry install alone, and a removal that failed leaves the roots and the link', async () => {
     const folder = scratch()
     const profile = scratch()
