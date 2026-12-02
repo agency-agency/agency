@@ -1,0 +1,63 @@
+# Publishes the store index: scans the agency-agency organisation, reads the approved third-party list from the store service, makes the index and writes it to the service (scripts/store-publish.ts).
+# On a schedule (hourly) and by hand; by hand with `approve` or `remove` (one repository) it first changes the approved list. scripts/store-approve starts those runs through gh.
+# The one credential is the repository secret STORE_PUBLISH_SECRET; the job's own GITHUB_TOKEN only reads. No pull_request trigger: nothing a pull request carries ever runs with the secret.
+# Node and pnpm as scripts/with-node expects them without nix (macos.yml's plain job): Node 24 and pnpm 11.
+name: store-index
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      approve:
+        description: A third-party repository to approve (owner/repo); it is refused, changing nothing, if it does not qualify
+        required: false
+        type: string
+      remove:
+        description: A repository to take off the approved list (owner/repo)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# One run at a time, and a run is never cancelled half way through a write.
+concurrency:
+  group: store-index
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish the index
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ^24.22.3 # engines.node of package.json
+      - name: Install pnpm (the version packageManager names)
+        run: npm install -g pnpm@11.28.5
+      - name: Install from the frozen lockfile
+        run: pnpm install --frozen-lockfile
+        env:
+          pnpm_config_pm_on_fail: ignore
+      - name: Approve, remove or publish
+        env:
+          STORE_PUBLISH_SECRET: ${{ secrets.STORE_PUBLISH_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
+          APPROVE: ${{ inputs.approve }}
+          REMOVE: ${{ inputs.remove }}
+        run: |
+          if [ -n "$APPROVE" ] && [ -n "$REMOVE" ]; then
+            echo 'give approve or remove, not both' >&2
+            exit 2
+          elif [ -n "$APPROVE" ]; then
+            scripts/store-publish --approve "$APPROVE"
+          elif [ -n "$REMOVE" ]; then
+            scripts/store-publish --remove "$REMOVE"
+          else
+            scripts/store-publish --publish
+          fi
