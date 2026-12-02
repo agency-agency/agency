@@ -71,8 +71,9 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
   /** The profile's bundles, for the installation of each own entry; none when the plugin manager is not there. */
   async function bundles(): Promise<InstalledBundle[]> {
     try {
-      // Reading a service that is not provided throws in cordis; the plugin manager is the market's own dependency, so only a stand-in lacks it.
-      const manager = (ctx as unknown as { pluginManager?: { listBundles(): Promise<InstalledBundle[]> } }).pluginManager
+      // Cordis has no optional inject: the plugin manager, which these verbs do not inject, is read with `get`, as the plugin commands read
+      // the settings service; reading it as a property of a context that does not inject it throws, which would leave every entry not installed.
+      const manager = ctx.get('pluginManager') as { listBundles(): Promise<InstalledBundle[]> } | undefined
       return manager === undefined ? [] : await manager.listBundles()
     } catch (_unavailable) {
       return []
