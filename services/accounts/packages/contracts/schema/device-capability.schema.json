@@ -32,16 +32,8 @@
       "items": {
         "type": "string",
         "enum": [
-          "chat",
-          "web-gui",
           "plugins.install",
-          "profile.restore",
-          "profile.capture",
-          "device-code.signin",
-          "desktop.window-manager",
-          "desktop.app-window",
-          "desktop.global-shortcuts",
-          "desktop.screen-capture"
+          "device-code.signin"
         ]
       }
     },
@@ -50,16 +42,8 @@
       "items": {
         "type": "string",
         "enum": [
-          "chat",
-          "web-gui",
           "plugins.install",
-          "profile.restore",
-          "profile.capture",
-          "device-code.signin",
-          "desktop.window-manager",
-          "desktop.app-window",
-          "desktop.global-shortcuts",
-          "desktop.screen-capture"
+          "device-code.signin"
         ]
       }
     },
@@ -68,16 +52,8 @@
       "items": {
         "type": "string",
         "enum": [
-          "chat",
-          "web-gui",
           "plugins.install",
-          "profile.restore",
-          "profile.capture",
-          "device-code.signin",
-          "desktop.window-manager",
-          "desktop.app-window",
-          "desktop.global-shortcuts",
-          "desktop.screen-capture"
+          "device-code.signin"
         ]
       }
     },

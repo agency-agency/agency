@@ -1,6 +1,6 @@
 # Contracts
 
-Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-01.1`) by `pnpm --filter @cordis-accounts/contracts emit`. Do not edit by hand.
+Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm --filter @cordis-accounts/contracts emit`. Do not edit by hand.
 
 ## Schemas
 
@@ -211,16 +211,8 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-01.1`) by `pnpm 
       "items": {
         "type": "string",
         "enum": [
-          "chat",
-          "web-gui",
           "plugins.install",
-          "profile.restore",
-          "profile.capture",
-          "device-code.signin",
-          "desktop.window-manager",
-          "desktop.app-window",
-          "desktop.global-shortcuts",
-          "desktop.screen-capture"
+          "device-code.signin"
         ]
       }
     },
@@ -229,16 +221,8 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-01.1`) by `pnpm 
       "items": {
         "type": "string",
         "enum": [
-          "chat",
-          "web-gui",
           "plugins.install",
-          "profile.restore",
-          "profile.capture",
-          "device-code.signin",
-          "desktop.window-manager",
-          "desktop.app-window",
-          "desktop.global-shortcuts",
-          "desktop.screen-capture"
+          "device-code.signin"
         ]
       }
     },
@@ -247,16 +231,8 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-01.1`) by `pnpm 
       "items": {
         "type": "string",
         "enum": [
-          "chat",
-          "web-gui",
           "plugins.install",
-          "profile.restore",
-          "profile.capture",
-          "device-code.signin",
-          "desktop.window-manager",
-          "desktop.app-window",
-          "desktop.global-shortcuts",
-          "desktop.screen-capture"
+          "device-code.signin"
         ]
       }
     },
@@ -345,16 +321,8 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-01.1`) by `pnpm 
           "items": {
             "type": "string",
             "enum": [
-              "chat",
-              "web-gui",
               "plugins.install",
-              "profile.restore",
-              "profile.capture",
-              "device-code.signin",
-              "desktop.window-manager",
-              "desktop.app-window",
-              "desktop.global-shortcuts",
-              "desktop.screen-capture"
+              "device-code.signin"
             ]
           }
         },
@@ -363,16 +331,8 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-01.1`) by `pnpm 
           "items": {
             "type": "string",
             "enum": [
-              "chat",
-              "web-gui",
               "plugins.install",
-              "profile.restore",
-              "profile.capture",
-              "device-code.signin",
-              "desktop.window-manager",
-              "desktop.app-window",
-              "desktop.global-shortcuts",
-              "desktop.screen-capture"
+              "device-code.signin"
             ]
           }
         },
@@ -381,16 +341,8 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-01.1`) by `pnpm 
           "items": {
             "type": "string",
             "enum": [
-              "chat",
-              "web-gui",
               "plugins.install",
-              "profile.restore",
-              "profile.capture",
-              "device-code.signin",
-              "desktop.window-manager",
-              "desktop.app-window",
-              "desktop.global-shortcuts",
-              "desktop.screen-capture"
+              "device-code.signin"
             ]
           }
         },

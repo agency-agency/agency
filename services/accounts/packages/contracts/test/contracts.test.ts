@@ -5,6 +5,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
   Account,
+  CAPABILITIES,
   CONTRACTS_VERSION,
   DeviceCapabilityReport,
   PLUGIN_LIST_MAX_BYTES,
@@ -33,6 +34,15 @@ describe('capabilities', () => {
     expect(linux.platform).toBe('linux');
     expect(darwin.provenance).toBe('declared');
     expect(darwin.capabilities.some((c) => c.startsWith('desktop.'))).toBe(false);
+  });
+
+  it('names only the two capabilities agency has, and refuses the old names', () => {
+    expect([...CAPABILITIES]).toEqual(['plugins.install', 'device-code.signin']);
+    const linux = readJson('fixtures/capability/linux.json') as Record<string, unknown>;
+    for (const old of ['chat', 'web-gui', 'profile.restore', 'profile.capture', 'desktop.window-manager']) {
+      expect(DeviceCapabilityReport.safeParse({ ...linux, capabilities: [old] }).success, old).toBe(false);
+      expect(DeviceCapabilityReport.safeParse({ ...linux, requiresDomicile: [old] }).success, old).toBe(false);
+    }
   });
 });
 
@@ -152,7 +162,7 @@ describe('fixtures and ids', () => {
     expect(id).toMatch(/^acct_[a-z2-7]{22}$/);
     expect(newId('acct')).not.toBe(id);
   });
-  it('CONTRACTS_VERSION is frozen', () => expect(CONTRACTS_VERSION).toBe('2026-12-01.1'));
+  it('CONTRACTS_VERSION is frozen', () => expect(CONTRACTS_VERSION).toBe('2026-12-02.1'));
 });
 
 describe('emitted artifacts are committed and current', () => {

@@ -4,9 +4,9 @@
   "arch": "aarch64",
   "dshVersion": "0.2.2-alpha.3",
   "nodeVersion": "v24.21.0",
-  "capabilities": ["chat", "web-gui", "plugins.install", "profile.restore", "profile.capture", "device-code.signin"],
+  "capabilities": ["plugins.install", "device-code.signin"],
   "requiresDomicile": [],
-  "unavailableOnPlatform": ["desktop.window-manager", "desktop.app-window", "desktop.global-shortcuts", "desktop.screen-capture"],
+  "unavailableOnPlatform": [],
   "reportedAt": "2026-11-04T22:00:00Z",
   "provenance": "declared"
 }
