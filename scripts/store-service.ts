@@ -1,6 +1,8 @@
 // scripts/store-service: the address of the store service, the name of its secret, and reading and writing its two documents.
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-market/src/index.ts (`fetchIndexBody`: `redirect: 'error'`, a deadline) and packages/agency/repo-facts/src/agency-index.ts (this repository: https only, http for a loopback address, no credentials in the address).
-// Changed: new. The routes are those of the scope table of services/store: GET and PUT of /index.json and /sources.txt, the PUT with a bearer secret. No donor has a writer.
+// Changed: new. The routes and answers are those of services/store (see its README): GET and PUT of /index.json and /sources.txt, the PUT with a bearer secret, answered with {ok, document, changed, kept, sha256, bytes}. No donor has a writer.
+
+import { createHash } from 'node:crypto'
 
 /** The address of the live store service. The one place the publisher names it; `AGENCY_STORE_URL` points it elsewhere (a Worker started locally, a test's stand-in). */
 export const STORE_ADDRESS = 'https://store.agency.agency'
@@ -65,10 +67,15 @@ async function exchange(name: StoreDocument, init: RequestInit, options: StoreCl
   }
 }
 
-/** What the service said, without the secret, however it came to be in the text. */
+/** What the service said, without the secret, however it came to be in the text. An error answer is `{"error": code, "reason"?: text}`: the code and the reason are kept, the rest of the body is not. */
 function words(text: string, options: StoreClientOptions): string {
+  let said = text
+  try {
+    const body = JSON.parse(text) as { error?: unknown; reason?: unknown }
+    if (typeof body.error === 'string') said = typeof body.reason === 'string' ? `${body.error}: ${body.reason}` : body.error
+  } catch { /* not JSON: the text as it is */ }
   const secret = storeSecret(options)
-  const clean = secret === undefined ? text : text.split(secret).join('[secret]')
+  const clean = secret === undefined ? said : said.split(secret).join('[secret]')
   return clean.replace(/[\u0000-\u001f\u007f]+/gu, ' ').trim().slice(0, 300)
 }
 
@@ -85,11 +92,19 @@ export async function readDocument(name: StoreDocument, options: StoreClientOpti
   return text
 }
 
+/** What the service answers to an accepted write. */
+export interface Accepted {
+  /** False when the document was byte-equal to the current one and nothing was written. */
+  readonly changed: boolean
+  readonly sha256: string
+  readonly bytes: number
+}
+
 /**
- * Write one document with the bearer secret.
- * @throws {StoreServiceError} `unreachable` when there is no answer or the service fails, `refused` when it says no (a wrong secret, a document it does not accept); a refused write changed nothing.
+ * Write one document with the bearer secret, and confirm it by the SHA-256 the service answers (not by a read: the service's storage is eventually consistent and the index is cached).
+ * @throws {StoreServiceError} `unreachable` when there is no answer, the service fails (a 5xx: not configured, storage), or its answer does not confirm the document; `refused` when it says no (a wrong secret, a document it does not accept). A refused write changed nothing.
  */
-export async function writeDocument(name: StoreDocument, body: string, options: StoreClientOptions = {}): Promise<void> {
+export async function writeDocument(name: StoreDocument, body: string, options: StoreClientOptions = {}): Promise<Accepted> {
   const secret = storeSecret(options)
   if (secret === undefined) throw new StoreServiceError('refused', `${STORE_SECRET_NAME} is not set`)
   const response = await exchange(name, {
@@ -98,4 +113,11 @@ export async function writeDocument(name: StoreDocument, body: string, options: 
   }, options)
   const text = await response.text()
   if (!response.ok) throw new StoreServiceError(response.status >= 500 ? 'unreachable' : 'refused', `PUT ${name} answered HTTP ${String(response.status)}: ${words(text, options)}`)
+  const sent = createHash('sha256').update(body, 'utf8').digest('hex')
+  let answer: { ok?: unknown; changed?: unknown; sha256?: unknown; bytes?: unknown } = {}
+  try { answer = JSON.parse(text) as typeof answer } catch { /* checked below */ }
+  if (answer.ok !== true || answer.sha256 !== sent || typeof answer.changed !== 'boolean') {
+    throw new StoreServiceError('unreachable', `PUT ${name} answered HTTP ${String(response.status)} but did not confirm the document (expected sha256 ${sent}): ${words(text, options)}`)
+  }
+  return { changed: answer.changed, sha256: sent, bytes: Buffer.byteLength(body, 'utf8') }
 }

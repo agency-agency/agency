@@ -264,7 +264,7 @@ export async function publish(context: Context = {}, options: PublishOptions = {
       for (const problem of problems) log(describeProblem(problem))
       return fail(3, 'the index could not be made, so nothing is published and the current index stays')
     }
-    const contents = readFileSync(join(root, 'store', 'index.json'), 'utf8')
+    const contents = withoutFileIcons(readFileSync(join(root, 'store', 'index.json'), 'utf8'), log)
     const result = { listed: [...sources.values()], leftOut, index: contents }
     if (options.dryRun === true) {
       log(`store-index: dry run; ${String(sources.size)} source(s) would be published`)
@@ -286,6 +286,22 @@ export async function publish(context: Context = {}, options: PublishOptions = {
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+}
+
+/**
+ * The index with no icon that is a relative file. The store service serves no icons, so `icons/<hash>` would resolve to the service and answer 404: an icon is inline (a data: URL, which the generator writes up to the largest size the index format allows) or it is left out, and each one left out is named.
+ */
+export function withoutFileIcons(contents: string, log: (line: string) => void): string {
+  const document = JSON.parse(contents) as { plugins?: { name?: unknown; icon?: unknown }[] }
+  let changed = false
+  for (const plugin of document.plugins ?? []) {
+    if (typeof plugin.icon === 'string' && !plugin.icon.startsWith('data:')) {
+      log(`store-index: ${String(plugin.name)}: its icon is too large to be inline, and the store serves no icon files, so the icon is left out`)
+      delete plugin.icon
+      changed = true
+    }
+  }
+  return changed ? `${JSON.stringify(document, null, 2)}\n` : contents
 }
 
 /** The approved list with `source` added, or removed; lines other than the one are kept as they are. */

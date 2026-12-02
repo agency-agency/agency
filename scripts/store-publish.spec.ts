@@ -1,13 +1,14 @@
 // Donors: scripts/store-index.spec.ts (this repository: a Git repository per address routed through a private home, a generator stand-in) and packages/agency/repo-facts/tests/support.ts (`serve`: an http server on loopback).
 // Changed: new. GitHub's API and the store service are stand-in servers on loopback; the repositories are fixtures read over the `file` transport. Nothing here uses the network.
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import type { ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FILE, repository, routeAddresses, scratch, serve } from '../packages/agency/repo-facts/tests/support.ts'
 import { parseSources, ROOT } from './store-index.ts'
-import { approve, canonicalSource, editList, judgeSource, listOrganisation, main, publish, remove, scanOrganisation, type Context } from './store-publish.ts'
+import { approve, canonicalSource, editList, judgeSource, listOrganisation, main, publish, remove, scanOrganisation, withoutFileIcons, type Context } from './store-publish.ts'
 import { storeAddress, STORE_ADDRESS, STORE_SECRET_NAME } from './store-service.ts'
 
 const SECRET = 'test-secret-value'
@@ -68,7 +69,9 @@ async function github(state: GitHub) {
   })
 }
 
-interface Store { index?: string; sources: string | undefined; puts: { path: string; body: string; authorization: string | undefined }[]; refuse?: number }
+const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+interface Store { index?: string; sources: string | undefined; puts: { path: string; body: string; authorization: string | undefined }[]; refuse?: number; answerSha?: string }
 
 /** The store service as a stand-in: GET and PUT of /index.json and /sources.txt, the PUT with the bearer secret. */
 async function store(state: Store) {
@@ -79,15 +82,19 @@ async function store(state: Store) {
     request.on('end', () => {
       if (request.method === 'GET') {
         const body = path === '/index.json' ? state.index : path === '/sources.txt' ? state.sources : undefined
-        if (body === undefined) send(response, 404, 'not found'); else send(response, 200, body)
+        // As the service answers: a missing index is a JSON 404; a list never written is an empty 200.
+        if (path === '/sources.txt' && body === undefined) send(response, 200, '', { 'content-type': 'text/plain; charset=utf-8' })
+        else if (body === undefined) send(response, 404, { error: 'not_found' })
+        else send(response, 200, body)
         return
       }
       const body = Buffer.concat(chunks).toString('utf8')
       state.puts.push({ path, body, authorization: request.headers.authorization })
-      if (request.headers.authorization !== `Bearer ${SECRET}`) { send(response, 401, 'wrong secret'); return }
-      if (state.refuse !== undefined) { send(response, state.refuse, `refused, and by the way ${SECRET}`); return }
+      if (request.headers.authorization !== `Bearer ${SECRET}`) { send(response, 401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer' }); return }
+      if (state.refuse !== undefined) { send(response, state.refuse, { error: state.refuse >= 500 ? 'storage_unavailable' : 'invalid_request', ...state.refuse >= 500 ? {} : { reason: `refused, and by the way ${SECRET}` } }); return }
+      const current = path === '/index.json' ? state.index : state.sources
       if (path === '/index.json') state.index = body; else state.sources = body
-      send(response, 200, { ok: true })
+      send(response, 200, { ok: true, document: path.slice(1), changed: current !== body, kept: `kept/${path.slice(1)}/t/${sha(body)}`, sha256: state.answerSha ?? sha(body), bytes: Buffer.byteLength(body) })
     })
   })
 }
@@ -332,7 +339,25 @@ describe('publish', () => {
     found.service.refuse = 422
     expect((await publish(found.context)).code).toBe(4)
     expect(text(found)).toContain('HTTP 422')
+    expect(text(found)).toContain('invalid_request: refused')
     expect(text(found)).not.toContain(SECRET)
+  })
+
+  it('names the service\'s error code when it cannot store, and reads that as nothing published', async () => {
+    reset()
+    const found = await world({ org: [make(first('example'), plugin('example'))] })
+    found.service.refuse = 503
+    expect((await publish(found.context)).code).toBe(4)
+    expect(text(found)).toContain('HTTP 503: storage_unavailable')
+  })
+
+  it('does not call a publish done unless the answer carries the sha256 of the document sent', async () => {
+    reset()
+    const found = await world({ org: [make(first('example'), plugin('example'))] })
+    found.service.answerSha = 'f'.repeat(64)
+    expect((await publish(found.context)).code).toBe(4)
+    expect(text(found)).toContain('did not confirm the document')
+    expect(text(found)).not.toContain('published the index')
   })
 
   it('does nothing without the secret, and a dry run does not need it and writes nothing', async () => {
@@ -499,3 +524,15 @@ describe('scripts/store-approve', () => {
   })
 })
 
+
+describe('withoutFileIcons', () => {
+  it('keeps an inline icon, and leaves out one that is a file the service would not serve, saying which', () => {
+    const lines: string[] = []
+    const inline = 'data:image/png;base64,AAAA'
+    const text = JSON.stringify({ format: 1, plugins: [{ name: 'a', icon: inline }, { name: 'b', icon: 'icons/0123456789abcdef.png' }, { name: 'c' }] })
+    const out = JSON.parse(withoutFileIcons(text, (line) => { lines.push(line) })) as { plugins: { name: string; icon?: string }[] }
+    expect(out.plugins).toEqual([{ name: 'a', icon: inline }, { name: 'b' }, { name: 'c' }])
+    expect(lines).toEqual([expect.stringContaining('b: its icon is too large')])
+    expect(withoutFileIcons(text.replace('icons/0123456789abcdef.png', inline), () => { throw new Error('no line expected') })).toContain(inline)
+  })
+})
