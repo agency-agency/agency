@@ -67,13 +67,19 @@ async function exchange(name: StoreDocument, init: RequestInit, options: StoreCl
   }
 }
 
-/** What the service said, without the secret, however it came to be in the text. An error answer is `{"error": code, "reason"?: text}`: the code and the reason are kept, the rest of the body is not. */
+/**
+ * What the service said, without the secret, however it came to be in the text. An error answer is `{"error": code, "reason"?: text}`:
+ * the code and the reason are kept, the rest of the body is not. Every answer of the service is JSON, so a body that is not (a host's
+ * error page, a proxy's) is not quoted, only said to be another's.
+ */
 function words(text: string, options: StoreClientOptions): string {
-  let said = text
+  let said: string
   try {
     const body = JSON.parse(text) as { error?: unknown; reason?: unknown }
-    if (typeof body.error === 'string') said = typeof body.reason === 'string' ? `${body.error}: ${body.reason}` : body.error
-  } catch { /* not JSON: the text as it is */ }
+    said = typeof body.error === 'string' ? typeof body.reason === 'string' ? `${body.error}: ${body.reason}` : body.error : text
+  } catch {
+    said = 'an answer that is not JSON, so not the store service\'s'
+  }
   const secret = storeSecret(options)
   const clean = secret === undefined ? said : said.split(secret).join('[secret]')
   return clean.replace(/[\u0000-\u001f\u007f]+/gu, ' ').trim().slice(0, 300)

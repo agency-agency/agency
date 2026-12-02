@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { FILE, repository, routeAddresses, scratch, serve } from '../packages/agency/repo-facts/tests/support.ts'
 import { parseSources, ROOT } from './store-index.ts'
 import { approve, canonicalSource, editList, judgeSource, listOrganisation, main, publish, remove, scanOrganisation, withoutFileIcons, type Context } from './store-publish.ts'
-import { storeAddress, STORE_ADDRESS, STORE_SECRET_NAME } from './store-service.ts'
+import { readDocument, storeAddress, STORE_ADDRESS, STORE_SECRET_NAME } from './store-service.ts'
 
 const SECRET = 'test-secret-value'
 const manifest = (extra: object = {}) => JSON.stringify({ name: 'widget', version: '1.0.0', agency: { bundle: { patch: './cordis.patch.yml' } }, ...extra })
@@ -374,6 +374,14 @@ describe('publish', () => {
     expect(dry.code).toBe(0)
     expect(dry.index).toContain('agency-example')
     expect(found.service.puts).toEqual([])
+  })
+
+  it('says an answer that is not the service\'s was another\'s, without quoting a host\'s error page', async () => {
+    const page = '<!DOCTYPE html> <!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <title>SSL handshake failed</title>'
+    const fetch_ = (async () => new Response(page, { status: 525, headers: { 'content-type': 'text/html' } })) as typeof fetch
+    const read = readDocument('/sources.txt', { address: 'https://store.example.invalid', fetch: fetch_, env: {} })
+    await expect(read).rejects.toThrow('GET /sources.txt answered HTTP 525: an answer that is not JSON, so not the store service\'s')
+    await expect(readDocument('/sources.txt', { address: 'https://store.example.invalid', fetch: fetch_, env: {} })).rejects.not.toThrow(/DOCTYPE|<html/u)
   })
 
   it('keeps the live address and the secret name in one place each', () => {
