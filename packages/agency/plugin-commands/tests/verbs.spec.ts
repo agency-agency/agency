@@ -227,12 +227,12 @@ describe('plugin verbs', () => {
       expect(manager.updateBundle).toHaveBeenCalledWith('pkg', '2.0.0', { spec: 'github:o/r#abc' })
     })
 
-    it('throws the listing refusal, and says when nothing is newer, without updating', async () => {
+    it('throws the listing refusal, and answers up to date, not as a failure, when nothing is newer, without updating', async () => {
       const { ctx, manager } = await core()
       manager.listVersions.mockResolvedValueOnce({ status: 'refused', problem: 'not-updatable', reason: 'not a registry dependency', attempts: [] })
       await expect(run(ctx, 'update_bundle', { target: 'pkg' })).rejects.toMatchObject({ code: 'not-updatable', message: 'not a registry dependency' })
       manager.listVersions.mockResolvedValueOnce({ status: 'listed', installed: '1.0.0', registry: null, attempts: [], versions: [], omitted: 0 })
-      await expect(run(ctx, 'update_bundle', { target: 'pkg' })).rejects.toThrow(/no version of pkg is newer than 1\.0\.0/)
+      expect(await run(ctx, 'update_bundle', { target: 'pkg' })).toEqual({ name: 'pkg', installed: '1.0.0', upToDate: true, message: 'pkg is up to date at 1.0.0: no version of pkg is newer than 1.0.0' })
       expect(manager.updateBundle).not.toHaveBeenCalled()
     })
   })

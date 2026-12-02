@@ -280,8 +280,9 @@ describe('line 13: the plugin store from the command line: agency\'s index, poin
   })
 
   it('update_bundle of a listed plugin answers up to date while the index lists nothing newer', async () => {
-    const { result } = await ask(box, 'update_bundle', 'agency-example-plugin')
-    expect(result).toMatchObject({ status: 1, stdout: '', stderr: 'agency: no version of agency-example-plugin is newer than 1.0.0 in agency\'s index\n' })
+    const { json, result } = await ask(box, 'update_bundle', 'agency-example-plugin')
+    expect(result).toMatchObject({ status: 0, stderr: '' })
+    expect(json).toEqual({ name: 'agency-example-plugin', installed: '1.0.0', upToDate: true, message: 'agency-example-plugin is up to date at 1.0.0: no version of agency-example-plugin is newer than 1.0.0 in agency\'s index' })
     expect(await verb(box, 'example.hello')).toEqual({ hello: 'agency', version: '1.0.0' })
   })
 

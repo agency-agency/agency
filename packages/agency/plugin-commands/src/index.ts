@@ -148,6 +148,18 @@ function profileView(ctx: Context): View {
   }
 }
 
+/** What `update_bundle` answers when nothing is newer: not a failure, so the command exits 0 (npm and apt do), and the words say it. */
+export interface UpToDate {
+  readonly name: string
+  readonly installed: string
+  readonly upToDate: true
+  readonly message: string
+}
+
+function upToDate(name: string, installed: string, why: string): UpToDate {
+  return { name, installed, upToDate: true, message: `${name} is up to date at ${installed}: ${why}` }
+}
+
 /** A failure before the plugin manager was called, as the manager's own `ChangeResult` of an installation that did not start. */
 function notInstalled(target: string, error: Record<string, unknown>, failedAt?: 'registry' | 'spec-host'): ChangeResult {
   return { changed: false, application: 'failed', stage: 'install', target, error: error as never, ...failedAt === undefined ? {} : { failedAt } }
@@ -355,7 +367,7 @@ export function pluginCommands(
    * `update_bundle` of a bundle installed from a Git commit: a listed one moves to the newest version agency's index lists,
    * at once; any other to the newest version tag whose package.json declares a higher version, or to `--spec`, once approved.
    */
-  const gitUpdate = async (name: string, source: string, installed: string, params: Record<string, unknown>): Promise<PluginUpdateResult> => {
+  const gitUpdate = async (name: string, source: string, installed: string, params: Record<string, unknown>): Promise<PluginUpdateResult | UpToDate> => {
     const options: UpdateBundleOptions = {
       ...params.registry === undefined ? {} : { registry: text(params.registry) },
       ...params.approvedBuilds === undefined ? {} : { approvedBuilds: (params.approvedBuilds as unknown[]).map(text) },
@@ -370,7 +382,7 @@ export function pluginCommands(
       if (params.spec === undefined && index !== undefined && standingOf(source, index) !== 'third-party') {
         const newest = newestListed(index, repository)
         if (newest === undefined || !semver.gt(newest.version, installed)) {
-          throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed} in agency's index`)
+          return upToDate(name, installed, `no version of ${name} is newer than ${installed} in agency's index`)
         }
         return await manager().updateBundle(name, newest.version, { ...options, spec: newest.spec })
       }
@@ -391,9 +403,9 @@ export function pluginCommands(
       // A newer commit with the same version is not an update; only a version tag that declares a higher version is.
       // This message is printed as it is, not as JSON: what the repository wrote is written out.
       const where = printable(facts.repository ?? repository)
-      if (facts.refKind !== 'tag') throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: ${where} has no version tag${unread}`)
+      if (facts.refKind !== 'tag') return upToDate(name, installed, `no version of ${name} is newer than ${installed}: ${where} has no version tag${unread}`)
       if (version === undefined || semver.valid(version) === null || !semver.gt(version, installed)) {
-        throw new CommandError('up-to-date', `no version of ${name} is newer than ${installed}: the newest version tag of ${where}, ${printable(facts.ref ?? '')}, declares ${printable(version ?? 'no version')}${unread}`)
+        return upToDate(name, installed, `no version of ${name} is newer than ${installed}: the newest version tag of ${where}, ${printable(facts.ref ?? '')}, declares ${printable(version ?? 'no version')}${unread}`)
       }
     } else if (version === undefined || semver.valid(version) === null || !semver.gt(version, installed)) {
       // The plugin manager refuses a version that is not newer before anything changes: there is nothing to approve.
@@ -537,7 +549,7 @@ export function pluginCommands(
           const listed = await manager().listVersions(name, asked === undefined ? {} : { registry: asked }, call.signal)
           if (listed.status === 'refused') throw new CommandError(listed.problem, listed.reason)
           const newest = listed.versions[0]
-          if (newest === undefined) throw new CommandError('up-to-date', `no version of ${name} is newer than ${listed.installed}`)
+          if (newest === undefined) return upToDate(name, listed.installed, `no version of ${name} is newer than ${listed.installed}`)
           version = newest.version
           asked = listed.registry
         }
