@@ -217,6 +217,11 @@ the repository secret `STORE_PUBLISH_SECRET`; the job's own `GITHUB_TOKEN` only 
 token nor the secret is handed to the generator. The inputs reach the script as environment variables, never spliced
 into the shell.
 
+GitHub turns off a public repository's scheduled workflows after 60 days with no activity in the repository. The index
+the service holds then stays as it was, and a new version tag is not listed until the workflow
+is turned on again (the repository's Actions page, or `gh workflow enable store-index.yml --repo agency-agency/agency`)
+or run by hand.
+
 ### The settings of the publisher
 
 | variable | meaning |
