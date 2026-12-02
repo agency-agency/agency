@@ -314,6 +314,7 @@ describe('refusals', () => {
       ['https://someone:hidden@example.com/someone/a-plugin\n', /^line 1: .*must not contain credentials/],
       ['https://github.com/someone/a-plugin?ref=x\n', /^line 1: .*must not contain a query or fragment/],
       ['https://github.com/someone/a-plugin\n\n  some-package  \n', 'line 3: a package name, not a repository address: some-package'],
+      ['https://github.com/someone/a-plugin\n  https://git.example.invalid/acme/a b  \n', 'line 2: a repository address has no space in it: https://git.example.invalid/acme/a b'],
       [new Uint8Array([0x68, 0x74, 0xc3, 0x28]), 'the document is not UTF-8 text'],
     ];
     await changesNothing(async () => {

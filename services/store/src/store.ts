@@ -70,7 +70,10 @@ function indexProblem(text: string, url: URL): string | undefined {
   return undefined;
 }
 
-/** One repository address per line, as the lifted generator reads its source list; a package name is not one. */
+/**
+ * One repository address per line, as the lifted generator reads its source list; a package name is not one, and neither is a line
+ * with a space in it, which the generator would read as an address with `%20` in it that no publisher reads back.
+ */
 function sourcesProblem(text: string): string | undefined {
   let sources: ReturnType<typeof parseSources>;
   try {
@@ -81,6 +84,7 @@ function sourcesProblem(text: string): string | undefined {
   const lines = text.split(/\r?\n/u).map((line) => line.trim());
   for (const source of sources) {
     if (source.kind === 'npm') return `line ${lines.indexOf(source.line) + 1}: a package name, not a repository address: ${source.line}`;
+    if (/\s/u.test(source.line)) return `line ${lines.indexOf(source.line) + 1}: a repository address has no space in it: ${source.line}`;
   }
   return undefined;
 }

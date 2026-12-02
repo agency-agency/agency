@@ -242,7 +242,8 @@ workspace installed (`scripts/with-node pnpm install --frozen-lockfile`), since 
 
 There is no other route, no page and no icon files. A document that is not valid is refused and changes nothing: the
 index must pass the lifted validator of DSH's index format (`$.format must be 1`, and so on), and the list must be
-repository addresses, one per line (a package name is refused: `a package name, not a repository address`). A document
+repository addresses, one per line (a package name is refused: `a package name, not a repository address`, and so is a
+line with a space in it). A document
 over 25 MiB, Workers KV's largest value, is refused. The wrong or missing secret is 401. A Worker with no secret, or one
 shorter than 32 characters, refuses every write with 503 `not_configured` and goes on serving reads.
 
