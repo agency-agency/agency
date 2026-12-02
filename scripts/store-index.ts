@@ -416,8 +416,8 @@ export async function build(root: string, options: BuildOptions = {}): Promise<P
     const status = (options.generate ?? spawnGenerator)(sourcesFile, output, join(work, 'cache'))
     if (status !== 0) {
       const message = status === 1
-        ? 'the generator could not read every source (each warning above names the source and why), so store/index.json is unchanged'
-        : `the generator exited with status ${String(status)} (its message is above), so store/index.json is unchanged`
+        ? 'the generator could not read every source (each warning above names the source and why), so no index is made'
+        : `the generator exited with status ${String(status)} (its message is above), so no index is made`
       return [{ entry: 'index', rule: 'generator', message }]
     }
     const sources = parseSources(readFileSync(sourcesFile, 'utf8'))

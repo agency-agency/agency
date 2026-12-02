@@ -218,8 +218,8 @@ describe('build', () => {
     const folder = root('https://github.com/agency-agency/widget')
     const problems = await build(folder, { git: FILE, generate: () => 1 })
     expect(problems.map(problem => problem.rule)).toEqual(['generator'])
-    expect(problems[0]!.message).toMatch(/could not read every source.*store\/index\.json is unchanged/u)
-    expect((await build(folder, { git: FILE, generate: () => 2 }))[0]!.message).toMatch(/status 2.*store\/index\.json is unchanged/u)
+    expect(problems[0]!.message).toMatch(/could not read every source.*so no index is made$/u)
+    expect((await build(folder, { git: FILE, generate: () => 2 }))[0]!.message).toMatch(/status 2.*so no index is made$/u)
     expect(existsSync(join(folder, 'store', 'index.json'))).toBe(false)
   })
 

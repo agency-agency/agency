@@ -323,6 +323,9 @@ describe('publish', () => {
     const found = await world({ org: [make(first('example'), plugin('example'))] })
     expect((await publish({ ...found.context, generate: () => 1 })).code).toBe(3)
     expect(found.service.puts).toEqual([])
+    // No file is committed any more: the words say no index is made, not that a file is unchanged.
+    expect(text(found)).toContain('the generator could not read every source (each warning above names the source and why), so no index is made')
+    expect(text(found)).not.toContain('store/index.json')
   })
 
   it('does not write an index the service already has', async () => {
