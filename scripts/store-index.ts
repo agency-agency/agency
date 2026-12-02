@@ -1,6 +1,6 @@
 // scripts/store-index: agency's curated store index, made from store/sources.txt and checked against the rules of the curated store.
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator (the index of format 1, run as it is: `src/bin.ts`, and its README "Usage"); Orca's community catalog (stablyai/orca-community-plugins: `cover` and `screenshots` with `alt`, `caption` and `theme`; the publisher is the repository owner, never the manifest's text); VS Code's `categories` and `publisher`; npm's `license` and `bugs`.
-// Changed: no donor adds members to a generated index. The generator's index is read back, each plugin's package.json is read at the commit its highest version lists (through packages/agency/repo-facts, without running any code), and the optional members, the `first-party` label and the rules of the store are applied here.
+// Changed: DSH's generator lists the head of the default branch as a version beside the version tags; agency's index lists version tags only (a version whose commit is no version tag's is dropped, and a source with no version tag fails the build). No donor adds members to a generated index. The generator's index is read back, each plugin's package.json is read at the commit its highest version lists (through packages/agency/repo-facts, without running any code), and the optional members, the `first-party` label and the rules of the store are applied here.
 //
 // Usage: scripts/store-index            write store/index.json (and store/icons/) from store/sources.txt
 //        scripts/store-index --check    check the committed store/index.json without the network
@@ -11,7 +11,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseMarketIndex } from '@agency-agency/plugin-market-index'
 import { AGENCY_INDEX_URL } from '../packages/agency/repo-facts/src/agency-index.ts'
-import type { GitOptions } from '../packages/agency/repo-facts/src/git.ts'
+import { parseAddress } from '../packages/agency/repo-facts/src/address.ts'
+import { gitRefs, type GitOptions } from '../packages/agency/repo-facts/src/git.ts'
 import { manifestFacts } from '../packages/agency/repo-facts/src/manifest.ts'
 import { resolveRef } from '../packages/agency/repo-facts/src/resolve.ts'
 import { readAt } from '../packages/agency/repo-facts/src/read.ts'
@@ -331,6 +332,45 @@ export async function checkSources(document: Json, sources: readonly string[], g
   return problems
 }
 
+/** A tag that names a release: `vX.Y.Z` or `X.Y.Z`, with a prerelease or build part (the generator's `releaseTag` without its `name@` form, which agency's installs do not read). */
+const VERSION_TAG = /^v?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u
+
+/**
+ * Keep the versions that come from a version tag. The generator also lists the head of the default branch as a version; installing it by
+ * name would install a commit that `install_bundle owner/repo` (the newest tag) never installs.
+ * @param document - the generator's index document; it is not changed.
+ * @param sources - the addresses of store/sources.txt.
+ * @param git - the Git settings of the reads.
+ * @returns the document without the versions of an untagged commit (a plugin left with none is dropped), and a `no-version-tag` problem for each source that has no version tag.
+ */
+export async function keepVersionTags(document: unknown, sources: readonly string[], git: GitOptions | undefined): Promise<{ document: unknown; problems: Problem[] }> {
+  const problems: Problem[] = []
+  if (!isObject(document)) return { document, problems }
+  const tagged = new Map<string, Set<string>>()
+  for (const source of sources.filter(line => line.includes('://'))) {
+    try {
+      const address = parseAddress(source)
+      if (address === undefined) throw new Error(`${source}: not a repository address`)
+      const { tags } = await gitRefs(address.url, git ?? {})
+      const commits = new Set([...tags].filter(([tag]) => VERSION_TAG.test(tag)).map(([, commit]) => commit))
+      tagged.set(sameRepository(source), commits)
+      if (commits.size === 0) problems.push({ entry: source, rule: 'no-version-tag', message: `${source} has no version tag, so nothing of it can be listed: push a version tag (vX.Y.Z or X.Y.Z) on the commit to list` })
+    } catch (error) {
+      problems.push({ entry: source, rule: 'read', message: (error as Error).message })
+    }
+  }
+  const kept = plugins(document).flatMap((plugin) => {
+    const versions = asArray(plugin.versions).filter(isObject).filter((version) => {
+      const source = isObject(version.source) ? version.source : {}
+      const commits = typeof source.url === 'string' ? tagged.get(sameRepository(source.url)) : undefined
+      // A repository that is not a source is left for the `listed-source` rule to name.
+      return commits === undefined || (typeof source.commit === 'string' && commits.has(source.commit))
+    })
+    return versions.length === 0 ? [] : [{ ...plugin, versions }]
+  })
+  return { document: { ...document, plugins: kept }, problems }
+}
+
 export interface BuildOptions extends DecorateOptions {
   /** Receives each warning (a member left out because it was unusable); defaults to standard error. */
   readonly warn?: (message: string) => void
@@ -379,10 +419,12 @@ export async function build(root: string, options: BuildOptions = {}): Promise<P
         : `the generator exited with status ${String(status)} (its message is above), so store/index.json is unchanged`
       return [{ entry: 'index', rule: 'generator', message }]
     }
-    const { document, problems, warnings } = await decorate(JSON.parse(readFileSync(output, 'utf8')), options)
+    const sources = parseSources(readFileSync(sourcesFile, 'utf8'))
+    const tagged = await keepVersionTags(JSON.parse(readFileSync(output, 'utf8')), sources, options.git)
+    const { document, problems, warnings } = await decorate(tagged.document, options)
+    problems.unshift(...tagged.problems)
     for (const warning of warnings) (options.warn ?? console.error)(warning)
     const contents = `${JSON.stringify(document, null, 2)}\n`
-    const sources = parseSources(readFileSync(sourcesFile, 'utf8'))
     problems.push(...checkIndex(contents, sources))
     if (problems.length === 0) problems.push(...await checkSources(document, sources, options.git))
     if (problems.length > 0) return problems
