@@ -678,6 +678,7 @@ describe('an entry of the account is taken off only by a removal', () => {
     expect(names(svc.plugins)).toEqual(['e-plugin']);
     expect(pm.bundles.has('h-plugin')).toBe(true);
     expect(synced(again)).toEqual(['e-plugin', 'h-plugin']);
+    expect(again.host.state.plugins?.notListed).toEqual([{ name: 'h-plugin', reason: 'another server removed it from the account' }]);
   });
 });
 
@@ -732,6 +733,15 @@ describe('sign-out and a refused credential', () => {
     await settled(r);
     expect(r.host.state).toMatchObject({ state: 'signed-out', lastError: { code: 'revoked', message: 'The account service no longer accepts this server\'s sign-in. Log in again.' }, plugins: null });
     expect(r.ctx.records.has(CREDENTIAL_KEY)).toBe(false);
+  });
+
+  it('a 403 the service answers to a heartbeat names the refusal in status, not "unexpected problem"', async () => {
+    const svc = await service();
+    const r = rig(svc, fakePluginManager());
+    await signIn(r);
+    svc.fault = () => ({ status: 403, body: JSON.stringify({ error: 'forbidden', reason: 'device_not_registered' }), contentType: 'application/json' });
+    await r.host.beat();
+    expect(r.host.state).toMatchObject({ state: 'error', account: { displayName: 'Ada Fixture' }, lastError: { code: 'unknown', message: 'The account service refused a request from this server: it answered 403 (forbidden).' } });
   });
 
   it('a 401 that is not the service\'s own word (a page from something in between, or a code the service does not send) keeps the credential: the service did not answer, and the next heartbeat it answers picks up again', async () => {

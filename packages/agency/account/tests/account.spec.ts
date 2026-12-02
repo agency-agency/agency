@@ -330,6 +330,25 @@ describe('service unreachable', () => {
     expect((await r.ctx.call('status')).result).toMatchObject({ state: 'error', account: null, lastError: { code: 'too-many-requests', message: 'The account service has had too many sign-in requests from this address. Try again in a minute.' } });
   });
 
+  it.each([
+    { status: 500, body: JSON.stringify({ error: 'internal' }), said: 'The account service did not answer. This host keeps working without it.', code: 'service-unreachable' },
+    { status: 502, body: '<html>Bad gateway</html>', said: 'The account service did not answer. This host keeps working without it.', code: 'service-unreachable' },
+    { status: 400, body: JSON.stringify({ error: 'invalid_request' }), said: 'The account service refused the sign-in: it answered 400 (invalid_request).', code: 'unknown' },
+    { status: 413, body: JSON.stringify({ error: 'payload_too_large' }), said: 'The account service refused the sign-in: it answered 413 (payload_too_large).', code: 'unknown' },
+    { status: 200, body: JSON.stringify({ nothing: 'useful' }), said: 'The account service answered with something this version of agency does not understand.', code: 'unknown' },
+  ])('a device-code request the service answers $status: login and status both say what happened, not "could not be started" or "unexpected problem"', async ({ status, body, said, code }) => {
+    const odd = http.createServer((_req, res) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(body);
+    });
+    await new Promise<void>((resolve) => odd.listen(0, '127.0.0.1', resolve));
+    closers.push(() => new Promise<void>((resolve) => odd.close(() => resolve())));
+    const r = rig(await service(), { serviceUrl: `http://127.0.0.1:${(odd.address() as net.AddressInfo).port}` });
+    const end = await r.ctx.call('login');
+    expect(end.error).toMatchObject({ message: said });
+    expect((await r.ctx.call('status')).result).toMatchObject({ state: 'error', account: null, lastError: { code, message: said } });
+  });
+
   it('a record found at start with the service down starts as the error state, still showing the account', async () => {
     const home = tmpHome();
     const svc = await service();

@@ -78,15 +78,15 @@ describe('status', () => {
     expect(await core.run(['status'])).toEqual({ code: 0, out: selfLines(svc), err: '' })
   })
 
-  it('--json prints the state as JSON indented by two spaces with no newline after it, and exits 0 in every state, as tailscale\'s does', async () => {
+  it('--json prints the state as JSON indented by two spaces and one newline after it, and exits 0 in every state', async () => {
     const svc = await service()
     const core = await startCore({ serviceUrl: svc.url })
     const out = await core.run(['status', '--json'])
-    expect(out).toEqual({ code: 0, out: JSON.stringify({ state: 'signed-out', account: null, service: svc.url, device: null, signin: null, lastError: null, plugins: null, missingKeys: [] }, null, 2), err: '' })
+    expect(out).toEqual({ code: 0, out: JSON.stringify({ state: 'signed-out', account: null, service: svc.url, device: null, signin: null, lastError: null, plugins: null, missingKeys: [] }, null, 2) + '\n', err: '' })
     await core.run(['login'], undefined, approver(svc))
     const signed = await core.run(['--json', 'status'])
     expect(signed.code).toBe(0)
-    expect(signed.out.endsWith('}')).toBe(true)
+    expect(signed.out.endsWith('}\n')).toBe(true)
     expect(JSON.parse(signed.out)).toMatchObject({ state: 'device-registered', account: { displayName: 'Ada Fixture', identity: 'ada@github' }, service: svc.url, device: { alias: 'quiet-otter-41', platform: process.platform }, missingKeys: [] })
   })
 
