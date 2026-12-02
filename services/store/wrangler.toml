@@ -1,0 +1,20 @@
+# Donor: services/accounts/packages/variant-cloudflare/wrangler.toml (this repository, at d531ba1).
+# agency-store, local only: `wrangler dev --local` on 127.0.0.1 (scripts/dev.sh), vitest in workerd, and
+# `wrangler deploy --dry-run` as a bundle check. The KV namespace id below is a placeholder; the live description is
+# wrangler.live.toml. STORE_PUBLISH_SECRET would be a wrangler secret; locally it comes from .dev.vars (gitignored),
+# which scripts/dev.ts writes, or from the test configuration.
+name = "agency-store"
+main = "src/worker.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+send_metrics = false
+
+# The lifted validator and generator are imported from their place in this repository. Their own imports resolve to
+# this package's semver and to the validator's source, so the Worker builds with this package installed alone.
+[alias]
+"semver" = "semver"
+"@agency-agency/plugin-market-index" = "../../packages/util/plugin-market-index/src/index.ts"
+
+[[kv_namespaces]]
+binding = "STORE"
+id = "00000000000000000000000000000000"

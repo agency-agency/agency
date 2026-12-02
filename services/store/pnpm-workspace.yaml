@@ -1,0 +1,6 @@
+# Donor: services/accounts/pnpm-workspace.yaml (this repository, at d531ba1). One package, its own workspace and
+# lockfile, outside the root workspace (whose globs do not reach services/).
+# esbuild and workerd postinstall scripts only verify (or fetch from registry.npmjs.org) the platform binary.
+allowBuilds:
+  esbuild: true
+  workerd: true

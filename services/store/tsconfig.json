@@ -1,0 +1,31 @@
+// Donor: services/accounts/packages/variant-cloudflare/tsconfig.json (this repository, at d531ba1), with the compiler
+// options of the root tsconfig.base.json that the lifted validator is checked with. Changed: the Workers types in their
+// global form and no DOM or Node library, since this code runs in workerd only; `paths` gives the two lifted modules'
+// own imports this package's semver and the files they name in this repository, so the check needs no install or build
+// of the root workspace.
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowImportingTsExtensions": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "types": ["@cloudflare/workers-types"],
+    "paths": {
+      "semver": ["./node_modules/@types/semver/index.d.ts"],
+      "@agency-agency/plugin-market-index": ["../../packages/util/plugin-market-index/src/index.ts"],
+      "@agency-agency/package-manifest": ["../../packages/util/package-manifest/src/index.ts"]
+    }
+  },
+  "include": ["src"]
+}

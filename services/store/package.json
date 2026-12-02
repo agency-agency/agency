@@ -1,0 +1,29 @@
+{
+  "//": "Donor: services/accounts/packages/variant-cloudflare/package.json and services/accounts/package.json (this repository, at d531ba1): a private ESM package whose Worker is tested in workerd and built and deployed with wrangler, at the same versions of wrangler, the Cloudflare vitest plugin, the Workers types, vitest, TypeScript and the Node types. Its own pnpm workspace and lockfile, outside the root workspace, as services/accounts is. semver is the version the root lockfile gives the lifted validator the Worker imports.",
+  "name": "agency-store",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@11.28.5",
+  "engines": { "node": ">=24.9.0" },
+  "scripts": {
+    "ci": "tsc -p tsconfig.json && vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "dev": "bash scripts/dev.sh",
+    "deploy-dry-run": "bash scripts/deploy-dry-run.sh"
+  },
+  "dependencies": {
+    "semver": "7.8.6"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.4.11",
+    "@cloudflare/workers-types": "5.20261031.1",
+    "@types/node": "24.19.2",
+    "@types/semver": "7.8.0",
+    "typescript": "6.0.3",
+    "vitest": "4.1.11",
+    "wrangler": "4.156.0"
+  }
+}
