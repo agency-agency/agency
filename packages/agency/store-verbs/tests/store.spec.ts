@@ -213,6 +213,18 @@ describe('the registry form of a version agency\'s index lists', () => {
     expect((await run('plugin_market.show', { name: NAME, index: `${server.url}/mine.json` })).versions[0]).not.toHaveProperty('package')
   })
 
+  it('plugin_market.list_versions shows the version\'s package beside its install target too, and an index that is not agency\'s gives none', async () => {
+    const documents = { '/agency.json': indexDocument([withPackage(NAME, undefined, ['2.0.0', other], ['1.0.0', commit])]), '/mine.json': indexDocument([withPackage(NAME)]) }
+    const { run, server } = await core({ documents, entries: listed([version(mine, commit)]) })
+    const versions = (await run('plugin_market.list_versions', { target: NAME })).versions
+    expect(versions).toMatchObject([
+      { version: '2.0.0', install: { spec: `git+${mine}.git#${other}` }, package: { spec: `${NAME}@2.0.0`, integrity: INTEGRITY } },
+      { version: '1.0.0', install: { spec: `git+${mine}.git#${commit}` } },
+    ])
+    expect(versions[1]).not.toHaveProperty('package')
+    expect((await run('plugin_market.list_versions', { target: `${server.url}/mine.json`, name: NAME })).versions[0]).not.toHaveProperty('package')
+  })
+
   it('plugin_market.show prints the version\'s package, its spec and integrity, beside its install target', async () => {
     const { run } = await core({ documents: { '/agency.json': indexDocument([withPackage(NAME, undefined, ['2.0.0', other], ['1.0.0', commit])]) } })
     const shown = await run('plugin_market.show', { name: NAME })

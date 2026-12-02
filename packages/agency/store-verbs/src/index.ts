@@ -164,7 +164,7 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
     },
     {
       name: 'plugin_market.list_versions',
-      summary: 'List the versions of one plugin of an index (agency\'s, when none is named), each with the install target to give install_bundle (--registry and --expected). `list_versions <name>` or `list_versions <index> <name>`.',
+      summary: 'List the versions of one plugin of an index (agency\'s, when none is named), each with the install target to give install_bundle (--registry and --expected), and a version agency\'s index lists with its built package also with that package (`package`: the spec plugin_market.install gives install_bundle, and its integrity). `list_versions <name>` or `list_versions <index> <name>`.',
       params: {
         target,
         name: { type: 'string', description: 'A plugin name from plugin_market.list_plugins.', positional: true },
@@ -176,10 +176,19 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
         if (name === undefined && url !== undefined && !INDEX_ADDRESS.test(url)) [url, name] = [undefined, url]
         if (name === undefined) throw new CommandError('invalid_params', 'missing required parameter "name"')
         const from = url ?? agencyIndex()
-        const plugin = url === undefined ? (await own()).index.plugins.find(candidate => candidate.name === name) : undefined
+        const read = url === undefined ? await own() : undefined
+        const plugin = read?.index.plugins.find(candidate => candidate.name === name)
         const found = url === undefined ? plugin === undefined ? undefined : annotate(plugin, await bundles()) : await market().entry(url, name)
         if (found === undefined) throw new CommandError('not_found', `${name} is not listed in ${from}`)
-        return found
+        // A version agency's index lists with its built package shows that spec and integrity beside its install target, as show does.
+        if (read === undefined || !found.versions.some(candidate => registryForm(read, found.name, candidate.version) !== undefined)) return found
+        return {
+          ...found,
+          versions: found.versions.map((candidate) => {
+            const form = registryForm(read, found.name, candidate.version)
+            return form === undefined ? candidate : { ...candidate, package: form }
+          }),
+        }
       },
     },
     {
