@@ -771,13 +771,19 @@ describe('update_bundle of a plugin installed from a registry, by where its copy
     expect(manager.listVersions).not.toHaveBeenCalled()
   })
 
-  it('a version that is not newer is the plugin manager\'s to refuse, with nothing read; a spec keeps the manager\'s own update, which moves no copy to a repository', async () => {
-    const { ctx, manager } = await updating(listed([['1.0.0', ONE]]), {}, '1.0.0', ONE)
+  it('a version that is not newer is the plugin manager\'s to refuse, with nothing read; a spec is refused before anything is read or asked, with or without a version, since no update moves a copy to a repository', async () => {
+    const { ctx, manager } = await updating(listed([['1.0.0', ONE], ['1.1.0', TWO]]), viewed([['1.1.0', TWO]]), '1.0.0', ONE)
     await run(ctx, 'update_bundle', { target: NAME, version: '0.9.0' })
     expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith(NAME, '0.9.0', {})
     manager.updateBundle.mockClear()
-    await run(ctx, 'update_bundle', { target: NAME, version: '1.1.0', spec: `git+${GIT}.git#${'1'.repeat(40)}` })
-    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith(NAME, '1.1.0', { spec: `git+${GIT}.git#${'1'.repeat(40)}` })
+    const words = `${NAME} is installed from a registry: update_bundle takes --version for it, not --spec, since an update never moves a copy to a repository; remove_bundle ${NAME}, then install the repository, does. Nothing was written.`
+    for (const params of [{ version: '1.1.0', spec: `git+${GIT}.git#${'1'.repeat(40)}` }, { spec: `${NAME}@1.1.0` }, { spec: '1.0.0' }]) {
+      expect(await run(ctx, 'update_bundle', { target: NAME, ...params }), JSON.stringify(params)).toMatchObject({
+        from: '1.0.0', to: params.version ?? '1.0.0', step: 'check', result: { changed: false, application: 'failed', error: { code: 'invalid-spec', diagnostic: words } },
+      })
+    }
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    expect(manager.listVersions).not.toHaveBeenCalled()
   })
 
   it('with agency\'s index unreadable, a listed copy is third-party: the registry\'s newest, two steps, and the answer says the index could not be read', async () => {

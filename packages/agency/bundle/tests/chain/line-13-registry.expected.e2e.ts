@@ -513,7 +513,7 @@ describe('line 13: one plugin by two paths, the built package from the registry 
     const before = profileState()
     const bySpec = await ask(box, 'update_bundle', PLUGIN.name, '--version', '1.2.0', '--spec', pinned(PLUGIN.address, commits.plugin))
     expect(bySpec.result.status).toBe(1)
-    expect(bySpec.result.stdout + bySpec.result.stderr).toContain(`${PLUGIN.name} is installed from a registry and updates only to ${PLUGIN.name}@1.2.0`)
+    expect(bySpec.result.stdout + bySpec.result.stderr).toContain(`${PLUGIN.name} is installed from a registry: update_bundle takes --version for it, not --spec, since an update never moves a copy to a repository; remove_bundle ${PLUGIN.name}, then install the repository, does. Nothing was written.`)
     expect(profileState()).toEqual(before)
     const git = await ask(box, 'install_bundle', `${PLUGIN.address}#v1.0.0`)
     expect(git.result.status).toBe(1)
