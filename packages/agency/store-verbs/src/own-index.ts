@@ -9,6 +9,8 @@ export interface InstalledBundle {
   readonly installed: boolean
   readonly availability?: string
   readonly version?: string
+  /** The spec the profile saved for it, as the plugin manager's `listBundles` gives it. */
+  readonly source?: string
 }
 
 export interface OwnVersion {

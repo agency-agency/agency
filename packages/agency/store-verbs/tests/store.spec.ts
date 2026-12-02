@@ -1,6 +1,9 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-market/tests/market.spec.ts (the market as a service of a Context; `readEntryDetail`'s shapes `found` and `none`) and this package's stand-in.ts (the index server, here serving agency's index with the members agency adds) and verbs.spec.ts (the market as a stand-in with its method signatures).
-// Changed: new. The market is a stand-in; agency's index is read for real over loopback; `install_bundle` is a recording stand-in on the command table, because what it does with a spec is the plugin commands' own. A version of agency's index that carries `package` is installed and shown as its registry form; a `package` member the format does not allow, or one in an index that is not agency's, is not believed.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+// Changed: new. The market is a stand-in; agency's index is read for real over loopback; `install_bundle` is a recording stand-in on the command table, because what it does with a spec is the plugin commands' own. A version of agency's index that carries `package` is installed and shown as its registry form; a `package` member the format does not allow, or one in an index that is not agency's, is not believed. The plugin manager and the profile are stand-ins where the copy a profile has is shown: its saved spec, and a lockfile written as pnpm 11 writes it.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
 import { repository, routeAddresses } from '../../repo-facts/tests/support.ts'
@@ -26,7 +29,7 @@ const first = (name: string, at = commit) => ({ ...listing(name, '1.0.0', mine, 
 /** A listed version as the market answers it: install target, and the version it belongs to. */
 const version = (origin: string, at: string, id = '1.0.0') => ({ version: id, install: { spec: `git+${origin}.git#${at}` } })
 
-async function core(options: { documents?: Record<string, unknown>; entries?: Record<string, unknown> } = {}) {
+async function core(options: { documents?: Record<string, unknown>; entries?: Record<string, unknown>; services?: Record<string, unknown> } = {}) {
   const server = await serveIndex(options.documents ?? { '/agency.json': indexDocument([first('widget')]) })
   servers.push(server)
   const agency = `${server.url}/agency.json`
@@ -48,6 +51,7 @@ async function core(options: { documents?: Record<string, unknown>; entries?: Re
     handler: (params) => { installs.push(params); return { changed: true } },
   })
   ctx.provide('pluginMarket', market as never)
+  for (const [key, service] of Object.entries(options.services ?? {})) ctx.provide(key as never, service as never)
   // agency's index is the one AGENCY_INDEX_URL names when the plugin starts, as in a core.
   vi.stubEnv('AGENCY_INDEX_URL', agency)
   await ctx.plugin(StoreVerbs)
@@ -207,6 +211,42 @@ describe('the registry form of a version agency\'s index lists', () => {
       { version: '1.0.0', install: { spec: `git+${mine}.git#${commit}` } },
     ])
     expect(shown.versions[1]).not.toHaveProperty('package')
+  })
+})
+
+describe('the copy the profile has', () => {
+  const NAME = '@agency-agency/widget'
+  /** A profile folder whose pnpm 11 lockfile records `integrity` for the name at `version`. */
+  function profile(version: string, integrity: string): string {
+    const dir = mkdtempSync(join(tmpdir(), 'agency-show-profile-'))
+    onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'\n\npackages:\n\n  '${NAME}@${version}':\n    resolution: {integrity: ${integrity}}\n`)
+    return dir
+  }
+  const having = (source: string, dir: string) => ({
+    services: { pluginManager: { listBundles: async () => [{ name: NAME, installed: true, version: '1.0.0', source, update: 'registry' }] }, profileContext: { dir } },
+    documents: { '/agency.json': indexDocument([withPackage(NAME)]) },
+  })
+
+  it('plugin_market.show gives the installed copy\'s standing: a registry copy by its exact saved version and the integrity its lockfile records', async () => {
+    const listedCopy = await core(having(`${NAME}@1.0.0`, profile('1.0.0', INTEGRITY)))
+    expect(await listedCopy.run('plugin_market.show', { name: NAME })).toMatchObject({ standing: 'first-party', installation: { status: 'installed', installedVersion: '1.0.0', standing: 'first-party' } })
+    // Other bytes under the listed name and version: the version shown is first-party, the copy installed is not.
+    const otherBytes = await core(having(`${NAME}@1.0.0`, profile('1.0.0', `sha512-${'o'.repeat(86)}==`)))
+    expect(await otherBytes.run('plugin_market.show', { name: NAME })).toMatchObject({ standing: 'first-party', installation: { standing: 'third-party' } })
+    // A range names no exact version.
+    const ranged = await core(having(`${NAME}@^1.0.0`, profile('1.0.0', INTEGRITY)))
+    expect(await ranged.run('plugin_market.show', { name: NAME })).toMatchObject({ installation: { standing: 'third-party' } })
+  })
+
+  it('a copy from a Git commit stands by its repository and commit; a plugin the profile does not have has no installed standing', async () => {
+    const dir = profile('1.0.0', INTEGRITY)
+    const pinned = await core(having(`git+${mine}.git#${commit}`, dir))
+    expect(await pinned.run('plugin_market.show', { name: NAME })).toMatchObject({ installation: { standing: 'first-party' } })
+    const elsewhere = await core(having(`git+${theirs}.git#${commit}`, dir))
+    expect(await elsewhere.run('plugin_market.show', { name: NAME })).toMatchObject({ installation: { standing: 'third-party' } })
+    const none = await core({ documents: { '/agency.json': indexDocument([withPackage(NAME)]) }, services: { pluginManager: { listBundles: async () => [] } } })
+    expect((await none.run('plugin_market.show', { name: NAME })).installation).toEqual({ status: 'not-installed' })
   })
 })
 
