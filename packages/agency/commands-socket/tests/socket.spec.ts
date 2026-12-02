@@ -1,5 +1,5 @@
 // Donor: agency-agency/agency@0c1631b (nov-spike) packages/agency/commands-socket/test/socket.spec.ts (schema, a registered command, the unknown command, socket removed on dispose, a handler's failure logged, params shapes, notify and "the handler is told when the connection ends") and deepseek-ai/deepseek-harness@841f76d3 packages/sdk/server/tests/plugin-shape.spec.ts (the namespace-plugin export shape).
-// Changed: the client is DSH's JsonRpcLineTransport over a net socket, not the prototype's ControlClient; an error arrives as -32603 with its message only; hello, roles, resolvers, the second socket, rpc.discover, data and uncertain cases are dropped; new: a stream of notifications that the reply ends, the path from profileContext, a second core on the same profile refused, a caller that vanished, the plugin applied again after its disposal (as a reload does) answering on the same path, a disposed plugin's command unknown to a caller; the logged failure is read through Cordis's Logger.format.
+// Changed: the client is DSH's JsonRpcLineTransport over a net socket, not the prototype's ControlClient; an error arrives as -32603 with its message only; hello, roles, resolvers, the second socket, rpc.discover, data and uncertain cases are dropped; new: a stream of notifications that the reply ends, the path from profileContext, a second core on the same profile refused, a caller that vanished, the plugin applied again after its disposal (as a reload does) answering on the same path, a disposed plugin's command unknown to a caller; the logged failure is read through Cordis's Logger.format. The test of the default path binds under a scratch `XDG_RUNTIME_DIR`, and only names the fallback `/tmp/agency-core-<uid>/` (a killed run no longer leaves a socket in the folder every program of the user shares).
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,7 @@ import { Context, Logger, type Exporter } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Commands, { CommandError } from '@agency-agency/commands'
 import { JsonRpcLineTransport, JsonRpcResponseError } from '@agency-agency/sdk-protocol'
+import { controlSocketPath } from '@agency-agency/rpc'
 import * as CommandsSocket from '../src/index.ts'
 
 interface Client {
@@ -260,7 +261,7 @@ describe('the socket', () => {
     expect(existsSync(path)).toBe(false)
   })
 
-  it('is at $AGENCY_CORE_SOCKET over the profile, and at /tmp/agency-core-<uid>/<profile>.sock without it or XDG_RUNTIME_DIR', async () => {
+  it('is at $AGENCY_CORE_SOCKET over the profile, and at $XDG_RUNTIME_DIR/agency-core/<profile>.sock without it; without both it is /tmp/agency-core-<uid>/<profile>.sock, which this test names and does not bind', async () => {
     const path = join(makeDirectory(), 'env.sock')
     vi.stubEnv('AGENCY_CORE_SOCKET', path)
     const withEnv = await core({}, 'someprofile')
@@ -268,11 +269,18 @@ describe('the socket', () => {
     await withEnv[Context.root].fiber.dispose()
     contexts.pop()
     vi.stubEnv('AGENCY_CORE_SOCKET', '')
-    vi.stubEnv('XDG_RUNTIME_DIR', '')
     const profile = `cs-test-${process.pid}-${Date.now()}`
-    const byProfile = `/tmp/agency-core-${userInfo().uid}/${profile}.sock`
+    // The shared folder of the fallback is the user's own for every program: a run that is killed would leave its socket there, so the
+    // test binds under a scratch runtime folder and only names the fallback.
+    const shared = `/tmp/agency-core-${userInfo().uid}/${profile}.sock`
+    vi.stubEnv('XDG_RUNTIME_DIR', '')
+    expect(controlSocketPath({ profile, env: process.env })).toBe(shared)
+    const runtime = makeDirectory()
+    vi.stubEnv('XDG_RUNTIME_DIR', runtime)
+    const byProfile = join(runtime, 'agency-core', `${profile}.sock`)
     const ctx = await core({}, profile)
     expect(existsSync(byProfile)).toBe(true)
+    expect(existsSync(shared)).toBe(false)
     const client = await connect(byProfile)
     expect(await client.transport.request('commands.schema', {})).toMatchObject({ version: 1 })
     client.close()
