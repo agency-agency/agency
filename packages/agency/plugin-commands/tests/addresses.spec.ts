@@ -1,6 +1,7 @@
 // Donors: packages/agency/repo-facts/tests/support.ts (a Git repository built in a scratch folder, addresses routed to it with `insteadOf` in a private home, a loopback server) and packages/agency/store-verbs/tests/stand-in.ts (`indexDocument`, `listing`: an index in DSH's format with Git sources); Orca skill-guides/orca-cli/references/plugins.md:158-180 for what the two steps of a third-party install answer (`approval_required` with the facts and the exact command, `--approve`, `approval_stale` with the new facts) and its update rule (the newest version tag; pushes without a new tag change nothing).
 // Changed: new. The plugin manager is the stand-in of verbs.spec.ts, so what is asserted is what the verbs read and decide before it is called, and what they call it with: the repository is read for real, from a scratch repository, and agency's index is a stand-in on loopback.
 import { symlinkSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -23,6 +24,15 @@ afterEach(async () => {
 const FILE_ROUTES = '[protocol "file"]\n\tallow = always\n'
 const ORIGIN = 'https://git.example.invalid/acme/addon'
 const pinned = (commit: string) => `git+${ORIGIN}.git#${commit}`
+
+/** A loopback port nothing listens on: bound, then released, so a repository there cannot be reached and no host is asked. */
+async function closedPort(): Promise<number> {
+  const server = createServer()
+  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+  const { port } = server.address() as { port: number }
+  await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
+  return port
+}
 
 const applied = (target: string): ChangeResult => ({ changed: true, application: 'applied', stage: 'install', target })
 
@@ -387,7 +397,7 @@ describe('install_bundle of a repository', () => {
     const { ctx, manager } = await core((await agencyIndex([])).url)
     const code = async (target: string) => ((await run(ctx, 'install_bundle', { target }) as ChangeResult).error as { code: string }).code
     expect(await code(ORIGIN)).toBe('not-bundle')
-    expect(await run(ctx, 'install_bundle', { target: 'https://git.example.invalid/acme/missing' })).toMatchObject({ failedAt: 'spec-host', error: { code: 'operation-error' } })
+    expect(await run(ctx, 'install_bundle', { target: `https://127.0.0.1:${String(await closedPort())}/acme/missing` })).toMatchObject({ failedAt: 'spec-host', error: { code: 'operation-error' } })
     expect(await code(`${ORIGIN}#no-such-ref`)).toBe('invalid-spec')
     expect(await code(`${ORIGIN}#abc1234`)).toBe('invalid-spec')
     expect(await code('git://git.example.invalid/acme/addon.git')).toBe('invalid-spec')
