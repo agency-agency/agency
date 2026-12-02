@@ -8,16 +8,23 @@ import Commands from '@agency-agency/commands'
 import * as CommandsSocket from '@agency-agency/commands-socket'
 import { runCli } from '@agency-agency/cli'
 import * as StoreVerbs from '../src/index.ts'
+import { indexDocument, listing, serveIndex, type IndexServer } from './stand-in.ts'
 
 const contexts: Context[] = []
 const directories: string[] = []
+const servers: IndexServer[] = []
 
 afterEach(async () => {
   for (const ctx of contexts.splice(0).reverse()) await ctx[Context.root].fiber.dispose()
+  for (const server of servers.splice(0)) await server.close()
+  vi.unstubAllEnvs()
   for (const directory of directories.splice(0)) { chmodSync(directory, 0o700); rmSync(directory, { recursive: true, force: true }) }
 })
 
 async function start() {
+  const server = await serveIndex({ '/agency.json': indexDocument([listing('addon', '1.0.0', 'https://github.com/agency-agency/addon', 'a'.repeat(40))]) })
+  servers.push(server)
+  vi.stubEnv('AGENCY_INDEX_URL', `${server.url}/agency.json`)
   const market = {
     listIndexes: vi.fn(() => [{ url: 'http://127.0.0.1:1/index.json' }]),
     search: vi.fn(async (url: string) => ({ url, entries: [], total: 0, nextOffset: null })),
@@ -39,7 +46,7 @@ async function start() {
     const code = await runCli(['--socket', path, ...words], { env: {}, out: t => { out.push(t) }, err: t => { err.push(t) } })
     return { code, out: out.join(''), err: err.join('') }
   }
-  return { market, run }
+  return { market, run, agency: `${server.url}/agency.json` }
 }
 
 describe('the store verbs from the command line', () => {
@@ -73,11 +80,15 @@ describe('the store verbs from the command line', () => {
     expect(market.entry).not.toHaveBeenCalled()
   })
 
-  it('a lone argument is the plugin, read in agency\'s index', async () => {
-    const { market, run } = await start()
-    expect((await run('plugin_market.list_versions', 'addon')).code).toBe(0)
-    expect(market.entry).toHaveBeenCalledWith('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json', 'addon')
-    expect((await run('plugin_market.list_plugins')).code).toBe(0)
-    expect(market.search).toHaveBeenCalledWith('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json', expect.anything())
+  it('a lone argument is the plugin, read in agency\'s own index, not asked of the market', async () => {
+    const { market, run, agency } = await start()
+    const versions = await run('plugin_market.list_versions', 'addon')
+    expect(versions.code).toBe(0)
+    expect(JSON.parse(versions.out)).toMatchObject({ name: 'addon', versions: [{ version: '1.0.0' }] })
+    const listed = await run('plugin_market.list_plugins')
+    expect(listed.code).toBe(0)
+    expect(JSON.parse(listed.out)).toMatchObject({ url: agency, total: 1 })
+    expect(market.entry).not.toHaveBeenCalled()
+    expect(market.search).not.toHaveBeenCalled()
   })
 })

@@ -5,7 +5,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { CommandError, type CommandCall, type CommandSpec } from '@agency-agency/commands'
 import type PluginMarket from '@agency-agency/plugin-market'
 import { parseGitMarketIndexSource } from '@agency-agency/plugin-market-index/source'
-import { agencyIndexUrl, fetchAgencyIndex, standingOf, type AgencyIndex } from '@agency-agency/repo-facts'
+import { agencyIndexUrl, fetchAgencyIndex, readAt, standingOf, type AgencyIndex } from '@agency-agency/repo-facts'
+import { annotate, searchOwn, type InstalledBundle } from './own-index.ts'
 
 export const name = 'store-verbs'
 export const inject = ['commands', 'pluginMarket']
@@ -64,32 +65,55 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
   const ownIndex = options.agencyIndex ?? agencyIndexUrl()
   const agencyIndex = (): string => ownIndex
   const fetchIndex = options.fetchIndex ?? ((url: string) => fetchAgencyIndex(url))
-  const indexOf = (params: Record<string, unknown>, key = 'target'): string => params[key] === undefined ? agencyIndex() : text(params[key])
+  /** The index a call names, or undefined for agency's own. */
+  const named = (params: Record<string, unknown>, key = 'target'): string | undefined => params[key] === undefined ? undefined : text(params[key])
 
-  /**
-   * Run a read of the index at `url`. A person may remove agency's index from the market's list, or move agency's index with
-   * AGENCY_INDEX_URL to an address the list does not hold, and the market then refuses it as an unknown source, which does not say
-   * what to do; the verbs that default to agency's index say so.
-   */
-  async function reading<T>(url: string, work: () => Promise<T>): Promise<T> {
+  /** The profile's bundles, for the installation of each own entry; none when the plugin manager is not there. */
+  async function bundles(): Promise<InstalledBundle[]> {
     try {
-      return await work()
-    } catch (error) {
-      if ((error as { code?: unknown }).code === 'plugin-market/unknown-index' && url === agencyIndex()) {
-        throw new CommandError('not_found', `agency's index (${url}) is not one of the configured indexes (it was left out of the list, or AGENCY_INDEX_URL moved it): add it with \`settings.update plugin-market --patch '{"indexes":["${url}"]}'\` (with the other indexes you keep), or name an index that is configured`, { cause: error })
-      }
-      throw error
+      // Reading a service that is not provided throws in cordis; the plugin manager is the market's own dependency, so only a stand-in lacks it.
+      const manager = (ctx as unknown as { pluginManager?: { listBundles(): Promise<InstalledBundle[]> } }).pluginManager
+      return manager === undefined ? [] : await manager.listBundles()
+    } catch (_unavailable) {
+      return []
     }
   }
 
-  /** The market's entry for `name`, and the version to act on: the one asked for, else the one installed by default. */
-  async function listed(url: string, name: string, version: unknown) {
-    const entry = await reading(url, () => market().entry(url, name))
-    if (entry === undefined) throw new CommandError('not_found', `${name} is not listed in ${url}`)
+  /** agency's index read directly, not through the market's list: the one variable (or the constant) is all there is to set. */
+  async function own(): Promise<Extract<AgencyIndex, { ok: true }>> {
+    const read = await fetchIndex(agencyIndex())
+    if (!read.ok) throw new CommandError('unavailable', `agency's index (${read.url}) could not be read: ${read.error}`)
+    return read
+  }
+
+  /** The entry for `name` and the version to act on: the one asked for, else the one installed by default. With no index named it is agency's own index; a named index goes through the market. */
+  async function listed(url: string | undefined, name: string, version: unknown) {
+    const from = url ?? agencyIndex()
+    const entry = url === undefined
+      ? await (async () => { const read = await own(); const plugin = read.index.plugins.find(candidate => candidate.name === name); return plugin === undefined ? undefined : annotate(plugin, await bundles()) })()
+      : await market().entry(url, name)
+    if (entry === undefined) throw new CommandError('not_found', `${name} is not listed in ${from}`)
     const wanted = version === undefined ? (entry.defaultVersion ?? entry.versions[0]?.version) : text(version)
     const chosen = entry.versions.find(candidate => candidate.version === wanted)
-    if (chosen === undefined) throw new CommandError('not_found', `${name} lists no version ${String(wanted)} in ${url}: it lists ${entry.versions.map(candidate => candidate.version).join(', ')}`)
+    if (chosen === undefined) throw new CommandError('not_found', `${name} lists no version ${String(wanted)} in ${from}: it lists ${entry.versions.map(candidate => candidate.version).join(', ')}`)
     return { entry, chosen }
+  }
+
+  /**
+   * The long description of a version of agency's own index. The lifted reader answers only for an index in the market's list, so when
+   * agency's index is not there (the list was replaced, or AGENCY_INDEX_URL moved it) the README at the pinned commit is read directly.
+   */
+  async function ownDetail(name: string, chosen: { readonly version: string; readonly source: { readonly type: string; readonly url?: string; readonly commit?: string; readonly path?: string } }) {
+    try {
+      return await market().readEntryDetail(agencyIndex(), name, chosen.version, 'en')
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== 'plugin-market/unknown-index') throw error
+      const { source } = chosen
+      if (source.type !== 'git' || source.url === undefined || source.commit === undefined) return { status: 'none' as const }
+      const file = `${source.path === undefined ? '' : `${source.path}/`}README.md`
+      const bytes = (await readAt(source.url, source.commit, [file])).get(file)
+      return bytes === undefined ? { status: 'none' as const } : { status: 'found' as const, origin: 'readme' as const, markdown: new TextDecoder().decode(bytes) }
+    }
   }
 
   return [
@@ -107,16 +131,24 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
         offset: { type: 'number', description: 'Zero-based offset; defaults to 0.' },
         limit: { type: 'number', description: 'Page size; defaults to 25.' },
       },
-      handler: (params) => {
+      handler: async (params) => {
         // A person types the word to look for where the index goes: without --query, a first argument that is not an index address is the query.
         const lone = params.query === undefined && params.target !== undefined && !INDEX_ADDRESS.test(text(params.target))
         const words = lone ? text(params.target) : params.query === undefined ? '' : text(params.query)
-        const url = lone ? agencyIndex() : indexOf(params)
-        return reading(url, () => market().search(url, {
-          text: words, sort: { kind: words.trim() === '' ? 'index' : 'relevance' },
+        const url = lone ? undefined : named(params)
+        const page = {
           offset: params.offset === undefined ? FIRST_OFFSET : Number(params.offset),
           limit: params.limit === undefined ? PAGE_SIZE : Number(params.limit),
-        }))
+        }
+        if (url === undefined) {
+          try {
+            return searchOwn(agencyIndex(), (await own()).index, { text: words, ...page }, await bundles())
+          } catch (error) {
+            if (error instanceof RangeError) throw new CommandError('invalid_params', error.message, { cause: error })
+            throw error
+          }
+        }
+        return market().search(url, { text: words, sort: { kind: words.trim() === '' ? 'index' : 'relevance' }, ...page })
       },
     },
     {
@@ -133,7 +165,8 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
         if (name === undefined && url !== undefined && !INDEX_ADDRESS.test(url)) [url, name] = [undefined, url]
         if (name === undefined) throw new CommandError('invalid_params', 'missing required parameter "name"')
         const from = url ?? agencyIndex()
-        const found = await reading(from, () => market().entry(from, name))
+        const plugin = url === undefined ? (await own()).index.plugins.find(candidate => candidate.name === name) : undefined
+        const found = url === undefined ? plugin === undefined ? undefined : annotate(plugin, await bundles()) : await market().entry(url, name)
         if (found === undefined) throw new CommandError('not_found', `${name} is not listed in ${from}`)
         return found
       },
@@ -147,19 +180,19 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
         version: { type: 'string', description: 'The version to show; absent, the one installed by default.' },
       },
       handler: async (params) => {
-        const url = indexOf(params, 'index')
+        const url = named(params, 'index')
         const name = text(params.name)
         const { entry, chosen } = await listed(url, name, params.version)
         // Standing is decided against agency's index, whichever index the entry was found in.
         const home = agencyIndex()
         const agency = await fetchIndex(home)
         const standing = standingOf(chosen.install.spec, agency.ok ? agency.index : undefined)
-        const raw = url === home ? agency : isFileIndex(url) ? await fetchIndex(url) : undefined
+        const raw = url === undefined || url === home ? agency : isFileIndex(url) ? await fetchIndex(url) : undefined
         const rawEntry = raw?.ok === true ? raw.entries.find(candidate => candidate.name === name) : undefined
         const optional = Object.fromEntries(OPTIONAL_MEMBERS.filter(member => rawEntry?.[member] !== undefined).map(member => [member, rawEntry?.[member]]))
         let detail: unknown
         try {
-          const read = await market().readEntryDetail(url, name, chosen.version, 'en')
+          const read = url === undefined ? await ownDetail(name, chosen) : await market().readEntryDetail(url, name, chosen.version, 'en')
           detail = read.status === 'found' ? { status: 'found', origin: read.origin, markdown: read.markdown } : { status: 'none' }
         } catch (error) {
           detail = { status: 'unavailable', reason: (error as Error).message }
@@ -181,7 +214,7 @@ export function storeCommands(ctx: Context, market: () => PluginMarketMethods = 
         version: { type: 'string', description: 'The version to install; absent, the one installed by default.' },
       },
       handler: async (params, call: CommandCall) => {
-        const { entry, chosen } = await listed(indexOf(params, 'index'), text(params.name), params.version)
+        const { entry, chosen } = await listed(named(params, 'index'), text(params.name), params.version)
         // The table's own install_bundle: this verb decides nothing install_bundle decides.
         return ctx.commands.dispatch('install_bundle', {
           target: chosen.install.spec,
