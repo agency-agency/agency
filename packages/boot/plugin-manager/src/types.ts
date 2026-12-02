@@ -343,6 +343,8 @@ export interface UpdateBundleOptions {
    * is removed and stay saved when the update fails; a name no longer pending refuses the update before anything changes.
    */
   readonly approvedBuilds?: string[]
+  /** A registry copy's target: the integrity it is installed with, as `InstallBundleOptions.expected.integrity`; not read for a Git copy. */
+  readonly integrity?: string
 }
 
 /** The step of an update its Host progress names. */

@@ -2028,6 +2028,18 @@ it('updates a registry bundle by removing it and installing the exact newer vers
   expect(ctx.get('managedProbe')).toBe(true)
 })
 
+it('expects the integrity a registry copy\'s update names of the target, and not of the version it installs again', async () => {
+  const { manager, dir, bundle } = await fixture()
+  viewAnswers(extraRegistry)
+  const pnpm = extraPnpm(dir, bundle, ['extra@1.2.0'])
+  const integrity = `sha512-${'i'.repeat(86)}==`
+  expect(await manager.updateBundle('extra', '1.2.0', { integrity })).toMatchObject({ step: 'install', restore: { application: 'applied', version: '1.0.0' } })
+  const runs = (spec: string) => pnpm.mock.calls.filter(call => call[1][0] === 'add' && call[1][1] === spec).map(call => call[2]?.expected)
+  expect(runs('extra@1.2.0')).not.toHaveLength(0)
+  for (const expected of runs('extra@1.2.0')) expect(expected).toEqual({ name: 'extra', version: '1.2.0', integrity })
+  expect(runs('extra@1.0.0')).toEqual([undefined])
+})
+
 it('installs the removed version again when the target fails to install', async () => {
   const { manager, dir, bundle } = await fixture()
   viewAnswers(extraRegistry)
