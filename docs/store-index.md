@@ -52,6 +52,8 @@ a plugin: it is passed over and named in the output of the run (`passed over …
 
 The publisher reads the repository with Git and runs none of its code.
 
+A plugin named `@agency-agency/<x>` can also be offered as its built package on npmjs.org: see [The `package` member](#the-package-member).
+
 The plugin is listed at the next run of the workflow, which is at minute 17 of every hour. To have it listed at once,
 approve it like a third-party repository (below): the run checks that it qualifies, adds nothing to the approved list,
 and publishes.
@@ -139,6 +141,44 @@ STORE_PUBLISH_SECRET=<the secret> scripts/store-publish --approve OWNER/REPO
 STORE_PUBLISH_SECRET=<the secret> scripts/store-publish --remove OWNER/REPO
 ```
 
+## The `package` member
+
+A version of agency's index may carry `"package": {"type": "npm", "integrity": "sha512-<86 base64 characters>=="}` beside its `source`. It says that the built package `<plugin name>@<version>` is on the npm registry, with that integrity (the registry's `dist.integrity`), so that `agency plugin_market.install <name>` and `agency install_bundle <name>` install the package in one step instead of building the repository at install. The version's `source` stays its Git repository and commit. The member never names a registry: the package is fetched from the registry pnpm's configuration names. How agency uses it, and the two paths for one plugin, is in [store.md](store.md#two-ways-to-install-one-plugin).
+
+### How a scanned entry gets it
+
+The publisher adds it after the generator has made the index and before the index is checked, so `scripts/store-publish` (the dry run and the workflow) has it with no flag. For each entry whose Git source is a repository of `agency-agency` and whose name is `@agency-agency/<x>`, it reads that name's document from the registry once (`https://registry.npmjs.org/`; the address is an option of the library for tests, with no environment variable and no flag). For each version the entry lists, `package` is written when the registry holds exactly that version and it passes the checks in [store.md](store.md#offering-the-built-package-the-quick-path): not deprecated, not private, declares `agency.bundle`, has a publish time, no `engines.agency`, no `@agency-agency/*` peer other than `*`, no `preinstall`, `install` or `postinstall` script, a `sha512-` integrity, a tarball that matches that integrity and names that name and version, and holds the file `main` or `exports["."]` names. The checks that read a manifest run on the registry document and again on the tarball's own `package.json`. There is no minimum age.
+
+An approved third-party repository never gets the member, nor does a repository whose plugin is unscoped or in another scope, and the publisher asks the registry nothing about them. Each run decides again from what the registry holds, so a version that is later deprecated, or no longer served, is listed without the member at the next run.
+
+### What stops a run, and what only leaves the member off
+
+A version that fails a check gets no `package` and is named; the run does not end red:
+
+```
+store-index: listed @agency-agency/my-plugin 1.2.0 without its registry form: it declares postinstall: an install script is not run for a listed package
+store-index: listed @agency-agency/my-plugin 1.3.0 without its registry form: the registry has no version 1.3.0
+store-index: listed @agency-agency/other 1.0.0 without its registry form: the registry has no package @agency-agency/other
+```
+
+The reasons the publisher prints after `without its registry form: ` are `the registry has no package <name>`; `the registry has no version <v>`; `it is deprecated`, `it is private`, `it declares no agency.bundle`, `it declares engines.agency (…)`, `it has a peer dependency on <p>@<r>: only "*" is allowed on an agency package`, `it declares <scripts>: an install script is not run for a listed package`, joined with `; `; `the registry gives it no publish time`; `its registry integrity is not a sha512- value`; the generator's own words for a tarball that does not match its integrity or does not name that name and version; `its tarball's package.json: <reasons>`; and `its tarball holds no file for <path> (main), so it would install and not start`. A version that gets the member prints `store-index: listed <name> <version> with its registry form (sha512-…)`.
+
+A registry that could not be read stops the run, as an unreadable repository does, and nothing is published:
+
+```
+store-index: @agency-agency/my-plugin: read: the registry https://registry.npmjs.org/ could not be read: <why>
+store-index: the index could not be made, so nothing is published and the current index stays
+```
+
+and the run exits 3. A registry that answers 404 for the package name is not an unreadable registry: the package is not published yet, so the versions are named and listed without the member. A tarball answered 404 is an answer about that version, so it is named. The network failing, a deadline, a 5xx, 429, 408, 401 or 403 answer, or a document that is not JSON stops the run.
+
+A `package` member that breaks a rule fails the build like any rule of the curated store, one line each, `store-index: <entry>: package: version <v>: <words>`: the member on a version of a repository that is not `agency-agency`'s, on a plugin not named `@agency-agency/<x>`, with a `type` other than `"npm"`, with an integrity that is not a SHA-512 value, or with any other member (a `registry`, for one).
+
+### Two rules about names
+
+- `scope-owner`: a plugin named `@agency-agency/<x>` must come from a repository of `agency-agency`; a plugin cannot call itself first-party. A third-party repository that names itself so is left out of the index when approved already (`LEFT OUT approved <source>: it breaks a rule of the curated store: scope-owner: …`, the rest is published, the run ends red), and `scripts/store-approve` refuses it, changing nothing: `store-index: <name>: scope-owner: the name is in the @agency-agency/ scope, which only repositories of agency-agency may use (a plugin cannot call itself first-party), and it comes from <owner>`, then `store-index: refused <source>: it breaks the rules of the curated store above; the approved list is unchanged`.
+- `duplicate-name`: one package name is one repository. When two sources list the same name, the first source in order keeps it: the organisation's repositories in the order GitHub lists them, then the approved list in the order of `sources.txt`. An approved repository that repeats a name is left out and named (`LEFT OUT approved <source>: it breaks a rule of the curated store: duplicate-name: its package is named <name>, which <first source> already lists: one name is one repository, and the first source the index reads keeps it (the organisation's repositories, then the approved list in order)`), the rest is published and the run ends red. Two repositories of the organisation with one name stop the run, exit 3, nothing published.
+
 ## What a publish run does
 
 `scripts/store-publish --publish` is what the workflow's hourly run does. In order:
@@ -149,8 +189,9 @@ STORE_PUBLISH_SECRET=<the secret> scripts/store-publish --remove OWNER/REPO
 3. It judges each approved repository the same way. For one on github.com it asks GitHub's API first whether the
    repository is gone or private.
 4. If every repository was read, it makes the index from the repositories that qualify with DSH's own generator and
-   agency's rules for the curated store ([store.md](store.md#the-rules-agencys-index-must-pass)), and checks the result.
-5. It writes the index to the service (`PUT /index.json`). When the service already holds an index that is the same
+   agency's rules for the curated store ([store.md](store.md#the-rules-agencys-index-must-pass)).
+5. It asks the npm registry for the built package of each plugin named `@agency-agency/<x>` of an organisation repository and adds `package` to the versions that qualify ([The `package` member](#the-package-member)).
+6. It writes the index to the service (`PUT /index.json`). When the service already holds an index that is the same
    JSON, it sends back the bytes the service holds instead, which the service answers with `"changed":false` and writes
    nothing for. An hourly run of an unchanged store therefore keeps no extra copy, and still shows each hour that the
    service takes the secret: a wrong one ends the run red (exit 4) even when nothing changed.
@@ -227,8 +268,10 @@ Exit codes of `scripts/store-publish`, which the workflow turns into a green or 
 `.github/workflows/store-index.yml` runs on the schedule `17 * * * *` and on `workflow_dispatch` with two optional
 inputs, `approve` and `remove`, each one repository address. Giving both is an error (exit 2). It runs on
 `ubuntu-24.04`, with `permissions: contents: read`, one run at a time (a run is never cancelled half way through a
-write), and has no `pull_request` trigger, so nothing a pull request carries runs with the secret. The one credential is
-the repository secret `STORE_PUBLISH_SECRET`; the job's own `GITHUB_TOKEN` only reads GitHub's API, and neither the
+write), and has no `pull_request` trigger, so nothing a pull request carries runs with the secret. The job names the
+GitHub environment `store-publish` (`environment: store-publish`), and the one credential is that environment's secret
+`STORE_PUBLISH_SECRET`; the environment allows deployments from the default branch only, so a run of any other branch
+does not get it ([The secret](#the-secret)). The job's own `GITHUB_TOKEN` only reads GitHub's API, and neither the
 token nor the secret is handed to the generator. The inputs reach the script as environment variables, never spliced
 into the shell.
 
@@ -315,9 +358,66 @@ print, for a list written twice:
 The secret is named `STORE_PUBLISH_SECRET`, at least 32 characters. The same value is kept in two places:
 
 - the Worker's secret `STORE_PUBLISH_SECRET`, which the Worker compares in constant time and never prints or logs;
-- the repository's Actions secret `STORE_PUBLISH_SECRET` on `agency-agency/agency`, which the workflow sends.
+- the secret `STORE_PUBLISH_SECRET` of the GitHub environment `store-publish` of `agency-agency/agency`, which the workflow sends.
 
-To change it, make a new value and set it in both, from `services/store`, with a Cloudflare API token in
+The secret belongs to the environment, not to the repository. Anyone with write access to the repository can push a
+branch and start the workflow from it (`workflow_dispatch` runs the file of the branch it is started on), so a
+repository secret is readable by that branch's version of the file. The environment `store-publish` has a deployment branch rule that allows
+`main` only, which is the repository's default branch; the job of the workflow names the environment, and only a run of
+a branch the rule allows may deploy to it and read its secret. GitHub reads an environment secret when a job that names
+the environment starts, and if a repository secret and an environment secret have one name, the environment's wins.
+Only a repository admin configures an environment.
+
+### Creating the environment and its branch rule
+
+From any machine where `gh` is signed in as a repository admin (the `repo` scope is enough for a classic token; a
+fine-grained one needs the "Administration" repository permission, write). The first command creates the environment
+`store-publish` (it is also created, with no rule and no secret, by the first run of a job that names it) and sets that
+only branches matching a name pattern may deploy to it; the second adds the pattern `main`:
+
+```sh
+gh api --method PUT repos/agency-agency/agency/environments/store-publish --input - <<< '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+gh api --method POST repos/agency-agency/agency/environments/store-publish/deployment-branch-policies -f name=main -f type=branch
+```
+
+Read them back (these change nothing):
+
+```sh
+gh api repos/agency-agency/agency/environments/store-publish --jq .deployment_branch_policy     # {"custom_branch_policies":true,"protected_branches":false}
+gh api repos/agency-agency/agency/environments/store-publish/deployment-branch-policies --jq '.branch_policies[].name'   # main
+```
+
+`protected_branches` and `custom_branch_policies` must differ; GitHub answers 422 when they are equal, and answers 404 to
+the second command until the first has set `custom_branch_policies` to true. A pattern is a Ruby `File.fnmatch` pattern
+and `main` matches the branch of that name only. The name must be the default branch's.
+
+### Moving the secret from the repository to the environment
+
+The repository's secret `STORE_PUBLISH_SECRET` cannot be read back, from GitHub or from the Worker. If the value is
+still in a file readable by you alone, set it on the environment from that file, and run the workflow once from `main`:
+
+```sh
+gh secret set STORE_PUBLISH_SECRET --env store-publish --repo agency-agency/agency < "$secret_file"
+gh secret list --env store-publish --repo agency-agency/agency        # expect STORE_PUBLISH_SECRET
+gh workflow run store-index.yml --repo agency-agency/agency --ref main
+gh run list --workflow store-index.yml --repo agency-agency/agency --limit 1
+gh run watch --repo agency-agency/agency <run id>                     # expect the run to end green
+```
+
+When that run is green, the environment's secret is the one that was sent. Then take the repository's secret away, so
+that no branch can read it:
+
+```sh
+gh secret delete STORE_PUBLISH_SECRET --repo agency-agency/agency
+gh secret list --repo agency-agency/agency                            # expect nothing
+```
+
+If the value is not held anywhere, make a new one and set it in both places, as in the next section: that is the same
+step, and the run that follows shows that the Worker and the environment agree.
+
+### Changing the secret
+
+Make a new value and set it in both places, from `services/store`, with a Cloudflare API token in
 `CLOUDFLARE_API_TOKEN`. The value goes from a file readable by you alone and is never printed or given as an argument:
 
 ```sh
@@ -325,7 +425,7 @@ umask 077
 secret_file=$(mktemp)
 openssl rand -hex 32 | tr -d '\n' > "$secret_file"
 pnpm exec wrangler secret put STORE_PUBLISH_SECRET --config wrangler.live.toml < "$secret_file"
-gh secret set STORE_PUBLISH_SECRET --repo agency-agency/agency < "$secret_file"
+gh secret set STORE_PUBLISH_SECRET --env store-publish --repo agency-agency/agency < "$secret_file"
 rm -f "$secret_file"
 ```
 
@@ -338,7 +438,8 @@ The live description is `services/store/wrangler.live.toml`: the Worker `agency-
 `store.agency.agency`, the KV namespace `agency-store` (id `7e16053066c14d3297e6cb5c1801037d`, an identifier and not a
 secret), observability on, workers.dev and preview URLs off.
 
-From `services/store`, with Node 24.9 or newer, pnpm, and `CLOUDFLARE_API_TOKEN` set. The first deploy carries the secret
+From `services/store`, with Node 24.9 or newer, pnpm, and `CLOUDFLARE_API_TOKEN` set. Create the environment and its
+branch rule first ([The secret](#creating-the-environment-and-its-branch-rule)). The first deploy carries the secret
 with it, since wrangler refuses to deploy a new Worker whose required secret is not set:
 
 ```sh
@@ -350,7 +451,7 @@ secrets_json=$(mktemp)
 openssl rand -hex 32 | tr -d '\n' > "$secret_file"
 printf '{"STORE_PUBLISH_SECRET":"%s"}\n' "$(cat "$secret_file")" > "$secrets_json"
 pnpm exec wrangler deploy --config wrangler.live.toml --secrets-file "$secrets_json"
-gh secret set STORE_PUBLISH_SECRET --repo agency-agency/agency < "$secret_file"
+gh secret set STORE_PUBLISH_SECRET --env store-publish --repo agency-agency/agency < "$secret_file"
 rm -f "$secret_file" "$secrets_json"
 pnpm exec wrangler secret list --config wrangler.live.toml        # expect STORE_PUBLISH_SECRET
 curl -fsS https://store.agency.agency/v1/health                   # expect {"ok":true,"version":"0.1.0"}
@@ -458,4 +559,5 @@ plugin as third-party until it is rebuilt with the new address.
 - Icon files. The index carries icons inline (`data:` addresses) or not at all.
 - A deletion in the service. A document is replaced by a newer one, never removed; a kept copy can be made current again.
 - Registry-published plugins as index sources, and release tarballs. A listed plugin is a Git repository at a version
-  tag; a plugin whose code is built builds at install ([store.md](store.md#a-plugin-that-builds-at-install)).
+  tag; a plugin whose code is built builds at install ([store.md](store.md#a-plugin-that-builds-at-install)). The
+  registry enters the index only as the `package` member of a version of such a repository ([The `package` member](#the-package-member)).
