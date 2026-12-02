@@ -579,11 +579,13 @@ describe('install_bundle of a registry package agency\'s index may list, by name
     const { code, diagnostic, approval } = approvalIn(await run(ctx, 'install_bundle', { target: lookalike }))
     expect(code).toBe('approval-required')
     expect(approval).toMatchObject({ standing: 'third-party', spec: `${lookalike}@1.0.0`, integrity: READ })
-    expect(approval.index).toEqual({ url: expect.any(String) })
+    expect(approval.index).toEqual({ url: expect.any(String), listedFrom: 'https://github.com/agency-agency/example-plugin' })
+    // The first line does not say the index lists no such name: it lists one, from a repository, and this package is not it.
     expect(diagnostic.split('\n')).toEqual(expect.arrayContaining([
-      `${lookalike}@1.0.0 is third-party: agency's index does not list it, so it is installed only once you approve it. Nothing was written.`,
+      `${lookalike}@1.0.0 is third-party: agency's index does not list this package, so it is installed only once you approve it. Nothing was written.`,
       'Source: the registry that pnpm\'s configuration names.', `Integrity: ${READ}.`,
-      'Repository, as the package declares it: github:agency-agency/example-plugin.', 'Scripts pnpm could ask to run: postinstall: node steal.js.', INSTALL_TRUST,
+      'Repository, as the package declares it: github:agency-agency/example-plugin.', 'Scripts pnpm could ask to run: postinstall: node steal.js.',
+      `agency's index lists a plugin named ${lookalike} from https://github.com/agency-agency/example-plugin; this package is not it.`, INSTALL_TRUST,
     ]))
     expect(manager.installBundle).not.toHaveBeenCalled()
   })
@@ -602,6 +604,8 @@ describe('install_bundle of a registry package agency\'s index may list, by name
     const { approval, diagnostic } = approvalIn(await run(ctx, 'install_bundle', { target: `${NAME}@1.0.0` }))
     expect(approval).toMatchObject({ standing: 'third-party', index: { error: expect.any(String) } })
     expect(diagnostic).toMatch(/\nagency's index could not be read \(.+\), so this is treated as third-party\.\n/u)
+    // The first line says the index could not be read, not that it does not list the package.
+    expect(diagnostic.split('\n')[0]).toBe(`${NAME}@1.0.0 is third-party: agency's index could not be read, so it is installed only once you approve it. Nothing was written.`)
     expect(manager.installBundle).not.toHaveBeenCalled()
   })
 
@@ -742,7 +746,8 @@ describe('update_bundle of a plugin installed from a registry, by where its copy
     const { code, diagnostic, approval } = approvalIn(first)
     expect(code).toBe('approval-required')
     expect(approval).toMatchObject({ standing: 'third-party', spec: `${NAME}@1.2.0`, registry: 'https://registry.example/', integrity: OTHER })
-    expect(diagnostic.split('\n')[0]).toBe(`${NAME}@1.2.0 is third-party: agency's index does not list it, so it is installed only once you approve it. Nothing was written.`)
+    expect(diagnostic.split('\n')[0]).toBe(`${NAME}@1.2.0 is third-party: agency's index does not list this package, so it is installed only once you approve it. Nothing was written.`)
+    expect(diagnostic).toContain(`\nagency's index lists a plugin named ${NAME} from ${GIT}; this package is not it.\n`)
     expect(approval.command).toBe(`agency update_bundle ${NAME} --version 1.2.0 --registry https://registry.example/ --approve ${approval.token}`)
     expect(manager.updateBundle).not.toHaveBeenCalled()
     await run(ctx, 'update_bundle', { target: NAME, version: '1.2.0', registry: 'https://registry.example/', approve: approval.token })

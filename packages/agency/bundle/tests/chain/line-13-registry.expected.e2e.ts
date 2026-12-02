@@ -354,7 +354,7 @@ describe('line 13: one plugin by two paths, the built package from the registry 
     expect(code).toBe('approval-required')
     expect(approval).toMatchObject({ standing: 'third-party', kind: 'registry', spec: `${EXAMPLE.name}@1.0.0`, integrity: packed.lookalike.integrity })
     expect(diagnostic.split('\n')).toEqual([
-      `${EXAMPLE.name}@1.0.0 is third-party: agency's index does not list it, so it is installed only once you approve it. Nothing was written.`,
+      `${EXAMPLE.name}@1.0.0 is third-party: agency's index does not list this package, so it is installed only once you approve it. Nothing was written.`,
       `${EXAMPLE.name}@1.0.0: Not the organisation's.`,
       'Source: the registry that pnpm\'s configuration names.',
       `Integrity: ${packed.lookalike.integrity}.`,
@@ -363,6 +363,7 @@ describe('line 13: one plugin by two paths, the built package from the registry 
       'Declares agency.bundle: yes.',
       'Engines: none. Peers: none.',
       'Scripts pnpm could ask to run: postinstall: node -e "process.exit(0)".',
+      `agency's index lists a plugin named ${EXAMPLE.name} from ${EXAMPLE.address}; this package is not it.`,
       TRUST,
       `To go ahead, run: agency install_bundle ${EXAMPLE.name}@1.0.0 --approve ${approval.token}`,
     ])

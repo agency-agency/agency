@@ -289,12 +289,25 @@ async function readIndex(url: string): Promise<{ read: IndexRead; index: MarketI
  * package by its name, version and integrity, a tarball never listed.
  * @returns the standing, and for a registry package the integrity agency's index lists for that name and version when it differs from the one read.
  */
-function standingOfFacts(facts: Facts, listing: IndexListing | undefined): { standing: Standing; listedIntegrity?: string } {
+function standingOfFacts(facts: Facts, listing: IndexListing | undefined): { standing: Standing; listedIntegrity?: string; listedFrom?: string } {
   if (facts.kind === 'git') return { standing: standingOf(facts.spec, listing?.index) }
   if (facts.kind !== 'registry' || facts.name === undefined || facts.version === undefined) return { standing: 'third-party' }
   const found = { name: facts.name, version: facts.version, ...facts.integrity === undefined ? {} : { integrity: facts.integrity } }
   const listed = listing === undefined ? undefined : listedPackage(listing, facts.name, facts.version)
-  return { standing: registryStandingOf(found, listing), ...listed === undefined || listed.integrity === facts.integrity ? {} : { listedIntegrity: listed.integrity } }
+  if (listed !== undefined) return { standing: registryStandingOf(found, listing), ...listed.integrity === facts.integrity ? {} : { listedIntegrity: listed.integrity } }
+  // A plugin of the same name that the index lists from its repository is another thing than this package: the answer names it.
+  const plugin = listing?.index.plugins.find(candidate => candidate.name === facts.name)
+  const from = plugin?.versions.map(version => version.source).find(source => source.type === 'git')
+  return { standing: 'third-party', ...from?.type === 'git' ? { listedFrom: from.url } : {} }
+}
+
+/** How agency's index was read, with what it lists under a registry package's name when it does not list that package. */
+function indexWords(read: IndexRead | undefined, standing: { listedIntegrity?: string; listedFrom?: string }): IndexRead | undefined {
+  if (read === undefined) return undefined
+  return {
+    ...read, ...standing.listedIntegrity === undefined ? {} : { listedIntegrity: standing.listedIntegrity },
+    ...standing.listedFrom === undefined ? {} : { listedFrom: standing.listedFrom },
+  }
 }
 
 /**
@@ -609,14 +622,14 @@ export function pluginCommands(
     }
     if (target.dsh !== undefined) return notUpdated(name, installed, version, dshRefusal(target))
     if (target.bundle === false) return notUpdated(name, installed, version, notBundle(target))
-    const { standing, listedIntegrity } = standingOfFacts(target, listing)
+    const { standing, ...said } = standingOfFacts(target, listing)
     if (standing === 'third-party') {
       // The second command names the version read and the registry that answered, so it reads the same target again.
       const next = [
         'update_bundle', name, '--version', version, ...typeof registry === 'string' ? ['--registry', registry] : [],
         ...((params.approvedBuilds ?? []) as unknown[]).flatMap(build => ['--approvedBuilds', text(build)]),
       ]
-      const approval = approvalOf(target, listedIntegrity === undefined ? read : { ...read, listedIntegrity }, next)
+      const approval = approvalOf(target, indexWords(read, said), next)
       const given = params.approve === undefined ? undefined : text(params.approve)
       if (given !== approval.token) return notUpdated(name, installed, version, approvalError(approval, given))
     }
@@ -698,9 +711,9 @@ export function pluginCommands(
         // Standing comes from agency's own index, read here, never from the list of indexes a person configured: a Git commit and a
         // registry package's name, version and integrity can be listed, a tarball cannot.
         const { read, listing } = facts.kind === 'tarball' ? { read: undefined, listing: undefined } : await readIndex(indexUrl())
-        const { standing, listedIntegrity } = standingOfFacts(facts, listing)
+        const { standing, ...said } = standingOfFacts(facts, listing)
         if (standing === 'third-party') {
-          const approval = approvalOf(facts, read === undefined || listedIntegrity === undefined ? read : { ...read, listedIntegrity }, ['install_bundle', facts.spec, ...installFlags(params)])
+          const approval = approvalOf(facts, indexWords(read, said), ['install_bundle', facts.spec, ...installFlags(params)])
           const given = params.approve === undefined ? undefined : text(params.approve)
           if (given !== approval.token) return notInstalled(spec, approvalError(approval, given))
         }
