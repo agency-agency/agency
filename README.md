@@ -268,4 +268,8 @@ Each line has a suite in `packages/agency/bundle/tests/chain/` named after it, o
     a registry, is refused before pnpm runs; `update_bundle` answers up to date, then moves to a newer listed version;
     with the index unreachable the plugin counts as third-party and the core and other commands go on; the committed
     `store/index.json` passes `scripts/store-index --check`, whose rules refuse a path, an engine range and a short
-    commit.
+    commit. A plugin whose code is built at install (a `prepare` script) installs and starts in one step when listed,
+    and in the two steps of a third-party plugin, the approving command allowing its build; an update to a newer listed
+    version builds it; one whose entry file is not at the commit and which has no `prepare` script is refused before
+    pnpm runs; a build that fails, or ends without its entry file, is undone with words that name the plugin and the
+    log, and the core keeps running with nothing selected.
