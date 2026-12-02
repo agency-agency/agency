@@ -281,7 +281,19 @@ describe('status: the lines about the plugin list and the keys', () => {
 
   it('a plugin that did not install: names it and why', () => {
     expect(say(view({ revision: 7, pending: [], failed: [{ name: 'c-plugin', reason: 'did not install: network' }], notListed: [] })).out)
-      .toBe(`${head}Plugins: not in sync at revision 7:\n  c-plugin: did not install: network\n`)
+      .toBe(`${head}Plugins: not in sync at revision 7:\n  c-plugin: did not install: the registry did not answer\n`)
+  })
+
+  it.each([
+    ['did not install: not-found', 'did not install: the package is not in the registry'],
+    ['did not install: no-matching-version', 'did not install: the registry has no version that matches'],
+    ['did not start: operation-error', 'did not start: the plugin manager reported an error; the core\'s log has the details'],
+    ['could not be switched off: failed', 'could not be switched off: it failed'],
+    ['did not replace this server\'s copy: network; this server\'s copy did not come back: timeout', 'did not replace this server\'s copy: the registry did not answer; this server\'s copy did not come back: it took too long'],
+    ['did not install: the commit declares the package a, not b', 'did not install: the commit declares the package a, not b'],
+    ['did not install: unexpected-package other', 'did not install: unexpected-package other'],
+  ])('a failed plugin reads "%s" as "%s"', (reason, words) => {
+    expect(say(view({ revision: 7, pending: [], failed: [{ name: 'h-plugin', reason }], notListed: [] })).out).toBe(`${head}Plugins: not in sync at revision 7:\n  h-plugin: ${words}\n`)
   })
 
   it('a plugin left off the account does not break the sync, and is named', () => {
