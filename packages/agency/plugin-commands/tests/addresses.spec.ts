@@ -642,6 +642,21 @@ describe('a plugin installed in one form, asked for in the other', () => {
     }
     expect(manager.installBundle).not.toHaveBeenCalled()
   })
+
+  it('a repository whose package.json names a plugin the profile has from the registry is refused in the same words, before the manager is called', async () => {
+    const { fixture, commit } = addon()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const { ctx, manager } = await core((await agencyIndex([listing('acme-addon', '1.0.0', ORIGIN, commit)])).url)
+    manager.listBundles.mockResolvedValue([{ name: 'acme-addon', installed: true, source: 'acme-addon@1.0.0', version: '1.0.0', update: 'registry' }])
+    expect(await run(ctx, 'install_bundle', { target: ORIGIN })).toEqual({
+      changed: false, application: 'failed', stage: 'install', target: ORIGIN,
+      error: { code: 'already-installed', diagnostic: 'acme-addon is already installed in this profile: update_bundle changes its version, remove_bundle removes it.' },
+    })
+    // A bundle the profile does not have under that name, or one it only offers, is no obstacle.
+    manager.listBundles.mockResolvedValue([{ name: 'acme-addon', installed: false, availability: 'installation' }, { name: 'other', installed: true }])
+    expect(await run(ctx, 'install_bundle', { target: ORIGIN })).toEqual(applied(pinned(commit)))
+    expect(manager.installBundle).toHaveBeenCalledOnce()
+  })
 })
 
 describe('update_bundle of a plugin installed from a registry, by where its copy stands', () => {
