@@ -1,15 +1,14 @@
-// scripts/store-index: agency's curated store index, made from store/sources.txt and checked against the rules of the curated store.
+// scripts/store-index: agency's curated store index, made from a list of sources and checked against the rules of the curated store.
 // Donors: deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator (the index of format 1, run as it is: `src/bin.ts`, and its README "Usage"); Orca's community catalog (stablyai/orca-community-plugins: `cover` and `screenshots` with `alt`, `caption` and `theme`; the publisher is the repository owner, never the manifest's text); VS Code's `categories` and `publisher`; npm's `license` and `bugs`.
 // Changed: DSH's generator lists the head of the default branch as a version beside the version tags; agency's index lists version tags only (a version whose commit is no version tag's is dropped, and a source with no version tag fails the build). No donor adds members to a generated index. The generator's index is read back, each plugin's package.json is read at the commit its highest version lists (through packages/agency/repo-facts, without running any code), and the optional members, the `first-party` label and the rules of the store are applied here.
 //
-// Usage: scripts/store-index            write store/index.json (and store/icons/) from store/sources.txt
-//        scripts/store-index --check    check the committed store/index.json without the network
+// This module is a library: scripts/store-publish makes the index through `build` (on a temporary folder) and publishes it to the store service. No index or source list is committed to this repository.
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseMarketIndex } from '@agency-agency/plugin-market-index'
+import { MAX_INLINE_ICON_BYTES, parseMarketIndex } from '@agency-agency/plugin-market-index'
 import { AGENCY_INDEX_URL } from '../packages/agency/repo-facts/src/agency-index.ts'
 import { parseAddress } from '../packages/agency/repo-facts/src/address.ts'
 import { gitRefs, type GitOptions } from '../packages/agency/repo-facts/src/git.ts'
@@ -391,7 +390,7 @@ export function generatorEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
 function spawnGenerator(sources: string, output: string, cache: string): number {
   const run = spawnSync('pnpm', [
     '-s', '--filter', '@agency-agency/plugin-market-generator', 'start',
-    '--input', sources, '--output', output, '--title', INDEX_TITLE, '--description', INDEX_DESCRIPTION, '--cache', cache,
+    '--input', sources, '--output', output, '--inline-icon-bytes', String(MAX_INLINE_ICON_BYTES), '--title', INDEX_TITLE, '--description', INDEX_DESCRIPTION, '--cache', cache,
   ], { cwd: ROOT, stdio: 'inherit', env: generatorEnvironment(process.env) })
   return run.status ?? 1
 }
@@ -442,26 +441,3 @@ export async function build(root: string, options: BuildOptions = {}): Promise<P
     rmSync(work, { recursive: true, force: true })
   }
 }
-
-/** Check the committed index and source list of `root`, with no network. */
-export function checkCommitted(root: string): Problem[] {
-  const store = join(root, 'store')
-  if (!existsSync(join(store, 'index.json'))) return [{ entry: 'index', rule: 'missing', message: 'store/index.json does not exist' }]
-  return checkIndex(readFileSync(join(store, 'index.json'), 'utf8'), parseSources(readFileSync(join(store, 'sources.txt'), 'utf8')))
-}
-
-async function main(argv: readonly string[]): Promise<number> {
-  const check = argv.includes('--check')
-  if (argv.some(arg => arg !== '--check')) {
-    console.error('usage: scripts/store-index [--check]')
-    return 2
-  }
-  const problems = check ? checkCommitted(ROOT) : await build(ROOT)
-  for (const problem of problems) console.error(describeProblem(problem))
-  if (problems.length > 0) return 1
-  const document = JSON.parse(readFileSync(join(ROOT, 'store', 'index.json'), 'utf8')) as Json
-  console.log(`store-index: ${check ? 'ok' : 'wrote store/index.json'} (${String(plugins(document).length)} plugin(s))`)
-  return 0
-}
-
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = await main(process.argv.slice(2))

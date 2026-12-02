@@ -1,14 +1,11 @@
 // Donors: packages/agency/repo-facts/tests/support.ts (a Git repository built in a scratch folder, and an https address routed to it through a private home) and packages/agency/repo-facts/tests/read.spec.ts (readAt over such a repository); deepseek-ai/deepseek-harness@841f76d3 apps/plugin-market-generator/README.md (the index document the generator writes, which is the input here).
 // Changed: new. The generator is a stand-in that writes a given document, since its own tests are DSH's; the reads of each plugin's package.json at its commit, and the files written, are real.
-import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
-import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FILE, repository, routeAddresses } from '../packages/agency/repo-facts/tests/support.ts'
-import { build, checkIndex, decorate, FIRST_PARTY_LABEL, generatorEnvironment, parseSources, ROOT } from './store-index.ts'
+import { build, checkIndex, decorate, FIRST_PARTY_LABEL, generatorEnvironment, parseSources } from './store-index.ts'
 
 const manifest = (extra: object = {}) => JSON.stringify({ name: 'widget', version: '1.0.0', agency: { bundle: { patch: './cordis.patch.yml' } }, ...extra })
 
@@ -366,34 +363,6 @@ describe('checkIndex: addresses pin the listed commit', () => {
     expect(found({ screenshots: Array.from({ length: 7 }, () => ({ url: `${raw}/b.png`, alt: 'y' })) })).toEqual(['widget: image-count'])
   })
 })
-
-describe('scripts/store-index --check', () => {
-  it('passes on the committed index and asks nothing of the network, not even pnpm\'s question about itself', async () => {
-    // A proxy that counts connections: anything that reaches for the network on this machine's behalf connects here.
-    let connections = 0
-    const proxy = createServer((socket) => { connections++; socket.destroy() })
-    await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve))
-    const url = `http://127.0.0.1:${String((proxy.address() as AddressInfo).port)}`
-    const run = await spawnAsync(join(ROOT, 'scripts', 'store-index'), ['--check'], {
-      encoding: 'utf8', timeout: 60000,
-      // As `./check` runs it: from a shell, not inside another pnpm run (which does not ask the registry).
-      env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:npm_|pnpm_|PNPM_)/u.test(name))), HTTP_PROXY: url, HTTPS_PROXY: url, http_proxy: url, https_proxy: url, NO_PROXY: '', no_proxy: '' },
-    })
-    expect(run.stderr).toBe('')
-    expect(run.stdout).toMatch(/^store-index: ok \(\d+ plugin\(s\)\)\n$/u)
-    expect(run.status).toBe(0)
-    await new Promise<void>(resolve => proxy.close(() => { resolve() }))
-    expect(connections).toBe(0)
-  })
-})
-
-/** spawnSync would stop this process from answering the proxy, so a connection that is made would hang instead of being counted. */
-function spawnAsync(command: string, args: string[], options: { env: NodeJS.ProcessEnv; encoding: 'utf8'; timeout: number }): Promise<{ status: number | null; stdout: string; stderr: string }> {
-  return new Promise((resolve) => {
-    const child = execFile(command, args, options, (error, stdout, stderr) => { resolve({ status: error === null ? 0 : (typeof error.code === 'number' ? error.code : null), stdout, stderr }) })
-    child.stdin?.end()
-  })
-}
 
 describe('generatorEnvironment', () => {
   it('keeps the environment but not the GitHub token, so the index does not depend on star counts or the API\'s rate limit', () => {
