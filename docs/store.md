@@ -161,7 +161,7 @@ agency install_bundle @agency-agency/my-plugin@1.2.0
 agency install_bundle my-plugin@^1.0.0
 ```
 
-agency reads the registry's answer for the name first (`pnpm view`) and installs the exact version it read, as `<name>@<version>`, saved exact in the profile's `package.json`, whatever range was typed. A name with no version, or a range, installs the version pnpm resolves it to. `--registry <url>` names another registry, and agency sets no fallback registry.
+agency reads the registry's answer for the name first (`pnpm view`) and installs the exact version it read, as `<name>@<version>`, saved exact in the profile's `package.json`, whatever range was typed. A name with no version installs the version the registry tags `latest`, and a range the highest version it matches, as `pnpm view` reads them; that version is then installed exactly, so pnpm does not resolve the range again. `--registry <url>` names another registry, and agency sets no fallback registry.
 
 ## Two ways to install one plugin
 
