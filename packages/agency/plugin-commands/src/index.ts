@@ -1,5 +1,6 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, the options install passes (only those given), the target cast to `PluginEntryId`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `listPlugins` 490, `listBundles` 516, `inspect` 538) and src/types.ts (`InstallBundleOptions` with its `expected`, `UpdateBundleOptions`) for what each verb calls; packages/client/ui-plugin-manager/src/client/manager-store.ts (975, 1008: `listVersions(name, {})`, then `updateBundle(name, to, { registry })` with the registry that answered); packages/settings/settings/src/index.ts `update(ns, patch)` (348) for `settings.update`; packages/sdk/server/src/index.ts for the function-plugin shape. Orca src/cli/specs/plugin-install.ts and skill-guides/orca-cli/references/plugins.md for pointing at a repository (`owner/repo[@ref]`, a Git URL), the two steps of a third-party install (`approval_required` with the facts and the exact command, `--approve <fingerprint>`, `approval_stale`) and its update rule ("Git installs from a version tag move to the newest version tag"; "Pushes without a new tag change nothing"); lazy.nvim's `"owner/repo"` with an optional branch, tag or commit; packages/agency/repo-facts for reading a repository and deciding standing.
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root). For the plugin store, before the manager is called and with nothing written: a repository address is resolved to a commit and installed pinned to it, its package.json is read at that commit and gives `expected` when the caller gave none, a registry package is read through the manager's `inspect` and `pnpm view`, a package that declares `dsh.bundle` and no `agency.bundle` is refused as a DSH plugin, and anything that is not a folder and is not listed in agency's index (repo-facts' `agencyIndexUrl`, read when the plugin starts) installs only on a second call that carries `--approve` with the token the first answer gave; `update_bundle` of a plugin installed from a Git commit, with no version, moves a listed plugin to the newest version agency's index lists, and any other to the newest version tag whose package.json declares a higher version, through the same two steps. A Git package whose package.json names no package the registry accepts or declares no exact SemVer version is refused before the two steps, since pnpm and the `expected` check need both, and so is an update whose target declares another package than the one installed or, given with `--spec`, is in another repository than the one it was installed from. A refusal the manager gives as a bare code (`already-installed`, `not-removable`, `management-required`) is given words here, as Orca's install refusals are sentences, and `remove_bundle` says whether a `not-removable` name is not installed or ships with agency, by the manager's own `listBundles`; an absolute path that is not a plugin folder (nothing there, not a folder, no package.json, no agency.bundle, or a DSH plugin) is refused before the manager is called, since pnpm links whatever the path holds and the link stays when the install then fails. An install that was written but whose plugin did not start says, after the manager's words, that it stays installed and how to remove it. `remove_bundle` leaves out of the manager's warnings those of rows that were not running before the removal (the manager reports every row of the profile that does not run; a row the removal left waiting for a service stays), removes the empty scope folder a scoped link leaves, and takes a folder out of the roots however its path is spelled (a trailing slash); `install_bundle` of a folder lists the root once and without a trailing slash.
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root). For the plugin store, before the manager is called and with nothing written: a repository address is resolved to a commit and installed pinned to it, its package.json is read at that commit and gives `expected` when the caller gave none, a registry package is read through the manager's `inspect` and `pnpm view`, a package that declares `dsh.bundle` and no `agency.bundle` is refused as a DSH plugin, and anything that is not a folder and is not listed in agency's index (repo-facts' `agencyIndexUrl`, read when the plugin starts) installs only on a second call that carries `--approve` with the token the first answer gave; `update_bundle` of a plugin installed from a Git commit, with no version, moves a listed plugin to the newest version agency's index lists, and any other to the newest version tag whose package.json declares a higher version, through the same two steps. A Git package whose package.json names no package the registry accepts or declares no exact SemVer version is refused before the two steps, since pnpm and the `expected` check need both, and so is an update whose target declares another package than the one installed or, given with `--spec`, is in another repository than the one it was installed from. A refusal the manager gives as a bare code (`already-installed`, `not-removable`, `management-required`) is given words here, as Orca's install refusals are sentences, and `remove_bundle` says whether a `not-removable` name is not installed or ships with agency, by the manager's own `listBundles`; an absolute path that is not a plugin folder (nothing there, not a folder, no package.json, no agency.bundle, or a DSH plugin) is refused before the manager is called, since pnpm links whatever the path holds and the link stays when the install then fails. An install that was written but whose plugin did not start says, after the manager's words, that it stays installed and how to remove it. `remove_bundle` leaves out of the manager's warnings those of rows that were not running before the removal (the manager reports every row of the profile that does not run; a row the removal left waiting for a service stays), removes the empty scope folder a scoped link leaves, and takes a folder out of the roots however its path is spelled (a trailing slash); `install_bundle` of a folder lists the root once and without a trailing slash. A plugin that builds at install (build.ts): a Git package whose entry file is not at the commit and which has no `prepare` script is refused before the manager is called; when pnpm stops for the plugin's own build at the commit an install or update pins, the call runs once more allowing that key alone, as DSH's "Allow these scripts and retry" does, since what allowed the install allows that build; a build that fails is said in words that name the plugin and the log, one that ends without an entry file is removed again, and a folder whose entry file is missing says agency does not build a folder.
+import { readFileSync } from 'node:fs'
 import { lstat, readFile, rmdir, stat, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import semver from 'semver'
@@ -11,8 +12,9 @@ import {
 } from '@agency-agency/plugin-manager'
 import { viewProfilePackage } from '@agency-agency/plugin-manager/operations'
 import type { MarketIndex } from '@agency-agency/plugin-market-index'
-import { agencyIndexUrl, fetchAgencyIndex, manifestFacts, parseAddress, printable, RepoFactsError, standingOf } from '@agency-agency/repo-facts'
+import { agencyIndexUrl, entryWords, fetchAgencyIndex, manifestFacts, parseAddress, printable, RepoFactsError, standingOf } from '@agency-agency/repo-facts'
 import { approvalError, approvalOf, type IndexRead } from './approval.ts'
+import { allowingOwnBuild, buildFailed, endedWithout, installedWithout, PLUGIN_FORMAT, unbuiltRefusal } from './build.ts'
 import { dshPackages } from './dsh.ts'
 import { gitFacts, packageFacts, Refusal, refusalOf, type Facts, type View } from './facts.ts'
 
@@ -176,9 +178,6 @@ function notInstalled(target: string, error: Record<string, unknown>, failedAt?:
 function notUpdated(name: string, from: string, to: string, error: Record<string, unknown>, failedAt?: 'registry' | 'spec-host'): PluginUpdateResult {
   return { from, to, step: 'check', result: notInstalled(name, error, failedAt) }
 }
-
-/** Where agency's repository says what an agency plugin must contain. */
-const PLUGIN_FORMAT = 'https://github.com/agency-agency/agency/blob/main/docs/store.md#what-a-plugin-repository-must-contain'
 
 /**
  * The refusal of a package that declares `dsh.bundle` and no `agency.bundle`: it says so, names each DSH package it
@@ -346,6 +345,24 @@ function notStarted(result: ChangeResult): ChangeResult {
 }
 
 /**
+ * A folder install whose plugin did not start, and whose entry files are not in the folder: the words say agency does not build a
+ * folder (DSH: a checkout is built by the person working in it). Any other answer is left as it is.
+ * @param result - the plugin manager's answer.
+ * @param spec - the folder, as given.
+ */
+function folderUnbuilt(result: ChangeResult, spec: string): ChangeResult {
+  if (!result.changed || result.application !== 'failed' || result.error === undefined) return result
+  const folder = spec.replace(/^(?:file|link):/, '')
+  const missing = installedWithout(folder)
+  if (missing.length === 0) return result
+  let prepare: unknown
+  try { prepare = (JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as { scripts?: { prepare?: unknown } }).scripts?.prepare } catch { prepare = undefined }
+  const how = typeof prepare === 'string' ? ` (its prepare script: ${prepare})` : ''
+  const words = `${folder} has no ${entryWords(missing)}, which its package.json names as its entry: agency does not build a folder. Build it there${how}.`
+  return { ...result, error: { ...result.error, diagnostic: `${(result.error.diagnostic ?? result.error.code).trimEnd()}\n${printable(words)}` } }
+}
+
+/**
  * The rows that are not running now (switched on and not active, or with a `disabled` expression that throws), each as the manager's
  * warnings begin for it after a change: `<row id> (<module>): `, the row id as its patch declares it, which is the last part of the
  * entry id. When the rows cannot be read there are none, so every warning is kept.
@@ -385,6 +402,31 @@ export function pluginCommands(
   const indexUrl = (): string => index
 
   /**
+   * Install a package whose facts were read. A Git package is installed with pnpm's key for its own build at that commit allowed when
+   * pnpm stops for it, and one that builds at install, whose build failed or ended without its entry files, is said so in words, and in
+   * the second case removed again.
+   */
+  const installRead = async (facts: Facts, options: InstallBundleOptions): Promise<ChangeResult> => {
+    if (facts.kind !== 'git') return manager().installBundle(facts.spec, options)
+    const run = (approved?: string[]) => manager().installBundle(facts.spec, approved === undefined ? options : { ...options, approvedBuilds: approved })
+    const result = buildFailed(await allowingOwnBuild(run, facts.name, facts.spec), facts)
+    if (facts.scripts?.prepare === undefined || !result.changed || result.bundle === undefined) return result
+    const profile = ctx.get('profileContext') as ProfileFacts | undefined
+    if (profile === undefined) return result
+    const missing = installedWithout(join(profile.dir, 'node_modules', result.bundle))
+    if (missing.length === 0) return result
+    const removal = await manager().removeBundle(result.bundle).catch((error: unknown) => error instanceof Error ? error.message : String(error))
+    return endedWithout(result, facts, missing, removal)
+  }
+
+  /** Update a Git install to the commit `options.spec` pins, with pnpm's key for the plugin's own build there allowed when pnpm stops for it. */
+  const updateGit = async (name: string, version: string, options: UpdateBundleOptions & { spec: string }, facts?: Facts): Promise<PluginUpdateResult> => {
+    const run = (approved?: string[]) => manager().updateBundle(name, version, approved === undefined ? options : { ...options, approvedBuilds: approved })
+    const update = await allowingOwnBuild(run, name, options.spec)
+    return { ...update, result: buildFailed(update.result, facts ?? { name, version, spec: options.spec }) }
+  }
+
+  /**
    * `update_bundle` of a bundle installed from a Git commit: a listed one moves to the newest version agency's index lists,
    * at once; any other to the newest version tag whose package.json declares a higher version, or to `--spec`, once approved.
    */
@@ -405,7 +447,7 @@ export function pluginCommands(
         if (newest === undefined || !semver.gt(newest.version, installed)) {
           return upToDate(name, installed, `no version of ${name} is newer than ${installed} in agency's index`)
         }
-        return await manager().updateBundle(name, newest.version, { ...options, spec: newest.spec })
+        return await updateGit(name, newest.version, { ...options, spec: newest.spec })
       }
       facts = await gitFacts(params.spec === undefined ? repository : text(params.spec))
     } catch (error) {
@@ -436,6 +478,8 @@ export function pluginCommands(
     if (facts.bundle === false) return notUpdated(name, installed, version, notBundle(facts))
     const declared = declaredProblem(facts)
     if (declared !== undefined) return notUpdated(name, installed, version, declared)
+    const unbuilt = unbuiltRefusal(facts)
+    if (unbuilt !== undefined) return notUpdated(name, installed, version, unbuilt)
     if (facts.name !== name) {
       return notUpdated(name, installed, version, {
         code: 'invalid-spec', diagnostic: `${printable(`${facts.repository ?? facts.spec} at commit ${facts.commit ?? ''}`)} declares the package ${facts.name ?? ''}, not ${name}. Nothing was written.`,
@@ -446,7 +490,7 @@ export function pluginCommands(
       const given = params.approve === undefined ? undefined : text(params.approve)
       if (given !== approval.token) return notUpdated(name, installed, version, approvalError(approval, given))
     }
-    return manager().updateBundle(name, version, { ...options, spec: facts.spec })
+    return updateGit(name, version, { ...options, spec: facts.spec }, facts)
   }
 
   return [
@@ -500,7 +544,7 @@ export function pluginCommands(
         if ('refusal' in folder) return notInstalled(spec, folder.refusal)
         const installed = { 'already-installed': `${printable(facts?.name ?? folder.name ?? spec)} is already installed in this profile: update_bundle changes its version, remove_bundle removes it.` }
         if (facts === undefined) {
-          const result = notStarted(inWords(await manager().installBundle(spec, options), installed))
+          const result = notStarted(folderUnbuilt(inWords(await manager().installBundle(spec, options), installed), spec))
           // A folder is also left watched by hot reload, so an edit to it reloads the plugin, now and after a restart.
           if (!result.changed || result.error !== undefined || result.application === 'failed' || !await isFolder(spec)) return result
           return afterChange(result, () => watchFolder(ctx, spec), `${spec} is installed but not watched for edits`)
@@ -509,6 +553,8 @@ export function pluginCommands(
         if (facts.bundle === false) return notInstalled(spec, notBundle(facts))
         const declared = facts.kind === 'git' ? declaredProblem(facts) : undefined
         if (declared !== undefined) return notInstalled(spec, declared)
+        const unbuilt = unbuiltRefusal(facts)
+        if (unbuilt !== undefined) return notInstalled(spec, unbuilt)
         const install: InstallBundleOptions = {
           ...options,
           ...options.expected !== undefined || facts.name === undefined || facts.version === undefined ? {} : { expected: { name: facts.name, version: facts.version } },
@@ -521,7 +567,7 @@ export function pluginCommands(
           const given = params.approve === undefined ? undefined : text(params.approve)
           if (given !== approval.token) return notInstalled(spec, approvalError(approval, given))
         }
-        return notStarted(inWords(await manager().installBundle(facts.spec, install), installed))
+        return notStarted(inWords(await installRead(facts, install), installed))
       },
     },
     {

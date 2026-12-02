@@ -196,7 +196,7 @@ describe('install_bundle of a repository', () => {
     const fixture = repository()
     fixture.write({
       'package.json': manifest('1.0.0', { agency: { bundle: { patch: ['./cordis.patch.yml', './link.yml', '../outside.yml', 'missing.yml'] } } }),
-      'cordis.patch.yml': PATCH, 'hidden.yml': '- insert:\n    - id: hidden\n      name: hidden-module\n',
+      'cordis.patch.yml': PATCH, 'hidden.yml': '- insert:\n    - id: hidden\n      name: hidden-module\n', 'index.mjs': 'export function apply() {}\n',
     })
     symlinkSync('hidden.yml', join(fixture.dir, 'link.yml'))
     fixture.commit()
@@ -313,7 +313,7 @@ describe('install_bundle of a repository', () => {
         scripts: { postinstall: 'node a.mjs\u001b[1A ' }, peerDependencies: { '@deepseek-ai/cordis\u009b31m': '*⁦' },
         agency: { bundle: { patch: './cordis.patch.yml' } },
       }),
-      'cordis.patch.yml': `- insert:\n    - id: "a\\e[2J"\n      name: "b\\n${forged}"\n`,
+      'cordis.patch.yml': `- insert:\n    - id: "a\\e[2J"\n      name: "b\\n${forged}"\n`, 'index.js': 'export function apply() {}\n',
     })
     const commit = fixture.commit()
     routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
