@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Donor: scripts/check-private and ./check (this repository): a bash entry that puts Node and pnpm on the PATH, then runs the tool.
+# scripts/store-publish --publish|--dry-run|--approve|--remove: see scripts/store-publish.ts.
+# The work is in scripts/store-publish.ts.
+set -euo pipefail
+root="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+cd "$root"
+if ! command -v node >/dev/null 2>&1 || ! command -v pnpm >/dev/null 2>&1; then
+  exec scripts/with-node "$root/scripts/store-publish" "$@"
+fi
+# tsx is run directly: `pnpm exec` asks the npm registry whether pnpm is out of date, and --check must not need the network.
+if [ -x "$root/node_modules/.bin/tsx" ]; then
+  exec "$root/node_modules/.bin/tsx" --tsconfig "$root/tsconfig.base.json" scripts/store-publish.ts "$@"
+fi
+exec pnpm -s exec tsx --tsconfig "$root/tsconfig.base.json" scripts/store-publish.ts "$@"

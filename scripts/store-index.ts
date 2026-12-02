@@ -291,7 +291,7 @@ export function checkIndex(contents: string, sources?: readonly string[]): Probl
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** The address of a repository as the rules compare it: no `.git`, no trailing slash, no letter case. */
-const sameRepository = (address: string): string => address.replace(/\/+$/u, '').replace(/\.git$/u, '').toLowerCase()
+export const sameRepository = (address: string): string => address.replace(/\/+$/u, '').replace(/\.git$/u, '').toLowerCase()
 
 /** Why a commit of a source is not listed, as far as its package.json says. */
 async function whyUnlisted(address: string, commit: string, git: GitOptions | undefined): Promise<string> {
