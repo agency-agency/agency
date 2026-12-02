@@ -1,5 +1,5 @@
 // Donors: tailscale v1.98.10 cmd/tailscale/cli/up.go (777: `"\nTo authenticate, visit:\n\n\t%s\n\n"` to Stderr; 738-744: `Success.` to Stderr, only when that message was printed earlier; 505: `too many non-flag arguments: %q`; 595-605 and 805-811 with main.go:23: Ctrl-C cancels the watch and its error `context canceled` is printed; no browser is opened), cmd/tailscale/cli/status.go (78: `unexpected non-flag arguments to 'tailscale status'`; 88-101: `--json` prints the state indented by two spaces and exits 0 (tailscale ends it with no newline; agency ends it with one, as its other `--json` output does); 138-154: health lines `# Health check:` and `#     - <message>`, printed before the description when the state is not a running one; 262-271: `Logged out.` and `Log in at: <url>` printed with outln, to Stdout, then exit 1; 157-240: a running node's row is tab-terminated cells through tabwriter with padding 2, hostname then owner then OS; 246-249: health lines after the rows), cmd/tailscale/cli/logout.go (38-43: `too many non-flag arguments: %q`; nothing is printed on success) and cmd/tailscale/main.go (an error is printed alone on stderr, exit 1).
-// Changed: new file. It prints what the three account verbs of packages/agency/account answer, as tailscale prints for `up`, `status` and `logout`. A signed-in `status` prints, one per line, who is signed in (`<login>@github`, else the display name), the service address, this server's alias and platform, the state of the plugin list sync (in sync at its revision, or what waits and what failed, with the plugins installed without their repository read and the third-party ones) and the keys the account's plugins expect that this machine lacks (tailscale prints a table of machines; the account has one server, so there is none); the error state, which tailscale has no name for, prints tailscale's health lines with the state's message: after the lines when there is an account, before `Logged out.` when there is none. It exits 0 when there is an account, as tailscale's status of a running node with health lines does (status.go:246-249), and 1 when there is none (decision: the account verbs follow tailscale, exit codes included). `login --json` prints the same text as `login`: tailscale's JSON for `up` names its own backend states, which the account has no counterpart to. `logout` prints nothing on success, as tailscale does; when no one was signed in it says `Already logged out.`, and when the service did not answer it says so (the credential is forgotten all the same), both on stderr with exit 0 (decision: the account scope asks that a logout of a signed-out server say so). A signed-out `status` after the server was signed out from the account's side (removed from the account, or the sign-in lapsed: the code `revoked`) prints the reason as a health line before `Logged out.`. `login` while signed in prints `Already signed in as <name>.` (the identity, else the display name; or `Already signed in.`) on stderr and exits 0, whatever `--json` says, as `login` ignores it.
+// Changed: new file. It prints what the three account verbs of packages/agency/account answer, as tailscale prints for `up`, `status` and `logout`. A signed-in `status` prints, one per line, who is signed in (`<login>@github`, else the display name), the service address, this server's alias and platform, the state of the plugin list sync (in sync at its revision, or what waits and what failed, with the plugins installed without their repository read and the third-party ones) and the keys the account's plugins expect that this machine lacks (tailscale prints a table of machines; the account has one server, so there is none); the error state, which tailscale has no name for, prints tailscale's health lines with the state's message: after the lines when there is an account, before `Logged out.` when there is none. It exits 0 when there is an account, as tailscale's status of a running node with health lines does (status.go:246-249), and 1 when there is none (decision: the account verbs follow tailscale, exit codes included). `login --json` prints the same text as `login`: tailscale's JSON for `up` names its own backend states, which the account has no counterpart to. `logout` prints nothing on success, as tailscale does; when no one was signed in it says `Already logged out.`, and when the service did not answer it says so (the credential is forgotten all the same), both on stderr with exit 0 (decision: the account scope asks that a logout of a signed-out server say so). A signed-out `status` after the server was signed out from the account's side (removed from the account, or the sign-in lapsed: the code `revoked`) prints the reason as a health line before `Logged out.`. `login` while signed in prints `Already signed in as <name>.` (the identity, else the display name; or `Already signed in.`) on stderr and exits 0, whatever `--json` says, as `login` ignores it. A plugin left off the account is named with the reason in words (`LEFT_OFF`, `CHECKED`), where the sync's own codes (`git-not-pinned`, `alias`, a service check such as `location`) are what `--json` still answers.
 import { isRecord } from './render.ts'
 
 /** The verbs this file prints for. */
@@ -79,6 +79,34 @@ const problems = (value: unknown): Array<{ name: string; reason: string }> => Ar
   ? value.filter(isRecord).flatMap(item => typeof item.name === 'string' && typeof item.reason === 'string' ? [{ name: item.name, reason: item.reason }] : [])
   : []
 
+/** Why this server's plugin is left off the account's list, in words: the sync's codes for what a list cannot hold. */
+const LEFT_OFF: Record<string, string> = {
+  'invalid-spec': 'its install spec could not be read',
+  tarball: 'it was installed from a tarball address, which an account cannot list',
+  alias: 'it was installed under another package\'s name, which an account cannot list',
+  'git-not-pinned': 'its Git address names no commit; install it again from a full commit to list it',
+  'git-path': 'it came from a folder inside a Git repository, which an account cannot list',
+  credentials: 'its address carries a user name, password or token, and those never leave this server',
+}
+
+/** What the account service checks in an entry, in words, for the check its refusal names. */
+const CHECKED: Record<string, string> = {
+  shape: 'entry',
+  name: 'name',
+  duplicate: 'name, which the list already holds',
+  spec: 'version',
+  location: 'address',
+  credentials: 'address, which carries a credential',
+}
+
+const leftOffWords = (reason: string): string => {
+  if (reason.startsWith('refused: ')) {
+    const said = reason.slice('refused: '.length)
+    return CHECKED[said] === undefined ? said : `the account service did not accept its ${CHECKED[said]}`
+  }
+  return LEFT_OFF[reason] ?? reason
+}
+
 /** The lines about the plugin list sync of a signed-in server. */
 function syncLines(plugins: unknown): string {
   if (!isRecord(plugins)) return 'Plugins: not read from the account yet.\n'
@@ -92,7 +120,7 @@ function syncLines(plugins: unknown): string {
   const index = typeof plugins.index === 'string' ? plugins.index : undefined
   const detail = [
     ...failed.map(item => `  ${item.name}: ${item.reason}\n`),
-    ...left.map(item => `  ${item.name}: left off the account (${item.reason})\n`),
+    ...left.map(item => `  ${item.name}: left off the account (${leftOffWords(item.reason)})\n`),
     ...third.map(name => `  ${name}: third-party\n`),
     ...index !== undefined && third.length > 0 ? [`  agency's index could not be read (${index}): every plugin that is not a folder shows as third-party\n`] : [],
   ].join('')

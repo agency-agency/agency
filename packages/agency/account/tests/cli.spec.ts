@@ -286,7 +286,23 @@ describe('status: the lines about the plugin list and the keys', () => {
 
   it('a plugin left off the account does not break the sync, and is named', () => {
     expect(say(view({ revision: 7, pending: [], failed: [], notListed: [{ name: 'd-plugin', reason: 'credentials' }] })).out)
-      .toBe(`${head}Plugins: in sync at revision 7.\n  d-plugin: left off the account (credentials)\n`)
+      .toBe(`${head}Plugins: in sync at revision 7.\n  d-plugin: left off the account (its address carries a user name, password or token, and those never leave this server)\n`)
+  })
+
+  it.each([
+    ['invalid-spec', 'its install spec could not be read'],
+    ['tarball', 'it was installed from a tarball address, which an account cannot list'],
+    ['alias', 'it was installed under another package\'s name, which an account cannot list'],
+    ['git-not-pinned', 'its Git address names no commit; install it again from a full commit to list it'],
+    ['git-path', 'it came from a folder inside a Git repository, which an account cannot list'],
+    ['refused: location', 'the account service did not accept its address'],
+    ['refused: duplicate', 'the account service did not accept its name, which the list already holds'],
+    ['refused: the account keeps at most 1000 plugins', 'the account keeps at most 1000 plugins'],
+    ['refused: the account keeps a list of at most 256 KB', 'the account keeps a list of at most 256 KB'],
+    ['refused: the account\'s list is full', 'the account\'s list is full'],
+    ['another server removed it from the account', 'another server removed it from the account'],
+  ])('a plugin left off the account for "%s" is named in words', (reason, words) => {
+    expect(say(view({ revision: 7, ...none, notListed: [{ name: 'g-plugin', reason }] })).out).toBe(`${head}Plugins: in sync at revision 7.\n  g-plugin: left off the account (${words})\n`)
   })
 
   it('a third-party plugin is named as third-party; an index that could not be read says so once', () => {
