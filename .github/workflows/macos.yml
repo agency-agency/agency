@@ -93,8 +93,6 @@ jobs:
           readlink /tmp/agency-package
       - name: Install the workspace (the suites need vitest; Node and pnpm come from the flake's shell)
         run: scripts/with-node pnpm install --frozen-lockfile
-      - name: Install the account service (the plugin list suite of proof line 10 starts it)
-        run: scripts/with-node pnpm install --frozen-lockfile --dir services/accounts
       - name: Versions of the shell's Node and pnpm
         run: scripts/with-node sh -c 'node --version; pnpm --version'
       - name: Build the workspace (as the plain job does before ./check)
