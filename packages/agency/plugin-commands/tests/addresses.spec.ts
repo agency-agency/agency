@@ -802,6 +802,20 @@ describe('update_bundle of a plugin installed from a registry, by where its copy
     })
     expect(manager.updateBundle).not.toHaveBeenCalled()
   })
+
+  it('a registry that does not answer is said in pnpm\'s code and message, as an install says it, not in the JSON pnpm printed', async () => {
+    const served = await agencyIndex(listed([['1.0.0', ONE], ['1.1.0', TWO]]))
+    // pnpm view --json prints its refusal as JSON on stdout, with nothing on stderr, and exits 1.
+    const refusal = { error: { code: 'ERR_PNPM_META_FETCH_FAIL', message: `GET http://127.0.0.1:9/${NAME.replace('/', '%2F')}: fetch failed` } }
+    const script = `process.stdout.write(${JSON.stringify(JSON.stringify(refusal, null, 2))}); process.exit(1)`
+    const { ctx, manager } = await core(served.url, { profileContext: { dir: profile('1.0.0', ONE), packageManager: { command: process.execPath, args: ['-e', script] } } })
+    manager.listBundles.mockResolvedValue([{ name: NAME, installed: true, source: `${NAME}@1.0.0`, version: '1.0.0', update: 'registry' }])
+    expect(await run(ctx, 'update_bundle', { target: NAME })).toMatchObject({
+      from: '1.0.0', to: '1.1.0', step: 'check',
+      result: { error: { code: 'operation-error', diagnostic: `ERR_PNPM_META_FETCH_FAIL  GET http://127.0.0.1:9/${NAME.replace('/', '%2F')}: fetch failed` } },
+    })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+  })
 })
 
 describe('update_bundle of a plugin installed from a Git commit, with no version', () => {

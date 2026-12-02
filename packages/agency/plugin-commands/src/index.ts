@@ -138,8 +138,21 @@ async function removeLink(ctx: Context, name: string): Promise<void> {
 }
 
 /**
+ * What pnpm printed on stdout as a refusal with `--json` (`{"error": {"code", "message"}}`, with nothing on stderr), as the plugin
+ * manager's `printedError` reads it (packages/boot/plugin-manager/src/index.ts, not exported): the code and the message, else nothing.
+ */
+function printedError(printed: string): string {
+  let parsed: unknown
+  try { parsed = JSON.parse(printed || 'null') } catch { return '' }
+  const error = typeof parsed === 'object' && parsed !== null ? (parsed as { error?: unknown }).error : undefined
+  if (typeof error !== 'object' || error === null) return ''
+  const { code, message } = error as { code?: unknown; message?: unknown }
+  return [code, message].filter((part): part is string => typeof part === 'string').join('  ')
+}
+
+/**
  * `pnpm view` in the profile, as the plugin manager runs it for an inspection (`viewProfilePackage`, the profile's own pnpm,
- * one registry, no retries).
+ * one registry, no retries); a refusal pnpm printed as JSON is said in its code and message, as the manager says it.
  */
 function profileView(ctx: Context): View {
   return async (spec, fields, registry, signal) => {
@@ -150,7 +163,7 @@ function profileView(ctx: Context): View {
     })
     const printed = view.stdout.replace(ANSI_SEQUENCE, '').trim()
     if (view.exitCode !== 0 || view.cause !== undefined || view.timedOut) {
-      throw new Error(view.timedOut ? `pnpm view timed out after ${String(VIEW_TIMEOUT_MS)}ms` : view.stderr.trim() || printed || `pnpm view exited with ${String(view.exitCode)}`)
+      throw new Error(view.timedOut ? `pnpm view timed out after ${String(VIEW_TIMEOUT_MS)}ms` : view.stderr.trim() || printedError(printed) || printed || `pnpm view exited with ${String(view.exitCode)}`)
     }
     const answer: unknown = JSON.parse(printed || 'null')
     // pnpm prints a range's highest match as one object; npm's array of every match is read by its last entry.
