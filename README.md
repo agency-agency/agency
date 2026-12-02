@@ -122,9 +122,9 @@ apply.
 `agency update_bundle <name>` moves a listed plugin to the newest version agency's index lists; with nothing newer it
 says the plugin is up to date and exits 0 (an already installed plugin stays a refusal that exits 1).
 
-A registry package (`agency install_bundle <name>[@<version>]`) comes from the registry pnpm is configured with and,
-while that one does not answer or lacks the package, from the plugin manager's fallback, DSH's
-`https://registry.npmmirror.com/` (`fallbackRegistries`); `--registry <url>` names the one to ask first.
+A registry package (`agency install_bundle <name>[@<version>]`) comes from the registry pnpm is configured with and
+from no other: agency sets the plugin manager's `fallbackRegistries` to none, so a name that registry does not have
+fails there and is asked of no mirror. `--registry <url>` names the one to ask instead.
 
 What a plugin repository holds, how an entry gets into agency's index, where the index is and how to point a core at
 another one (`AGENCY_INDEX_URL`), and every member of the index format: [docs/store.md](docs/store.md).
