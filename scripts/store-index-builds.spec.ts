@@ -64,3 +64,42 @@ describe('store-index: a plugin that builds at install', () => {
     expect([existsSync(ran), existsSync(checkedOut), existsSync(join(fixture.dir, 'lib'))]).toEqual([false, false, false])
   })
 })
+
+/** What the generator writes for `sources`, run as it is over fixtures read through the `file` transport. */
+async function generated(sources: string[]): Promise<unknown> {
+  const made = await generate({
+    sources: sources.map(url => ({ kind: 'git' as const, line: url, url })), cacheDir: scratch(), registry: 'https://registry.invalid/', recordRegistry: false,
+    title: 'agency', inlineIconBytes: 1024, limits: { timeoutMs: 20_000, maxTarballBytes: 1 << 20 }, concurrency: 1, gitTransports: ['file'], warn: () => undefined,
+  })
+  return made.index
+}
+
+function plugin(name: string, tag = 'v1.0.0') {
+  const fixture = repository()
+  fixture.write({ 'package.json': JSON.stringify({ name, version: '1.0.0', main: 'index.js', agency: { bundle: { patch: './cordis.patch.yml' } } }), 'index.js': 'export {}\n' })
+  const commit = fixture.commit()
+  fixture.git(['tag', tag])
+  return { fixture, commit }
+}
+
+async function made(sources: string[], index: unknown) {
+  const root = scratch()
+  mkdirSync(join(root, 'store'))
+  writeFileSync(join(root, 'store', 'sources.txt'), `${sources.join('\n')}\n`)
+  const lines: string[] = []
+  const problems = await build(root, { git: FILE, warn: (line) => { lines.push(line) }, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(index)); return 0 } })
+  return { problems, lines, index: existsSync(join(root, 'store', 'index.json')) ? JSON.parse(readFileSync(join(root, 'store', 'index.json'), 'utf8')) as { plugins: { name: string; versions: { package?: unknown }[] }[] } : undefined }
+}
+
+describe('store-index: two repositories with one package name', () => {
+  it('lists the first and fails the second as duplicate-name, naming the repository that has the name', { timeout: 60_000 }, async () => {
+    const one = 'https://github.com/agency-agency/one'
+    const two = 'https://github.com/acme/two'
+    routeAddresses({ [one]: plugin('shared').fixture, [two]: plugin('shared').fixture })
+    const index = await generated([one, two])
+    expect((index as { plugins: { name: string }[] }).plugins.map(entry => entry.name)).toEqual(['shared'])
+    const { problems, index: written } = await made([one, two], index)
+    expect(written).toBeUndefined()
+    expect(problems).toEqual([expect.objectContaining({ entry: two, rule: 'duplicate-name', source: two, message: expect.stringContaining(`its package is named shared, which ${one} already lists`) as string })])
+  })
+})

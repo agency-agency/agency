@@ -33,12 +33,18 @@ function make(address: string, files: Record<string, string>, tag: string | null
 const route = (): void => { routeAddresses({ ...fixtures }) }
 const plugin = (name: string): Record<string, string> => ({ 'package.json': manifest({ name }) })
 
-/** What `generate` writes: one plugin per source, each at the tagged commit `make` made. */
-const generator = (map: Record<string, string>) => (sources: string, output: string): number => {
+/**
+ * What `generate` writes: one plugin per source, each at the tagged commit `make` made, named `agency-<repository>` unless `names` gives the name.
+ * As the real generator does, a name a source before it lists is not listed again ("listed by more than one source; keeping the first").
+ */
+const generator = (map: Record<string, string>, names: Record<string, string> = {}) => (sources: string, output: string): number => {
   const lines = parseSources(readFileSync(sources, 'utf8'))
-  const plugins = lines.map((address) => {
-    const name = `agency-${address.split('/').at(-1) as string}`
-    return { name, title: name, description: `The ${name} plugin.`, versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: address, commit: map[address] } }] }
+  const seen = new Set<string>()
+  const plugins = lines.flatMap((address) => {
+    const name = names[address] ?? `agency-${address.split('/').at(-1) as string}`
+    if (seen.has(name)) return []
+    seen.add(name)
+    return [{ name, title: name, description: `The ${name} plugin.`, versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: address, commit: map[address] } }] }]
   })
   writeFileSync(output, JSON.stringify({ format: 1, title: 'agency', plugins }))
   return 0
@@ -102,7 +108,7 @@ async function store(state: Store) {
 
 interface World { context: Context; log: string[]; gh: GitHub; service: Store; urls: { github: string; store: string } }
 
-async function world(options: { org?: Made[]; extraListed?: GitHub['repositories']; approved?: string; env?: NodeJS.ProcessEnv; index?: string } = {}): Promise<World> {
+async function world(options: { org?: Made[]; extraListed?: GitHub['repositories']; approved?: string; env?: NodeJS.ProcessEnv; index?: string; names?: Record<string, string> } = {}): Promise<World> {
   route()
   const gh: GitHub = {
     repositories: [...(options.org ?? []).map(made => ({ html_url: made.address })), ...options.extraListed ?? []],
@@ -115,7 +121,7 @@ async function world(options: { org?: Made[]; extraListed?: GitHub['repositories
   const log: string[] = []
   const context: Context = {
     git: FILE, log: (line) => { log.push(line) },
-    generate: generator(commits),
+    generate: generator(commits, options.names),
     env: { GITHUB_API_URL: github_.url, AGENCY_STORE_URL: store_.url, [STORE_SECRET_NAME]: SECRET, ...options.env },
   }
   return { context, log, gh, service, urls: { github: github_.url, store: store_.url } }
@@ -440,6 +446,48 @@ describe('publish', () => {
     expect(storeAddress({ env: {} })).toBe(STORE_ADDRESS)
     expect(() => storeAddress({ address: 'http://example.com' })).toThrow(/https/u)
     expect(storeAddress({ address: 'http://127.0.0.1:9/' })).toBe('http://127.0.0.1:9')
+  })
+})
+
+describe('publish: one package name, one repository', () => {
+  const same = (address: string): Record<string, string> => ({ [address]: 'shared' })
+  const indexNames = (found: World) => (JSON.parse(found.service.puts.find(put => put.path === '/index.json')?.body ?? '{"plugins":[]}') as { plugins: { name: string; versions: { source: { url: string } }[] }[] }).plugins.map(entry => `${entry.name} from ${entry.versions[0]?.source.url}`)
+
+  it('leaves out an approved repository whose package name another listed plugin has, names both, publishes the rest and ends red', async () => {
+    reset()
+    const org = [make(first('example'), plugin('shared'))]
+    const copy = make(third('copy'), plugin('shared'))
+    const widget = make(third('widget'), plugin('widget'))
+    const found = await world({ org, approved: `${copy.address}\n${widget.address}\n`, names: { [first('example')]: 'shared', [copy.address]: 'shared' } })
+    const result = await publish(found.context)
+    expect(result.code).toBe(1)
+    expect(result.leftOut.map(verdict => verdict.source)).toEqual([copy.address])
+    expect(text(found)).toContain(`LEFT OUT approved ${copy.address}: it breaks a rule of the curated store: duplicate-name: its package is named shared, which ${first('example')} already lists`)
+    expect(indexNames(found).sort()).toEqual([`agency-widget from ${widget.address}`, `shared from ${first('example')}`])
+  })
+
+  it('keeps the first approved repository of a name and leaves out the next', async () => {
+    reset()
+    const org = [make(first('example'), plugin('example'))]
+    const one = make(third('one'), plugin('shared'))
+    const two = make(third('two'), plugin('shared'))
+    const found = await world({ org, approved: `${one.address}\n${two.address}\n`, names: { ...same(one.address), ...same(two.address) } })
+    const result = await publish(found.context)
+    expect(result.code).toBe(1)
+    expect(result.leftOut.map(verdict => verdict.source)).toEqual([two.address])
+    expect(indexNames(found).sort()).toEqual([`agency-example from ${first('example')}`, `shared from ${one.address}`])
+  })
+
+  it('stops the run, publishing nothing, when two repositories of the organisation have one name', async () => {
+    reset()
+    const one = make(first('one'), plugin('shared'))
+    const two = make(first('two'), plugin('shared'))
+    const found = await world({ org: [one, two], names: { ...same(one.address), ...same(two.address) }, index: '{"old":true}' })
+    expect((await publish(found.context)).code).toBe(3)
+    expect(found.service.puts).toEqual([])
+    expect(found.service.index).toBe('{"old":true}')
+    expect(text(found)).toContain(`store-index: ${two.address}: duplicate-name: its package is named shared, which ${one.address} already lists`)
+    expect(text(found)).toContain('the index could not be made, so nothing is published and the current index stays')
   })
 })
 

@@ -443,5 +443,34 @@ export async function build(root: string, options: BuildOptions = {}): Promise<P
     return []
   } finally {
     rmSync(work, { recursive: true, force: true })
+/** The repository that lists a plugin named `name` other than `source`, if one does: the generator keeps the first source that lists a name and drops the later ones. */
+function otherListing(document: Json, name: string, source: string): string | undefined {
+  for (const plugin of plugins(document)) {
+    if (plugin.name !== name) continue
+    for (const version of asArray(plugin.versions).filter(isObject)) {
+      const from = isObject(version.source) ? version.source.url : undefined
+      if (typeof from === 'string' && sameRepository(from) !== sameRepository(source)) return from
+    }
+  }
+  return undefined
+}
+
+/** The name a source's package at `commit` has and the repository that already lists it, when the generator dropped the source for that reason. */
+async function nameTakenBy(document: Json, source: string, commit: string, git: GitOptions | undefined): Promise<{ name: string; by: string } | undefined> {
+  try {
+    const manifest = (await readAt(source, commit, ['package.json'], git)).get('package.json')
+    const name = manifest === undefined ? undefined : manifestFacts(manifest).name
+    const by = name === undefined ? undefined : otherListing(document, name, source)
+    return name === undefined || by === undefined ? undefined : { name, by }
+  } catch {
+    return undefined
   }
 }
+
+  }
+}
+      const taken = await nameTakenBy(document, source, commit, git)
+      if (taken !== undefined) {
+        problems.push({ entry: source, rule: 'duplicate-name', message: `its package is named ${taken.name}, which ${taken.by} already lists: one name is one repository, and the first source the index reads keeps it (the organisation's repositories, then the approved list in order)`, source })
+        continue
+      }
