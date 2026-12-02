@@ -472,7 +472,9 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.1.0', { spec: pinned(newer) })
     // Listed at its newest already: up to date.
     manager.listBundles.mockResolvedValue([{ ...installed(newer)[0], version: '1.1.0' }])
-    await expect(run(ctx, 'update_bundle', { target: 'acme-addon' })).rejects.toMatchObject({ code: 'up-to-date', message: 'no version of acme-addon is newer than 1.1.0 in agency\'s index' })
+    expect(await run(ctx, 'update_bundle', { target: 'acme-addon' })).toEqual({
+      name: 'acme-addon', installed: '1.1.0', upToDate: true, message: 'acme-addon is up to date at 1.1.0: no version of acme-addon is newer than 1.1.0 in agency\'s index',
+    })
   })
 
   it('a third-party plugin moves to the newest version tag that declares a higher version, through the two steps', async () => {
@@ -505,9 +507,13 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
     const { ctx, manager } = await core((await agencyIndex([])).url)
     manager.listBundles.mockResolvedValue(installed(commit))
-    await expect(run(ctx, 'update_bundle', { target: 'acme-addon' })).rejects.toMatchObject({ code: 'up-to-date', message: `no version of acme-addon is newer than 1.0.0: ${ORIGIN}.git has no version tag` })
+    expect(await run(ctx, 'update_bundle', { target: 'acme-addon' })).toEqual({
+      name: 'acme-addon', installed: '1.0.0', upToDate: true, message: `acme-addon is up to date at 1.0.0: no version of acme-addon is newer than 1.0.0: ${ORIGIN}.git has no version tag`,
+    })
     fixture.git(['tag', 'v1.0.0'])
-    await expect(run(ctx, 'update_bundle', { target: 'acme-addon' })).rejects.toMatchObject({ code: 'up-to-date', message: `no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v1.0.0, declares 1.0.0` })
+    expect(await run(ctx, 'update_bundle', { target: 'acme-addon' })).toEqual({
+      name: 'acme-addon', installed: '1.0.0', upToDate: true, message: `acme-addon is up to date at 1.0.0: no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v1.0.0, declares 1.0.0`,
+    })
     expect(manager.updateBundle).not.toHaveBeenCalled()
   })
 
@@ -519,8 +525,8 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
     const { ctx, manager } = await core((await agencyIndex([])).url)
     manager.listBundles.mockResolvedValue(installed(commit))
-    await expect(run(ctx, 'update_bundle', { target: 'acme-addon' })).rejects.toMatchObject({
-      code: 'up-to-date', message: `no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v2.0.0, declares \\u001b[2J\\u001b[1;1H2.0.0`,
+    expect(await run(ctx, 'update_bundle', { target: 'acme-addon' })).toMatchObject({
+      upToDate: true, message: `acme-addon is up to date at 1.0.0: no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v2.0.0, declares \\u001b[2J\\u001b[1;1H2.0.0`,
     })
   })
 

@@ -116,9 +116,11 @@ permissions. Make sure you trust where this one comes from." and the exact comma
 third-party plugins of a signed-in server.
 
 `agency plugin_market.list_plugins [--query <words>]`, `plugin_market.show <name>` and `plugin_market.install <name>`
-read agency's index when no index is named; `plugin_market.install` goes through `install_bundle`, so the same rules
+read agency's index directly when no index is named (`AGENCY_INDEX_URL` is the one setting; the plugin market's list of
+indexes serves only indexes you name); `plugin_market.install` goes through `install_bundle`, so the same rules
 apply.
-`agency update_bundle <name>` moves a listed plugin to the newest version agency's index lists.
+`agency update_bundle <name>` moves a listed plugin to the newest version agency's index lists; with nothing newer it
+says the plugin is up to date and exits 0 (an already installed plugin stays a refusal that exits 1).
 
 A registry package (`agency install_bundle <name>[@<version>]`) comes from the registry pnpm is configured with and,
 while that one does not answer or lacks the package, from the plugin manager's fallback, DSH's

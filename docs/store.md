@@ -33,7 +33,7 @@ A DSH plugin is not an agency plugin. A package that declares `dsh.bundle` and n
 
   with `"type": "module"` and `"peerDependencies": { "@deepseek-ai/cordis": "*" }` in `package.json`.
 - What runs is committed. agency reads the repository at one commit without running anything, and installs exactly that commit. A build step that makes `index.js` at install time is not part of the plugin; commit the built files.
-- A version tag `vX.Y.Z` (or `X.Y.Z`) on the commit, where `X.Y.Z` is the `version` in that commit's `package.json`. With no tag, agency takes the head of the default branch.
+- A version tag `vX.Y.Z` (or `X.Y.Z`) on the commit, where `X.Y.Z` is the `version` in that commit's `package.json`. agency's index lists version tags only: a repository with no version tag cannot be listed (the index build fails, naming it: push a version tag), and the head of the default branch is never a listed version. Someone who points `install_bundle` at a repository with no tag installs its head as third-party, but that is not what the index lists.
 - For the curated index only: no `engines.agency`, and no `@agency-agency/*` peer range other than `*`. agency has no version number a range could be compared with, so a range would refuse the plugin on every install.
 
 `agency-agency/example-plugin` is the smallest plugin: those three files.
@@ -106,6 +106,8 @@ Each is decided by comparing the repository and the commit with the versions in 
 
 First-party and listed plugins install in one step. A third-party plugin takes two: the first call installs nothing and prints what is known and the exact second command, which carries an approval token for that repository, commit, name and version.
 
+`agency update_bundle <name>` with nothing newer is not a failure: it answers `{ "upToDate": true, "message": "<name> is up to date at <version>: …" }` and exits 0, as npm and apt do. A plugin that is already installed, asked to be installed again, stays a refusal that exits 1.
+
 `plugin_market.show` prints the standing of the version it shows. The index also carries a `first-party` label on entries of `agency-agency`. The label is for display. A client computes standing from the repository owner and does not read the label.
 
 ## What the index carries
@@ -155,16 +157,16 @@ The raw file is the source: `store/index.json` has every member above in one req
 
 The same data through agency's verbs, as JSON, in one call each:
 
-- `plugin_market.list_plugins [<index>] [--query <text>] [--offset <n>] [--limit <n>]` (a lone first word that is not an index address is the query: `list_plugins example`) answers the market's entries: the format-1 members, the install address of each version (`versions[].install.spec`, a `git+https://…#<commit>` spec) and whether it is installed. It does not carry the optional members, and no standing. A page that needs them reads the file, or calls `show` per entry.
+- `plugin_market.list_plugins [<index>] [--query <text>] [--offset <n>] [--limit <n>]` (a lone first word that is not an index address is the query: `list_plugins example`) answers the entries as the plugin market does (with no index named, agency's index is read directly, and the market is asked for an index a person names; see "Where the index is"): the format-1 members, the install address of each version (`versions[].install.spec`, a `git+https://…#<commit>` spec) and whether it is installed. It does not carry the optional members, and no standing. A page that needs them reads the file, or calls `show` per entry.
 - `plugin_market.list_versions [<index>] <name>` answers one entry the same way.
 - `plugin_market.show <name> [--index <url>] [--version <v>]` answers the entry with `shownVersion`, `standing` (`first-party`, `listed` or `third-party`, decided against agency's index whichever index the entry came from), `optional` (every optional member, as the raw file wrote them), and `detail` (`{status: "found", origin, markdown}`, `{status: "none"}`, or `{status: "unavailable", reason}`: a description that cannot be read does not fail the call). When agency's index cannot be read, `standing` is `third-party` and `standingNote` says why.
 
 The same call answers with the same bytes, apart from `fetchedAt` in a listing (the time of the read) and the install state. Failures say what failed, each with a stable `code`:
 
 - a name the index does not list: `not_found`, "`<name>` is not listed in `<index>`";
-- an index that cannot be fetched (it is down, or answers an HTTP error): `plugin-market/fetch-failed`, "Could not fetch `<index>`: …" with the status;
-- an index that is not format 1, or is not JSON: `plugin-market/invalid-index`, naming the address and the member (`$.plugins[0].versions must be a non-empty array`: an entry with no versions makes the whole index invalid, as DSH's parser decides);
-- an index address the person has not configured: `plugin-market/unknown-index`; and for agency's own index, which a person may have removed from the list, `not_found` with the line that adds it back.
+- a named index that cannot be fetched (it is down, or answers an HTTP error): `plugin-market/fetch-failed`, "Could not fetch `<index>`: …" with the status; agency's own index, when no index is named: `unavailable`, "agency's index (`<url>`) could not be read: …" with the reason;
+- a named index that is not format 1, or is not JSON: `plugin-market/invalid-index` (agency's own, read directly: `unavailable`, with the same words), naming the address and the member (`$.plugins[0].versions must be a non-empty array`: an entry with no versions makes the whole index invalid, as DSH's parser decides);
+- a named index address the person has not configured: `plugin-market/unknown-index`. agency's own index needs no entry in the list: with no index named, the verbs read it whatever the list holds.
 
 ## The rules agency's index must pass
 
@@ -182,12 +184,13 @@ The same call answers with the same bytes, apart from `fetchedAt` in a listing (
 And, when the index is made from the network (not by `--check`):
 
 - A picture member that is wrong is named by `image-shape`, `image-path`, `image-missing` or `image-count`, with the plugin and the problem.
-- Every source in `store/sources.txt` lists at least one plugin (`source-empty`), and the commit that pointing at the repository installs (the newest version tag, else the head of the default branch) is a listed version (`newest-unlisted`). A repository whose head or newest tag declares `dsh.bundle` and no `agency.bundle` is a DSH plugin: the generator only warns and lists nothing of it, so without these two rules the plugin would vanish from the index, or its newest release would, in a run that looks successful.
+- Every source in `store/sources.txt` has at least one version tag, `vX.Y.Z` or `X.Y.Z` (`no-version-tag`: "push a version tag"). A version whose commit is no version tag's is dropped: DSH's generator also lists the head of the default branch as a version, and `plugin_market.install` would then install a commit that `install_bundle owner/repo` (the newest version tag) never installs.
+- Every source lists at least one plugin (`source-empty`), and the commit that pointing at the repository installs (the newest version tag) is a listed version (`newest-unlisted`). A repository whose head or newest tag declares `dsh.bundle` and no `agency.bundle` is a DSH plugin: the generator only warns and lists nothing of it, so without these two rules the plugin would vanish from the index, or its newest release would, in a run that looks successful.
 - Every source could be read. If one cannot be read (a repository that no longer exists, a refused or rate-limited answer, no network) the script prints the generator's line naming the source and Git's reason, exits non-zero and leaves `store/index.json` as it was.
 
 ## How an entry gets into the index
 
-The list is `store/sources.txt`: one repository address per line, blank lines and lines starting with `#` ignored. The curator adds the address of the repository, runs `scripts/store-index`, and commits `store/sources.txt` and `store/index.json` (and `store/icons/` if there is one). The script reads each repository at its default branch and its version tags, so the commit an entry pins is one the repository has. It writes nothing when any rule fails. A repository is listed by every version tag `vX.Y.Z` or `X.Y.Z` whose `package.json` declares that version, and by the head of the default branch; a tag whose commit declares another version is not listed. Running it again on an unchanged repository gives the same bytes.
+The list is `store/sources.txt`: one repository address per line, blank lines and lines starting with `#` ignored. The curator adds the address of the repository, runs `scripts/store-index`, and commits `store/sources.txt` and `store/index.json` (and `store/icons/` if there is one). The script reads each repository at its version tags, so the commit an entry pins is one the repository has. It writes nothing when any rule fails. A repository is listed by every version tag `vX.Y.Z` or `X.Y.Z` whose `package.json` declares that version, and by nothing else: the head of the default branch is not a version; a tag whose commit declares another version is not listed. A repository with no version tag fails the build. Running it again on an unchanged repository gives the same bytes.
 
 A plugin that is not in the list is not blocked. It installs as third-party, by pointing at its repository.
 
@@ -197,12 +200,13 @@ agency ships one address, `https://raw.githubusercontent.com/agency-agency/agenc
 
 A fork that serves its own index changes those two lines, the constant and the patch line, to the new address.
 
-The `AGENCY_INDEX_URL` environment variable points one core at another index: set it where the core is started (`AGENCY_INDEX_URL=https://… agency`). The core reads it when it starts, so a change needs a restart. It is the address standing is decided against, the index the store verbs read when none is named, and the one `agency status` reads; it must be `https` (plain `http` only for a loopback address, as a test's stand-in is). There is no setting for it in the profile. It does not change the plugin market's list of indexes, which is the person's own.
+The `AGENCY_INDEX_URL` environment variable points one core at another index: set it where the core is started (`AGENCY_INDEX_URL=https://… agency`). The core reads it when it starts, so a change needs a restart. It is the address standing is decided against, the index the store verbs read when none is named, and the one `agency status` reads; it must be `https` (plain `http` only for a loopback address, as a test's stand-in is). There is no setting for it in the profile, and it is the only thing to set to move agency's index: the store verbs read it directly, not through the plugin market's list of indexes.
 
-That list starts as agency's index alone. `agency settings.update plugin-market --patch '{"indexes":[...]}'` replaces the whole list, so to add an index, name agency's address in the list as well:
+The plugin market's list of indexes is the person's own, and it serves the indexes a person names. It starts as agency's index alone, so `agency plugin_market.list_indexes` shows it in a fresh home. `agency settings.update plugin-market --patch '{"indexes":[...]}'` replaces the whole list. To read another index, add it to the list and name it:
 
 ```sh
 agency settings.update plugin-market --patch '{"indexes":["https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json","https://example.com/other/index.json"]}'
+agency plugin_market.list_plugins https://example.com/other/index.json
 ```
 
-A person may leave agency's address out. Standing is still decided against agency's index, which agency fetches itself; but the store verbs read only indexes in the list, so with no index named they answer `not_found` with the `settings.update` line that puts agency's address back, and `--index <url>` (or the first argument of `list_plugins` and `list_versions`, when it is an index address) reads another index of the list.
+Leaving agency's address out of the list, or moving agency's index with `AGENCY_INDEX_URL`, changes nothing for the store verbs with no index named: `list_plugins`, `list_versions`, `show` and `install` read agency's index themselves, by the fetch that decides standing, and answer in the market's shapes. Two things differ from an index read through the market. The words of `--query` match plainly (every word must begin a word of the name, title, description, author, keywords, category or label titles), not with DSH's fuzzy matching, which the lifted market offers only for an index in its list. And `show` asks the market for the long description, which it reads only for an index in its list; for any other it reads the README at the pinned commit. A named index (`--index <url>`, or the first argument of `list_plugins` and `list_versions` when it is an index address) goes through the market and must be in the list.

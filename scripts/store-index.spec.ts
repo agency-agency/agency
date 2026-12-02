@@ -21,10 +21,11 @@ function generated(address: string, commit: string): unknown {
 }
 
 /** A fixture routed from `address`, with the files committed. */
-function published(address: string, files: Record<string, string>) {
+function published(address: string, files: Record<string, string>, tag: string | null = 'v1.0.0') {
   const fixture = repository()
   fixture.write(files)
   const commit = fixture.commit()
+  if (tag !== null) fixture.git(['tag', tag])
   routeAddresses({ [address]: fixture })
   return commit
 }
@@ -227,10 +228,63 @@ describe('build', () => {
 
   it('refuses an entry whose repository is not in the source list', async () => {
     const address = 'https://github.com/agency-agency/widget'
-    const commit = published(address, { 'package.json': manifest() })
+    const widget = repository()
+    widget.write({ 'package.json': manifest() })
+    const commit = widget.commit()
+    widget.git(['tag', 'v1.0.0'])
+    const other = repository()
+    other.write({ 'package.json': manifest() })
+    other.commit()
+    other.git(['tag', 'v1.0.0'])
+    routeAddresses({ [address]: widget, 'https://github.com/agency-agency/other': other })
     const folder = root('https://github.com/agency-agency/other')
     const problems = await build(folder, { git: FILE, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(generated(address, commit))); return 0 } })
     expect(problems.map(problem => `${problem.entry}: ${problem.rule}`)).toEqual(['widget: listed-source'])
+  })
+})
+
+describe('build: agency\'s index lists version tags only', () => {
+  const roots: string[] = []
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+  const root = (address: string): string => {
+    const folder = mkdtempSync(join(tmpdir(), 'store-index-spec-'))
+    roots.push(folder)
+    mkdirSync(join(folder, 'store'))
+    writeFileSync(join(folder, 'store', 'sources.txt'), `${address}\n`)
+    return folder
+  }
+  const address = 'https://github.com/agency-agency/widget'
+  const version = (at: string, id: string) => ({ version: id, publishTimestamp: 1, source: { type: 'git', url: address, commit: at } })
+  const document = (...versions: unknown[]) => ({ format: 1, title: 'agency', plugins: [{ name: 'widget', title: 'widget', description: 'A widget.', versions }] })
+
+  it('drops the head of the default branch the generator lists as a version, and keeps the tagged one', async () => {
+    const fixture = repository()
+    fixture.write({ 'package.json': manifest() })
+    const tagged = fixture.commit()
+    fixture.git(['tag', '1.0.0'])
+    fixture.write({ 'package.json': manifest({ version: '1.1.0' }) })
+    const head = fixture.commit()
+    routeAddresses({ [address]: fixture })
+    const folder = root(address)
+    const problems = await build(folder, { git: FILE, warn: () => {}, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(document(version(head, '1.1.0'), version(tagged, '1.0.0')))); return 0 } })
+    expect(problems).toEqual([])
+    const written = JSON.parse(readFileSync(join(folder, 'store', 'index.json'), 'utf8')) as { plugins: { versions: { version: string; source: { commit: string } }[] }[] }
+    expect(written.plugins[0]!.versions.map(listed => [listed.version, listed.source.commit])).toEqual([['1.0.0', tagged]])
+  })
+
+  it('fails a source with no version tag, names it, and says to push one', async () => {
+    const commit = published(address, { 'package.json': manifest() }, null)
+    const folder = root(address)
+    const problems = await build(folder, { git: FILE, warn: () => {}, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(document(version(commit, '1.0.0')))); return 0 } })
+    expect(problems.map(problem => `${problem.entry}: ${problem.rule}`)).toEqual([`${address}: no-version-tag`])
+    expect(problems[0]!.message).toMatch(/push a version tag \(vX\.Y\.Z or X\.Y\.Z\)/u)
+    expect(existsSync(join(folder, 'store', 'index.json'))).toBe(false)
+  })
+
+  it('does not take a branch or a tag that is no version for a version tag', async () => {
+    const commit = published(address, { 'package.json': manifest() }, 'release-1')
+    const problems = await build(root(address), { git: FILE, warn: () => {}, generate: (_sources, output) => { writeFileSync(output, JSON.stringify(document(version(commit, '1.0.0')))); return 0 } })
+    expect(problems.map(problem => problem.rule)).toEqual(['no-version-tag'])
   })
 })
 

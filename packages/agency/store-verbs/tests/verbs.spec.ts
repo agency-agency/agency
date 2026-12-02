@@ -4,12 +4,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
 import * as StoreVerbs from '../src/index.ts'
+import { indexDocument, listing, serveIndex, type IndexServer } from './stand-in.ts'
 
 const contexts: Context[] = []
+const servers: IndexServer[] = []
 
 afterEach(async () => {
   for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
+  for (const server of servers.splice(0)) await server.close()
+  vi.unstubAllEnvs()
 })
+
+const origin = 'https://github.com/agency-agency/addon'
+const commit = 'a'.repeat(40)
 
 const call = (): CommandCall => ({ signal: AbortSignal.timeout(5000), notify: () => false })
 
@@ -25,6 +32,11 @@ function standIn() {
 }
 
 async function core(market = standIn()) {
+  // agency's index, served on loopback and named by the one variable; the market's own list does not hold it.
+  const server = await serveIndex({ '/agency.json': indexDocument([listing('addon', '1.0.0', origin, commit), listing('example-widget', '2.0.0', origin, commit)]) })
+  servers.push(server)
+  const agency = `${server.url}/agency.json`
+  vi.stubEnv('AGENCY_INDEX_URL', agency)
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(Commands)
@@ -32,7 +44,7 @@ async function core(market = standIn()) {
   await marketFiber
   const verbs = ctx.plugin(StoreVerbs)
   await verbs
-  return { ctx, market, marketFiber, verbs }
+  return { ctx, market, marketFiber, verbs, agency, server }
 }
 
 const run = (ctx: Context, name: string, params: Record<string, unknown> = {}) => ctx.commands.dispatch(name, params, call())
@@ -90,9 +102,13 @@ describe('store verbs', () => {
   })
 
   it('list_plugins <word>, with no --query, looks for the word in agency\'s index: a first argument that is not an index address is the query', async () => {
-    const { ctx, market } = await core()
-    await run(ctx, 'plugin_market.list_plugins', { target: 'example' })
-    expect(market.search).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json', { text: 'example', sort: { kind: 'relevance' }, offset: 0, limit: 25 })
+    const { ctx, market, server } = await core()
+    const found = await run(ctx, 'plugin_market.list_plugins', { target: 'example' }) as { entries: { name: string }[]; total: number }
+    expect(found.entries.map(entry => entry.name)).toEqual(['example-widget'])
+    expect(found.total).toBe(1)
+    // agency's index is read directly: the market is not asked, and its list is not consulted.
+    expect(market.search).not.toHaveBeenCalled()
+    expect(server.requests).toEqual(['/agency.json'])
     for (const url of ['https://x.example/index.json', 'git+https://x.example/o/r.git', 'git+ssh://git@x.example/o/r.git']) {
       await run(ctx, 'plugin_market.list_plugins', { target: url })
       expect(market.search).toHaveBeenLastCalledWith(url, { text: '', sort: { kind: 'index' }, offset: 0, limit: 25 })
@@ -121,15 +137,43 @@ describe('store verbs', () => {
     await expect(run(ctx, 'plugin_market.list_plugins', { target: 'http://127.0.0.1:1/index.json' })).rejects.toBe(failure)
   })
 
-  it('list_plugins and list_versions without an index read agency\'s, and list_versions needs a name', async () => {
-    const { ctx, market } = await core()
-    await run(ctx, 'plugin_market.list_plugins')
-    expect(market.search).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json', { text: '', sort: { kind: 'index' }, offset: 0, limit: 25 })
-    await run(ctx, 'plugin_market.list_versions', { name: 'addon' })
-    expect(market.entry).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/agency-agency/agency/main/store/index.json', 'addon')
-    market.entry.mockClear()
+  it('list_plugins and list_versions without an index read agency\'s own index, not the market\'s list, and list_versions needs a name', async () => {
+    const { ctx, market, agency } = await core()
+    // The market's list holds neither this address nor any other that matters: the answer does not depend on it.
+    const page = await run(ctx, 'plugin_market.list_plugins') as Record<string, any>
+    expect(page).toMatchObject({ url: agency, title: 'Stand-in index', total: 2, nextOffset: null })
+    expect(page.entries.map((entry: { name: string }) => entry.name)).toEqual(['addon', 'example-widget'])
+    expect(page.entries[0]).toMatchObject({
+      defaultVersion: '1.0.0', installation: { status: 'not-installed' },
+      versions: [{ version: '1.0.0', install: { spec: `git+${origin}.git#${commit}` }, compatibility: { compatible: true }, update: false }],
+    })
+    const entry = await run(ctx, 'plugin_market.list_versions', { name: 'addon' })
+    expect(entry).toMatchObject({ name: 'addon', defaultVersion: '1.0.0', versions: [{ version: '1.0.0', install: { spec: `git+${origin}.git#${commit}` } }] })
+    await expect(run(ctx, 'plugin_market.list_versions', { name: 'unlisted' })).rejects.toMatchObject({ code: 'not_found', message: `unlisted is not listed in ${agency}` })
     await expect(run(ctx, 'plugin_market.list_versions', { target: 'http://h/index.json' })).rejects.toThrow(/name/)
     await expect(run(ctx, 'plugin_market.list_versions')).rejects.toThrow(/name/)
+    expect(market.search).not.toHaveBeenCalled()
     expect(market.entry).not.toHaveBeenCalled()
+  })
+
+  it('pages, matches and orders the way the market does: index order, offset and limit, a query that every word must match', async () => {
+    const { ctx } = await core()
+    const second = await run(ctx, 'plugin_market.list_plugins', { limit: 1, offset: 1 }) as { entries: { name: string }[]; total: number; nextOffset: number | null }
+    expect(second).toMatchObject({ total: 2, nextOffset: null })
+    expect(second.entries.map(entry => entry.name)).toEqual(['example-widget'])
+    const first = await run(ctx, 'plugin_market.list_plugins', { limit: 1 }) as { entries: { name: string }[]; nextOffset: number | null }
+    expect(first).toMatchObject({ nextOffset: 1 })
+    expect(first.entries.map(entry => entry.name)).toEqual(['addon'])
+    const query = async (words: string) => ((await run(ctx, 'plugin_market.list_plugins', { query: words })) as { entries: { name: string }[] }).entries.map(entry => entry.name)
+    expect(await query('widget')).toEqual(['example-widget'])
+    expect(await query('widget stand-in')).toEqual(['example-widget'])
+    expect(await query('widget nothing')).toEqual([])
+    await expect(run(ctx, 'plugin_market.list_plugins', { limit: 0 })).rejects.toMatchObject({ code: 'invalid_params' })
+  })
+
+  it('agency\'s index that cannot be read is said so, not "not listed"', async () => {
+    const { ctx, server } = await core()
+    await server.close()
+    await expect(run(ctx, 'plugin_market.list_plugins')).rejects.toMatchObject({ code: 'unavailable', message: expect.stringMatching(/could not be read/u) })
   })
 })

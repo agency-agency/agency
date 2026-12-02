@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
+import { repository, routeAddresses } from '../../repo-facts/tests/support.ts'
 import * as StoreVerbs from '../src/index.ts'
 import { indexDocument, listing, serveIndex, type IndexServer } from './stand-in.ts'
 
@@ -20,7 +21,7 @@ const commit = 'a'.repeat(40)
 const other = 'b'.repeat(40)
 const mine = 'https://github.com/agency-agency/widget'
 const theirs = 'https://github.com/acme/widget'
-const first = (name: string) => ({ ...listing(name, '1.0.0', mine, commit) as object, publisher: 'agency-agency', license: 'MIT', bugs: 'https://github.com/agency-agency/widget/issues', categories: ['Tools'], changelog: `https://raw.githubusercontent.com/agency-agency/widget/${commit}/CHANGELOG.md`, unrelated: 'dropped' })
+const first = (name: string, at = commit) => ({ ...listing(name, '1.0.0', mine, at) as object, publisher: 'agency-agency', license: 'MIT', bugs: 'https://github.com/agency-agency/widget/issues', categories: ['Tools'], changelog: `https://raw.githubusercontent.com/agency-agency/widget/${commit}/CHANGELOG.md`, unrelated: 'dropped' })
 
 /** A listed version as the market answers it: install target, and the version it belongs to. */
 const version = (origin: string, at: string, id = '1.0.0') => ({ version: id, install: { spec: `git+${origin}.git#${at}` } })
@@ -53,13 +54,23 @@ async function core(options: { documents?: Record<string, unknown>; entries?: Re
   return { ctx, market, server, agency, installs, run: (name: string, params: Record<string, unknown> = {}) => ctx.commands.dispatch(name, params, call()) as Promise<Record<string, any>> }
 }
 
+const withVersions = (name: string, ...versions: [string, string][]) => ({
+  ...first(name) as object,
+  versions: versions.map(([id, at]) => ({ version: id, publishTimestamp: 1, source: { type: 'git', url: mine, commit: at } })),
+})
+
 describe('plugin_market.show', () => {
-  it('shows the entry, its standing, the members agency\'s index adds from the raw file, and the long description', async () => {
-    const { run, agency, market } = await core()
+  it('shows the entry of agency\'s index, its standing, the members it adds from the raw file, and the long description', async () => {
+    const { run, agency, market, server } = await core()
     const shown = await run('plugin_market.show', { name: 'widget' })
-    expect(market.entry).toHaveBeenCalledWith(agency, 'widget')
+    // agency's index is read directly, not through the market's list: the market is asked only for the long description.
+    expect(market.entry).not.toHaveBeenCalled()
+    expect(server.requests).toContain('/agency.json')
     expect(market.readEntryDetail).toHaveBeenCalledWith(agency, 'widget', '1.0.0', 'en')
-    expect(shown).toMatchObject({ name: 'widget', shownVersion: '1.0.0', standing: 'first-party' })
+    expect(shown).toMatchObject({
+      name: 'widget', shownVersion: '1.0.0', defaultVersion: '1.0.0', standing: 'first-party', installation: { status: 'not-installed' },
+      versions: [{ version: '1.0.0', install: { spec: `git+${mine}.git#${commit}` }, compatibility: { compatible: true }, update: false }],
+    })
     expect(shown.optional).toEqual({
       publisher: 'agency-agency', license: 'MIT', bugs: 'https://github.com/agency-agency/widget/issues', categories: ['Tools'],
       changelog: `https://raw.githubusercontent.com/agency-agency/widget/${commit}/CHANGELOG.md`,
@@ -68,24 +79,32 @@ describe('plugin_market.show', () => {
   })
 
   it('computes the standing from the repository and commit, whatever the entry says of itself', async () => {
-    // The same name in another index, at a commit agency's index does not list, and at a repository it does not list.
-    const { run } = await core({ entries: { widget: { name: 'widget', defaultVersion: '1.0.0', versions: [version(mine, other)] }, lookalike: { name: 'lookalike', versions: [version(theirs, commit)] } } })
-    expect((await run('plugin_market.show', { name: 'widget' })).standing).toBe('third-party')
-    expect((await run('plugin_market.show', { name: 'lookalike' })).standing).toBe('third-party')
+    // The same name in another index, at a commit agency\'s index does not list, and at a repository it does not list.
+    const documents = {
+      '/agency.json': indexDocument([first('widget')]),
+      '/mine.json': indexDocument([listing('widget', '1.0.0', mine, other), listing('lookalike', '1.0.0', theirs, commit)]),
+    }
+    const { run, server } = await core({ documents, entries: { widget: { name: 'widget', defaultVersion: '1.0.0', versions: [version(mine, other)] }, lookalike: { name: 'lookalike', versions: [version(theirs, commit)] } } })
+    expect((await run('plugin_market.show', { name: 'widget', index: `${server.url}/mine.json` })).standing).toBe('third-party')
+    expect((await run('plugin_market.show', { name: 'lookalike', index: `${server.url}/mine.json` })).standing).toBe('third-party')
   })
 
   it('says a listed repository of someone else is listed, not first-party', async () => {
     const documents = { '/agency.json': indexDocument([listing('widget', '1.0.0', theirs, commit)]) }
-    const { run } = await core({ documents, entries: { widget: { name: 'widget', defaultVersion: '1.0.0', versions: [version(theirs, commit)] } } })
+    const { run } = await core({ documents })
     expect((await run('plugin_market.show', { name: 'widget' })).standing).toBe('listed')
   })
 
-  it('treats nothing as listed, and says why, when agency\'s index cannot be read', async () => {
-    const { run } = await core({ documents: {} })
-    const shown = await run('plugin_market.show', { name: 'widget' })
+  it('treats nothing as listed, and says why, when agency\'s index cannot be read but a named index can', async () => {
+    const { run, server } = await core({ documents: { '/mine.json': indexDocument([listing('widget', '1.0.0', mine, commit)]) }, entries: { widget: { name: 'widget', defaultVersion: '1.0.0', versions: [version(mine, commit)] } } })
+    const shown = await run('plugin_market.show', { name: 'widget', index: `${server.url}/mine.json` })
     expect(shown.standing).toBe('third-party')
     expect(shown.standingNote).toMatch(/could not be read.*HTTP 404/)
-    expect(shown.optional).toEqual({})
+  })
+
+  it('refuses, saying agency\'s index could not be read, when no index is named and it cannot be', async () => {
+    const { run } = await core({ documents: {} })
+    await expect(run('plugin_market.show', { name: 'widget' })).rejects.toMatchObject({ code: 'unavailable', message: expect.stringMatching(/agency's index .* could not be read: the index answered HTTP 404/u) })
   })
 
   it('still shows the entry when the long description cannot be read', async () => {
@@ -94,8 +113,22 @@ describe('plugin_market.show', () => {
     expect((await run('plugin_market.show', { name: 'widget' })).detail).toEqual({ status: 'unavailable', reason: 'Git could not read the repository' })
   })
 
+  it('reads the README at the pinned commit when the market does not list agency\'s index, and the lifted reader otherwise', async () => {
+    const fixture = repository()
+    fixture.write({ 'README.md': '# From the commit\n' })
+    const at = fixture.commit()
+    routeAddresses({ [mine]: fixture }, '[protocol "file"]\n\tallow = always\n')
+    const { run, market } = await core({ documents: { '/agency.json': indexDocument([first('widget', at)]) } })
+    market.readEntryDetail.mockRejectedValueOnce(Object.assign(new Error('Not a configured index source'), { code: 'plugin-market/unknown-index' }))
+    expect((await run('plugin_market.show', { name: 'widget' })).detail).toEqual({ status: 'found', origin: 'readme', markdown: '# From the commit\n' })
+    // Any other failure of the market is still reported as it is.
+    market.readEntryDetail.mockRejectedValueOnce(new Error('Git could not read the repository'))
+    expect((await run('plugin_market.show', { name: 'widget' })).detail).toEqual({ status: 'unavailable', reason: 'Git could not read the repository' })
+  })
+
   it('shows a version asked for, and refuses one the index does not list, naming those it does', async () => {
-    const { run } = await core({ entries: { widget: { name: 'widget', defaultVersion: '2.0.0', versions: [version(mine, other, '2.0.0'), version(mine, commit)] } } })
+    const documents = { '/agency.json': indexDocument([withVersions('widget', ['2.0.0', other], ['1.0.0', commit])]) }
+    const { run } = await core({ documents })
     expect((await run('plugin_market.show', { name: 'widget', version: '1.0.0' })).shownVersion).toBe('1.0.0')
     expect((await run('plugin_market.show', { name: 'widget' })).shownVersion).toBe('2.0.0')
     await expect(run('plugin_market.show', { name: 'widget', version: '3.0.0' })).rejects.toMatchObject({ code: 'not_found', message: expect.stringContaining('it lists 2.0.0, 1.0.0') })
@@ -106,7 +139,7 @@ describe('plugin_market.show', () => {
     await expect(run('plugin_market.show', { name: 'nothing' })).rejects.toMatchObject({ code: 'not_found', message: `nothing is not listed in ${agency}` })
   })
 
-  it('reads another index when one is named, taking its members from that file', async () => {
+  it('reads another index when one is named, through the market, taking its members from that file', async () => {
     const documents = { '/agency.json': indexDocument([first('widget')]), '/mine.json': indexDocument([{ ...listing('widget', '1.0.0', theirs, commit) as object, license: 'ISC' }]) }
     const { run, server, market } = await core({ documents, entries: { widget: { name: 'widget', defaultVersion: '1.0.0', versions: [version(theirs, commit)] } } })
     const shown = await run('plugin_market.show', { name: 'widget', index: `${server.url}/mine.json` })
@@ -117,21 +150,29 @@ describe('plugin_market.show', () => {
 })
 
 describe('plugin_market.install', () => {
-  it('hands the listed version to install_bundle with the spec and the package expected, and returns its answer', async () => {
-    const { run, installs } = await core()
+  it('hands the listed version of agency\'s index to install_bundle with the spec and the package expected, and returns its answer', async () => {
+    const { run, installs, market } = await core()
     expect(await run('plugin_market.install', { name: 'widget' })).toEqual({ changed: true })
     expect(installs).toEqual([{ target: `git+${mine}.git#${commit}`, expected: { name: 'widget', version: '1.0.0' } }])
+    expect(market.entry).not.toHaveBeenCalled()
   })
 
-  it('installs the version asked for, with the registry the index gives', async () => {
-    const entries = { widget: { name: 'widget', defaultVersion: '2.0.0', versions: [{ version: '2.0.0', install: { spec: 'widget@2.0.0', registry: 'https://registry.example/' } }, version(mine, commit)] } }
-    const { run, installs } = await core({ entries })
+  it('installs the version asked for, and the one listed by default, of agency\'s index', async () => {
+    const documents = { '/agency.json': indexDocument([withVersions('widget', ['2.0.0', other], ['1.0.0', commit])]) }
+    const { run, installs } = await core({ documents })
     await run('plugin_market.install', { name: 'widget', version: '1.0.0' })
     await run('plugin_market.install', { name: 'widget' })
     expect(installs).toEqual([
       { target: `git+${mine}.git#${commit}`, expected: { name: 'widget', version: '1.0.0' } },
-      { target: 'widget@2.0.0', registry: 'https://registry.example/', expected: { name: 'widget', version: '2.0.0' } },
+      { target: `git+${mine}.git#${other}`, expected: { name: 'widget', version: '2.0.0' } },
     ])
+  })
+
+  it('installs the version of a named index with the registry that index gives, through the market', async () => {
+    const entries = { widget: { name: 'widget', defaultVersion: '2.0.0', versions: [{ version: '2.0.0', install: { spec: 'widget@2.0.0', registry: 'https://registry.example/' } }, version(mine, commit)] } }
+    const { run, installs, server } = await core({ entries })
+    await run('plugin_market.install', { name: 'widget', index: `${server.url}/named.json` })
+    expect(installs).toEqual([{ target: 'widget@2.0.0', registry: 'https://registry.example/', expected: { name: 'widget', version: '2.0.0' } }])
   })
 
   it('installs nothing for a plugin or version the index does not list', async () => {
@@ -142,10 +183,13 @@ describe('plugin_market.install', () => {
   })
 
   it('refuses when the command table has no install_bundle, rather than installing another way', async () => {
+    const server = await serveIndex({ '/agency.json': indexDocument([first('widget')]) })
+    servers.push(server)
+    vi.stubEnv('AGENCY_INDEX_URL', `${server.url}/agency.json`)
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(Commands)
-    ctx.provide('pluginMarket', { entry: async () => ({ name: 'widget', defaultVersion: '1.0.0', versions: [version(mine, commit)] }) } as never)
+    ctx.provide('pluginMarket', {} as never)
     await ctx.plugin(StoreVerbs)
     await expect(ctx.commands.dispatch('plugin_market.install', { name: 'widget' }, call())).rejects.toMatchObject({ code: 'not_found', message: 'unknown command "install_bundle"' })
   })
