@@ -1,10 +1,11 @@
 // Donors: packages/agency/repo-facts/tests/support.ts (a Git repository built in a scratch folder, addresses routed to it with `insteadOf` in a private home, a loopback server) and packages/agency/store-verbs/tests/stand-in.ts (`indexDocument`, `listing`: an index in DSH's format with Git sources); Orca skill-guides/orca-cli/references/plugins.md:158-180 for what the two steps of a third-party install answer (`approval_required` with the facts and the exact command, `--approve`, `approval_stale` with the new facts) and its update rule (the newest version tag; pushes without a new tag change nothing).
 // Changed: new. The plugin manager is the stand-in of verbs.spec.ts, so what is asserted is what the verbs read and decide before it is called, and what they call it with: the repository is read for real, from a scratch repository, and agency's index is a stand-in on loopback.
-import { symlinkSync } from 'node:fs'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import type { ServerResponse } from 'node:http'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands, { type CommandCall } from '@agency-agency/commands'
 import type { ChangeResult, PluginUpdateResult } from '@agency-agency/plugin-manager/types'
@@ -643,6 +644,131 @@ describe('a plugin installed in one form, asked for in the other', () => {
   })
 })
 
+describe('update_bundle of a plugin installed from a registry, by where its copy stands', () => {
+  const NAME = '@agency-agency/registry-plugin'
+  const ONE = `sha512-${'a'.repeat(86)}==`
+  const TWO = `sha512-${'b'.repeat(86)}==`
+  const OTHER = `sha512-${'o'.repeat(86)}==`
+  const GIT = 'https://github.com/agency-agency/registry-plugin'
+  /** agency's index listing the plugin's versions from its repository, each with its built package of the given integrity. */
+  const listed = (versions: [string, string][]) => [{
+    name: NAME, versions: versions.map(([version, integrity], at) => ({ version, publishTimestamp: 1, source: { type: 'git', url: GIT, commit: String(at + 1).repeat(40) }, package: { type: 'npm', integrity } })),
+  }]
+  /** What `pnpm view` answers for each version, with the integrity the registry gives. */
+  const viewed = (versions: [string, string][]) => Object.fromEntries(versions.map(([version, integrity]) => [`${NAME}@${version}`, {
+    name: NAME, version, description: 'A built plugin.', agency: { bundle: { patch: './p.yml' } }, license: 'MIT', dist: { integrity, tarball: 'https://registry.example/x.tgz' },
+  }]))
+  /** A profile folder whose lockfile records the installed version with `integrity`, as pnpm 11 writes it. */
+  function profile(version: string, integrity: string): string {
+    const dir = mkdtempSync(join(tmpdir(), 'agency-update-profile-'))
+    onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), [
+      'lockfileVersion: \'9.0\'', '', 'importers:', '', '  .:', '    dependencies:', `      '${NAME}':`, `        specifier: ${version}`, `        version: ${version}`, '',
+      'packages:', '', `  '${NAME}@${version}':`, `    resolution: {integrity: ${integrity}}`, '', 'snapshots:', '', `  '${NAME}@${version}': {}`, '',
+    ].join('\n'))
+    return dir
+  }
+  async function updating(index: unknown[], answers: Record<string, unknown>, saved: string, locked: string) {
+    const served = await agencyIndex(index)
+    const version = saved.replace(/^\^/, '')
+    const { ctx, manager } = await core(served.url, { profileContext: profileWithView(profile(version, locked), answers) })
+    manager.listBundles.mockResolvedValue([{ name: NAME, installed: true, source: `${NAME}@${saved}`, version, update: 'registry' }])
+    manager.listVersions.mockResolvedValue({ status: 'listed', installed: version, registry: 'https://registry.example/', attempts: [], omitted: 0, versions: [{ version: '1.2.0', tags: ['latest'], prerelease: false, bundle: true }] })
+    return { ctx, manager, served }
+  }
+
+  it('a copy agency\'s index lists moves to the newest version it lists with its built package, at once, expecting its integrity; the registry\'s newer one is not asked for', async () => {
+    const { ctx, manager } = await updating(listed([['1.0.0', ONE], ['1.1.0', TWO]]), viewed([['1.1.0', TWO], ['1.2.0', OTHER]]), '1.0.0', ONE)
+    expect(await run(ctx, 'update_bundle', { target: NAME })).toMatchObject({ to: '1.1.0', step: 'install' })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith(NAME, '1.1.0', { integrity: TWO })
+    expect(manager.listVersions).not.toHaveBeenCalled()
+  })
+
+  it('a listed copy at the newest version the index lists is up to date, with the Git words, whatever the registry has', async () => {
+    const { ctx, manager } = await updating(listed([['1.0.0', ONE], ['1.1.0', TWO]]), viewed([['1.2.0', OTHER]]), '1.1.0', TWO)
+    expect(await run(ctx, 'update_bundle', { target: NAME })).toEqual({
+      name: NAME, installed: '1.1.0', upToDate: true, message: `${NAME} is up to date at 1.1.0: no version of ${NAME} is newer than 1.1.0 in agency's index`,
+    })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    expect(manager.listVersions).not.toHaveBeenCalled()
+  })
+
+  it('a listed copy whose newest listed version the registry gives with other bytes takes two steps, and the answer names both integrities', async () => {
+    const { ctx, manager } = await updating(listed([['1.0.0', ONE], ['1.1.0', TWO]]), viewed([['1.1.0', OTHER]]), '1.0.0', ONE)
+    const first = await run(ctx, 'update_bundle', { target: NAME }) as PluginUpdateResult
+    expect(first).toMatchObject({ from: '1.0.0', to: '1.1.0', step: 'check', result: { changed: false, application: 'failed' } })
+    const { code, diagnostic, approval } = approvalIn(first)
+    expect(code).toBe('approval-required')
+    expect(approval).toMatchObject({ standing: 'third-party', kind: 'registry', spec: `${NAME}@1.1.0`, integrity: OTHER, index: { listedIntegrity: TWO } })
+    expect(diagnostic.split('\n')).toEqual(expect.arrayContaining([
+      `${NAME}@1.1.0 is third-party: agency's index lists other bytes under that name and version, so it is installed only once you approve it. Nothing was written.`,
+      `Integrity: ${OTHER}.`, `agency's index lists ${NAME}@1.1.0 with the integrity ${TWO}; the registry gives ${OTHER}.`, INSTALL_TRUST,
+    ]))
+    expect(approval.command).toBe(`agency update_bundle ${NAME} --version 1.1.0 --approve ${approval.token}`)
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    await run(ctx, 'update_bundle', { target: NAME, version: '1.1.0', approve: approval.token })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith(NAME, '1.1.0', { integrity: OTHER })
+  })
+
+  it('a third-party copy moves to the newest version its registry lists, through the two steps, expecting the integrity read', async () => {
+    // Other bytes than the listed ones are recorded for the installed version, so the copy is third-party.
+    const { ctx, manager } = await updating(listed([['1.0.0', ONE], ['1.1.0', TWO]]), viewed([['1.2.0', OTHER]]), '1.0.0', OTHER)
+    const first = await run(ctx, 'update_bundle', { target: NAME }) as PluginUpdateResult
+    expect(manager.listVersions).toHaveBeenCalledWith(NAME, {}, expect.any(AbortSignal))
+    const { code, diagnostic, approval } = approvalIn(first)
+    expect(code).toBe('approval-required')
+    expect(approval).toMatchObject({ standing: 'third-party', spec: `${NAME}@1.2.0`, registry: 'https://registry.example/', integrity: OTHER })
+    expect(diagnostic.split('\n')[0]).toBe(`${NAME}@1.2.0 is third-party: agency's index does not list it, so it is installed only once you approve it. Nothing was written.`)
+    expect(approval.command).toBe(`agency update_bundle ${NAME} --version 1.2.0 --registry https://registry.example/ --approve ${approval.token}`)
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    await run(ctx, 'update_bundle', { target: NAME, version: '1.2.0', registry: 'https://registry.example/', approve: approval.token })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith(NAME, '1.2.0', { registry: 'https://registry.example/', integrity: OTHER })
+  })
+
+  it('a copy saved with a range names no exact version, so it is third-party and is not moved to a listed version at once', async () => {
+    const { ctx, manager } = await updating(listed([['1.0.0', ONE], ['1.1.0', TWO]]), viewed([['1.2.0', OTHER]]), '^1.0.0', ONE)
+    expect(approvalIn(await run(ctx, 'update_bundle', { target: NAME }))).toMatchObject({ code: 'approval-required', approval: { spec: `${NAME}@1.2.0` } })
+    expect(manager.listVersions).toHaveBeenCalledOnce()
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+  })
+
+  it('a version given is read first: one the index lists with the integrity read installs at once, any other once approved', async () => {
+    const { ctx, manager } = await updating(listed([['1.0.0', ONE], ['1.1.0', TWO]]), viewed([['1.1.0', TWO], ['1.2.0', OTHER]]), '1.0.0', OTHER)
+    await run(ctx, 'update_bundle', { target: NAME, version: '1.1.0' })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith(NAME, '1.1.0', { integrity: TWO })
+    manager.updateBundle.mockClear()
+    expect(approvalIn(await run(ctx, 'update_bundle', { target: NAME, version: '1.2.0' }))).toMatchObject({ code: 'approval-required', approval: { integrity: OTHER } })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    expect(manager.listVersions).not.toHaveBeenCalled()
+  })
+
+  it('a version that is not newer is the plugin manager\'s to refuse, with nothing read; a spec keeps the manager\'s own update, which moves no copy to a repository', async () => {
+    const { ctx, manager } = await updating(listed([['1.0.0', ONE]]), {}, '1.0.0', ONE)
+    await run(ctx, 'update_bundle', { target: NAME, version: '0.9.0' })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith(NAME, '0.9.0', {})
+    manager.updateBundle.mockClear()
+    await run(ctx, 'update_bundle', { target: NAME, version: '1.1.0', spec: `git+${GIT}.git#${'1'.repeat(40)}` })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith(NAME, '1.1.0', { spec: `git+${GIT}.git#${'1'.repeat(40)}` })
+  })
+
+  it('with agency\'s index unreadable, a listed copy is third-party: the registry\'s newest, two steps, and the answer says the index could not be read', async () => {
+    const { ctx, manager, served } = await updating(listed([['1.0.0', ONE], ['1.1.0', TWO]]), viewed([['1.2.0', OTHER]]), '1.0.0', ONE)
+    served.state.status = 503
+    const { approval, diagnostic } = approvalIn(await run(ctx, 'update_bundle', { target: NAME }))
+    expect(approval).toMatchObject({ spec: `${NAME}@1.2.0`, index: { error: expect.any(String) } })
+    expect(diagnostic).toMatch(/\nagency's index could not be read \(.+\), so this is treated as third-party\.\n/u)
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+  })
+
+  it('a target the registry no longer serves is refused in pnpm\'s words before anything changes', async () => {
+    const { ctx, manager } = await updating(listed([['1.0.0', ONE], ['1.1.0', TWO]]), {}, '1.0.0', ONE)
+    expect(await run(ctx, 'update_bundle', { target: NAME })).toMatchObject({
+      from: '1.0.0', to: '1.1.0', step: 'check', result: { error: { code: 'operation-error', diagnostic: expect.stringContaining(`${NAME}@1.1.0 is not in the registry`) } },
+    })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+  })
+})
+
 describe('update_bundle of a plugin installed from a Git commit, with no version', () => {
   const installed = (commit: string) => [{ name: 'acme-addon', installed: true, source: pinned(commit), version: '1.0.0', update: 'git' }]
 
@@ -664,6 +790,24 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     expect(await run(ctx, 'update_bundle', { target: 'acme-addon' })).toEqual({
       name: 'acme-addon', installed: '1.1.0', upToDate: true, message: 'acme-addon is up to date at 1.1.0: no version of acme-addon is newer than 1.1.0 in agency\'s index',
     })
+  })
+
+  it('a listed plugin from a Git commit moves to the newest listed commit even when that version also lists its built package: an update never changes the form', async () => {
+    const { fixture, commit } = addon()
+    fixture.write({ 'package.json': manifest('1.1.0') })
+    const newer = fixture.commit()
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    const index = await agencyIndex([{
+      name: 'acme-addon', title: 'acme-addon', description: 'listed twice, the second with its built package',
+      versions: [
+        { version: '1.0.0', publishTimestamp: 1, source: { type: 'git', url: ORIGIN, commit } },
+        { version: '1.1.0', publishTimestamp: 1, source: { type: 'git', url: ORIGIN, commit: newer }, package: { type: 'npm', integrity: `sha512-${'n'.repeat(86)}==` } },
+      ],
+    }])
+    const { ctx, manager } = await core(index.url)
+    manager.listBundles.mockResolvedValue(installed(commit))
+    expect(await run(ctx, 'update_bundle', { target: 'acme-addon' })).toMatchObject({ to: '1.1.0', step: 'install' })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.1.0', { spec: pinned(newer) })
   })
 
   it('a third-party plugin moves to the newest version tag that declares a higher version, through the two steps', async () => {

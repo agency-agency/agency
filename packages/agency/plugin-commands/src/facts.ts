@@ -1,5 +1,5 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/client/ui-plugin-market/src/client/presentation.ts (`sourceFacts`, 92-105: `package` and `registry` for npm; `repository`, `commit` and `directory` for Git) and packages/boot/plugin-manager/src/index.ts (`inspect`, 538-587: what a spec names, read before installing, from the registry for a name and only the form for a Git spec or a tarball; `askRegistries`, the `pnpm view` of a spec in the profile, with ANSI codes removed and an array read by its last entry); packages/agency/repo-facts (`resolveRef`, `readAt`, `manifestFacts`) for a Git spec; Orca src/cli/specs/plugin-install.ts ("Plugins not from Orca's official catalog also show their publisher (the repository owner) and source repository"; the publisher is never the manifest's text).
-// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and for a package with no `prepare` script the files its entry points name (repo-facts' `packageEntries`), since nothing would build one that is not there, and reads a registry package's manifest fields and `dist.integrity` through `pnpm view` after the plugin manager's own inspection, its spec then pinned to the version read (DSH installs its own registry targets as `name@version`, saved exact). A tarball is known only by its file name until pnpm installs it. A refusal's words that come from a repository, a registry or pnpm are written through repo-facts' `printable`.
+// Changed: no donor reads a Git package before pnpm fetches it; this resolves the ref to a commit, reads package.json and the patch files it names at that commit without running anything, and for a package with no `prepare` script the files its entry points name (repo-facts' `packageEntries`), since nothing would build one that is not there, and reads a registry package's manifest fields and `dist.integrity` through `pnpm view` after the plugin manager's own inspection, its spec then pinned to the version read (DSH installs its own registry targets as `name@version`, saved exact), and the target of a registry copy's update the same way without the inspection, which refuses a name the profile has. A tarball is known only by its file name until pnpm installs it. A refusal's words that come from a repository, a registry or pnpm are written through repo-facts' `printable`.
 import { basename } from 'node:path'
 import { manifestFacts, missingEntries, packageEntries, printable, readAt, RepoFactsError, resolveRef, type ManifestFacts, type PackageEntry, type RefKind, type ScriptFacts } from '@agency-agency/repo-facts'
 import { pinnedGitOrigin, type ManagementError, type PluginManager, type Registry } from '@agency-agency/plugin-manager'
@@ -155,6 +155,33 @@ function inspectionError(problem: string, said: string): ManagementError {
   if (problem === 'invalid-spec' || problem === 'already-installed') return { code: problem, diagnostic: reason }
   if (problem === 'not-a-bundle') return { code: 'not-bundle', diagnostic: reason }
   return { code: 'operation-error', diagnostic: reason }
+}
+
+/**
+ * Read one version of a registry package through `pnpm view` on one registry, without the plugin manager's inspection, which refuses a
+ * name the profile already has: the target of an update of a registry copy.
+ * @param view - `pnpm view` in the profile.
+ * @param name - the package name.
+ * @param version - the exact version.
+ * @param registry - the registry asked; null for the one pnpm's own configuration names.
+ * @param signal - ends the lookup early.
+ * @returns the facts, the spec `name@version`; for a package that declares `dsh.bundle` and no `agency.bundle`, facts with `dsh`.
+ * @throws {Refusal} a failed view, in pnpm's words.
+ */
+export async function registryVersionFacts(view: View, name: string, version: string, registry: Registry, signal?: AbortSignal): Promise<Facts> {
+  const spec = `${name}@${version}`
+  let viewed
+  try { viewed = await view(spec, VIEW_FIELDS, registry, signal) } catch (error) {
+    throw new Refusal({ code: 'operation-error', diagnostic: printable((error as Error).message) })
+  }
+  const facts = viewedFacts(viewed)
+  const integrity = viewedIntegrity(viewed)
+  const { prepare: _prepare, ...scripts } = facts.scripts
+  const dsh = dshOf(facts, [])
+  return {
+    kind: 'registry', spec, ...common(facts), name, version, ...facts.repository === undefined ? {} : { repository: facts.repository },
+    registry, ...integrity === undefined ? {} : { integrity }, bundle: facts.agencyBundle, scripts, ...dsh === undefined ? {} : { dsh },
+  }
 }
 
 /**
