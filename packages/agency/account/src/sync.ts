@@ -258,8 +258,6 @@ export class PluginSync {
   /** Of the refused, those that took the list over the account's limits (413): sent again with the next change made here. */
   private readonly tooLarge = new Set<string>();
   private notListed = new Map<string, string>();
-  /** This server's plugins the account no longer lists because another server removed them: kept here, and not written back. */
-  private removedElsewhere = new Set<string>();
   /** The account's entries this server has tried to install, replace or switch since the sign-in or the start: each is tried once. */
   private readonly tried = new Set<string>();
   private reconciled = false;
@@ -311,10 +309,23 @@ export class PluginSync {
       revision: this.list?.revision ?? null,
       pending: [...this.pending.keys()],
       failed: [...this.failed].map(([name, reason]) => ({ name, reason })),
-      notListed: [...[...this.notListed].map(([name, reason]) => ({ name, reason })), ...[...this.removedElsewhere].map((name) => ({ name, reason: 'another server removed it from the account' })), ...[...this.refused].map(([name, check]) => ({ name, reason: `refused: ${check}` }))],
+      notListed: [...[...this.notListed].map(([name, reason]) => ({ name, reason })), ...this.removedElsewhere().map((name) => ({ name, reason: 'another server removed it from the account' })), ...[...this.refused].map(([name, check]) => ({ name, reason: `refused: ${check}` }))],
       thirdParty: this.index === null ? [] : [...this.candidates].filter(([, source]) => source === undefined || standingOf(source, this.index?.ok ? this.index.index : undefined) === 'third-party').map(([name]) => name),
       index: this.index === null || this.index.ok ? null : this.index.error,
     };
+  }
+
+  /**
+   * This server's plugins the account no longer lists because another server removed them: held when the list last matched
+   * this server, still installed here, off the list as last read, with no change of this server's waiting to be written and no
+   * refusal. They are kept here and not written back; a change made to one here is this server's change and lists it again.
+   */
+  private removedElsewhere(): string[] {
+    const list = this.list;
+    const base = this.base;
+    if (list === null || base === null) return [];
+    const named = new Set(list.plugins.map((entry) => entry.name));
+    return this.host.synced().filter((name) => base.has(name) && !named.has(name) && !this.pending.has(name) && !this.refused.has(name));
   }
 
   /** The plugin manager is there: merge if a sign-in is waiting for it. */
@@ -436,7 +447,6 @@ export class PluginSync {
     this.refused.clear();
     this.tooLarge.clear();
     this.notListed = new Map();
-    this.removedElsewhere = new Set();
     this.tried.clear();
     this.manifests.clear();
     this.candidates = new Map();
@@ -709,7 +719,6 @@ export class PluginSync {
       // not written back.
       const named = new Set(list.plugins.map((entry) => entry.name));
       const removedElsewhere = this.host.synced().filter((name) => !named.has(name) && !this.pending.has(name));
-      this.removedElsewhere = new Set(removedElsewhere.filter((name) => local.entries.has(name)));
       const merged = mergedList(target, local, this.at, new Set([...this.refused.keys(), ...removedElsewhere]));
       if (sameList(merged, list.plugins)) {
         this.settle(list);

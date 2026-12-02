@@ -679,6 +679,33 @@ describe('an entry of the account is taken off only by a removal', () => {
     expect(pm.bundles.has('h-plugin')).toBe(true);
     expect(synced(again)).toEqual(['e-plugin', 'h-plugin']);
     expect(again.host.state.plugins?.notListed).toEqual([{ name: 'h-plugin', reason: 'another server removed it from the account' }]);
+    // Switched off here, it is this server's change: it goes back on the account, and status no longer says it is left off.
+    await pm.setBundleEnabled('h-plugin', false);
+    await settled(again);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'h-plugin']);
+    expect(again.host.state.plugins?.notListed).toEqual([]);
+  });
+
+  it('a plugin another server takes off the account while this one runs is named in status once this server reads the list, and no longer once it is removed here', async () => {
+    const svc = await service();
+    const pm = fakePluginManager();
+    const r = rig(svc, pm);
+    await signIn(r);
+    await pm.installBundle('e-plugin@^1.0.0');
+    await pm.installBundle('h-plugin@^1.0.0');
+    await settled(r);
+    expect(r.host.state.plugins?.notListed).toEqual([]);
+    // Another server takes h-plugin off; this server's next write learns it from the 412.
+    svc.plugins = { revision: svc.plugins.revision + 1, plugins: [entry('e-plugin')] };
+    await pm.installBundle('x-plugin@^1.0.0');
+    await settled(r);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'x-plugin']);
+    expect(pm.bundles.has('h-plugin')).toBe(true);
+    expect(r.host.state.plugins?.notListed).toEqual([{ name: 'h-plugin', reason: 'another server removed it from the account' }]);
+    await pm.removeBundle('h-plugin');
+    await settled(r);
+    expect(names(svc.plugins)).toEqual(['e-plugin', 'x-plugin']);
+    expect(r.host.state.plugins?.notListed).toEqual([]);
   });
 });
 
