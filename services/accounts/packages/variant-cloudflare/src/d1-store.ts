@@ -56,8 +56,8 @@ export class D1AccountStore implements AccountStore {
   }
   async deleteEmptyAccountCascade(id: string): Promise<CascadeResult | null> {
     // One batch, every statement under the same condition: it holds for all of them or for none, since the batch only
-    // removes revoked devices and an empty list when it holds.
-    // An agency, a skill, a key or a vault holds the account as a plugin entry does.
+    // removes revoked devices, an empty list and sync rows the condition does not read (counters, assignments) when it
+    // holds. An agency, a skill, a key or a vault holds the account as a plugin entry does.
     const holds = SYNC_HOLDING_TABLES.map((t) => sql`NOT EXISTS (SELECT 1 FROM ${sql.table(t)} WHERE account_id = ${id})`);
     const empty = sql<boolean>`NOT EXISTS (SELECT 1 FROM ca_plugin_lists WHERE account_id = ${id} AND json_array_length(data) > 0)
       AND NOT EXISTS (SELECT 1 FROM ca_devices WHERE account_id = ${id} AND json_extract(data, '$.revokedAt') IS NULL)
@@ -73,9 +73,8 @@ export class D1AccountStore implements AccountStore {
       db.deleteFrom('ca_sessions').where('account_id', '=', id).where(when).returning('id').compile(),
       db.deleteFrom('ca_plugin_lists').where('account_id', '=', id).where(when).compile(),
       db.deleteFrom('ca_events').where('account_id', '=', id).where(when).compile(),
-      // The synced agencies, skills and keys go in the same batch (their counters last, which the condition never reads).
-      ...[...SYNC_TABLES.filter((t) => t !== 'account_sync'), 'account_sync'].map((t) =>
-        sql`DELETE FROM ${sql.table(t)} WHERE account_id = ${id} AND ${when}`.compile(db)),
+      // The synced agencies, skills and keys go in the same batch.
+      ...SYNC_TABLES.map((t) => sql`DELETE FROM ${sql.table(t)} WHERE account_id = ${id} AND ${when}`.compile(db)),
       db.deleteFrom('ca_accounts').where('id', '=', id).where(when).returning('id').compile(),
     ]);
     const [links, devices, sessions] = res;
