@@ -459,16 +459,19 @@ describe('GitHub sign-in without the e-mail permission (self-hosted)', () => {
 });
 
 describe('self-hosted server boot', () => {
-  it('creates exactly the Better Auth and ca_* tables in use, from one migration, and has no route for the cut features', async () => {
+  it('creates exactly the Better Auth, ca_* and account_* tables in use, from two migrations, and has no route for the cut features', async () => {
     const { sql } = await import('kysely');
     const { CA_TABLES, SCHEMA_VERSION } = await import('../src/schema.ts');
     const tables = await sql<{ name: string }>`select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name`.execute(srv.service.db.db);
     const names = tables.rows.map((r) => r.name);
-    expect(names).toEqual(['account', 'ca_account', 'ca_device', 'ca_event', 'ca_link', 'ca_migration', 'ca_plugin_list', 'ca_revoked_token', 'ca_session', 'deviceCode', 'session', 'user', 'verification']);
+    expect(names).toEqual(['account', 'account_agencies', 'account_agency_keys', 'account_key_vault', 'account_keys', 'account_skill_files', 'account_skills', 'account_sync',
+      'ca_account', 'ca_device', 'ca_event', 'ca_link', 'ca_migration', 'ca_plugin_list', 'ca_revoked_token', 'ca_session', 'deviceCode', 'session', 'user', 'verification']);
     expect([...CA_TABLES].sort()).toEqual(names.filter((n) => n.startsWith('ca_') && n !== 'ca_migration'));
-    expect(SCHEMA_VERSION).toBe(1);
+    expect(SCHEMA_VERSION).toBe(2);
     const linkColumns = await sql<{ name: string }>`select name from pragma_table_info('ca_link') order by cid`.execute(srv.service.db.db);
     expect(linkColumns.rows.map((r) => r.name)).not.toContain('email_at_link');
-    for (const path of ['/v1/profile/head', '/v1/services', '/v1/keys', '/v1/signin-options', '/api/auth/reference']) expect((await call(path)).status, path).toBe(404);
+    for (const path of ['/v1/profile/head', '/v1/services', '/v1/signin-options', '/api/auth/reference']) expect((await call(path)).status, path).toBe(404);
+    // Keys came back as ciphertext-only sync: the route exists and asks for a server's credential.
+    expect((await call('/v1/keys')).status).toBe(401);
   });
 });

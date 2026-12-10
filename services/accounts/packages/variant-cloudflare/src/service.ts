@@ -23,9 +23,9 @@ import {
 } from '@cordis-accounts/app';
 import { PendingIdentities, SESSION_EXPIRES_IN, createAuthOptions, type AuthProviders } from '@cordis-accounts/auth';
 import { Provider } from '@cordis-accounts/contracts';
-import { AccountDomain, DomainError } from '@cordis-accounts/domain';
+import { AccountDomain, DomainError, SqlSyncStore } from '@cordis-accounts/domain';
 import { D1Dialect, runBatch } from './d1-dialect.ts';
-import { D1AccountStore } from './d1-store.ts';
+import { D1AccountStore, d1SyncRunner } from './d1-store.ts';
 import { deviceCodeOf, type DevicePollLimiter } from './poll-limiter.ts';
 
 export interface Env {
@@ -97,6 +97,7 @@ export function createService(env: Env, providers: AuthProviders) {
 
   const domain = new AccountDomain({
     store,
+    sync: new SqlSyncStore(d1SyncRunner(env.DB), { accountTable: 'ca_accounts' }),
     authLinkRemover: {
       remove: async (link) => {
         // Every Worker composes its own domain. Enforce the final-provider invariant inside one
