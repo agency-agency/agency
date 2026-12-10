@@ -14,6 +14,7 @@ export {
   hostnameOf,
   rateLimitAddress,
   isFresh,
+  noneMatch,
   recordTakeoverOffer,
   withHeaders,
   type AppDeps,

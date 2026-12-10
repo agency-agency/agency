@@ -15,6 +15,7 @@ import {
   createApp,
   createAuthRoutes,
   hostnameOf,
+  noneMatch,
   rateLimitAddress,
   recordTakeoverOffer,
   type ResolvedSession,
@@ -817,6 +818,13 @@ describe('agencies, skills and keys over HTTP', () => {
     expect(AgencyList.parse(await list.json())).toEqual({ schema: 1, revision: skill.revision, keysRevision: 0, agencies: [{ agency: 'master', revision: skill.revision, skills: 1, keys: [] }] });
     const again = await t.app.request('/v1/agencies', t.bearer(a.dev, { headers: { 'if-none-match': etag } }));
     expect(again.status).toBe(304);
+    // If-None-Match compares weakly and takes a list or `*`; a list naming none of the tags gets the body.
+    for (const header of [`W/${etag}`, `"x", ${etag}`, `"x",W/${etag}`, '*']) {
+      const r = await t.app.request('/v1/agencies', t.bearer(a.dev, { headers: { 'if-none-match': header } }));
+      expect([r.status, r.headers.get('etag')], header).toEqual([304, etag]);
+    }
+    const other = await t.app.request('/v1/agencies', t.bearer(a.dev, { headers: { 'if-none-match': '"x", W/"y"' } }));
+    expect(other.status).toBe(200);
     const skills = await t.app.request('/v1/agencies/master/skills?content=1', t.bearer(a.dev));
     expect(skills.headers.get('etag')).toBe(`"${skill.revision}+content"`);
     expect(SkillList.parse(await skills.json()).skills[0].files[0].content).toBe('# notes\n');
@@ -857,6 +865,21 @@ describe('agencies, skills and keys over HTTP', () => {
     const agencies = (await (await t.app.request('/v1/agencies', t.bearer(a.dev))).json()) as { agencies: Array<{ keys: string[] }> };
     expect(agencies.agencies[0].keys).toEqual([]);
     expect((await put('/v1/keys/BIG', { ...keyBody('BIG'), ct: 'A'.repeat(70 * 1024) })).status).toBe(413);
+  });
+
+  it('noneMatch: weak comparison over a list of tags, `*` matches, a comma inside a tag does not split it', () => {
+    expect(noneMatch('"3"', '"3"')).toBe(true);
+    expect(noneMatch('W/"3"', '"3"')).toBe(true);
+    expect(noneMatch('"3"', 'W/"3"')).toBe(true);
+    expect(noneMatch(' "1" , W/"2",  "3" ', '"3"')).toBe(true);
+    expect(noneMatch('*', '"3"')).toBe(true);
+    expect(noneMatch('"1", "2"', '"3"')).toBe(false);
+    expect(noneMatch('"3,4"', '"3"')).toBe(false);
+    expect(noneMatch('"3,4"', '"3,4"')).toBe(true);
+    expect(noneMatch('3', '"3"')).toBe(false);
+    expect(noneMatch('"*"', '"3"')).toBe(false);
+    expect(noneMatch('', '"3"')).toBe(false);
+    expect(noneMatch(undefined, '"3"')).toBe(false);
   });
 
   it('the heartbeat answers the device and writes no last-seen time', async () => {
