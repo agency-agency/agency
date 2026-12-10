@@ -10,6 +10,7 @@
 // the self-hosted variant as one transaction. Every write is a guarded batch: its first statement bumps the account's
 // revision and stamps a random write token only when the write may land; every later statement runs only when that
 // token is the account's, so the batch applies whole or not at all, with no read-then-write window.
+import type { AgencyList, AgencySummary, KeyList, KeyRecord, Skill, SkillBaseline, SkillFile, SkillList, Vault } from '@cordis-accounts/contracts';
 import { DomainError } from './errors.ts';
 import type { AccountStore } from './store.ts';
 import type { Principal } from './domain.ts';
@@ -42,71 +43,10 @@ export const SYNC_SMALL_BODY_MAX_BYTES = 64 * 1024;
 /** Key names one agency may be assigned. */
 export const AGENCY_KEYS_MAX = 256;
 
-export type SkillKind = 'authored' | 'override';
-export interface SkillBaseline {
-  extension: string;
-  source: string; // github:<owner>/<repo>@<sha>
-  path: string;
-}
-export interface SkillFile {
-  path: string;
-  sha256: string;
-  bytes: number;
-  content?: string;
-}
-export interface Skill {
-  agency: string;
-  skill: string;
-  revision: number;
-  kind: SkillKind;
-  baseline: SkillBaseline | null;
-  deleted: boolean;
-  updated_at: string;
-  updated_by_device: string | null;
-  files: SkillFile[];
-}
-export interface AgencySummary {
-  agency: string;
-  revision: number;
-  skills: number;
-  keys: string[];
-}
-export interface AgencyList {
-  schema: 1;
-  revision: number;
-  keysRevision: number;
-  agencies: AgencySummary[];
-}
-export interface SkillList {
-  schema: 1;
-  agency: string;
-  revision: number;
-  skills: Skill[];
-}
-/** A wrap of the account data key. `passphrase` today; `server` is reserved for a server-held wrap later. */
-export interface VaultWrap {
-  kind: string;
-  [field: string]: unknown;
-}
-export interface Vault {
-  schema: 1;
-  wraps: VaultWrap[];
-}
-export interface KeyRecord {
-  name: string;
-  revision: number;
-  alg: 'A256GCM';
-  iv: string;
-  ct: string;
-  deleted: boolean;
-  updated_at: string;
-}
-export interface KeyList {
-  schema: 1;
-  revision: number;
-  vault: Vault | null;
-  keys: KeyRecord[];
-}
+// The wire shapes are the contracts package's (packages/contracts/src/sync.ts, emitted as JSON Schemas).
+export type { AgencyList, AgencySummary, KeyList, KeyRecord, Skill, SkillBaseline, SkillFile, SkillList, Vault };
+export type SkillKind = Skill['kind'];
+export type VaultWrap = Vault['wraps'][number];
 
 // ------------------------------------------------------------------------------------------------ storage
 

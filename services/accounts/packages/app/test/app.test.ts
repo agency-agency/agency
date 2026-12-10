@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { describe, expect, it } from 'vitest';
-import { Account, Device, PLUGIN_LIST_MAX_BYTES, PluginList, ProviderLink, Session, TakeoverOffer } from '@cordis-accounts/contracts';
+import { Account, AgencyList, Device, KeyList, PLUGIN_LIST_MAX_BYTES, PluginList, ProviderLink, Session, Skill, SkillList, TakeoverOffer } from '@cordis-accounts/contracts';
 import { AccountDomain, MemoryStore, opaqueId, type DomainEvent } from '@cordis-accounts/domain';
 import { ADA_GITHUB, ADA_GOOGLE, BRAM_GITHUB, GIT_PLUGIN, LINUX_REPORT, REGISTRY_PLUGIN } from '@cordis-accounts/domain/conformance';
 import { keyBody, skillBody, vaultBody } from '@cordis-accounts/domain/sync-conformance';
@@ -806,19 +806,20 @@ describe('agencies, skills and keys over HTTP', () => {
     expect((await t.app.request('/v1/agencies/master', t.browser(a.web, { method: 'PUT', ...t.json({ schema: 1, agency: 'master' }) }))).status).toBe(403);
     const pushed = await put('/v1/agencies/master/skills/notes', skillBody('master', 'notes', { 'SKILL.md': '# notes\n' }));
     expect(pushed.status).toBe(200);
-    const skill = (await pushed.json()) as { revision: number; files: Array<Record<string, unknown>> };
+    const skill = Skill.parse(await pushed.json());
     expect(pushed.headers.get('etag')).toBe(`"${skill.revision}"`);
     expect(skill.files[0]).not.toHaveProperty('content');
     const got = await t.app.request('/v1/agencies/master/skills/notes', t.browser(a.web));
-    expect(((await got.json()) as { files: Array<{ content: string }> }).files[0].content).toBe('# notes\n');
+    expect(Skill.parse(await got.json()).files[0].content).toBe('# notes\n');
     const list = await t.app.request('/v1/agencies', t.bearer(a.dev));
     const etag = list.headers.get('etag')!;
     expect(etag).toBe(`"${skill.revision}.0"`);
-    expect(await list.json()).toEqual({ schema: 1, revision: skill.revision, keysRevision: 0, agencies: [{ agency: 'master', revision: skill.revision, skills: 1, keys: [] }] });
+    expect(AgencyList.parse(await list.json())).toEqual({ schema: 1, revision: skill.revision, keysRevision: 0, agencies: [{ agency: 'master', revision: skill.revision, skills: 1, keys: [] }] });
     const again = await t.app.request('/v1/agencies', t.bearer(a.dev, { headers: { 'if-none-match': etag } }));
     expect(again.status).toBe(304);
     const skills = await t.app.request('/v1/agencies/master/skills?content=1', t.bearer(a.dev));
     expect(skills.headers.get('etag')).toBe(`"${skill.revision}+content"`);
+    expect(SkillList.parse(await skills.json()).skills[0].files[0].content).toBe('# notes\n');
     // If-Match over an old revision: 412 with the current copy; without If-Match the last write wins.
     const stale = await put('/v1/agencies/master/skills/notes', skillBody('master', 'notes', { 'SKILL.md': 'late' }), { 'if-match': '"0"' });
     expect(stale.status).toBe(412);
@@ -828,7 +829,7 @@ describe('agencies, skills and keys over HTTP', () => {
     expect(await (await put('/v1/agencies/master/skills/synced', skillBody('master', 'synced'))).json()).toEqual({ error: 'invalid_skill', check: 'name' });
     const del = await t.app.request('/v1/agencies/master/skills/notes', t.bearer(a.dev, { method: 'DELETE' }));
     expect(del.status).toBe(200);
-    expect(await del.json()).toMatchObject({ deleted: true, files: [] });
+    expect(Skill.parse(await del.json())).toMatchObject({ deleted: true, files: [] });
     // Another account sees nothing of it.
     const b = await signedIn(t, BRAM_GITHUB);
     expect(await (await t.app.request('/v1/agencies', t.bearer(b.dev))).json()).toEqual({ schema: 1, revision: 0, keysRevision: 0, agencies: [] });
@@ -847,7 +848,7 @@ describe('agencies, skills and keys over HTTP', () => {
     expect(await (await put('/v1/keys/OPENAI_API_KEY', keyBody('OPENAI_API_KEY'))).json()).toEqual({ revision: 2 });
     const keys = await t.app.request('/v1/keys', t.bearer(a.dev));
     expect(keys.headers.get('etag')).toBe('"2"');
-    expect(((await keys.json()) as { keys: unknown[] }).keys).toHaveLength(1);
+    expect(KeyList.parse(await keys.json()).keys).toHaveLength(1);
     expect((await t.app.request('/v1/keys', t.bearer(a.dev, { headers: { 'if-none-match': '"2"' } }))).status).toBe(304);
     await put('/v1/agencies/master', { schema: 1, agency: 'master' });
     expect((await put('/v1/agencies/master/keys', { schema: 1, agency: 'master', keys: ['NOPE'] })).status).toBe(422);

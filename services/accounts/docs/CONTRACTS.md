@@ -16,6 +16,17 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm 
 | plugin-entry | `packages/contracts/schema/plugin-entry.schema.json` | `https://schemas.cordis-accounts.invalid/plugin-entry` |
 | plugin-list | `packages/contracts/schema/plugin-list.schema.json` | `https://schemas.cordis-accounts.invalid/plugin-list` |
 | plugin-list-put | `packages/contracts/schema/plugin-list-put.schema.json` | `https://schemas.cordis-accounts.invalid/plugin-list-put` |
+| agency-list | `packages/contracts/schema/agency-list.schema.json` | `https://schemas.cordis-accounts.invalid/agency-list` |
+| agency-put | `packages/contracts/schema/agency-put.schema.json` | `https://schemas.cordis-accounts.invalid/agency-put` |
+| agency-keys-put | `packages/contracts/schema/agency-keys-put.schema.json` | `https://schemas.cordis-accounts.invalid/agency-keys-put` |
+| agency-revision | `packages/contracts/schema/agency-revision.schema.json` | `https://schemas.cordis-accounts.invalid/agency-revision` |
+| skill | `packages/contracts/schema/skill.schema.json` | `https://schemas.cordis-accounts.invalid/skill` |
+| skill-list | `packages/contracts/schema/skill-list.schema.json` | `https://schemas.cordis-accounts.invalid/skill-list` |
+| skill-put | `packages/contracts/schema/skill-put.schema.json` | `https://schemas.cordis-accounts.invalid/skill-put` |
+| vault | `packages/contracts/schema/vault.schema.json` | `https://schemas.cordis-accounts.invalid/vault` |
+| key-put | `packages/contracts/schema/key-put.schema.json` | `https://schemas.cordis-accounts.invalid/key-put` |
+| key-list | `packages/contracts/schema/key-list.schema.json` | `https://schemas.cordis-accounts.invalid/key-list` |
+| keys-revision | `packages/contracts/schema/keys-revision.schema.json` | `https://schemas.cordis-accounts.invalid/keys-revision` |
 | synthetic-users | `packages/contracts/schema/synthetic-users.schema.json` | `https://schemas.cordis-accounts.invalid/synthetic-users` |
 
 ## account
@@ -874,6 +885,886 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm 
   },
   "required": [
     "plugins"
+  ],
+  "additionalProperties": false
+}
+```
+
+## agency-list
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/agency-list",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "number",
+      "const": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "keysRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "agencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "agency": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "skills": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+            }
+          }
+        },
+        "required": [
+          "agency",
+          "revision",
+          "skills",
+          "keys"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "revision",
+    "keysRevision",
+    "agencies"
+  ],
+  "additionalProperties": false
+}
+```
+
+## agency-put
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/agency-put",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "number",
+      "const": 1
+    },
+    "agency": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    }
+  },
+  "required": [
+    "schema",
+    "agency"
+  ],
+  "additionalProperties": false
+}
+```
+
+## agency-keys-put
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/agency-keys-put",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "number",
+      "const": 1
+    },
+    "agency": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "keys": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "agency",
+    "keys"
+  ],
+  "additionalProperties": false
+}
+```
+
+## agency-revision
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/agency-revision",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "agency": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "agency",
+    "revision"
+  ],
+  "additionalProperties": false
+}
+```
+
+## skill
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/skill",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "agency": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "skill": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "authored",
+        "override"
+      ]
+    },
+    "baseline": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "extension": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^github:[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+@[0-9a-f]{7,64}$"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "extension",
+            "source",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deleted": {
+      "type": "boolean"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    },
+    "updated_by_device": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "sha256",
+          "bytes"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "agency",
+    "skill",
+    "revision",
+    "kind",
+    "baseline",
+    "deleted",
+    "updated_at",
+    "updated_by_device",
+    "files"
+  ],
+  "additionalProperties": false
+}
+```
+
+## skill-list
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/skill-list",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "number",
+      "const": 1
+    },
+    "agency": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "agency": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          },
+          "skill": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "authored",
+              "override"
+            ]
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "extension": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "source": {
+                    "type": "string",
+                    "pattern": "^github:[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+@[0-9a-f]{7,64}$"
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "extension",
+                  "source",
+                  "path"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updated_by_device": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "sha256",
+                "bytes"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "agency",
+          "skill",
+          "revision",
+          "kind",
+          "baseline",
+          "deleted",
+          "updated_at",
+          "updated_by_device",
+          "files"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "agency",
+    "revision",
+    "skills"
+  ],
+  "additionalProperties": false
+}
+```
+
+## skill-put
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/skill-put",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "agency": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "skill": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "revision": {
+      "type": "number"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "authored",
+        "override"
+      ]
+    },
+    "baseline": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "extension": {
+              "type": "string",
+              "minLength": 1
+            },
+            "source": {
+              "type": "string",
+              "pattern": "^github:[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+@[0-9a-f]{7,64}$"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "extension",
+            "source",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deleted": {
+      "type": "boolean",
+      "const": false
+    },
+    "updated_at": {
+      "type": "string"
+    },
+    "updated_by_device": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "files": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "agency",
+    "skill",
+    "kind",
+    "files"
+  ],
+  "additionalProperties": false
+}
+```
+
+## vault
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/vault",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "number",
+      "const": 1
+    },
+    "wraps": {
+      "minItems": 1,
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "passphrase"
+              },
+              "kdf": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "const": "scrypt"
+                  },
+                  "N": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "r": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "p": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "salt": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+                  }
+                },
+                "required": [
+                  "name",
+                  "N",
+                  "r",
+                  "p",
+                  "salt"
+                ],
+                "additionalProperties": false
+              },
+              "alg": {
+                "type": "string",
+                "const": "A256GCM"
+              },
+              "iv": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+              },
+              "ct": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+              }
+            },
+            "required": [
+              "kind",
+              "kdf",
+              "alg",
+              "iv",
+              "ct"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": {}
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "wraps"
+  ],
+  "additionalProperties": false
+}
+```
+
+## key-put
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/key-put",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+    },
+    "alg": {
+      "type": "string",
+      "const": "A256GCM"
+    },
+    "iv": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+    },
+    "ct": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+    },
+    "revision": {
+      "type": "number"
+    },
+    "deleted": {
+      "type": "boolean",
+      "const": false
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "alg",
+    "iv",
+    "ct"
+  ],
+  "additionalProperties": false
+}
+```
+
+## key-list
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/key-list",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "number",
+      "const": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "vault": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schema": {
+              "type": "number",
+              "const": 1
+            },
+            "wraps": {
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "passphrase"
+                      },
+                      "kdf": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "const": "scrypt"
+                          },
+                          "N": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "r": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "p": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "salt": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "N",
+                          "r",
+                          "p",
+                          "salt"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "alg": {
+                        "type": "string",
+                        "const": "A256GCM"
+                      },
+                      "iv": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+                      },
+                      "ct": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "kdf",
+                      "alg",
+                      "iv",
+                      "ct"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": {}
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "schema",
+            "wraps"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "keys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "alg": {
+            "type": "string",
+            "const": "A256GCM"
+          },
+          "iv": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+          },
+          "ct": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "name",
+          "revision",
+          "alg",
+          "iv",
+          "ct",
+          "deleted",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema",
+    "revision",
+    "vault",
+    "keys"
+  ],
+  "additionalProperties": false
+}
+```
+
+## keys-revision
+
+```json
+{
+  "$id": "https://schemas.cordis-accounts.invalid/keys-revision",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "revision"
   ],
   "additionalProperties": false
 }

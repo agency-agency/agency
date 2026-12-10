@@ -1,0 +1,40 @@
+{
+  "$id": "https://schemas.cordis-accounts.invalid/key-put",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+    },
+    "alg": {
+      "type": "string",
+      "const": "A256GCM"
+    },
+    "iv": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+    },
+    "ct": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/_-]*={0,2}$"
+    },
+    "revision": {
+      "type": "number"
+    },
+    "deleted": {
+      "type": "boolean",
+      "const": false
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "alg",
+    "iv",
+    "ct"
+  ],
+  "additionalProperties": false
+}
