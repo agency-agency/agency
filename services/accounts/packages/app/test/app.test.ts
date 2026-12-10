@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { Account, Device, PLUGIN_LIST_MAX_BYTES, PluginList, ProviderLink, Session, TakeoverOffer } from '@cordis-accounts/contracts';
 import { AccountDomain, MemoryStore, opaqueId, type DomainEvent } from '@cordis-accounts/domain';
 import { ADA_GITHUB, ADA_GOOGLE, BRAM_GITHUB, GIT_PLUGIN, LINUX_REPORT, REGISTRY_PLUGIN } from '@cordis-accounts/domain/conformance';
+import { keyBody, skillBody, vaultBody } from '@cordis-accounts/domain/sync-conformance';
+import { memorySqlSyncStore } from '@cordis-accounts/domain/node-sqlite';
 import {
   AUTH_BODY_MAX_BYTES,
   BEARER_AUTH_PATHS,
@@ -74,6 +76,7 @@ function setup(opts: { dropOnRevoke?: boolean } = {}) {
     store,
     events: { emit: async (e) => void events.push(e) },
     sessionRevoker: { revoke: async (id) => void (opts.dropOnRevoke && sessions.dropped.add(id)) },
+    sync: memorySqlSyncStore().sync,
   });
   const verifications = new MemoryVerifications();
   const app = createApp({ domain, sessions, trustedOrigins: [ORIGIN], mode: 'mock', version: '0.1.0-test', verifications });
@@ -786,6 +789,83 @@ describe('createAuthRoutes (in front of Better Auth)', () => {
     const last = await t.routes.request('/api/auth/unlink-account', t.browser(a.web, post({ accountId: google.id })));
     expect([last.status, await last.json()]).toEqual([409, { error: 'last_link' }]);
     expect(t.seen).toEqual([]);
+  });
+});
+
+describe('agencies, skills and keys over HTTP', () => {
+  it('a server creates an agency, pushes, reads, meets a 412, deletes; ETags answer 304', async () => {
+    const t = setup();
+    const a = await signedIn(t);
+    const put = (path: string, body: unknown, headers: Record<string, string> = {}) => t.app.request(path, t.bearer(a.dev, { method: 'PUT', ...t.json(body, headers) }));
+    expect((await put('/v1/agencies/master/skills/notes', skillBody('master', 'notes'))).status).toBe(404);
+    const created = await put('/v1/agencies/master', { schema: 1, agency: 'master' });
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ agency: 'master', revision: 1 });
+    expect((await put('/v1/agencies/master', { schema: 1, agency: 'master' })).status).toBe(200);
+    // A browser reads, never writes.
+    expect((await t.app.request('/v1/agencies/master', t.browser(a.web, { method: 'PUT', ...t.json({ schema: 1, agency: 'master' }) }))).status).toBe(403);
+    const pushed = await put('/v1/agencies/master/skills/notes', skillBody('master', 'notes', { 'SKILL.md': '# notes\n' }));
+    expect(pushed.status).toBe(200);
+    const skill = (await pushed.json()) as { revision: number; files: Array<Record<string, unknown>> };
+    expect(pushed.headers.get('etag')).toBe(`"${skill.revision}"`);
+    expect(skill.files[0]).not.toHaveProperty('content');
+    const got = await t.app.request('/v1/agencies/master/skills/notes', t.browser(a.web));
+    expect(((await got.json()) as { files: Array<{ content: string }> }).files[0].content).toBe('# notes\n');
+    const list = await t.app.request('/v1/agencies', t.bearer(a.dev));
+    const etag = list.headers.get('etag')!;
+    expect(etag).toBe(`"${skill.revision}.0"`);
+    expect(await list.json()).toEqual({ schema: 1, revision: skill.revision, keysRevision: 0, agencies: [{ agency: 'master', revision: skill.revision, skills: 1, keys: [] }] });
+    const again = await t.app.request('/v1/agencies', t.bearer(a.dev, { headers: { 'if-none-match': etag } }));
+    expect(again.status).toBe(304);
+    const skills = await t.app.request('/v1/agencies/master/skills?content=1', t.bearer(a.dev));
+    expect(skills.headers.get('etag')).toBe(`"${skill.revision}+content"`);
+    // If-Match over an old revision: 412 with the current copy; without If-Match the last write wins.
+    const stale = await put('/v1/agencies/master/skills/notes', skillBody('master', 'notes', { 'SKILL.md': 'late' }), { 'if-match': '"0"' });
+    expect(stale.status).toBe(412);
+    expect(await stale.json()).toMatchObject({ error: 'precondition_failed', current: { revision: skill.revision, files: [{ content: '# notes\n' }] } });
+    expect((await put('/v1/agencies/master/skills/notes', skillBody('master', 'notes', { 'SKILL.md': 'late' }))).status).toBe(200);
+    expect((await put('/v1/agencies/master/skills/notes', skillBody('other', 'notes'))).status).toBe(422);
+    expect(await (await put('/v1/agencies/master/skills/synced', skillBody('master', 'synced'))).json()).toEqual({ error: 'invalid_skill', check: 'name' });
+    const del = await t.app.request('/v1/agencies/master/skills/notes', t.bearer(a.dev, { method: 'DELETE' }));
+    expect(del.status).toBe(200);
+    expect(await del.json()).toMatchObject({ deleted: true, files: [] });
+    // Another account sees nothing of it.
+    const b = await signedIn(t, BRAM_GITHUB);
+    expect(await (await t.app.request('/v1/agencies', t.bearer(b.dev))).json()).toEqual({ schema: 1, revision: 0, keysRevision: 0, agencies: [] });
+    expect((await t.app.request('/v1/agencies/master/skills/notes', t.bearer(b.dev))).status).toBe(404);
+  });
+
+  it('keys: the vault over If-Match, ciphertext records, assignments; server credential only; bodies over the limit refused', async () => {
+    const t = setup();
+    const a = await signedIn(t);
+    const put = (path: string, body: unknown, headers: Record<string, string> = {}) => t.app.request(path, t.bearer(a.dev, { method: 'PUT', ...t.json(body, headers) }));
+    expect((await t.app.request('/v1/keys', t.browser(a.web))).status).toBe(403);
+    expect(await (await put('/v1/keys/vault', vaultBody(), { 'if-match': '"0"' })).json()).toEqual({ revision: 1 });
+    const second = await put('/v1/keys/vault', vaultBody(), { 'if-match': '"0"' });
+    expect(second.status).toBe(412);
+    expect(await second.json()).toMatchObject({ error: 'precondition_failed', current: { revision: 1 } });
+    expect(await (await put('/v1/keys/OPENAI_API_KEY', keyBody('OPENAI_API_KEY'))).json()).toEqual({ revision: 2 });
+    const keys = await t.app.request('/v1/keys', t.bearer(a.dev));
+    expect(keys.headers.get('etag')).toBe('"2"');
+    expect(((await keys.json()) as { keys: unknown[] }).keys).toHaveLength(1);
+    expect((await t.app.request('/v1/keys', t.bearer(a.dev, { headers: { 'if-none-match': '"2"' } }))).status).toBe(304);
+    await put('/v1/agencies/master', { schema: 1, agency: 'master' });
+    expect((await put('/v1/agencies/master/keys', { schema: 1, agency: 'master', keys: ['NOPE'] })).status).toBe(422);
+    expect((await put('/v1/agencies/master/keys', { schema: 1, agency: 'master', keys: ['OPENAI_API_KEY'] })).status).toBe(200);
+    expect(await (await t.app.request('/v1/keys/OPENAI_API_KEY', t.bearer(a.dev, { method: 'DELETE' }))).json()).toEqual({ revision: 3 });
+    const agencies = (await (await t.app.request('/v1/agencies', t.bearer(a.dev))).json()) as { agencies: Array<{ keys: string[] }> };
+    expect(agencies.agencies[0].keys).toEqual([]);
+    expect((await put('/v1/keys/BIG', { ...keyBody('BIG'), ct: 'A'.repeat(70 * 1024) })).status).toBe(413);
+  });
+
+  it('the heartbeat answers the device and writes no last-seen time', async () => {
+    const t = setup();
+    const a = await signedIn(t);
+    const before = await t.store.getDevice(a.device.id);
+    await new Promise((r) => setTimeout(r, 5));
+    const hb = await t.app.request(`/v1/devices/${a.device.id}/heartbeat`, t.bearer(a.dev, { method: 'POST' }));
+    expect(hb.status).toBe(200);
+    expect(await t.store.getDevice(a.device.id)).toEqual(before);
   });
 });
 
