@@ -18,8 +18,14 @@ import type { Principal } from './domain.ts';
 // ------------------------------------------------------------------------------------------------ wire contract
 
 export const AGENCY_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
-export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** The skill registry's own rule (isSkillName of @agency-agency/skill): hyphen-separated runs, no leading,
+ *  trailing or doubled hyphen. A filesystem provider skips any SKILL.md whose name fails it. */
+export const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const SKILL_NAME_MAX = 64;
 export const KEY_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+/** Key names a client could not address: `.` and `..` are dot segments of the URL path, `vault` is PUT /v1/keys/vault. */
+export const KEY_NAMES_RESERVED: readonly string[] = ['.', '..', 'vault'];
+export const isKeyName = (name: string): boolean => KEY_NAME.test(name) && !KEY_NAMES_RESERVED.includes(name);
 /** The home agency's name. Created explicitly like any other; there is no route that renames or deletes an agency. */
 export const MASTER_AGENCY = 'master';
 
@@ -463,11 +469,12 @@ export function checkAgencyName(agency: string): void {
   if (!AGENCY_NAME.test(agency)) refuse('invalid_agency', 'name');
 }
 export function checkSkillName(skill: string): void {
-  if (!SKILL_NAME.test(skill) || skill === 'synced' || skill.startsWith('anthropic-skills')) refuse('invalid_skill', 'name');
+  if (skill.length > SKILL_NAME_MAX || !SKILL_NAME.test(skill) || skill === 'synced' || skill.startsWith('anthropic-skills')) {
+    refuse('invalid_skill', 'name');
+  }
 }
 export function checkKeyName(name: string): void {
-  // `vault` is the route of the vault itself (PUT /v1/keys/vault).
-  if (!KEY_NAME.test(name) || name === 'vault') refuse('invalid_key', 'name');
+  if (!isKeyName(name)) refuse('invalid_key', 'name');
 }
 
 /** A relative path inside the skill folder: no `..` or `.` segment, no leading `/`, no backslash or control character. */
@@ -659,7 +666,7 @@ export class AccountSync {
     if (body.schema !== 1) refuse('invalid_agency', 'schema');
     if (body.agency !== agency) refuse('invalid_agency', 'agency');
     if (!Array.isArray(body.keys) || body.keys.length > AGENCY_KEYS_MAX) return refuse('invalid_agency', 'keys');
-    for (const k of body.keys) if (typeof k !== 'string' || !KEY_NAME.test(k)) refuse('invalid_agency', 'keys');
+    for (const k of body.keys) if (typeof k !== 'string' || !isKeyName(k)) refuse('invalid_agency', 'keys');
     const names = [...new Set(body.keys as string[])].sort();
     if (!(await this.#sync.assignKeys(p.accountId, agency, names))) {
       if (!(await this.#sync.agencyExists(p.accountId, agency))) throw new DomainError('agency_unknown');

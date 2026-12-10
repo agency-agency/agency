@@ -152,6 +152,9 @@ export function runSyncConformance(name: string, make: () => Promise<SyncUnderTe
       const put = (skill: string, body: unknown) => sync.putSkill(dp, 'master', skill, null, body);
       await refused(put('synced', skillBody('master', 'synced')), 'invalid_skill', 'name');
       await refused(put('anthropic-skills-x', skillBody('master', 'anthropic-skills-x')), 'invalid_skill', 'name');
+      // The skill registry's rule (isSkillName): no leading, trailing or doubled hyphen, no capital; at most 64 characters.
+      for (const name of ['-notes', 'notes-', 'my--notes', 'Notes', 'a'.repeat(65)])
+        await refused(put(name, skillBody('master', name)), 'invalid_skill', 'name');
       await refused(put('notes', skillBody('other', 'notes')), 'invalid_skill', 'agency');
       await refused(put('notes', skillBody('master', 'other')), 'invalid_skill', 'skill');
       await refused(put('notes', skillBody('master', 'notes', { 'README.md': 'x' })), 'invalid_skill', 'skill_md');
@@ -199,7 +202,8 @@ export function runSyncConformance(name: string, make: () => Promise<SyncUnderTe
       expect((await sync.getKeys(dp)).vault).toEqual(future);
       const r1 = await sync.putKey(dp, 'OPENAI_API_KEY', keyBody('OPENAI_API_KEY'));
       await sync.putKey(dp, 'anthropic.key', keyBody('anthropic.key'));
-      await refused(sync.putKey(dp, 'vault', keyBody('vault')), 'invalid_key', 'name');
+      for (const name of ['vault', '.', '..']) await refused(sync.putKey(dp, name, keyBody(name)), 'invalid_key', 'name');
+      for (const name of ['vault', '.', '..']) await refused(sync.deleteKey(dp, name), 'invalid_key', 'name');
       await refused(sync.putKey(dp, 'X', keyBody('Y')), 'invalid_key', 'name');
       await refused(sync.putKey(dp, 'X', { ...keyBody('X'), iv: b64(16) }), 'invalid_key', 'iv');
       await refused(sync.putKey(dp, 'X', keyBody('X', KEY_CT_MAX_BYTES + 1)), 'payload_too_large', 'ct');

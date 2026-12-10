@@ -19,8 +19,10 @@ const Revision = z.number().int().nonnegative();
 const Base64 = z.string().regex(/^[A-Za-z0-9+/_-]*={0,2}$/);
 
 export const AgencyName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
-export const SkillName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
-export const KeyName = z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/);
+/** The skill registry's rule (hyphen-separated runs of [a-z0-9]), at most 64 characters. */
+export const SkillName = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+/** Never `.`, `..` (URL dot segments) or `vault` (the route PUT /v1/keys/vault): those are refused with 422 invalid_key. */
+export const KeyName = z.string().regex(/^(?!(?:\.|\.\.|vault)$)[A-Za-z0-9_.-]{1,64}$/);
 
 export const AgencySummary = z
   .object({ agency: AgencyName, revision: Revision, skills: z.number().int().nonnegative(), keys: z.array(KeyName) })

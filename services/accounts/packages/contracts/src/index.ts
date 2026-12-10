@@ -1,4 +1,4 @@
-export const CONTRACTS_VERSION = '2026-12-02.1';
+export const CONTRACTS_VERSION = '2026-12-10.1';
 
 export * from './ids.ts';
 export * from './account.ts';

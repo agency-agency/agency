@@ -1,6 +1,6 @@
 # Contracts
 
-Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm --filter @cordis-accounts/contracts emit`. Do not edit by hand.
+Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-10.1`) by `pnpm --filter @cordis-accounts/contracts emit`. Do not edit by hand.
 
 ## Schemas
 
@@ -935,7 +935,7 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm 
             "type": "array",
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+              "pattern": "^(?!(?:\\.|\\.\\.|vault)$)[A-Za-z0-9_.-]{1,64}$"
             }
           }
         },
@@ -1004,7 +1004,7 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm 
       "type": "array",
       "items": {
         "type": "string",
-        "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+        "pattern": "^(?!(?:\\.|\\.\\.|vault)$)[A-Za-z0-9_.-]{1,64}$"
       }
     }
   },
@@ -1057,7 +1057,8 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm 
     },
     "skill": {
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
     },
     "revision": {
       "type": "integer",
@@ -1193,7 +1194,8 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm 
           },
           "skill": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
           },
           "revision": {
             "type": "integer",
@@ -1321,7 +1323,8 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm 
     },
     "skill": {
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
     },
     "revision": {
       "type": "number"
@@ -1531,7 +1534,7 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm 
   "properties": {
     "name": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+      "pattern": "^(?!(?:\\.|\\.\\.|vault)$)[A-Za-z0-9_.-]{1,64}$"
     },
     "alg": {
       "type": "string",
@@ -1698,7 +1701,7 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-02.1`) by `pnpm 
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+            "pattern": "^(?!(?:\\.|\\.\\.|vault)$)[A-Za-z0-9_.-]{1,64}$"
           },
           "revision": {
             "type": "integer",
