@@ -2,7 +2,7 @@
  * Scoped-context primitive: mint a Cordis context that tags registrations with
  * an opaque identity and build routing-only event carriers for that identity.
  *
- * @module @deepseek-ai/dsh-scope
+ * @module @agency-agency/scope
  */
 
 import type { Context, Fiber } from '@deepseek-ai/cordis'
@@ -15,7 +15,7 @@ export type { ScopeLayer } from './store.ts'
 export type ScopeKey = object
 
 /** Context tag written by {@link createScope}. */
-const kScope = Symbol('dsh.scope')
+const kScope = Symbol('agency.scope')
 
 declare const ScopedBrand: unique symbol
 
