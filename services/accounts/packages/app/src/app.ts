@@ -16,7 +16,15 @@ import {
   type PluginList,
   type TakeoverOffer,
 } from '@cordis-accounts/contracts';
-import { DomainError, isDomainError, type AccountDomain, type Principal, type ProviderIdentity } from '@cordis-accounts/domain';
+import {
+  DomainError,
+  SKILL_BODY_MAX_BYTES,
+  SYNC_SMALL_BODY_MAX_BYTES,
+  isDomainError,
+  type AccountDomain,
+  type Principal,
+  type ProviderIdentity,
+} from '@cordis-accounts/domain';
 
 /** A session as resolved from a request, plus how its credential arrived. */
 export interface ResolvedSession extends Principal {
@@ -87,6 +95,19 @@ export function withHeaders(res: Response, headers: Readonly<Record<string, stri
 /** The fresh sign-in rule: a browser session younger than FRESH_SIGNIN_SECONDS. */
 export function isFresh(s: Pick<Principal, 'createdAt'>, now = Date.now()): boolean {
   return now - Date.parse(s.createdAt) < FRESH_SIGNIN_SECONDS * 1000;
+}
+
+/**
+ * Whether an If-None-Match header matches `etag`, so that a GET answers 304: `*`, or a list naming the tag, compared
+ * weakly as RFC 9110 section 13.1.2 asks for this header (`W/"3"` matches `"3"`). Every caller has a representation
+ * to answer with, so `*` always matches. Tags are read whole, quotes included, so a comma inside one does not split it.
+ */
+export function noneMatch(header: string | null | undefined, etag: string): boolean {
+  if (!header) return false;
+  const opaque = (tag: string) => (tag.startsWith('W/') ? tag.slice(2) : tag);
+  const want = opaque(etag);
+  for (const [tag] of header.matchAll(/\*|(?:W\/)?"[^"]*"/g)) if (tag === '*' || opaque(tag) === want) return true;
+  return false;
 }
 
 /** How long a takeover offer waits for the person's "are you sure?", in seconds. */
@@ -300,6 +321,73 @@ export function createApp(deps: AppDeps): Hono<Env> {
       return listed(c, list, written ? 200 : 412);
     },
   );
+
+  // ---- agencies, skills and keys (domain/src/sync.ts). Reads of agencies and skills are open to the account's
+  // sessions; every write, and every /v1/keys request, takes a server's own credential. A /v1/keys body is never
+  // logged anywhere: it is ciphertext, but it is still nobody's business.
+  const sync = () => domain.sync ?? fail('not_found');
+  const limit = (maxSize: number) =>
+    bodyLimit({ maxSize, onError: () => fail('payload_too_large', { limit: 'bytes', max: maxSize }) });
+  /** Answers 304 when If-None-Match matches the current ETag (see noneMatch), the body with its ETag otherwise. */
+  const tagged = (c: Context<Env>, etag: string, body: unknown, status: 200 | 201 = 200) => {
+    c.header('etag', etag);
+    if (noneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
+    return c.json(body, status);
+  };
+  const stale = (c: Context<Env>, current: unknown, etag: string | null) => {
+    if (etag) c.header('etag', etag);
+    return c.json({ error: 'precondition_failed', current }, 412);
+  };
+  const skillTag = (s: { revision: number } | null) => (s ? `"${s.revision}"` : null);
+
+  app.get('/v1/agencies', sess, async (c) => {
+    const list = await sync().listAgencies(c.get('session').accountId);
+    return tagged(c, `"${list.revision}.${list.keysRevision}"`, list);
+  });
+  app.put('/v1/agencies/:agency', sess, deviceBearer, limit(SYNC_SMALL_BODY_MAX_BYTES), async (c) => {
+    const { created, ...out } = await sync().createAgency(c.get('session'), c.req.param('agency'), await jsonBody(c));
+    return c.json(out, created ? 201 : 200);
+  });
+  app.put('/v1/agencies/:agency/keys', sess, deviceBearer, limit(SYNC_SMALL_BODY_MAX_BYTES), async (c) =>
+    c.json(await sync().assignKeys(c.get('session'), c.req.param('agency'), await jsonBody(c))),
+  );
+  app.get('/v1/agencies/:agency/skills', sess, async (c) => {
+    const content = c.req.query('content') === '1';
+    const list = await sync().listSkills(c.get('session').accountId, c.req.param('agency'), content);
+    return tagged(c, content ? `"${list.revision}+content"` : `"${list.revision}"`, list);
+  });
+  app.get('/v1/agencies/:agency/skills/:skill', sess, async (c) => {
+    const skill = await sync().getSkill(c.get('session').accountId, c.req.param('agency'), c.req.param('skill'));
+    return tagged(c, `"${skill.revision}"`, skill);
+  });
+  app.put('/v1/agencies/:agency/skills/:skill', sess, deviceBearer, limit(SKILL_BODY_MAX_BYTES), async (c) => {
+    const r = await sync().putSkill(c.get('session'), c.req.param('agency'), c.req.param('skill'), c.req.header('if-match'), await jsonBody(c));
+    if (!r.written) return stale(c, r.current, skillTag(r.current));
+    c.header('etag', `"${r.value.revision}"`);
+    return c.json(r.value);
+  });
+  app.delete('/v1/agencies/:agency/skills/:skill', sess, deviceBearer, async (c) => {
+    const r = await sync().deleteSkill(c.get('session'), c.req.param('agency'), c.req.param('skill'), c.req.header('if-match'));
+    if (!r.written) return stale(c, r.current, skillTag(r.current));
+    c.header('etag', `"${r.value.revision}"`);
+    return c.json(r.value);
+  });
+
+  app.get('/v1/keys', sess, deviceBearer, async (c) => {
+    const keys = await sync().getKeys(c.get('session'));
+    return tagged(c, `"${keys.revision}"`, keys);
+  });
+  // Registered before /v1/keys/:name: `vault` is not a key name.
+  app.put('/v1/keys/vault', sess, deviceBearer, limit(SYNC_SMALL_BODY_MAX_BYTES), async (c) => {
+    const r = await sync().putVault(c.get('session'), c.req.header('if-match'), await jsonBody(c));
+    if (!r.written) return stale(c, r.current, r.current ? `"${r.current.revision}"` : null);
+    c.header('etag', `"${r.value.revision}"`);
+    return c.json({ revision: r.value.revision });
+  });
+  app.put('/v1/keys/:name', sess, deviceBearer, limit(SYNC_SMALL_BODY_MAX_BYTES), async (c) =>
+    c.json(await sync().putKey(c.get('session'), c.req.param('name'), await jsonBody(c))),
+  );
+  app.delete('/v1/keys/:name', sess, deviceBearer, async (c) => c.json(await sync().deleteKey(c.get('session'), c.req.param('name'))));
 
   return app;
 }

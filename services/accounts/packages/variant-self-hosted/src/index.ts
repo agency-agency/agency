@@ -1,6 +1,6 @@
 export { openDatabase, type DatabaseConfig, type OpenDatabase } from './db.ts';
 export { migrateDomain, truncateDomain, SCHEMA_VERSION, CA_TABLES, type Database } from './schema.ts';
-export { KyselyAccountStore } from './store.ts';
+export { KyselyAccountStore, kyselySyncRunner } from './store.ts';
 export { createSelfHostedService, VARIANT, VERSION, type SelfHostedConfig, type SelfHostedService } from './service.ts';
 export { startServer, type RunningServer, type StartServerOptions } from './server.ts';
 export { configFromEnv, ConfigError } from './config.ts';

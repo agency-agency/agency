@@ -17,6 +17,7 @@ import {
 import { DomainError } from './errors.ts';
 import { deviceAlias, newId, opaqueId } from './ids.ts';
 import type { AccountStore, CascadeResult, DomainEvent, DomainEventType, LinkRecord, SessionRecord } from './store.ts';
+import { AccountSync, type SyncStore } from './sync.ts';
 
 /** Receives every domain event after it is written to the store's event log (files, queues). */
 export interface EventSink {
@@ -51,6 +52,8 @@ export interface DomainDeps {
   sessionRevoker?: SessionRevoker;
   authLinkRemover?: AuthLinkRemover;
   authAccounts?: AuthAccounts;
+  /** Agencies, skills and keys (sync.ts). Without it those routes answer not_found. */
+  sync?: SyncStore;
   clock?: () => Date;
 }
 
@@ -91,6 +94,8 @@ export class AccountDomain {
   readonly #authAccounts?: AuthAccounts;
   readonly #unlinkTails = new Map<string, Promise<void>>();
   readonly #clock: () => Date;
+  /** The account's agencies, skills and keys; null when the service keeps none. */
+  readonly sync: AccountSync | null;
 
   constructor(deps: DomainDeps) {
     this.store = deps.store;
@@ -99,6 +104,7 @@ export class AccountDomain {
     this.#linkRemover = deps.authLinkRemover;
     this.#authAccounts = deps.authAccounts;
     this.#clock = deps.clock ?? (() => new Date());
+    this.sync = deps.sync ? new AccountSync(deps.store, deps.sync, this.#clock) : null;
   }
 
   #now(): string {
@@ -280,7 +286,9 @@ export class AccountDomain {
     const plugins = (await this.store.getPluginList(other.id))?.plugins.length ?? 0;
     const devices = (await this.store.listDevices(other.id)).filter((d) => !d.revokedAt).length; // signed-in devices only
     const mine = await this.store.listLinks(accountId);
-    const refusal = mine.some((l) => l.provider === provider) ? 'provider_already_linked' : plugins > 0 || devices > 0 ? 'account_not_empty' : null;
+    // Synced agencies, skills and keys hold an account too (the store's empty-account check counts them).
+    const holds = plugins > 0 || devices > 0 || ((await this.sync?.holds(other.id)) ?? false);
+    const refusal = mine.some((l) => l.provider === provider) ? 'provider_already_linked' : holds ? 'account_not_empty' : null;
     return {
       identity,
       account: { id: other.id, createdAt: other.createdAt, displayName: other.displayName, links: other.links, plugins, devices },
@@ -486,14 +494,15 @@ export class AccountDomain {
     return this.revokeDevice(p.accountId, deviceId);
   }
 
-  /** Device heartbeat: only the device's own session may call it. */
+  /**
+   * Device heartbeat: only the device's own session may call it. It is the revocation check and writes nothing: a
+   * server's presence is Tailscale's to tell, so no last-seen time is kept (lastContactAt stays its registration's).
+   */
   async heartbeat(p: Principal, deviceId: string): Promise<Device> {
     const d = await this.#ownDevice(p.accountId, deviceId);
     if (d.revokedAt) throw new DomainError('device_revoked');
     if (p.kind !== 'device' || d.sessionId !== p.sessionId) throw new DomainError('forbidden', { reason: 'not_this_device' });
-    const updated: Device = { ...d, lastContactAt: this.#now() };
-    await this.store.putDevice(updated);
-    return updated;
+    return d;
   }
 
   // ---------------------------------------------------------------- plugin list

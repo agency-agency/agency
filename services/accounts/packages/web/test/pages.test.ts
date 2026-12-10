@@ -438,13 +438,14 @@ describe('/ account page', () => {
     expect(doc.querySelectorAll('#plugins li[data-plugin]')).toHaveLength(0);
   });
 
-  it('lists the servers (name, last seen), without the removed one, each with Remove', async () => {
+  it('lists the servers (name, when last registered), without the removed one, each with Remove', async () => {
     const { doc } = await open('index.html', '/', signedInRoutes());
     expect(doc.querySelectorAll('#devices li[data-device]')).toHaveLength(2);
     const linux = doc.querySelector('li[data-device="dev_linuxadaaaaaaaaaaaaaaaa"]')!;
     expect(linux.textContent).toContain('quiet-otter-41');
     expect(linux.textContent).toContain('Linux x86_64');
-    expect(linux.textContent).toContain('last seen 2026-11-04 22:31 UTC');
+    expect(linux.textContent).toContain('last registered 2026-11-04 22:31 UTC');
+    expect(linux.textContent).not.toContain('last seen');
     expect(linux.querySelector('[data-action="revoke-device"]')!.textContent).toBe('Remove');
     expect(doc.querySelector('li[data-device="dev_oldadaaaaaaaaaaaaaaaaaa"]')).toBeNull();
     expect(doc.querySelector('[data-explain]')).toBeNull();
@@ -862,7 +863,9 @@ describe('/privacy', () => {
     const text = doc.querySelector('main')!.textContent!;
     expect(text).toContain('run by Thomas Mecattaf');
     expect(doc.querySelector('main a[href="mailto:support@agency.agency"]')).not.toBeNull();
-    for (const stored of ['permanent id', 'login', 'display name', 'address of your profile picture', 'plugin list', 'host name', 'IP address', 'rough location', 'last seen', 'sessions']) expect(text, stored).toContain(stored);
+    for (const stored of ['permanent id', 'login', 'display name', 'address of your profile picture', 'plugin list', 'host name', 'IP address', 'rough location', 'last registered', 'sessions']) expect(text, stored).toContain(stored);
+    // The heartbeat writes nothing, so no last-seen time is stored or claimed.
+    expect(text).not.toContain('last seen');
     for (const unstored of ['e-mail address', 'refresh or ID tokens', 'Keys', 'contents of your files']) expect(text, unstored).toContain(unstored);
     expect(text).toContain('Delete account');
     // What the first text left out: the records with a short life, the host's own log, and the second cookie.
