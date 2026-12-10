@@ -153,8 +153,9 @@ hands out the token and reaches only the account's agencies, skills and keys; `s
 ## Skills: `ctx.skills`
 
 `@agency-agency/skill` is the registry that provides `ctx.skills`; `@agency-agency/skill-filesystem` is a provider
-that reads skill folders from disk and watches them. Neither is in the base bundle, so the core boots without skills:
-a bundle that uses them inserts the registry row itself (`- id: skill`, `name: '@agency-agency/skill'`).
+that reads skill folders from disk and watches them. The launcher supplies both packages, so a row names them by their
+bare package name, but neither is mounted by default: the base bundle has no row for them, so the core boots without
+skills, and a bundle that uses them inserts the registry row itself (`- id: skill`, `name: '@agency-agency/skill'`).
 
 - Read: `await ctx.skills.list({ cwd })`, `ctx.skills.snapshot({ cwd })` (`{ skills, complete }`),
   `ctx.skills.get(name, { cwd })` (with `content`). On the event `skills/change` (no argument), read again.
