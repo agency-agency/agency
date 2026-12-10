@@ -527,7 +527,7 @@ describe('the contracts version', () => {
   // The client's copy of the contracts (src/contracts-*.ts) and the service's (services/accounts/packages/contracts) speak one wire format, named by one version.
   const service = path.join(import.meta.dirname, '..', '..', '..', '..', 'services', 'accounts');
   it('is frozen, and is the service\'s: its contracts source and its generated CONTRACTS.md name the same one', () => {
-    expect(contractsVersion).toBe('2026-12-02.1');
+    expect(contractsVersion).toBe('2026-12-10.1');
     expect(fs.readFileSync(path.join(service, 'packages', 'contracts', 'src', 'index.ts'), 'utf8')).toMatch(new RegExp(`^export const CONTRACTS_VERSION = '${contractsVersion.replace(/\./g, '\\.')}';$`, 'm'));
     expect(fs.readFileSync(path.join(service, 'docs', 'CONTRACTS.md'), 'utf8')).toContain(`(CONTRACTS_VERSION \`${contractsVersion}\`)`);
   });

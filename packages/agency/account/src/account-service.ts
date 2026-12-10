@@ -68,7 +68,8 @@ declare module '@deepseek-ai/cordis' {
 
 /** The names that go in a path, as the wire contract writes them. A key named `vault`, `.` or `..` would reach another path. */
 const AGENCY = /^[a-z0-9][a-z0-9-]{0,62}$/;
-const SKILL = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** The skill registry's rule (isSkillName of `@agency-agency/skill`) with the wire contract's cap of 64 characters. */
+const SKILL = /^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const KEY = /^[A-Za-z0-9_.-]{1,64}$/;
 const RESERVED_KEYS = new Set(['.', '..', 'vault']);
 

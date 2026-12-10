@@ -6,7 +6,7 @@ import { ACCOUNT_CHECK, CREDENTIAL_KEY, createPlugin, type AccountHost, type Acc
 import { fakeCtx, fakeService, removeHomes, tmpHome, until, type FakeCtx, type FakeService } from './helpers.ts';
 import { startCore, stopCores } from './core.ts';
 
-const fastSleep = (ms: number, signal: AbortSignal) =>
+const fastSleep = (_ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason);
     const t = setTimeout(resolve, 5);
@@ -181,6 +181,8 @@ describe('the service `account`', () => {
     expect(await r.account.agencies.skill('master', '..')).toEqual(name('skill'));
     expect(await r.account.agencies.putSkill('master', 'a/../../plugins', {})).toEqual(name('skill'));
     expect(await r.account.agencies.deleteSkill('master', 'x?y')).toEqual(name('skill'));
+    // The skill registry's own rule (isSkillName), capped at 64 characters as the service caps it.
+    for (const skill of ['-notes', 'notes-', 'my--notes', 'Notes', 'a'.repeat(65)]) expect(await r.account.agencies.skill('master', skill)).toEqual(name('skill'));
     for (const key of ['vault', '.', '..', 'a/b', '', 'x'.repeat(65)]) {
       expect(await r.account.keys.put(key, {})).toEqual(name('key'));
       expect(await r.account.keys.remove(key)).toEqual(name('key'));
