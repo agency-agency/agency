@@ -97,6 +97,19 @@ export function isFresh(s: Pick<Principal, 'createdAt'>, now = Date.now()): bool
   return now - Date.parse(s.createdAt) < FRESH_SIGNIN_SECONDS * 1000;
 }
 
+/**
+ * Whether an If-None-Match header matches `etag`, so that a GET answers 304: `*`, or a list naming the tag, compared
+ * weakly as RFC 9110 section 13.1.2 asks for this header (`W/"3"` matches `"3"`). Every caller has a representation
+ * to answer with, so `*` always matches. Tags are read whole, quotes included, so a comma inside one does not split it.
+ */
+export function noneMatch(header: string | null | undefined, etag: string): boolean {
+  if (!header) return false;
+  const opaque = (tag: string) => (tag.startsWith('W/') ? tag.slice(2) : tag);
+  const want = opaque(etag);
+  for (const [tag] of header.matchAll(/\*|(?:W\/)?"[^"]*"/g)) if (tag === '*' || opaque(tag) === want) return true;
+  return false;
+}
+
 /** How long a takeover offer waits for the person's "are you sure?", in seconds. */
 export const TAKEOVER_OFFER_SECONDS = 600;
 const takeoverKey = (accountId: string) => `takeover:${accountId}`;
@@ -315,10 +328,10 @@ export function createApp(deps: AppDeps): Hono<Env> {
   const sync = () => domain.sync ?? fail('not_found');
   const limit = (maxSize: number) =>
     bodyLimit({ maxSize, onError: () => fail('payload_too_large', { limit: 'bytes', max: maxSize }) });
-  /** Answers 304 when If-None-Match names the current ETag, the body with its ETag otherwise. */
+  /** Answers 304 when If-None-Match matches the current ETag (see noneMatch), the body with its ETag otherwise. */
   const tagged = (c: Context<Env>, etag: string, body: unknown, status: 200 | 201 = 200) => {
     c.header('etag', etag);
-    if (c.req.header('if-none-match') === etag) return c.body(null, 304);
+    if (noneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
     return c.json(body, status);
   };
   const stale = (c: Context<Env>, current: unknown, etag: string | null) => {
