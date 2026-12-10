@@ -15,9 +15,10 @@ package a bundle. A package that declares `dsh.bundle` and no `agency.bundle` is
   `node_modules` for them, whatever pnpm warns when it links one. `"private": true` keeps a repository out of the
   store's index.
 - **`cordis.patch.yml`**: a list of patches. `- insert: [{ id, name, config?, disabled? }]` adds rows; `name` is the
-  module the row loads, `id` is the row's address. A patch that names an existing `id` replaces that row's whole
-  `config`, and the last layer wins. The layers apply in this order: each bundle's patch, the profile's own
-  `profiles/<profile>/cordis.patch.yml`, the home's `cordis.patch.yml`, then `--patch` files given to the launcher.
+  module the row loads, `id` is the row's address. A patch that names an existing `id` sets the keys it gives (`config`
+  replaces the row's whole `config`, `disabled: true` turns it off) but cannot change its `name`. The last layer wins,
+  in this order: each bundle's patch, the profile's `profiles/<profile>/cordis.patch.yml`, the home's
+  `cordis.patch.yml`, then `--patch` files given to the launcher.
 - **The module** exports `name`, `inject` (the services it needs, such as `['commands']`), optionally `Config`, and
   `apply(ctx, config)`. Without a `Config` the row's config reaches `apply` as written.
 
@@ -28,7 +29,8 @@ Rules that follow from Cordis (`vendor/cordis`):
 - A row whose `inject` names a service nobody provides stays `pending` in `agency tree` until one appears. Cordis has no
   optional inject: for a part that needs an optional service, use `ctx.inject(['name'], (ctx) => { ... })` (that child
   runs while the service exists), or read it once with `ctx.get('name')`.
-- Rows share code only through services: `ctx.provide('name', value)` in one row, `inject: ['name']` in another.
+- Rows share code only through services: `ctx.provide('name', value)` in one row, `inject: ['name']` in another. A
+  service has one provider per scope: a second row providing the same name fails.
 - Long-lived work goes in `ctx.effect(() => { start(); return stop })`; listeners go through `ctx.on(event, fn)`. Both
   are undone when the row is switched off, reloaded or removed.
 - Machine state (caches, locks, indexes) goes under `ctx.agencyPath('data', name)`, which is `<home>/data/<name>`;
@@ -73,10 +75,10 @@ A row adds a command with `ctx.commands.register({ name, summary, params, handle
 - A param is `string`, `number`, `boolean` or `json`, with `description`, and optionally `required`, `positional`,
   `many` and `short` (one letter). A boolean also takes `--no-<name>`. An unknown or ill-typed param is refused before
   the handler runs.
-- `handler(params, call)` returns a JSON value, or `{ columns, rows }`, which the client prints as a table. `call.signal`
-  aborts when the caller goes; `call.notify(object)` sends a notification while the call is pending. A thrown error
-  reaches the caller as its message, and the client exits 1. An answer whose `application` member is a string other
-  than `applied` is printed as a change that did not apply, and the client exits 1 too.
+- `handler(params, call)` returns a JSON value, or `{ columns, rows }`, which the client prints as a table.
+  `call.signal` aborts when the caller goes; `call.notify(object)` sends a notification while the call is pending. A
+  thrown error reaches the caller as its message, and the client exits 1. An answer whose `application` member is a
+  string other than `applied` is printed as a change that did not apply, and the client exits 1 too.
 - The command leaves the table when the row is disposed. Registering a name already taken throws a `conflict` error.
 - The same table is served on the profile's Unix socket (mode 0600) as newline-delimited JSON-RPC: the method is the
   command name and the params are its params. `agency commands.ls` and `agency commands.schema` list it.
@@ -85,16 +87,12 @@ A row adds a command with `ctx.commands.register({ name, summary, params, handle
 
 Export `Config` as a Schemastery schema (`import Schema from '@deepseek-ai/schemastery'`): the loader writes a
 committed config back through Schemastery. Changing an ordinary field restarts the row. A field marked `.volatile()`
-changes while the row runs: `apply` receives a reference and reads it with `.get()`, and
-
-```sh
-agency settings.update <row id> --patch '{"greeting":"hi"}'
-```
-
-merges volatile fields only, into the profile's patch. A field that the home's `cordis.patch.yml` or a `--patch` file
-also sets cannot be written that way. `remove_bundle` leaves those settings in the profile's patch, and the core then
-logs `root patch: entry "<id>" not found` until they are deleted from it. A field with `.role('secret')` is never shown, only whether it is set; `agency
-status` names those of the account's plugins that hold no value on this machine.
+changes while the row runs: `apply` receives a reference and reads it with `.get()`, and `agency settings.update
+<row id> --patch '{"greeting":"hi"}'` merges volatile fields only, into the profile's patch. A field that the home's
+`cordis.patch.yml` or a `--patch` file also sets cannot be written that way. `remove_bundle` leaves those settings in
+the profile's patch, and the core then logs `root patch: entry "<id>" not found` until they are deleted from it. A
+field with `.role('secret')` is never shown, only whether it is set; `agency status` names those of the account's
+plugins that hold no value on this machine.
 
 ## Credentials: `ctx.credentials`
 
@@ -116,36 +114,68 @@ plugins. Never read another plugin's records, such as the account's sign-in unde
 [credentials](../packages/credentials/credentials/README.md) and
 [credentials-local](../packages/credentials/credentials-local/README.md).
 
-## The account: `ctx.account` (added on branch `skills-seam-20261210`)
+`ctx.credentials` has one provider, so a plugin that adds a source of keys (a key set that follows the account, say)
+takes its place: it subclasses `LocalCredentialProvider` (an optional peer), answers `resolve` and `describe` from its
+own layer first, then from the local layers unchanged, and leaves records to them. Its bundle patch turns the base row
+off (`- id: credentials` with `disabled: true`) and inserts its own, which restates any config the profile gave the
+base row. It never writes a decrypted value into the local file, and fires `credentials/reference-updated` for each
+name a pull changed.
 
-At main, the account plugin (row `cordis-accounts`) syncs the plugin list and offers no service. The branch adds the
-service `account`, the one way a sibling plugin uses the sign-in, and it never hands out a token. Reach it through
-`ctx.inject(['account'], ...)`, so the plugin still loads in a core without it:
+## The account: `ctx.account`
 
-- `state()`: `{ signedIn, identity?, deviceId? }`.
-- `agencies`: `list(etag?)`, `create(agency)`, `assignKeys(agency, names)`, `skills(agency, { content?, etag? })`,
-  `skill(agency, name)`, `putSkill(agency, name, body, ifMatch?)`, `deleteSkill(agency, name, ifMatch?)`.
-- `keys`: `list(etag?)`, `putVault(vault, ifMatch?)`, `put(name, record)`, `remove(name)`. Key values are encrypted
-  on the device; the service holds ciphertext only.
-- Every call resolves to one of `{ status: 'ok', etag?, body }`, `'not-modified'`, `'stale'` (with `current`),
-  `'refused'` (with `code`, `check?`), `'too-large'` (with `limit`), `'signed-out'` or `'unreachable'` (with
-  `message`). It does not throw for any of these.
-- The event `account/check` (no arguments) fires once after the sign-in is restored at core start, after each
-  sign-in, and after each heartbeat the service answers. A plugin pulls on that event and pushes when its own data
-  changes; it adds no timer of its own. The heartbeat interval is the account row's `heartbeatMs`.
+The account row (`cordis-accounts`) provides the service `account`, the one way a plugin uses the sign-in: it never
+hands out the token and reaches only the account's agencies, skills and keys; `state()` answers
+`{ signedIn, identity?, deviceId? }`. A plugin must still load without it: use `ctx.inject(['account'], ...)`, or read
+`ctx.get('account')` at each use. Its types are `AccountService` and `AccountResult` in `@agency-agency/account`.
 
-## Skills: `ctx.skills` (lifted on branch `skills-lift-20261210`)
+- `agencies`: `list(etag?)`, `create(agency)`, `assignKeys(agency, names)` (the keys of the account's one key set
+  this agency may use), `skills(agency, { content?, etag? })`, `skill(agency, name)`,
+  `putSkill(agency, name, body, ifMatch?)`, `deleteSkill(agency, name, ifMatch?)`.
+- `keys`: `list(etag?)`, `putVault(vault, ifMatch?)`, `put(name, record)`, `remove(name)`; values go as ciphertext.
+- Each call is one request and resolves, never throwing for an answer, to `{ status: 'ok', etag?, body }` (the
+  service's JSON as it came), `not-modified`, `stale` with `current`, `too-large` with `limit`, `refused` with `code`
+  and `check?`, `signed-out`, or `unreachable` with `message`. `If-Match` and `If-None-Match` go only when given.
+- The event `account/check` fires once a start has restored a registered session, after each sign-in that registers
+  this server, and after each heartbeat the service answers: the row's `heartbeatMs`, hourly (`3600000`) by default,
+  `86400000` for daily, `0` for none (the start still checks once). The heartbeat writes no last-seen time.
 
-The branch lifts two DSH packages under the name table: `@agency-agency/skill`, the registry that provides
-`ctx.skills`, and `@agency-agency/skill-filesystem`, a provider that reads skill folders (`<name>/SKILL.md` with
-`name` and `description` in its front matter) from the roots it is given and watches them. Neither is in the base
-bundle: the core boots without skills, and the rows that mount them belong to the bundle that uses them.
+## Syncing through the account
 
-- Read: `await ctx.skills.list({ cwd })`, `ctx.skills.snapshot({ cwd })`, `ctx.skills.get(name, { cwd })`. The event
-  `skills/change` says the catalog changed.
-- Contribute: `ctx.skills.registerProvider((control) => ({ name, list, get }))` returns a disposer; the provider calls
-  `control.invalidate()` when its source changes.
-- The filesystem provider's `includeDefaultRoots: false` leaves only the roots its config names.
+- Pull on `account/check` and on the plugin's own `sync` verb, with `If-None-Match`. Start no timer of your own.
+- Push on change, at once, one request at a time; a write that finds the service `unreachable` or `signed-out` waits
+  for the next check.
+- Last write wins: writes go without `If-Match`, and a pulled copy replaces the local one. No conflict state, no
+  parked server copy, no resolve verb. The exception is what may exist once (a key set's data key): its creation
+  carries `If-Match` with the list's ETag, and on `stale` the plugin reads again and takes the other machine's.
+- Keep a local edit the account refuses and show it in the plugin's status; pulls leave it until it changes again.
+- Signed out, nothing syncs. On a machine without an agency's folder, nothing happens for it: create no folder.
+
+## Skills: `ctx.skills`
+
+`@agency-agency/skill` is the registry that provides `ctx.skills`; `@agency-agency/skill-filesystem` is a provider
+that reads skill folders from disk and watches them. Neither is in the base bundle, so the core boots without skills:
+a bundle that uses them inserts the registry row itself (`- id: skill`, `name: '@agency-agency/skill'`).
+
+- Read: `await ctx.skills.list({ cwd })`, `ctx.skills.snapshot({ cwd })` (`{ skills, complete }`),
+  `ctx.skills.get(name, { cwd })` (with `content`). On the event `skills/change` (no argument), read again.
+- Contribute: `ctx.skills.registerProvider((control) => ({ name, list, get }))`, synchronously in `apply`; `list`
+  returns candidates, each with a `rank`, `get(candidate)` the body, and `control.invalidate()` says the source changed.
+- Within one scope the lowest rank wins: the project's `.agents/skills` 200, `ctx.skills.register(skill)` 250,
+  `customSkillDirs` 300, `<agency home>/skills` 400, `<agents home>/skills` 500, bundled 600. An account-backed
+  provider at 350 lets a copy in a custom root win. A name is kebab-case (`isSkillName`); other names are skipped.
+- The filesystem provider's config: `providerName` (default `filesystem`, one per scope), `includeDefaultRoots` (false
+  leaves only the roots the config names), `customSkillDirs`, `bundledSkillDir`. Roots known only at run time (the
+  folders bound on this machine) do not fit a static row: mount it as a child, `ctx.plugin(module, config)` inside
+  `ctx.inject(['skills'], ...)`, and remount it when they change.
+
+## The agency of a folder
+
+An agency is a name on the account. `master` belongs to the home folder: its skills apply everywhere, at the user
+level, and it has no id file. Any other agency lives in an existing folder that already holds `.agency/`: binding it
+writes `<folder>/.agency/agency-id` (`{"schema":1,"agency":"<name>"}`) once, with an exclusive create, and refuses a
+folder whose id names another agency. Nothing creates the folder or its `.agency/`; on a machine without them, nothing
+happens for that agency. A plugin that needs the agency its core serves reads the `agency-id` beside the core's home
+(`<folder>/.agency/core`); the home folder's core serves `master`.
 
 ## A minimal plugin
 
