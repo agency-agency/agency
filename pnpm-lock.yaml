@@ -723,6 +723,12 @@ importers:
         specifier: workspace:~
         version: link:../../../vendor/cordis
 
+  packages/core/scope:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+
   packages/credentials/authorization:
     devDependencies:
       '@agency-agency/credentials':
@@ -849,6 +855,50 @@ importers:
       '@deepseek-ai/cordis-plugin-timer':
         specifier: workspace:~
         version: link:../../../vendor/timer
+
+  packages/skill/skill:
+    dependencies:
+      '@agency-agency/util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@agency-agency/error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@agency-agency/scope':
+        specifier: workspace:*
+        version: link:../../core/scope
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+
+  packages/skill/skill-filesystem:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      chokidar:
+        specifier: 5.0.0
+        version: 5.0.0
+      yaml:
+        specifier: ^2.4.2
+        version: 2.9.1
+    devDependencies:
+      '@agency-agency/brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@agency-agency/home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
+      '@agency-agency/skill':
+        specifier: workspace:*
+        version: link:../skill
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
 
   packages/subprocess/subprocess:
     devDependencies:
