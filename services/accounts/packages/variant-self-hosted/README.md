@@ -37,23 +37,25 @@ The database's parent directory is created if it is missing; the file is mode 06
 ## Shared account behavior
 
 `/api/auth/*` runs Better Auth, including provider callbacks and device-code approval.
-`/v1/*` runs the shared app: accounts, provider links, devices and sessions. The routes are in
+`/v1/*` runs the shared app: accounts, provider links, devices, sessions, the plugin list, and the agencies, skills
+and API keys an account syncs between its servers (`/v1/agencies`, `/v1/keys`). The routes are in
 `packages/app/src/app.ts`. `GET /v1/health` is the readiness probe. The service pages mount here too.
 
 Any GitHub user and any Google user can sign up. An account is keyed on Google's subject or
 GitHub's numeric id, never an email. An unlink removes the auth identity before its domain
 projection. The last link is refused. A newly signed-in unlinked identity creates a separate
 account. Auth-initiated sign-out/revocation updates the domain's device/session projection.
-`DELETE /v1/me` is the one deletion route: it removes the account's links, devices, sessions, plugin list and
-events, and Better Auth's user, provider rows, sessions and device codes. Other accounts remain untouched.
+`DELETE /v1/me` is the one deletion route: it removes the account's links, devices, sessions, plugin list,
+agencies, skills, keys and events, and Better Auth's user, provider rows, sessions and device codes. Other accounts remain untouched.
 
-A server's credential (the device-code grant's bearer) reads the account, reads and writes the plugin list,
-heartbeats and signs its own server out, once its server has registered (before that it may only read `/v1/me` and
+A server's credential (the device-code grant's bearer) reads the account, reads and writes the plugin list, the
+agencies, skills and keys (key values are ciphertext only, and no request body is logged), heartbeats (the
+revocation check: it writes nothing, a server's presence is Tailscale's to tell) and signs its own server out, once its server has registered (before that it may only read `/v1/me` and
 register), and it does no more when it comes as a cookie; every other change needs a browser session, and deleting the account,
 linking or unlinking a sign-in or removing a server needs a browser sign-in within the last 10 minutes
 (`session_not_fresh` otherwise). Sessions renew once a day while used and lapse after 180 days without use; device
 codes live 15 minutes. A link that proves a sign-in another account holds offers to take that account over
-(`/v1/me/takeover`) only when it holds no plugin entries and no devices. Provider tokens are not stored.
+(`/v1/me/takeover`) only when it holds no plugin entries, no devices and no agency, skill or key. Provider tokens are not stored.
 `createSelfHostedService` limits nothing unless given a `rateLimiter` (behind a proxy every request has the proxy's
 address); `MemoryRateLimiter` from `@cordis-accounts/app` is the in-memory one. `startServer` runs the clean-up of
 expired device codes and old revoked-token rows once a day.

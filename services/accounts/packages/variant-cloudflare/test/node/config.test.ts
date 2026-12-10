@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { SYNC_SCHEMA_SQL, SYNC_TABLES } from '@cordis-accounts/domain';
 import { authSchemaSql, generatedPart } from '../../scripts/auth-schema.ts';
 
 const pkg = (p: string) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
@@ -12,8 +13,15 @@ describe('cloudflare variant config', () => {
     expect(generatedPart(readFileSync(pkg('migrations/0001_initial.sql'), 'utf8'))).toBe(await authSchemaSql());
   });
 
-  it('one fresh migration creates exactly the tables the Worker uses', () => {
-    expect(readdirSync(pkg('migrations'))).toEqual(['0001_initial.sql']);
+  it('migrations/0002_account_sync.sql creates the sync tables, as the domain declares them (no drift)', () => {
+    const file = readFileSync(pkg('migrations/0002_account_sync.sql'), 'utf8').replace(/^--.*\n/gm, '');
+    const statements = file.split(';').map((x) => x.trim()).filter(Boolean);
+    expect(statements).toEqual(SYNC_SCHEMA_SQL.map((x) => x.trim()));
+    expect(statements.map((x) => /^CREATE TABLE (\w+)/.exec(x)?.[1]).sort()).toEqual([...SYNC_TABLES].sort());
+  });
+
+  it('the first migration creates exactly the ca_* tables the Worker uses', () => {
+    expect(readdirSync(pkg('migrations'))).toEqual(['0001_initial.sql', '0002_account_sync.sql']);
     const created = [...readFileSync(pkg('migrations/0001_initial.sql'), 'utf8').matchAll(/^create table "?(\w+)"?/gim)].map((m) => m[1]).sort();
     const dir = pkg('src');
     const used = new Set<string>();

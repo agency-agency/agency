@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Account, ProviderLink, TakeoverOffer } from './account.ts';
 import { Device, DeviceCapabilityReport, DeviceRequest, Session } from './device.ts';
 import { PluginEntry, PluginList, PluginListPut } from './plugins.ts';
+import { AgencyKeysPut, AgencyList, AgencyPut, AgencyRevision, KeyList, KeyPut, KeysRevision, Skill, SkillList, SkillPut, Vault } from './sync.ts';
 import { SyntheticUsers } from './users.ts';
 
 export const SCHEMA_ID_BASE = 'https://schemas.cordis-accounts.invalid/';
@@ -18,6 +19,17 @@ export const ZOD_SCHEMAS = {
   'plugin-entry': PluginEntry,
   'plugin-list': PluginList,
   'plugin-list-put': PluginListPut,
+  'agency-list': AgencyList,
+  'agency-put': AgencyPut,
+  'agency-keys-put': AgencyKeysPut,
+  'agency-revision': AgencyRevision,
+  skill: Skill,
+  'skill-list': SkillList,
+  'skill-put': SkillPut,
+  vault: Vault,
+  'key-put': KeyPut,
+  'key-list': KeyList,
+  'keys-revision': KeysRevision,
   'synthetic-users': SyntheticUsers,
 } as const;
 

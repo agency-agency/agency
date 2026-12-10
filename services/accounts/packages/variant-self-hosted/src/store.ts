@@ -1,6 +1,7 @@
 // Kysely implementation of the domain's AccountStore over node:sqlite.
-import { sql, type Kysely } from 'kysely';
+import { CompiledQuery, sql, type Kysely } from 'kysely';
 import type { DeviceCapabilityReport, Provider } from '@cordis-accounts/contracts';
+import { SYNC_HOLDING_TABLES, SYNC_TABLES, type SqlRunner } from '@cordis-accounts/domain';
 import type {
   AccountRecord,
   AccountStore,
@@ -110,6 +111,9 @@ export class KyselyAccountStore implements AccountStore {
       if (list && (JSON.parse(list.data) as unknown[]).length > 0) return null;
       const device = await trx.selectFrom('ca_device').select('id').where('account_id', '=', id).where('revoked_at', 'is', null).executeTakeFirst();
       if (device) return null;
+      // An agency, a skill, a key or a vault holds the account as a plugin entry does.
+      for (const t of SYNC_HOLDING_TABLES)
+        if ((await sql`select 1 from ${sql.table(t)} where account_id = ${id} limit 1`.execute(trx)).rows.length > 0) return null;
       return cascade(trx, id);
     });
   }
@@ -236,10 +240,26 @@ async function cascade(trx: Kysely<Database>, id: string): Promise<CascadeResult
   const sessions = await trx.deleteFrom('ca_session').where('account_id', '=', id).returning('id').execute();
   await trx.deleteFrom('ca_plugin_list').where('account_id', '=', id).execute();
   await trx.deleteFrom('ca_event').where('account_id', '=', id).execute();
+  for (const t of SYNC_TABLES) await sql`delete from ${sql.table(t)} where account_id = ${id}`.execute(trx);
   await trx.deleteFrom('ca_account').where('id', '=', id).execute();
   return {
     links: links.length,
     devices: devices.length,
     sessions: sessions.map((s) => s.id),
+  };
+}
+
+/** The sync tables' SqlRunner over Kysely: each write is one transaction on the one connection. */
+export function kyselySyncRunner(db: Kysely<Database>): SqlRunner {
+  return {
+    batch: (statements) =>
+      db.transaction().execute(async (trx) => {
+        const out: Array<{ rows: unknown[]; changes: number }> = [];
+        for (const s of statements) {
+          const r = await trx.executeQuery(CompiledQuery.raw(s.sql, [...s.parameters]));
+          out.push({ rows: r.rows as unknown[], changes: Number(r.numAffectedRows ?? 0n) });
+        }
+        return out;
+      }),
   };
 }
