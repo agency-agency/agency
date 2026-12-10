@@ -73,6 +73,8 @@ agency remove_bundle my-plugin
 
 `agency set_plugin <entry id> --no-enabled` does the same for one row, by the entry id `agency tree` prints.
 
+How to write a plugin, its commands and settings, and the services it can use: [docs/plugins.md](docs/plugins.md).
+
 ### Hot reload of a checkout
 
 `agency install_bundle /absolute/path/to/my-plugin` also leaves the folder watched by hot reload: it adds the folder to
