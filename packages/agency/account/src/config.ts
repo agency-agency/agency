@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/config.ts.
-// Changed: left out `accountState` with `ExtensionOrigin` (the browser-extension seam) and `probeDshVersion` (nothing calls it); `dshHome` is `agencyHome` and the comments name agency (the name table); the restore parts left out with the restore (`registryUrl`, `registryScope`, `profile`, `dshCommand`, `allowTestHooks`, `probeDsh`, and the settings `registryUrl` and `profile`); the default of `serviceUrl` is the hosted service, `https://account.agency.agency`, where the donor's was a local one; the domicile socket setting left out with the device report's desktop fields; `SETTINGS_FILE`, `serviceUrl`, `clientId`, `heartbeatMs`, `requestTimeoutMs` and the settings reader, with its refusal of a file inside the profile tree, are as written; but `serviceUrl` and `agencyHome` are not fields of the row (`RowConfig`), so that no plugin's patch can point the credential at another service or another home: the settings file sets the address, and only code (a test) passes either (plugin.ts). Added: `Config`, the same fields as a Schemastery schema, because Cordis accepts any Standard Schema at run time but the Loader writes a committed config back through `Config.simplify` (vendor/loader/src/index.ts:136-139), which only Schemastery has, and DSH's config-schema tool (app-boot/src/config-schema/collect.ts:212) takes only a native Schemastery one; `apply` still parses with `HostPluginConfig`, as the donor does.
+// Changed: left out `accountState` with `ExtensionOrigin` (the browser-extension seam) and `probeDshVersion` (nothing calls it); `dshHome` is `agencyHome` and the comments name agency (the name table); the restore parts left out with the restore (`registryUrl`, `registryScope`, `profile`, `dshCommand`, `allowTestHooks`, `probeDsh`, and the settings `registryUrl` and `profile`); the default of `serviceUrl` is the hosted service, `https://account.agency.agency`, where the donor's was a local one; the domicile socket setting left out with the device report's desktop fields; `SETTINGS_FILE`, `serviceUrl`, `clientId`, `requestTimeoutMs` and the settings reader, with its refusal of a file inside the profile tree, are as written; but `serviceUrl` and `agencyHome` are not fields of the row (`RowConfig`), so that no plugin's patch can point the credential at another service or another home: the settings file sets the address, and only code (a test) passes either (plugin.ts). Added: `Config`, the same fields as a Schemastery schema, because Cordis accepts any Standard Schema at run time but the Loader writes a committed config back through `Config.simplify` (vendor/loader/src/index.ts:136-139), which only Schemastery has, and DSH's config-schema tool (app-boot/src/config-schema/collect.ts:212) takes only a native Schemastery one; `apply` still parses with `HostPluginConfig`, as the donor does. `heartbeatMs` defaults to an hour (`HOURLY_MS`), where the donor's was a minute, since the device's last contact is not the heartbeat's to keep and the heartbeat is the account check of the sibling plugins; daily is `86_400_000`; it is at most what a Node timer holds, since a longer one fires at once.
 // The plugin row's config, plus machine-local settings read from $AGENCY_HOME/cordis-accounts.settings.json.
 // zod validates what a row or the settings file holds; `Config` below is the same set of fields as the schema Cordis and the Loader read.
 // The service address is the hosted service, or what the person wrote in the settings file: never a row's, since any plugin's
@@ -14,6 +14,12 @@ const HttpUrl = z
   .url()
   .refine((u) => /^https?:\/\//.test(u), 'http(s) only')
   .transform((u) => u.replace(/\/+$/, ''));
+
+/** The heartbeat's default interval: hourly. Daily is `heartbeatMs: 86_400_000`. */
+export const HOURLY_MS = 3_600_000;
+
+/** The longest interval a Node timer holds; a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 /** The hosted account service. */
 export const DEFAULT_SERVICE_URL = 'https://account.agency.agency';
@@ -30,8 +36,8 @@ export const HostPluginConfig = z
     declarePlatform: z.enum(['linux', 'darwin']).optional(),
     /** Device-code client id sent to the service. */
     clientId: z.string().min(1).default('cordis-host'),
-    /** Heartbeat interval while signed in; 0 disables the timer (one check still runs at start). */
-    heartbeatMs: z.number().int().nonnegative().default(60_000),
+    /** Heartbeat interval while signed in: hourly by default, `86_400_000` for daily; 0 disables the timer (one check still runs at start). At most what a timer holds (about 24.8 days). */
+    heartbeatMs: z.number().int().nonnegative().max(MAX_TIMER_MS).default(HOURLY_MS),
     /** Per-request timeout for service calls. */
     requestTimeoutMs: z.number().int().positive().default(10_000),
   })
@@ -48,7 +54,7 @@ export const Config: Schema<RowConfigInput> = Schema.object({
   hostVersion: Schema.string().description('Host version reported to the service.'),
   declarePlatform: Schema.union(['linux', 'darwin'] as const).description('Report a declared capability set for this platform.'),
   clientId: Schema.string().default('cordis-host').description('Device-code client id sent to the service.'),
-  heartbeatMs: Schema.natural().default(60_000).description('Heartbeat interval while signed in; 0 disables the timer.'),
+  heartbeatMs: Schema.natural().max(MAX_TIMER_MS).default(HOURLY_MS).description('Heartbeat interval while signed in, in milliseconds: 3600000 (hourly) by default, 86400000 for daily; 0 disables the timer. Each heartbeat the service answers is an account check (account/check).'),
   requestTimeoutMs: Schema.natural().min(1).default(10_000).description('Per-request timeout for service calls.'),
 });
 
