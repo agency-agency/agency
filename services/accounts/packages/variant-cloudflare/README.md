@@ -66,7 +66,8 @@ triggers, observability and workers.dev and Version URL settings with this file'
 `migrations/0001_initial.sql` is the fresh migration (the Better Auth tables, then the `ca_*` tables). It
 expects an empty database; from the first deploy on, migrations are only ever added. `0002_account_sync.sql` adds
 the `account_*` tables of the synced agencies, skills and keys (`packages/domain/src/sync.ts`). Apply it before the
-deploy that serves `/v1/agencies` and `/v1/keys`: the Worker answers those routes with a D1 error until it is.
+deploy that carries it: that Worker's sync routes, account deletion and takeover check read those tables, and answer
+with a D1 error until they exist. The tables are new, so the Worker deployed before can run over them.
 
 Both configs bind `RATE_LIMIT` (`[[ratelimits]]`, 20 requests a minute per client address, an IPv6 address counted
 by its /64, for each of device-code requests, user-code lookups and sign-in starts). `wrangler.live.toml` also has
