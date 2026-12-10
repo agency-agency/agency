@@ -286,7 +286,9 @@ export class AccountDomain {
     const plugins = (await this.store.getPluginList(other.id))?.plugins.length ?? 0;
     const devices = (await this.store.listDevices(other.id)).filter((d) => !d.revokedAt).length; // signed-in devices only
     const mine = await this.store.listLinks(accountId);
-    const refusal = mine.some((l) => l.provider === provider) ? 'provider_already_linked' : plugins > 0 || devices > 0 ? 'account_not_empty' : null;
+    // Synced agencies, skills and keys hold an account too (the store's empty-account check counts them).
+    const holds = plugins > 0 || devices > 0 || ((await this.sync?.holds(other.id)) ?? false);
+    const refusal = mine.some((l) => l.provider === provider) ? 'provider_already_linked' : holds ? 'account_not_empty' : null;
     return {
       identity,
       account: { id: other.id, createdAt: other.createdAt, displayName: other.displayName, links: other.links, plugins, devices },

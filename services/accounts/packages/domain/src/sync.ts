@@ -110,7 +110,15 @@ export interface KeyList {
 
 // ------------------------------------------------------------------------------------------------ storage
 
-/** One SQL statement and its bound parameters. Content always goes in parameters, never into the SQL text. */
+/**
+ * One SQL statement and its bound parameters. Content always goes in parameters, never into the SQL text. D1's limits
+ * (https://developers.cloudflare.com/d1/platform/limits/, read 2026-12-10): 100,000 bytes per SQL statement, 100 bound
+ * parameters per query, 2,000,000 bytes per string, BLOB or row, and a batch counts as one query of the per-invocation
+ * allowance. The page does not say whether bound values count toward the statement length. In SQLite the statement
+ * length limit (SQLITE_MAX_SQL_LENGTH) applies to the SQL text and bound values fall under the string/BLOB limit, and
+ * local D1 (workerd) accepts 511 KiB bound file content here; production D1 is not verified. Each file is therefore
+ * its own statement with at most nine parameters, its content bound and at most SKILL_FILE_MAX_BYTES.
+ */
 export interface SqlStatement {
   sql: string;
   parameters: readonly unknown[];
@@ -208,6 +216,8 @@ export type StoredSkill = Skill;
 
 /** The storage primitives. Writes answer whether they landed; the domain then reads why one did not. */
 export interface SyncStore {
+  /** Whether the account holds an agency, a skill, a key or a vault (then it is not empty: no takeover). */
+  holds(accountId: string): Promise<boolean>;
   listAgencies(accountId: string): Promise<AgencyList>;
   agencyExists(accountId: string, agency: string): Promise<boolean>;
   createAgency(accountId: string, agency: string, now: string): Promise<boolean>;
@@ -283,6 +293,14 @@ export class SqlSyncStore implements SyncStore {
   }
   /** The guard every statement after a write's first one carries: that write's token is the account's. */
   static #landed = `EXISTS (SELECT 1 FROM account_sync WHERE account_id = ? AND write_token = ?)`;
+
+  async holds(accountId: string): Promise<boolean> {
+    const [r] = await this.#db.batch([
+      st(`SELECT ${SYNC_HOLDING_TABLES.map((t) => `EXISTS (SELECT 1 FROM ${t} WHERE account_id = ?)`).join(' OR ')} AS held`,
+        ...SYNC_HOLDING_TABLES.map(() => accountId)),
+    ]);
+    return Number((r.rows[0] as { held: number } | undefined)?.held ?? 0) === 1;
+  }
 
   async listAgencies(accountId: string): Promise<AgencyList> {
     const [counters, agencies, keys] = await this.#db.batch([
@@ -671,6 +689,11 @@ export class AccountSync {
 
   listAgencies(accountId: string): Promise<AgencyList> {
     return this.#sync.listAgencies(accountId);
+  }
+
+  /** Whether the account holds an agency, a skill, a key or a vault. */
+  holds(accountId: string): Promise<boolean> {
+    return this.#sync.holds(accountId);
   }
 
   /** Explicit, idempotent creation; `created` is false when the agency was there already. */

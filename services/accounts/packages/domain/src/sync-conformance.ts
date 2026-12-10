@@ -225,6 +225,16 @@ export function runSyncConformance(name: string, make: () => Promise<SyncUnderTe
       await close?.();
     });
 
+    it('takeover: an account holding only an agency or a key is not offered as empty', async () => {
+      const { domain, sync, close } = await setup();
+      const { account: held } = await domain.signIn(ADA_GOOGLE);
+      const { account: other } = await domain.signIn(BRAM_GITHUB);
+      expect((await domain.takeoverCheck(other.id, 'google', ADA_GOOGLE.subject)).refusal).toBeNull();
+      await sync.putKey(principal(held.id, 'device'), 'K', keyBody('K'));
+      expect((await domain.takeoverCheck(other.id, 'google', ADA_GOOGLE.subject)).refusal).toBe('account_not_empty');
+      await close?.();
+    });
+
     it('isolation: another account sees none of it', async () => {
       const { sync, server, close } = await setup();
       const a = await server(ADA_GOOGLE);
