@@ -84,7 +84,10 @@
       "@agency-agency/plugin-detail": ["./packages/util/plugin-detail/src"],
       "@agency-agency/plugin-market": ["./packages/boot/plugin-market/src"],
       "@agency-agency/plugin-market-index": ["./packages/util/plugin-market-index/src"],
+      "@agency-agency/scope": ["./packages/core/scope/src"],
       "@agency-agency/settings": ["./packages/settings/settings/src"],
+      "@agency-agency/skill": ["./packages/skill/skill/src"],
+      "@agency-agency/skill-filesystem": ["./packages/skill/skill-filesystem/src"],
       "@agency-agency/subprocess": ["./packages/subprocess/subprocess/src"],
       "@agency-agency/timeout": ["./packages/util/timeout/src"],
       // agency's own packages (packages/agency/*), after dsh's lines, in dsh's form.
