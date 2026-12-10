@@ -17,7 +17,22 @@ import chokidar from 'chokidar'
 import z from '@deepseek-ai/schemastery'
 import type Schema from '@deepseek-ai/schemastery'
 import { parse as parseYaml } from 'yaml'
-import type { FileSystem, FsDirEntry, FsTarget } from '@deepseek-ai/dsh-fs'
+// agency (VENDORED.md P70): dsh-fs is not lifted. What this provider reads of an optional `ctx.fs` and of its
+// `fs/observed` event, structurally, as dsh-fs declares them (packages/fs/fs/src/index.ts and src/types.ts at the pin).
+interface FsTarget { targetKey: string; displayPath: string }
+interface FsDirEntry { name: string; type: 'file' | 'directory' | 'other'; target: FsTarget }
+interface FileSystem {
+  resolve(path: string): Promise<FsTarget>
+  processPath(target: FsTarget): string
+  stat(target: FsTarget, signal?: AbortSignal): Promise<{ type: 'file' | 'directory' | 'other' } | undefined>
+  readText(target: FsTarget, signal?: AbortSignal): Promise<string>
+  listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>
+}
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    'fs/observed'(target: FsTarget, observation: { kind: 'present'; version: string } | { kind: 'absent' }, actor: object | undefined): void
+  }
+}
 import { canonicalizeWatchPath, resolveAgentsHome, resolveDshHome } from '@agency-agency/home-paths'
 import {
   BUNDLED_SKILL_RANK,
@@ -33,7 +48,6 @@ import {
   type SkillSource,
 } from '@agency-agency/skill'
 
-const PROJECT_DSH_RANK = 100
 const PROJECT_AGENTS_RANK = 200
 const CUSTOM_RANK = 300
 const USER_DSH_RANK = 400
@@ -254,7 +268,6 @@ export class FileSystemSkillProvider implements SkillProvider {
     if (this.includeDefaultRoots && cwd !== undefined) {
       const projectRoot = await findProjectRoot(resolve(cwd), optionalFileSystem(this.ctx))
       roots.push(
-        { path: join(projectRoot, '.agency/core/skills'), source: 'project-dsh', rank: PROJECT_DSH_RANK, projectRoot },
         { path: join(projectRoot, '.agents/skills'), source: 'project-agents', rank: PROJECT_AGENTS_RANK, projectRoot },
       )
     }

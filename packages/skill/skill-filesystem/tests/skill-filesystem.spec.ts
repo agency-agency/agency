@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
 import SkillRegistry from '@agency-agency/skill'
 import { brandString } from '@agency-agency/brand'
-import { FileSystem, FsError, type FsVersion, type FsDirEntry, type FsEditOutcome, type FsEditRequest, type FsInfo, type FsPathInfo, type FsTarget, type FsWriteOutcome } from '@deepseek-ai/dsh-fs'
+import { FileSystem, FsError, type FsVersion, type FsDirEntry, type FsEditOutcome, type FsEditRequest, type FsInfo, type FsPathInfo, type FsTarget, type FsWriteOutcome } from './file-system.ts'
 import * as SkillFileSystem from '../src/index.ts'
 
 /** Every temp dir created by this file, removed after each test. */
@@ -196,7 +196,6 @@ describe('FileSystemSkillProvider', () => {
     await writeSkill(join(home, '.agency/core/skills'), 'same', 'user agency skill')
     await writeSkill(custom, 'same', 'custom skill')
     await writeSkill(join(project, '.agents/skills'), 'same', 'project agents skill')
-    await writeSkill(join(project, '.agency/core/skills'), 'same', 'project agency skill')
     await writeSkill(custom, 'custom-only', 'custom only')
     await writeSkill(join(home, '.agency/core/skills/.system'), 'hidden-system', 'hidden system')
 
@@ -212,14 +211,14 @@ describe('FileSystemSkillProvider', () => {
       'same',
     ])
     expect(skills.find(skill => skill.name === 'custom-only')?.description).toBe('custom only')
-    expect(skills.find(skill => skill.name === 'same')?.description).toBe('project agency skill')
-    expect(skills.find(skill => skill.name === 'same')?.source).toBe('project-dsh')
+    expect(skills.find(skill => skill.name === 'same')?.description).toBe('project agents skill')
+    expect(skills.find(skill => skill.name === 'same')?.source).toBe('project-agents')
     expect(skills.find(skill => skill.name === 'hidden-system')).toBeUndefined()
     expect(skills.find(skill => skill.name === 'bundled-only')).toMatchObject({ source: 'bundled' })
     expect((await ctx.skills.get('bundled-only'))?.content).toBe('Use the skill.')
 
     const noGit = await tempDir('skill-no-git')
-    await writeSkill(join(noGit, '.agency/core/skills'), 'fallback-root', 'Fallback root')
+    await writeSkill(join(noGit, '.agents/skills'), 'fallback-root', 'Fallback root')
     expect((await ctx.skills.list({ cwd: noGit })).map(skill => skill.name)).toContain('fallback-root')
   })
 
@@ -242,7 +241,7 @@ describe('FileSystemSkillProvider', () => {
     const custom = await tempDir('skill-runtime-custom')
     await mkdir(join(project, '.git'), { recursive: true })
 
-    await writeSkill(join(project, '.agency/core/skills'), 'project-name', 'Project wins')
+    await writeSkill(join(project, '.agents/skills'), 'project-name', 'Project wins')
     await writeSkill(custom, 'runtime-name', 'Custom loses')
     await writeSkill(join(home, '.agency/core/skills'), 'runtime-name', 'User loses')
 

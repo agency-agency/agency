@@ -33,7 +33,6 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
-    "@deepseek-ai/dsh-llm": "workspace:*",
     "@agency-agency/error": "workspace:*",
     "@agency-agency/scope": "workspace:*"
   },
@@ -43,7 +42,6 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
-    "@deepseek-ai/dsh-llm": "workspace:*",
     "@agency-agency/error": "workspace:*",
     "@agency-agency/scope": "workspace:*"
   }

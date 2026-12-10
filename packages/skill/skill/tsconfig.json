@@ -21,9 +21,6 @@
       "path": "../../core/scope"
     },
     {
-      "path": "../../llm/llm"
-    },
-    {
       "path": "../../util/error"
     },
     {

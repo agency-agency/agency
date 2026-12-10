@@ -11,7 +11,6 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-llm'
 import { SkillError } from './error.ts'
 import { assertNever } from '@agency-agency/util-values'
 import { NamedEntries, ScopedLayers, scopeChainOf, scopeOf } from '@agency-agency/scope'
@@ -152,13 +151,6 @@ export interface SkillInvocationSource {
   readonly name: string
   /** Injected skill bodies are instructions for the model to follow. */
   readonly form: 'instructions'
-}
-
-declare module '@deepseek-ai/dsh-llm' {
-  interface MessageSourceMap {
-    /** A user-explicit skill invocation injected by the host. */
-    'skill-invocation': SkillInvocationSource
-  }
 }
 
 /**

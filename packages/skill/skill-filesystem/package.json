@@ -32,7 +32,6 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@deepseek-ai/dsh-fs": "workspace:*",
     "@agency-agency/home-paths": "workspace:*",
     "@agency-agency/skill": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
@@ -44,7 +43,6 @@
   },
   "devDependencies": {
     "@agency-agency/brand": "workspace:*",
-    "@deepseek-ai/dsh-fs": "workspace:*",
     "@agency-agency/home-paths": "workspace:*",
     "@agency-agency/skill": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
