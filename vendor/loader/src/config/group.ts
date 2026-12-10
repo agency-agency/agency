@@ -76,11 +76,12 @@ export class EntryGroup {
     if (!entry || entry.parent !== this) return
     // Unregister before disposal so Loader can distinguish removal from self-disposal.
     delete this.tree.store[id]
-    entry.fiber?.dispose()
+    const disposed = entry.fiber?.dispose()
     if (!isDispose) {
       this.unlink(entry.options)
     }
     this.context.emit('loader/partial-dispose', entry, entry.options, false)
+    return disposed
   }
 
   async update(config: EntryOptions[]) {
@@ -92,15 +93,22 @@ export class EntryGroup {
 
     // update inner plugins
     const ids = Reflect.ownKeys({ ...oldMap, ...newMap }) as string[]
-    await Promise.all(ids.map(async (id) => {
+    const reconcile = async (id: string) => {
       if (newMap[id]) {
         await this.create(newMap[id]).catch((error) => {
           this.ctx.logger.error(error)
         })
       } else {
-        this.remove(id)
+        await this.remove(id)?.catch((error) => {
+          this.ctx.logger.error(error)
+        })
       }
-    }))
+    }
+    // Running rows that leave or turn disabled are disposed first, so a row that
+    // replaces one finds its services released (VENDORED.md P71).
+    const leaving = ids.filter(id => this.tree.store[id]?.fiber && !newMap[id]?.group && (!newMap[id] || newMap[id].disabled))
+    await Promise.all(leaving.map(reconcile))
+    await Promise.all(ids.filter(id => !leaving.includes(id)).map(reconcile))
   }
 
   stop() {
