@@ -39,6 +39,8 @@
     "@agency-agency/home-paths": "workspace:*",
     "@agency-agency/launch-environment": "workspace:*",
     "@agency-agency/official-bundles": "workspace:*",
+    "@agency-agency/skill": "workspace:*",
+    "@agency-agency/skill-filesystem": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "commander": "^15.0.0",
     "js-yaml": "^4.3.2",

@@ -81,6 +81,12 @@ importers:
       '@agency-agency/plugin-manager':
         specifier: workspace:*
         version: link:../../packages/boot/plugin-manager
+      '@agency-agency/skill':
+        specifier: workspace:*
+        version: link:../../packages/skill/skill
+      '@agency-agency/skill-filesystem':
+        specifier: workspace:*
+        version: link:../../packages/skill/skill-filesystem
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../vendor/cordis
