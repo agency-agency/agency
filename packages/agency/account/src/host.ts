@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/host.ts.
-// Changed: `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the donor's `state` kind only (its `restore` kind went with the restore), and `broadcast` sends the host state, not the account-state projection; the restore engine and everything only it used left out (`restoreEvents`, the start reconcile of the restored snapshot, `discardStaged` and `removeLocal` at sign-out, the `mode` of `signOut`, `refreshPending`, `restoreCheck`, `restoreApply`, `restoreRollback`, `recordApplied`, `requireSession`, the snapshot the heartbeat reports, and the restore state), with the capture the earlier agency file added (`captureTree`, `captureProfile`, `DSH_PIN`); `dshHome` is `agencyHome`. New: `sync`, the plugin list of the account (sync.ts), begun once a sign-in has registered this server and at a start that finds a record, tried again after each heartbeat the service answers, and ended at sign-out; `signOut` tells the service first (the device revoke and the sign-out, as written) and forgets the record after, whether or not the service answered, where the donor forgot it first; a 401 that is the service's own word but not `device_revoked` (`unauthorized` or `session_revoked`: a sign-in that lapsed or ended, or an account that is gone) signs out with the `revoked` code and its own message (`lapsedMessage`), where the donor signed out at `device_revoked` alone; any other 401 (a page from something in between, a code the service does not send) keeps the credential and is `service-unreachable`, as a 5xx, an answer carrying no code of the service's, and a service that does not answer are; the device-code request carries this machine's host name (`hostname`, default `os.hostname()`). `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written. The session record and the state account carry `identity` (`<login>@github`, read at sign-in), which `status` and `login` print. `missingKeys` (keys.ts) names the keys the account's plugins expect. The session record also keeps `synced` (`saveSynced`), the names the plugin list held when it last matched the account's, and the device registration writes the record from the session as it stands. A heartbeat of a server whose registration got no answer registers it, where the donor's heartbeat waited for a device. The start reads the record with `readSession` (state.ts), where the donor parsed it whole: a field this build cannot read takes its default instead of signing the server out. The plugin list sync waits until this server has registered (the service refuses the list to a server that has not, `device_not_registered`): a start whose record has no device registers before it begins the sync. A device-code request the service's rate limit refuses (429) ends the sign-in with `too-many-requests` (`limited`). `opts.repo` is what the plugin list sync reads of a repository and of agency's index. A sign-out the service decides (revoked or lapsed) carries its reason in the same state change as the sign-out, where the donor set it after the credential record was deleted, so a status read in between said `Logged out.` without it. A refusal of the service other than the rate limit is told by its status and code (`requestError`), not as an unexpected problem; a 5xx, a 401 that is not the service's own word and an answer that is not the service's read as the service not answering, for the sign-in as for the heartbeat; the failure of `startSignIn` carries that sentence.
+// Changed: `accountState`, `accountStateOrNull`, `explain` and the account-state/v1 imports left out (browser-extension seam); `HostEvent` is the donor's `state` kind only (its `restore` kind went with the restore), and `broadcast` sends the host state, not the account-state projection; the restore engine and everything only it used left out (`restoreEvents`, the start reconcile of the restored snapshot, `discardStaged` and `removeLocal` at sign-out, the `mode` of `signOut`, `refreshPending`, `restoreCheck`, `restoreApply`, `restoreRollback`, `recordApplied`, `requireSession`, the snapshot the heartbeat reports, and the restore state), with the capture the earlier agency file added (`captureTree`, `captureProfile`, `DSH_PIN`); `dshHome` is `agencyHome`. New: `sync`, the plugin list of the account (sync.ts), begun once a sign-in has registered this server and at a start that finds a record, tried again after each heartbeat the service answers, and ended at sign-out; `signOut` tells the service first (the device revoke and the sign-out, as written) and forgets the record after, whether or not the service answered, where the donor forgot it first; a 401 that is the service's own word but not `device_revoked` (`unauthorized` or `session_revoked`: a sign-in that lapsed or ended, or an account that is gone) signs out with the `revoked` code and its own message (`lapsedMessage`), where the donor signed out at `device_revoked` alone; any other 401 (a page from something in between, a code the service does not send) keeps the credential and is `service-unreachable`, as a 5xx, an answer carrying no code of the service's, and a service that does not answer are; the device-code request carries this machine's host name (`hostname`, default `os.hostname()`). `isCurrentSession` and the helpers after the class (`FlowEnd`, `absolute`, `safePlatform`) are as written. The session record and the state account carry `identity` (`<login>@github`, read at sign-in), which `status` and `login` print. `missingKeys` (keys.ts) names the keys the account's plugins expect. The session record also keeps `synced` (`saveSynced`), the names the plugin list held when it last matched the account's, and the device registration writes the record from the session as it stands. A heartbeat of a server whose registration got no answer registers it, where the donor's heartbeat waited for a device. The start reads the record with `readSession` (state.ts), where the donor parsed it whole: a field this build cannot read takes its default instead of signing the server out. The plugin list sync waits until this server has registered (the service refuses the list to a server that has not, `device_not_registered`): a start whose record has no device registers before it begins the sync. A device-code request the service's rate limit refuses (429) ends the sign-in with `too-many-requests` (`limited`). `opts.repo` is what the plugin list sync reads of a repository and of agency's index. A sign-out the service decides (revoked or lapsed) carries its reason in the same state change as the sign-out, where the donor set it after the credential record was deleted, so a status read in between said `Logged out.` without it. A refusal of the service other than the rate limit is told by its status and code (`requestError`), not as an unexpected problem; a 5xx, a 401 that is not the service's own word and an answer that is not the service's read as the service not answering, for the sign-in as for the heartbeat; the failure of `startSignIn` carries that sentence. The account seam (account-service.ts): `seamState` says whether this server is signed in, as whom and as which device, never the token, and `seamRequest` makes one request of the seam with the session's token, which never leaves this class and the service client; a 401 that is the service's own word signs this server out there as at the heartbeat. `opts.check` (the plugin's `account/check` event) is called once the start has restored a registered session (its own heartbeat does not call it a second time), once a sign-in has registered this server, and after each heartbeat the service answers, a heartbeat that registers this server included; `beat` is `heartbeat` plus that call.
 // AccountHost: the plugin's state machine. Owns the credential record, the device-code flow,
 // the heartbeat and the state fan-out. The verbs call into it; it never reads
 // HOME, and it makes no outbound request unless a credential record exists or a person starts
@@ -48,6 +48,8 @@ export interface AccountHostOptions {
   profileDir?: string;
   /** One line for the core's log (the plugin list sync's failures). */
   log?: (message: string) => void;
+  /** Called when the account may have changed: a start that restored a registered session, a sign-in that registered, a heartbeat the service answered. */
+  check?: () => void;
   /** Capability report source (tests inject; default measures this process or declares `config.declarePlatform`). */
   capabilityReport?: () => DeviceCapabilityReport;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -201,8 +203,10 @@ export class AccountHost {
     if (!payload.deviceId) await this.registerDevice().catch(() => undefined);
     if (!this.session || !this.isCurrentSession(this.session, adopted)) return;
     this.sync.begin('start');
-    if (payload.deviceId) await this.beat();
+    if (payload.deviceId) await this.heartbeat();
     this.startHeartbeat();
+    // One check for the restored session, the start's own heartbeat included.
+    if (this.session?.deviceId && this.isCurrentSession(this.session, adopted)) this.check();
   }
 
   dispose(): void {
@@ -238,25 +242,84 @@ export class AccountHost {
     this.heartbeatTimer = null;
   }
 
-  /** One heartbeat. 401 device_revoked signs this host out with lastError revoked; once the service answers, the plugin list sends what waits. */
+  /** One heartbeat, then the account check when the service answered it. */
   async beat(): Promise<void> {
+    if (await this.heartbeat()) this.check();
+  }
+
+  /**
+   * One heartbeat. 401 device_revoked signs this host out with lastError revoked; once the service answers, the plugin list sends what waits.
+   * @returns whether the service answered and this server is registered in the session it was made for.
+   */
+  private async heartbeat(): Promise<boolean> {
     const p = this.session;
-    if (!p) return;
+    if (!p) return false;
     const epoch = this.sessionEpoch;
     // A sign-in whose registration got no answer registers now, in the heartbeat's place.
     if (!p.deviceId) {
       await this.registerDevice();
-      if (this.session?.deviceId && this.isCurrentSession(this.session, epoch)) this.sync.retry();
-      return;
+      if (!this.session?.deviceId || !this.isCurrentSession(this.session, epoch)) return false;
+      this.sync.retry();
+      return true;
     }
     try {
       await this.service.heartbeat(p.sessionToken, p.deviceId);
-      if (!this.isCurrentSession(p, epoch)) return;
+      if (!this.isCurrentSession(p, epoch)) return false;
       if (this.s.state === 'error') this.adopt(p);
       this.sync.retry();
+      return true;
     } catch (e) {
       if (this.isCurrentSession(p, epoch)) await this.onServiceError(e);
+      return false;
     }
+  }
+
+  /** Whether the session, as it stands now, has registered this server. */
+  private registered(): boolean {
+    return Boolean(this.session?.deviceId);
+  }
+
+  /** Tell the sibling plugins the account may have changed (`account/check`); a listener that throws never breaks the host. */
+  private check(): void {
+    try {
+      this.opts.check?.();
+    } catch (e) {
+      this.opts.log?.(`a listener of account/check failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  // ------------------------------------------------------------------ the account seam (account-service.ts)
+
+  /** Whether this server is signed in, as whom and as which device: never the token. */
+  seamState(): { signedIn: boolean; identity?: string; deviceId?: string } {
+    const p = this.syncable() ? this.session : null;
+    if (!p) return { signedIn: false };
+    return { signedIn: true, ...(p.identity ? { identity: p.identity } : {}), ...(p.deviceId ? { deviceId: p.deviceId } : {}) };
+  }
+
+  /**
+   * One request of the account seam with this server's credential, which goes to the service client and nowhere else.
+   * @returns the answer whatever its status; `signed-out` with no session, and when the service's own 401 ends it (this server
+   *   is signed out then, as at the heartbeat); `unregistered` before this server has registered (the service lets it read nothing
+   *   until then); `unreachable` when no answer came, or a 401 came that is not the service's own word.
+   */
+  async seamRequest(method: 'GET' | 'PUT' | 'DELETE', path: string, opts: { body?: unknown; ifMatch?: string; ifNoneMatch?: string } = {}): Promise<{ status: number; json: unknown; etag: string | null } | 'signed-out' | 'unregistered' | 'unreachable'> {
+    const p = this.session;
+    if (!p || !this.syncable()) return 'signed-out';
+    if (!p.deviceId) return 'unregistered';
+    const epoch = this.sessionEpoch;
+    let answer: { status: number; json: unknown; etag: string | null };
+    try {
+      answer = await this.service.account(p.sessionToken, method, path, opts);
+    } catch (e) {
+      if (e instanceof ServiceError) return 'unreachable';
+      throw e;
+    }
+    if (answer.status !== 401) return answer;
+    const refused = new ServiceError('http', 401, ServiceClient.code(answer.json));
+    if (!refused.signedOut) return 'unreachable';
+    if (this.isCurrentSession(p, epoch)) await this.onServiceError(refused);
+    return 'signed-out';
   }
 
   private async onServiceError(e: unknown): Promise<void> {
@@ -331,7 +394,11 @@ export class AccountHost {
       const signedIn = this.sessionEpoch;
       await this.registerDevice();
       this.startHeartbeat();
-      if (this.isCurrentSession(payload, signedIn)) this.sync.begin('signin');
+      if (this.isCurrentSession(payload, signedIn)) {
+        this.sync.begin('signin');
+        // Registered: the sibling plugins may read the account now. A registration that got no answer is checked by the heartbeat that registers.
+        if (this.registered()) this.check();
+      }
     } catch (e) {
       this.signinReady?.reject(e);
       if (!this.session) {

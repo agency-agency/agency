@@ -1,5 +1,5 @@
 // Donors: packages/agency/cli/tests/run.spec.ts ("a verb from a plugin outside these packages": a core with the Loader, an entry created with `ctx.loader.create`, removed with `ctx.loader.remove`); deepseek-ai/deepseek-harness@841f76d3 packages/boot/app-boot/src/config-schema/native.ts (`isNativeConfigSchema`, the test of a native Schemastery Config) and @deepseek-ai/cordis 4.2.0-alpha.2 lib/index.js `resolveConfig` (a Config is read through `~standard.validate`).
-// Changed: new file. It answers whether the donor's zod `Config` is accepted by Cordis 4.2.0-alpha.2 and DSH's Loader, and shows that the Schemastery `Config` this plugin exports is, through a real Loader entry.
+// Changed: new file. It answers whether the donor's zod `Config` is accepted by Cordis 4.2.0-alpha.2 and DSH's Loader, and shows that the Schemastery `Config` this plugin exports is, through a real Loader entry. The zod Config's default heartbeat is an hour.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -94,7 +94,7 @@ describe("the plugin's Config in the Loader", () => {
     const ctx = await loaderCore({ 'zod-config': zodPlugin })
     const valid = await ctx.loader.create({ name: 'zod-config', config: { serviceUrl: 'http://127.0.0.1:1/' } })
     await vi.waitFor(() => expect(seen).toBeDefined())
-    expect(seen).toEqual({ serviceUrl: 'http://127.0.0.1:1', clientId: 'cordis-host', heartbeatMs: 60_000, requestTimeoutMs: 10_000 })
+    expect(seen).toEqual({ serviceUrl: 'http://127.0.0.1:1', clientId: 'cordis-host', heartbeatMs: 3_600_000, requestTimeoutMs: 10_000 })
     seen = undefined
     const refused = await ctx.loader.create({ name: 'zod-config', config: { nonsense: 1 } })
     // Rows are found by the entry id `create` returned, not by position: the tree lists entries in the Loader's

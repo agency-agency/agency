@@ -1,9 +1,10 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/seams.ts.
-// Changed: `WebRoute`, `WebServerSeam`, `PeerAdmission` and `ConnectionSeam` and the `webServer` and `connection` members of `HostContext` left out (web server); `CommandsSeam` added for the command table (`register`, as packages/agency/commands declares it); `PluginManagerSeam` added for the plugin list sync (the plugin manager's own methods, picked from its `PluginManager` as packages/agency/plugin-commands picks them), with the `HostContext` members that reach it: `inject` (Cordis's `ctx.inject`, which runs its callback while the plugin manager is there), `on` and `logger`, and the three events the sync hears (`PluginManagerEvents`: `changed`, `install-log`, `operation`); the `profileContext` remark says agency; the rest is as written.
+// Changed: `WebRoute`, `WebServerSeam`, `PeerAdmission` and `ConnectionSeam` and the `webServer` and `connection` members of `HostContext` left out (web server); `CommandsSeam` added for the command table (`register`, as packages/agency/commands declares it); `PluginManagerSeam` added for the plugin list sync (the plugin manager's own methods, picked from its `PluginManager` as packages/agency/plugin-commands picks them), with the `HostContext` members that reach it: `inject` (Cordis's `ctx.inject`, which runs its callback while the plugin manager is there), `on` and `logger`, and the three events the sync hears (`PluginManagerEvents`: `changed`, `install-log`, `operation`); the `profileContext` remark says agency; `HostContext` gains `provide` (the service `account`, account-service.ts) and `emit` (the event `account/check`), typed by their one name so that Cordis's own fit; the rest is as written.
 // Structural types for the Cordis seams this plugin uses, written from the README contracts at
 // deepseek-ai/deepseek-harness@8bd0733 (read-only in .work/donor-dsh). No DSH code is copied or
 // imported: DSH provides these services at runtime, and tests provide a fake ctx.
 import type { CommandSpec } from '@agency-agency/commands';
+import type { AccountService } from './account-service.ts';
 import type { PluginInstallLogChunk, PluginManager, PluginOperation } from '@agency-agency/plugin-manager';
 
 /** `ctx.credentials` record operations (packages/credentials/credentials). */
@@ -85,4 +86,8 @@ export interface HostContext {
    */
   inject?(deps: string[], callback: (ctx: never) => void): unknown;
   logger?: { warn(format: string, ...args: unknown[]): void };
+  /** Cordis's `ctx.provide`: the plugin provides the service `account` while it runs (account-service.ts). */
+  provide?(name: 'account', value: AccountService): unknown;
+  /** Cordis's `ctx.emit`: the plugin emits `account/check` when the account may have changed (account-service.ts). */
+  emit?(name: 'account/check'): void;
 }

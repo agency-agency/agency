@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/service-client.ts.
-// Changed: the import of `@cordis-accounts/contracts` points at the contracts file beside this one; `head` and `snapshot` (the profile snapshots) left out, and the heartbeat sends no `lastSnapshotApplied`; `deviceCode` also sends the host name of this machine (`hostname`, from the `hostname` option), which the service shows on its approval page; added `getPlugins` and `putPlugins`, the plugin list of the account: `GET /v1/plugins` and `PUT /v1/plugins` with `If-Match: "<revision>"`, where a 412 answers the current list (`stale`), a 422 names the entry the service refused and why (`refused`), and a 413 names the limit the list went over (`too-large`), after the If-Match the donor's `PUT /v1/profile/snapshots` takes (packages/host-plugin/scripts/service-fixture.ts `publishSnapshot`, 93-96); the rest is as written. `me` also reads the linked sign-ins (`links`, loose) and answers `identity` (`<login>@github`, state.ts `identityOf`). `ServiceError` gains `signedOut` (a 401 with one of the service's own codes for a credential it no longer takes: `device_revoked`, `session_revoked`, `unauthorized`) and `foreign` (an answer whose body carries no code: not the service's), and the code of such an answer is the constant `NO_CODE`, the donor's `'error'`.
+// Changed: the import of `@cordis-accounts/contracts` points at the contracts file beside this one; `head` and `snapshot` (the profile snapshots) left out, and the heartbeat sends no `lastSnapshotApplied`; `deviceCode` also sends the host name of this machine (`hostname`, from the `hostname` option), which the service shows on its approval page; added `getPlugins` and `putPlugins`, the plugin list of the account: `GET /v1/plugins` and `PUT /v1/plugins` with `If-Match: "<revision>"`, where a 412 answers the current list (`stale`), a 422 names the entry the service refused and why (`refused`), and a 413 names the limit the list went over (`too-large`), after the If-Match the donor's `PUT /v1/profile/snapshots` takes (packages/host-plugin/scripts/service-fixture.ts `publishSnapshot`, 93-96); the rest is as written. `me` also reads the linked sign-ins (`links`, loose) and answers `identity` (`<login>@github`, state.ts `identityOf`). `ServiceError` gains `signedOut` (a 401 with one of the service's own codes for a credential it no longer takes: `device_revoked`, `session_revoked`, `unauthorized`) and `foreign` (an answer whose body carries no code: not the service's), and the code of such an answer is the constant `NO_CODE`, the donor's `'error'`. Added `account`, the one request of the account seam (account-service.ts) to `/v1/agencies*` and `/v1/keys*`, with `If-Match` and `If-None-Match` as the caller gives them: it answers the status, the body and the `ETag` whatever the status, and throws only when no answer came; any other path is refused before a request. `call` also answers the response's `ETag`, and `code` (the service's error code of an answer) is no longer private, for the seam.
 // The host's only outbound path: calls to the account service (PLAN §3 HTTP table). Every call
 // goes through the injected `fetch`, so the unsigned no-network guarantee is testable with a spy.
 import { Device, type DeviceCapabilityReport } from './contracts-device.ts';
@@ -36,7 +36,10 @@ export class ServiceError extends Error {
 const SIGNED_OUT = new Set(['device_revoked', 'session_revoked', 'unauthorized']);
 
 /** The code of an answer whose body names none. */
-const NO_CODE = 'error';
+export const NO_CODE = 'error';
+
+/** The paths the account seam reaches: `/v1/agencies` and `/v1/keys`, and what is under them; no `.` or `..` segment. */
+const ACCOUNT_PATH = /^\/v1\/(?:agencies|keys)(?:\/(?!\.{1,2}(?:[/?]|$))[A-Za-z0-9_.-]+)*(?:\?[a-z0-9=&]*)?$/;
 
 export const DeviceCodeResponse = z
   .object({
@@ -82,7 +85,7 @@ export class ServiceClient {
     this.opts = opts;
   }
 
-  private async call(method: string, path: string, opts: { token?: string; body?: unknown; signal?: AbortSignal; form?: boolean; headers?: Record<string, string> } = {}): Promise<{ status: number; json: unknown }> {
+  private async call(method: string, path: string, opts: { token?: string; body?: unknown; signal?: AbortSignal; form?: boolean; headers?: Record<string, string> } = {}): Promise<{ status: number; json: unknown; etag: string | null }> {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (opts.token) headers.authorization = `Bearer ${opts.token}`;
     Object.assign(headers, opts.headers);
@@ -107,10 +110,11 @@ export class ServiceClient {
     } catch {
       json = null;
     }
-    return { status: res.status, json };
+    return { status: res.status, json, etag: res.headers.get('etag') };
   }
 
-  private static code(json: unknown): string {
+  /** The service's error code in an answer's body (`error`, else `code`), lowercased; `NO_CODE` when it names none. */
+  static code(json: unknown): string {
     if (json && typeof json === 'object') {
       const j = json as Record<string, unknown>;
       for (const k of ['error', 'code']) if (typeof j[k] === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(j[k] as string)) return (j[k] as string).toLowerCase();
@@ -191,6 +195,19 @@ export class ServiceClient {
     const p = PluginList.safeParse(this.ok(r));
     if (!p.success) throw new ServiceError('invalid', 200, 'plugins.invalid');
     return { status: 'saved', list: p.data };
+  }
+
+  /**
+   * One request of the account seam (account-service.ts): the agencies and their skills, and the keys, of the account. Answers
+   * the status, the body and the `ETag` whatever the status; throws `unreachable` only when no answer came. A path outside
+   * `/v1/agencies` and `/v1/keys` is refused before any request, so the seam reaches nothing else with this server's credential.
+   */
+  async account(token: string, method: 'GET' | 'PUT' | 'DELETE', path: string, opts: { body?: unknown; ifMatch?: string; ifNoneMatch?: string } = {}): Promise<{ status: number; json: unknown; etag: string | null }> {
+    if (!ACCOUNT_PATH.test(path)) throw new Error(`not a path of the account seam: ${path}`);
+    const headers: Record<string, string> = {};
+    if (opts.ifMatch !== undefined) headers['if-match'] = opts.ifMatch;
+    if (opts.ifNoneMatch !== undefined) headers['if-none-match'] = opts.ifNoneMatch;
+    return this.call(method, path, { token, body: opts.body, headers });
   }
 
   async revokeDevice(token: string, deviceId: string): Promise<void> {
