@@ -177,17 +177,18 @@ describe('a row whose cleanup never finishes', () => {
   const group = (id: string, config: EntryOptions[]): EntryOptions => ({ id, name: 'group', group: true, config })
 
   for (const [name, leave] of [
-    ['disabled', [{ ...row('stuck'), disabled: true }]],
+    ['disabled', [{ ...row('stuck', 'nameless'), disabled: true }]],
     ['removed', []],
   ] as const) {
-    it(`${name}: the other rows start, later updates do not wait again, and the error names the row`, async () => {
-      const { ctx, errors } = await loaderCore({ stuck: hanging, quiet })
-      await ctx.loader.root.update([row('stuck')])
+    it(`${name}: the other rows start, later updates do not wait again, and the error names the row and its plugin`, async () => {
+      // The module exports no name, so its fiber has its parent's; the error takes the row's.
+      const { ctx, errors } = await loaderCore({ nameless: hanging, quiet })
+      await ctx.loader.root.update([row('stuck', 'nameless')])
       await ctx.loader.await()
 
       expect(await settles(ctx.loader.root.update([...leave, row('first', 'quiet')]))).toBe(true)
       expect(ctx.loader.store.first?.fiber?.state).toBe(FiberState.ACTIVE)
-      expect(hangs(errors)).toEqual([expect.stringMatching(/"stuck".*test: flush/)])
+      expect(hangs(errors)).toEqual([expect.stringMatching(/row "stuck" \(plugin nameless\).*test: flush/)])
 
       expect(await settles(ctx.loader.root.update([...leave, row('first', 'quiet'), row('second', 'quiet')]), 1)).toBe(true)
       // The profile reload waits for this after each update.
@@ -254,7 +255,7 @@ describe('a row whose cleanup never finishes', () => {
     const dir = mkdtempSync(join(tmpdir(), 'agency-loader-hang-'))
     onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
     const file = (name: string, text: string) => { writeFileSync(join(dir, name), text); return join(dir, name) }
-    const stuck = file('stuck.mjs', 'export const name = "stuck-plugin"\nexport function apply(ctx) { ctx.effect(() => () => new Promise(() => {})) }\n')
+    const stuck = file('stuck.mjs', 'export function apply(ctx) { ctx.effect(() => () => new Promise(() => {})) }\n')
     const other = file('other.mjs', 'export function apply(ctx) { ctx.provide("otherStarted", true) }\n')
     const ctx = await boot('agency-test', file('cordis.yml', '[]\n'), [{ insert: [{ id: 'stuck', name: stuck }] }])
     contexts.push(ctx)
@@ -263,7 +264,7 @@ describe('a row whose cleanup never finishes', () => {
 
     expect(await settles(reload([{ insert: [{ id: 'other', name: other }] }]))).toBe(true)
     expect(ctx.get('otherStarted')).toBe(true)
-    expect(hangs(errors)).toEqual([expect.stringMatching(/stuck".*stuck-plugin/)])
+    expect(hangs(errors)).toEqual([expect.stringContaining(`stuck" (plugin ${stuck})`)])
     expect(await settles(reload([]))).toBe(true)
     expect(ctx.get('otherStarted')).toBeUndefined()
     expect(hangs(errors)).toHaveLength(1)

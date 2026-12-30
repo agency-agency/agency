@@ -784,8 +784,9 @@ export class Fiber {
       timer = setTimeout(() => {
         late = true
         this.ctx.logger.error(
-          '%s: the cleanup "%s" has not finished after %d s. Going on without it; what it holds is only freed by a restart',
-          this['entry'] ? `row "${this['entry'].id}" (plugin ${this.name})` : `plugin ${this.name}`, label, CLEANUP_LIMIT / 1000,
+          '%s: the cleanup "%s" has not finished after %d s. Going on without it; what it holds is freed when it finishes, or by a restart',
+          // A module without a name has its parent's in `this.name`, so the plugin is the one the row names.
+          this['entry'] ? `row "${this['entry'].id}" (plugin ${this['entry'].options.name})` : `plugin ${this.name}`, label, CLEANUP_LIMIT / 1000,
         )
         resolve()
       }, CLEANUP_LIMIT)
