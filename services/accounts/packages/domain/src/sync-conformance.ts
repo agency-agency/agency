@@ -4,7 +4,7 @@
 // check cover the sync rows too.
 import { SYNC_ACCOUNT_LIMITS } from '@cordis-accounts/contracts';
 import { describe, expect, it } from 'vitest';
-import { AccountDomain, type Principal } from './domain.ts';
+import { AccountDomain, type Principal, type ProviderIdentity } from './domain.ts';
 import { DomainError, type ErrorCode } from './errors.ts';
 import type { AccountStore } from './store.ts';
 import {
@@ -43,6 +43,20 @@ async function refused(p: Promise<unknown>, code: ErrorCode, check?: string): Pr
   const e = await expectCode(p, code);
   if (check !== undefined) expect(e.detail.check ?? e.detail.limit).toBe(check);
   return e;
+}
+
+/** Gives a new account of `identity` a row in every table of SYNC_TABLES, and answers its id. */
+export async function accountWithSyncRows(domain: AccountDomain, identity: ProviderIdentity): Promise<string> {
+  const { account } = await domain.signIn(identity);
+  const dp = principal(account.id, 'device');
+  await domain.registerDevice(dp, LINUX_REPORT);
+  const sync = domain.sync!;
+  await sync.createAgency(dp, 'master', { schema: 1, agency: 'master' });
+  await sync.putSkill(dp, 'master', 'notes', null, skillBody('master', 'notes'));
+  await sync.putVault(dp, null, vaultBody());
+  await sync.putKey(dp, 'K', keyBody('K'));
+  await sync.assignKeys(dp, 'master', { schema: 1, agency: 'master', keys: ['K'] });
+  return account.id;
 }
 
 export function runSyncConformance(name: string, make: () => Promise<SyncUnderTest>): void {

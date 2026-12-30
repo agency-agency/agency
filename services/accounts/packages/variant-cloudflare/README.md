@@ -72,4 +72,5 @@ with a D1 error until they exist. The tables are new, so the Worker deployed bef
 Both configs bind `RATE_LIMIT` (`[[ratelimits]]`, 20 requests a minute per client address, an IPv6 address counted
 by its /64, for each of device-code requests, user-code lookups and sign-in starts). `wrangler.live.toml` also has
 the daily cron (`[triggers]`, `0 4 * * *`) whose `scheduled` handler removes expired device codes and records and
-revoked-token rows older than a session lives; each device code issued also removes a few expired ones.
+revoked-token rows older than a session lives, and agencies, skills and keys whose account is gone; each device
+code issued also removes a few expired codes and records.

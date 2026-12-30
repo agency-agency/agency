@@ -8,7 +8,9 @@ import { sql } from 'kysely';
 import { Account, Device, Session, TakeoverOffer } from '@cordis-accounts/contracts';
 import { MemoryRateLimiter } from '@cordis-accounts/app';
 import { mockProviders } from '@cordis-accounts/auth';
+import { SYNC_TABLES } from '@cordis-accounts/domain';
 import { LINUX_REPORT } from '@cordis-accounts/domain/conformance';
+import { accountWithSyncRows } from '@cordis-accounts/domain/sync-conformance';
 import { findUser, loadFixtureUsers, startMocks, type Mocks } from '@cordis-accounts/mock-providers';
 import { startServer, type RunningServer } from '../src/server.ts';
 
@@ -347,6 +349,17 @@ describe('self-hosted server on 127.0.0.1:0 (node:sqlite)', () => {
     expect((await sql<{ id: string }>`select id from deviceCode where id in ('dc-old', 'dc-new')`.execute(db)).rows).toEqual([{ id: 'dc-new' }]);
     expect((await sql<{ id: string }>`select id from verification where id in ('v-old', 'v-new')`.execute(db)).rows).toEqual([{ id: 'v-new' }]);
     expect((await sql<{ token_hash: string }>`select token_hash from ca_revoked_token where token_hash in ('h-old', 'h-new')`.execute(db)).rows).toEqual([{ token_hash: 'h-new' }]);
+  });
+
+  it('the daily clean-up removes the agencies, skills and keys of an account that is gone, and of no other', async () => {
+    const { domain, db: { db } } = srv.service;
+    const [gone, stays] = [await accountWithSyncRows(domain, { provider: 'github', subject: '990001', displayName: 'Gone Fixture' }), await accountWithSyncRows(domain, { provider: 'github', subject: '990002', displayName: 'Stays Fixture' })];
+    // As a service from before these tables deletes an account.
+    await sql`delete from ca_account where id = ${gone}`.execute(db);
+    const owners = () => Promise.all(SYNC_TABLES.map(async (t) => (await sql<{ id: string }>`select distinct account_id as id from ${sql.table(t)} where account_id in (${gone}, ${stays})`.execute(db)).rows.map((r) => r.id).sort()));
+    expect(await owners()).toEqual(SYNC_TABLES.map(() => [gone, stays].sort()));
+    await srv.service.cleanup();
+    expect(await owners()).toEqual(SYNC_TABLES.map(() => [stays]));
   });
 
   it('every request this test made went to loopback', () => {

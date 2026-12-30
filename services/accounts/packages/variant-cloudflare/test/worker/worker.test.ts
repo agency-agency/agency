@@ -4,6 +4,9 @@ import { SELF, createExecutionContext, runInDurableObject, waitOnExecutionContex
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AUTH_BODY_MAX_BYTES } from '@cordis-accounts/app';
 import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
+import { SYNC_TABLES } from '@cordis-accounts/domain';
+import { ADA_GOOGLE, BRAM_GITHUB } from '@cordis-accounts/domain/conformance';
+import { accountWithSyncRows } from '@cordis-accounts/domain/sync-conformance';
 import { DevicePollLimiter, deviceCodeOf } from '../../src/poll-limiter.ts';
 import { CLEANUP_CHUNK, type Env } from '../../src/service.ts';
 import worker from '../../src/dev-worker.ts';
@@ -159,6 +162,17 @@ describe('rate limits, headers and the daily clean-up', () => {
     ).bind(past, past, past).run();
     await mockService(testEnv as unknown as Env).cleanup();
     expect((await testEnv.DB.prepare('select count(*) n from verification').first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it('the clean-up removes the agencies, skills and keys of an account that is gone, and of no other', async () => {
+    const service = mockService(testEnv as unknown as Env);
+    const [gone, stays] = [await accountWithSyncRows(service.domain, ADA_GOOGLE), await accountWithSyncRows(service.domain, BRAM_GITHUB)];
+    // As a Worker from before these tables deletes an account.
+    await testEnv.DB.prepare('delete from ca_accounts where id = ?').bind(gone).run();
+    const owners = () => Promise.all(SYNC_TABLES.map(async (t) => (await testEnv.DB.prepare(`select distinct account_id from ${t}`).all<{ account_id: string }>()).results.map((r) => r.account_id).sort()));
+    expect(await owners()).toEqual(SYNC_TABLES.map(() => [gone, stays].sort()));
+    await service.cleanup();
+    expect(await owners()).toEqual(SYNC_TABLES.map(() => [stays]));
   });
 
   it('a clean-up step that fails does not keep the others from running, and the run reports the failure', async () => {
