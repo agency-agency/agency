@@ -402,9 +402,8 @@ export class AccountDomain {
       await this.revokeDevice(accountId, s.deviceId);
       return { revoked: sessionId, deviceId: s.deviceId };
     }
-    await this.#revokeSession(sessionId);
-    await this.#emit('session.revoked', accountId, { sessionId });
-    return { revoked: sessionId };
+    const deviceId = await this.#endUnboundSession(accountId, sessionId);
+    return { revoked: sessionId, ...(deviceId ? { deviceId } : {}) };
   }
 
   /**
@@ -417,13 +416,22 @@ export class AccountDomain {
       if (s.id === currentSessionId || s.revokedAt) continue;
       if (s.kind === 'device' && !opts.includeDevices) continue;
       if (s.deviceId) await this.revokeDevice(accountId, s.deviceId);
-      else {
-        await this.#revokeSession(s.id);
-        await this.#emit('session.revoked', accountId, { sessionId: s.id });
-      }
+      else await this.#endUnboundSession(accountId, s.id);
       out.push(s.id);
     }
     return { revoked: out };
+  }
+
+  /**
+   * Revokes a session read without a device. Its server may have registered since: then that device, returned, is
+   * revoked too.
+   */
+  async #endUnboundSession(accountId: string, sessionId: string): Promise<string | undefined> {
+    await this.#revokeSession(sessionId);
+    const deviceId = (await this.store.getSession(sessionId))?.deviceId;
+    if (deviceId) await this.revokeDevice(accountId, deviceId);
+    else await this.#emit('session.revoked', accountId, { sessionId });
+    return deviceId;
   }
 
   async #revokeSession(sessionId: string): Promise<void> {
@@ -459,6 +467,11 @@ export class AccountDomain {
     };
     await this.store.putDevice(device);
     await this.store.putSession({ ...session, deviceId: device.id });
+    // The session may have been revoked since it was read above: its device is not left signed in.
+    if ((await this.store.getSession(p.sessionId))?.revokedAt) {
+      await this.revokeDevice(p.accountId, device.id);
+      throw new DomainError('device_revoked');
+    }
     return device;
   }
 

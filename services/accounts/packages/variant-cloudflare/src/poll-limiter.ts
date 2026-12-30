@@ -42,7 +42,7 @@ export class DevicePollLimiter extends DurableObject {
 /** Reads `device_code` from a token request body (form-encoded or JSON) without consuming the original. */
 export async function deviceCodeOf(req: Request): Promise<string | null> {
   const text = await req.clone().text();
-  const type = req.headers.get('content-type') ?? '';
+  const type = (req.headers.get('content-type') ?? '').toLowerCase();
   try {
     if (type.includes('application/json')) {
       const v = (JSON.parse(text) as { device_code?: unknown }).device_code;

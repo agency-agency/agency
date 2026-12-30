@@ -73,7 +73,8 @@ export class MemoryStore implements AccountStore {
   }
 
   async putDevice(device: DeviceRecord): Promise<void> {
-    this.#devices.set(device.id, clone(device));
+    const revokedAt = this.#devices.get(device.id)?.revokedAt;
+    this.#devices.set(device.id, clone({ ...device, ...(revokedAt ? { revokedAt } : {}) }));
   }
   async getDevice(id: string): Promise<DeviceRecord | null> {
     const d = this.#devices.get(id);
@@ -88,7 +89,8 @@ export class MemoryStore implements AccountStore {
   }
 
   async putSession(session: SessionRecord): Promise<void> {
-    this.#sessions.set(session.id, clone(session));
+    const { revokedAt, deviceId } = this.#sessions.get(session.id) ?? {};
+    this.#sessions.set(session.id, clone({ ...(deviceId ? { deviceId } : {}), ...session, ...(revokedAt ? { revokedAt } : {}) }));
   }
   async setSessionExpiry(id: string, expiresAt: string): Promise<void> {
     const s = this.#sessions.get(id);

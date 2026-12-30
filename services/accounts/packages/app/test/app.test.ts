@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { describe, expect, it } from 'vitest';
 import { Account, AgencyList, Device, KeyList, PLUGIN_LIST_MAX_BYTES, PluginList, ProviderLink, Session, Skill, SkillList, TakeoverOffer } from '@cordis-accounts/contracts';
-import { AccountDomain, MemoryStore, opaqueId, type DomainEvent } from '@cordis-accounts/domain';
+import { AccountDomain, MemoryStore, SYNC_SMALL_BODY_MAX_BYTES, opaqueId, type DomainEvent } from '@cordis-accounts/domain';
 import { ADA_GITHUB, ADA_GOOGLE, BRAM_GITHUB, GIT_PLUGIN, LINUX_REPORT, REGISTRY_PLUGIN } from '@cordis-accounts/domain/conformance';
 import { keyBody, skillBody, vaultBody } from '@cordis-accounts/domain/sync-conformance';
 import { memorySqlSyncStore } from '@cordis-accounts/domain/node-sqlite';
@@ -137,6 +137,18 @@ describe('createApp /v1 over MemoryStore (app.request)', () => {
     expect(again.id).toBe(a.device.id);
     const bad = await t.app.request('/v1/devices/register', t.bearer(a.dev, { method: 'POST', body: '{not json', headers: { 'content-type': 'application/json' } }));
     expect(bad.status).toBe(400);
+  });
+
+  it('a device report or a revoke-others body larger than those routes read is refused, and nothing changes', async () => {
+    const t = setup();
+    const a = await signedIn(t);
+    const tooLarge = { error: 'payload_too_large', limit: 'bytes', max: SYNC_SMALL_BODY_MAX_BYTES };
+    const pad = 'x'.repeat(SYNC_SMALL_BODY_MAX_BYTES);
+    const report = await t.app.request('/v1/devices/register', t.bearer(a.dev, { method: 'POST', ...t.json({ ...LINUX_REPORT, dshVersion: pad }) }));
+    expect([report.status, await report.json()]).toEqual([413, tooLarge]);
+    const others = await t.app.request('/v1/sessions/revoke-others', { method: 'POST', body: JSON.stringify({ pad }), headers: { ...t.browser(a.web).headers, 'content-type': 'application/json' } });
+    expect([others.status, await others.json()]).toEqual([413, tooLarge]);
+    expect((await t.store.listDevices(a.account.id)).map((d) => d.report)).toEqual([LINUX_REPORT]);
   });
 
   it('csrf: state-changing cookie requests need the service Origin; Bearer does not', async () => {

@@ -88,12 +88,17 @@ export interface AccountStore {
   deleteLink(id: string): Promise<void>;
 
   // devices
+  /** Writes the row whole, but never takes back a revocation: a stored `revokedAt` stays, whatever `device` says. */
   putDevice(device: DeviceRecord): Promise<void>;
   getDevice(id: string): Promise<DeviceRecord | null>;
   findDeviceBySession(sessionId: string): Promise<DeviceRecord | null>;
   listDevices(accountId: string): Promise<DeviceRecord[]>;
 
   // sessions view
+  /**
+   * Writes the row whole, but never takes back a revocation or loses the bound device: a stored `revokedAt` stays, and
+   * a stored `deviceId` stays unless `session` names one. The caller's copy may be older than either.
+   */
   putSession(session: SessionRecord): Promise<void>;
   /** Sets one session's expiry and nothing else (a revocation written meanwhile stays). No-op for an unknown id. */
   setSessionExpiry(id: string, expiresAt: string): Promise<void>;

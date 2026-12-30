@@ -164,7 +164,11 @@ export class KyselyAccountStore implements AccountStore {
   async putDevice(d: DeviceRecord): Promise<void> {
     const row = fromDevice(d);
     const { id: _id, ...rest } = row;
-    await this.db.insertInto('ca_device').values(row).onConflict((oc) => oc.column('id').doUpdateSet(rest)).execute();
+    await this.db
+      .insertInto('ca_device')
+      .values(row)
+      .onConflict((oc) => oc.column('id').doUpdateSet({ ...rest, revoked_at: sql<string | null>`coalesce(ca_device.revoked_at, excluded.revoked_at)` }))
+      .execute();
   }
 
   async getDevice(id: string): Promise<DeviceRecord | null> {
@@ -185,7 +189,17 @@ export class KyselyAccountStore implements AccountStore {
   async putSession(s: SessionRecord): Promise<void> {
     const row = fromSession(s);
     const { id: _id, ...rest } = row;
-    await this.db.insertInto('ca_session').values(row).onConflict((oc) => oc.column('id').doUpdateSet(rest)).execute();
+    await this.db
+      .insertInto('ca_session')
+      .values(row)
+      .onConflict((oc) =>
+        oc.column('id').doUpdateSet({
+          ...rest,
+          device_id: sql<string | null>`coalesce(excluded.device_id, ca_session.device_id)`,
+          revoked_at: sql<string | null>`coalesce(ca_session.revoked_at, excluded.revoked_at)`,
+        }),
+      )
+      .execute();
   }
 
   async setSessionExpiry(id: string, expiresAt: string): Promise<void> {
