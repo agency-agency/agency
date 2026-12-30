@@ -4,7 +4,7 @@ import { SELF, createExecutionContext, runInDurableObject, waitOnExecutionContex
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AUTH_BODY_MAX_BYTES } from '@cordis-accounts/app';
 import { CONTRACTS_VERSION } from '@cordis-accounts/contracts';
-import { DevicePollLimiter } from '../../src/poll-limiter.ts';
+import { DevicePollLimiter, deviceCodeOf } from '../../src/poll-limiter.ts';
 import { CLEANUP_CHUNK, type Env } from '../../src/service.ts';
 import worker from '../../src/dev-worker.ts';
 import { freshDb, mockService, testEnv } from './helpers.ts';
@@ -295,6 +295,13 @@ describe('device-code polling limit (Durable Object)', () => {
     const second = await poll();
     expect(second.status).toBe(400);
     expect(await second.json()).toMatchObject({ error: 'slow_down', interval: 10 }); // stopped by the DO
+  });
+
+  it('the limiter finds the device code of a poll whatever the case of its media type, as Better Auth does', async () => {
+    for (const type of ['application/json', 'Application/JSON; charset=utf-8']) {
+      const poll = new Request(`${BASE}/api/auth/device/token`, { method: 'POST', headers: { 'content-type': type }, body: JSON.stringify({ device_code: 'dc' }) });
+      expect(await deviceCodeOf(poll), type).toBe('dc');
+    }
   });
 
   it('a poll limiter that cannot be reached does not stop sign-ins: the poll goes on to Better Auth', async () => {

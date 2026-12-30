@@ -246,6 +246,60 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         await close?.();
       });
 
+      it('putDevice and putSession never take back a revocation, and putSession never drops the bound device', async () => {
+        const { store, domain, close } = await setup();
+        const { account, dp, device } = await withDevice(domain, ADA_GITHUB);
+        const session = (await store.getSession(dp.sessionId))!;
+        const { deviceId, ...unbound } = session;
+        await domain.revokeDevice(account.id, device.id);
+        // Copies read before the registration or the revocation, written after it.
+        await store.putSession({ ...unbound, userAgent: 'agency/2' });
+        await store.putDevice({ ...device, lastContactAt: '2026-11-06T00:00:00.000Z' });
+        expect(await store.getSession(dp.sessionId)).toEqual({ ...unbound, deviceId, userAgent: 'agency/2', revokedAt: expect.any(String) });
+        expect(await store.getDevice(device.id)).toEqual({ ...device, lastContactAt: '2026-11-06T00:00:00.000Z', revokedAt: expect.any(String) });
+        await close?.();
+      });
+
+      for (const [name, method, ends] of [
+        ['revoked before its device is written', 'putDevice', false],
+        ['revoked before its device is bound to it', 'putSession', false],
+        ['registered while the revocation is being written', 'putSession', true],
+      ] as const) {
+        it(`a server's session ${name} stays revoked, and so does the server`, async () => {
+          const { store, close } = await setup();
+          let meanwhile: (() => Promise<unknown>) | null = null;
+          // The store, but the first `method` call lets the other request run just before it writes.
+          const racing = new Proxy(store, {
+            get(target, key) {
+              const value = Reflect.get(target, key) as unknown;
+              if (typeof value !== 'function') return value;
+              return async (...args: unknown[]) => {
+                const act = key === method ? meanwhile : null;
+                if (act) {
+                  meanwhile = null;
+                  await act();
+                }
+                return Reflect.apply(value, target, args) as unknown;
+              };
+            },
+          });
+          const domain = new AccountDomain({ store: racing });
+          const { account } = await domain.signIn(ADA_GITHUB);
+          const dp = principal(account.id, 'device');
+          await domain.observeSession(dp);
+          const register = () => domain.registerDevice(dp, LINUX_REPORT);
+          const revoke = () => domain.revokeSession(account.id, dp.sessionId);
+          meanwhile = ends ? register : revoke;
+          if (ends) await revoke();
+          else await expectCode(register(), 'device_revoked');
+          expect((await store.getSession(dp.sessionId))?.revokedAt).toBeDefined();
+          await expectCode(domain.observeSession(dp), 'device_revoked');
+          expect((await store.listDevices(account.id)).map((d) => typeof d.revokedAt)).toEqual(['string']);
+          expect(await domain.listSessions(account.id)).toEqual([]);
+          await close?.();
+        });
+      }
+
       it('deleteAccountCascade of an account that does not exist removes nothing', async () => {
         const { store, domain, close } = await setup();
         const { account } = await withDevice(domain, ADA_GITHUB);

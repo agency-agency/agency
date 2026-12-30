@@ -242,8 +242,12 @@ export function createApp(deps: AppDeps): Hono<Env> {
     return c.json(await domain.listSessions(s.accountId, s.sessionId));
   });
 
+  /** Refuses a larger body, by the length it declares or while it is read. */
+  const limit = (maxSize: number) =>
+    bodyLimit({ maxSize, onError: () => fail('payload_too_large', { limit: 'bytes', max: maxSize }) });
+
   // ---- devices
-  app.post('/v1/devices/register', sess, deviceBearer, async (c) => {
+  app.post('/v1/devices/register', sess, deviceBearer, limit(SYNC_SMALL_BODY_MAX_BYTES), async (c) => {
     const device = await domain.registerDevice(c.get('session'), await jsonBody(c));
     return c.json(device, 201);
   });
@@ -274,7 +278,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   app.delete('/v1/sessions/:id', sess, revokeSession);
   // Compatibility for callers of the early self-hosted draft; authorization stays in the trunk.
   app.post('/v1/sessions/:id/revoke', sess, revokeSession);
-  app.post('/v1/sessions/revoke-others', sess, browser, async (c) => {
+  app.post('/v1/sessions/revoke-others', sess, browser, limit(SYNC_SMALL_BODY_MAX_BYTES), async (c) => {
     const body = (await jsonBody(c)) as { includeDevices?: unknown };
     if (body === null || typeof body !== 'object') fail('invalid_request', { reason: 'body' });
     if (body.includeDevices !== undefined && typeof body.includeDevices !== 'boolean') fail('invalid_request', { reason: 'includeDevices' });
@@ -315,7 +319,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
     '/v1/plugins',
     sess,
     deviceBearer,
-    bodyLimit({ maxSize: PLUGIN_LIST_MAX_BYTES, onError: () => fail('payload_too_large', { limit: 'bytes', max: PLUGIN_LIST_MAX_BYTES }) }),
+    limit(PLUGIN_LIST_MAX_BYTES),
     async (c) => {
       const { written, list } = await domain.putPluginList(c.get('session'), c.req.header('if-match') ?? null, await jsonBody(c));
       return listed(c, list, written ? 200 : 412);
@@ -326,8 +330,6 @@ export function createApp(deps: AppDeps): Hono<Env> {
   // sessions; every write, and every /v1/keys request, takes a server's own credential. A /v1/keys body is never
   // logged anywhere: it is ciphertext, but it is still nobody's business.
   const sync = () => domain.sync ?? fail('not_found');
-  const limit = (maxSize: number) =>
-    bodyLimit({ maxSize, onError: () => fail('payload_too_large', { limit: 'bytes', max: maxSize }) });
   /** Answers 304 when If-None-Match matches the current ETag (see noneMatch), the body with its ETag otherwise. */
   const tagged = (c: Context<Env>, etag: string, body: unknown, status: 200 | 201 = 200) => {
     c.header('etag', etag);

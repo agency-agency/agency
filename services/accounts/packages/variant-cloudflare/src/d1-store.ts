@@ -123,7 +123,12 @@ export class D1AccountStore implements AccountStore {
       .insertInto('ca_devices')
       .values({ id: device.id, account_id: device.accountId, session_id: device.sessionId, data: JSON.stringify(device) })
       .onConflict((oc) =>
-        oc.column('id').doUpdateSet({ account_id: device.accountId, session_id: device.sessionId, data: JSON.stringify(device) }),
+        oc.column('id').doUpdateSet({
+          account_id: device.accountId,
+          session_id: device.sessionId,
+          // json_patch leaves out a key whose value is null.
+          data: sql<string>`json_patch(excluded.data, json_object('revokedAt', coalesce(ca_devices.data ->> '$.revokedAt', excluded.data ->> '$.revokedAt')))`,
+        }),
       )
       .execute();
   }
@@ -142,7 +147,14 @@ export class D1AccountStore implements AccountStore {
     await this.db
       .insertInto('ca_sessions')
       .values({ id: session.id, account_id: session.accountId, data: JSON.stringify(session) })
-      .onConflict((oc) => oc.column('id').doUpdateSet({ account_id: session.accountId, data: JSON.stringify(session) }))
+      .onConflict((oc) =>
+        oc.column('id').doUpdateSet({
+          account_id: session.accountId,
+          data: sql<string>`json_patch(excluded.data, json_object(
+            'deviceId', coalesce(excluded.data ->> '$.deviceId', ca_sessions.data ->> '$.deviceId'),
+            'revokedAt', coalesce(ca_sessions.data ->> '$.revokedAt', excluded.data ->> '$.revokedAt')))`,
+        }),
+      )
       .execute();
   }
   async setSessionExpiry(id: string, expiresAt: string): Promise<void> {
