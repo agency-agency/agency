@@ -5,6 +5,7 @@
 // Column conventions: ids and ISO timestamps are text; JSON documents (device report, event data)
 // are text holding JSON; integers are `integer`.
 import { sql, type Generated, type Kysely } from 'kysely';
+import { SYNC_SCHEMA_SQL, SYNC_TABLES } from '@cordis-accounts/domain';
 
 export interface AccountTable {
   id: string;
@@ -90,7 +91,7 @@ export const CA_TABLES = [
 
 type Migration = (db: Kysely<any>) => Promise<void>;
 
-// One fresh migration: nothing was ever deployed, so there is no older schema to carry forward.
+// Nothing was ever deployed before the first migration; the second adds the synced agencies, skills and keys.
 const MIGRATIONS: Migration[] = [
   // 1: domain tables
   async (db) => {
@@ -172,6 +173,10 @@ const MIGRATIONS: Migration[] = [
       .addColumn('updated_at', 'text', (c) => c.notNull())
       .execute();
   },
+  // 2: agencies, skills and keys an account syncs (the same statements as the D1 migration 0002_account_sync.sql)
+  async (db) => {
+    for (const statement of SYNC_SCHEMA_SQL) await sql.raw(statement).execute(db);
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -198,5 +203,5 @@ export async function migrateDomain(db: Kysely<Database>): Promise<number> {
 
 /** Test helper: empties every `ca_*` table (keeps the schema). */
 export async function truncateDomain(db: Kysely<Database>): Promise<void> {
-  for (const t of CA_TABLES) await sql`delete from ${sql.table(t)}`.execute(db);
+  for (const t of [...CA_TABLES, ...SYNC_TABLES]) await sql`delete from ${sql.table(t)}`.execute(db);
 }

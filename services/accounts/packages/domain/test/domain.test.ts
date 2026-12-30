@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { AccountDomain, MemoryStore } from '../src/index.ts';
 import { ADA_GOOGLE, ADA_GITHUB, LINUX_REPORT, REGISTRY_PLUGIN, expectCode, principal, runStoreConformance } from '../src/conformance.ts';
 import { newId } from '../src/ids.ts';
+import { runSyncConformance } from '../src/sync-conformance.ts';
+import { memorySqlSyncStore } from './node-sqlite-sync.ts';
 
 runStoreConformance('MemoryStore', async () => ({ store: new MemoryStore() }));
+runSyncConformance('MemoryStore + node:sqlite', async () => {
+  const { sync, db } = memorySqlSyncStore();
+  return { store: new MemoryStore(), sync, close: async () => db.close() };
+});
 
 describe('AccountDomain over MemoryStore', () => {
   it('concurrent unlinks leave one provider attached', async () => {

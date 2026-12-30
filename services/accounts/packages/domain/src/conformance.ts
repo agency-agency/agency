@@ -432,11 +432,14 @@ export function runStoreConformance(name: string, make: () => Promise<StoreUnder
         await close?.();
       });
 
-      it('heartbeat only from the device session itself', async () => {
-        const { domain, close } = await setup();
+      it('heartbeat only from the device session itself, and it writes nothing (no last-seen)', async () => {
+        let now = Date.parse('2026-11-04T22:00:00.000Z');
+        const { domain, store, close } = await setup({ clock: () => new Date(now) });
         const { account, dp, device } = await withDevice(domain, ADA_GOOGLE);
+        now += 3_600_000;
         const hb = await domain.heartbeat(dp, device.id);
-        expect(hb.lastContactAt >= device.lastContactAt).toBe(true);
+        expect(hb).toEqual(device);
+        expect(await store.getDevice(device.id)).toEqual(device);
         await expectCode(domain.heartbeat(principal(account.id, 'browser'), device.id), 'forbidden');
         await close?.();
       });

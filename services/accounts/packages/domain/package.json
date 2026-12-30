@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./conformance": "./src/conformance.ts"
+    "./conformance": "./src/conformance.ts",
+    "./sync-conformance": "./src/sync-conformance.ts",
+    "./node-sqlite": "./test/node-sqlite-sync.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

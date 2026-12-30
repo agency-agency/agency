@@ -237,7 +237,7 @@ export function renderDetails(env: PageEnv, d: AccountData, hd: Handlers): HTMLE
       h(doc, 'li', { 'data-device': dev.id },
         h(doc, 'div', { class: 'row-main' },
           h(doc, 'strong', {}, redactEmails(dev.alias)),
-          ` · ${PLATFORM_LABELS[dev.report.platform]} ${dev.report.arch} · last seen ${formatDate(dev.lastContactAt)}`),
+          ` · ${PLATFORM_LABELS[dev.report.platform]} ${dev.report.arch} · last registered ${formatDate(dev.lastContactAt)}`),
         actionButton(env, 'Remove', { 'data-action': 'revoke-device', 'data-device': dev.id }, () => postJson(env, `/v1/devices/${encodeURIComponent(dev.id)}/revoke`, {}), failTo('devices', 'Remove failed.'), hd.onChange)),
     );
   }

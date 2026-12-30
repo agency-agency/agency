@@ -12,6 +12,7 @@ export const ERROR_STATUS = {
   browser_session_required: 403,
   session_not_fresh: 403,
   not_found: 404,
+  agency_unknown: 404,
   link_conflict: 409,
   provider_already_linked: 409,
   last_link: 409,
@@ -19,6 +20,10 @@ export const ERROR_STATUS = {
   precondition_failed: 412,
   payload_too_large: 413,
   plugin_rejected: 422,
+  invalid_agency: 422,
+  invalid_skill: 422,
+  invalid_key: 422,
+  key_unknown: 422,
   precondition_required: 428,
   too_many_requests: 429,
 } as const;

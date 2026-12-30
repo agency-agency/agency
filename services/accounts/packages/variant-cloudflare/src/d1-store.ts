@@ -2,6 +2,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { Kysely, sql, type RawBuilder } from 'kysely';
 import type { Provider } from '@cordis-accounts/contracts';
+import { SYNC_HOLDING_TABLES, SYNC_TABLES, type SqlRunner } from '@cordis-accounts/domain';
 import type {
   AccountRecord,
   AccountStore,
@@ -55,22 +56,29 @@ export class D1AccountStore implements AccountStore {
   }
   async deleteEmptyAccountCascade(id: string): Promise<CascadeResult | null> {
     // One batch, every statement under the same condition: it holds for all of them or for none, since the batch only
-    // removes revoked devices and an empty list when it holds.
+    // removes revoked devices, an empty list and sync rows the condition does not read (counters, assignments) when it
+    // holds. An agency, a skill, a key or a vault holds the account as a plugin entry does.
+    const holds = SYNC_HOLDING_TABLES.map((t) => sql`NOT EXISTS (SELECT 1 FROM ${sql.table(t)} WHERE account_id = ${id})`);
     const empty = sql<boolean>`NOT EXISTS (SELECT 1 FROM ca_plugin_lists WHERE account_id = ${id} AND json_array_length(data) > 0)
-      AND NOT EXISTS (SELECT 1 FROM ca_devices WHERE account_id = ${id} AND json_extract(data, '$.revokedAt') IS NULL)`;
+      AND NOT EXISTS (SELECT 1 FROM ca_devices WHERE account_id = ${id} AND json_extract(data, '$.revokedAt') IS NULL)
+      AND ${sql.join(holds, sql` AND `)}`;
     return this.#cascade(id, empty);
   }
   async #cascade(id: string, only: RawBuilder<boolean> | null): Promise<CascadeResult | null> {
     const db = this.db;
     const when = only ?? sql<boolean>`1`;
-    const [links, devices, sessions, , , account] = await runBatch(this.#d1, [
+    const res = await runBatch(this.#d1, [
       db.deleteFrom('ca_links').where('account_id', '=', id).where(when).returning('id').compile(),
       db.deleteFrom('ca_devices').where('account_id', '=', id).where(when).returning('id').compile(),
       db.deleteFrom('ca_sessions').where('account_id', '=', id).where(when).returning('id').compile(),
       db.deleteFrom('ca_plugin_lists').where('account_id', '=', id).where(when).compile(),
       db.deleteFrom('ca_events').where('account_id', '=', id).where(when).compile(),
+      // The synced agencies, skills and keys go in the same batch.
+      ...SYNC_TABLES.map((t) => sql`DELETE FROM ${sql.table(t)} WHERE account_id = ${id} AND ${when}`.compile(db)),
       db.deleteFrom('ca_accounts').where('id', '=', id).where(when).returning('id').compile(),
     ]);
+    const [links, devices, sessions] = res;
+    const account = res[res.length - 1];
     if (only && account.rows.length === 0) return null;
     return {
       links: links.rows.length,
@@ -174,4 +182,15 @@ export class D1AccountStore implements AccountStore {
     if (filter.type !== undefined) q = q.where('type', '=', filter.type);
     return parseAll(await q.orderBy('seq').execute());
   }
+}
+
+/** The sync tables' SqlRunner over D1: each write is one D1 batch, which D1 runs as one transaction. */
+export function d1SyncRunner(d1: D1Database): SqlRunner {
+  return {
+    async batch(statements) {
+      if (statements.length === 0) return [];
+      const res = await d1.batch(statements.map((s) => d1.prepare(s.sql).bind(...(s.parameters as unknown[]))));
+      return res.map((r) => ({ rows: r.results ?? [], changes: r.meta?.changes ?? 0 }));
+    },
+  };
 }

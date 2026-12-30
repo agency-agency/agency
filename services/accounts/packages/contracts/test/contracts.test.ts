@@ -8,9 +8,11 @@ import {
   CAPABILITIES,
   CONTRACTS_VERSION,
   DeviceCapabilityReport,
+  KeyName,
   PLUGIN_LIST_MAX_BYTES,
   PLUGIN_LIST_MAX_ENTRIES,
   ProviderLink,
+  SkillName,
   SyntheticUsers,
   checkPluginEntries,
   checkPluginEntry,
@@ -162,7 +164,13 @@ describe('fixtures and ids', () => {
     expect(id).toMatch(/^acct_[a-z2-7]{22}$/);
     expect(newId('acct')).not.toBe(id);
   });
-  it('CONTRACTS_VERSION is frozen', () => expect(CONTRACTS_VERSION).toBe('2026-12-02.1'));
+  it('CONTRACTS_VERSION is frozen', () => expect(CONTRACTS_VERSION).toBe('2026-12-10.1'));
+  it('a skill name is the registry\'s (isSkillName) and at most 64 characters; a key name is never ., .. or vault', () => {
+    for (const ok of ['a', 'notes', 'my-notes-2', 'a'.repeat(64)]) expect(SkillName.safeParse(ok).success, ok).toBe(true);
+    for (const bad of ['', '-a', 'a-', 'a--b', 'A', 'a_b', 'a'.repeat(65)]) expect(SkillName.safeParse(bad).success, bad).toBe(false);
+    for (const ok of ['OPENAI_API_KEY', 'anthropic.key', '...', 'vaults', '.env']) expect(KeyName.safeParse(ok).success, ok).toBe(true);
+    for (const bad of ['', '.', '..', 'vault', 'a/b', 'k'.repeat(65)]) expect(KeyName.safeParse(bad).success, bad).toBe(false);
+  });
 });
 
 describe('emitted artifacts are committed and current', () => {

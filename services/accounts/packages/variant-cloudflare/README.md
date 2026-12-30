@@ -52,7 +52,7 @@ wrangler.live.toml`). The GitHub App is registered from `deploy/github-app.json`
 `CLOUDFLARE_API_TOKEN`, from this folder, in this order:
 
 ```sh
-pnpm exec wrangler d1 migrations list agency-accounts --remote --config wrangler.live.toml   # expect 0001_initial.sql unapplied
+pnpm exec wrangler d1 migrations list agency-accounts --remote --config wrangler.live.toml   # expect 0002_account_sync.sql (and, on a first deploy, 0001_initial.sql) unapplied
 pnpm exec wrangler d1 migrations apply agency-accounts --remote --config wrangler.live.toml
 pnpm exec wrangler secret list --config wrangler.live.toml                                    # expect the names in deploy/secrets.names
 pnpm exec wrangler deploy --config wrangler.live.toml
@@ -63,8 +63,11 @@ curl -fsS https://account.agency.agency/v1/health                               
 A deploy over an existing Worker of that name replaces its code, bindings, plain-text variables, routes, cron
 triggers, observability and workers.dev and Version URL settings with this file's; its secrets stay.
 
-`migrations/0001_initial.sql` is the one fresh migration (the Better Auth tables, then the `ca_*` tables). It
-expects an empty database; from the first deploy on, migrations are only ever added.
+`migrations/0001_initial.sql` is the fresh migration (the Better Auth tables, then the `ca_*` tables). It
+expects an empty database; from the first deploy on, migrations are only ever added. `0002_account_sync.sql` adds
+the `account_*` tables of the synced agencies, skills and keys (`packages/domain/src/sync.ts`). Apply it before the
+deploy that carries it: that Worker's sync routes, account deletion and takeover check read those tables, and answer
+with a D1 error until they exist. The tables are new, so the Worker deployed before can run over them.
 
 Both configs bind `RATE_LIMIT` (`[[ratelimits]]`, 20 requests a minute per client address, an IPv6 address counted
 by its /64, for each of device-code requests, user-code lookups and sign-in starts). `wrangler.live.toml` also has

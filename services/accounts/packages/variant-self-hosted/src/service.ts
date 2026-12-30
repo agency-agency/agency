@@ -24,10 +24,10 @@ import {
   type Verifications,
 } from '@cordis-accounts/app';
 import { PendingIdentities, SESSION_EXPIRES_IN, createAuthOptions, isAdmittedProvider, type AuthProviders } from '@cordis-accounts/auth';
-import { AccountDomain, DomainError, isDomainError, opaqueId, type DomainEvent, type DomainEventType, type EventSink, type SessionRevoker } from '@cordis-accounts/domain';
+import { AccountDomain, DomainError, SqlSyncStore, isDomainError, opaqueId, type DomainEvent, type DomainEventType, type EventSink, type SessionRevoker } from '@cordis-accounts/domain';
 import { openDatabase, type DatabaseConfig, type OpenDatabase } from './db.ts';
 import { migrateDomain, type Database } from './schema.ts';
-import { KyselyAccountStore } from './store.ts';
+import { KyselyAccountStore, kyselySyncRunner } from './store.ts';
 
 export const VARIANT = 'self-hosted';
 export const VERSION = '0.1.0';
@@ -103,6 +103,7 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
 
   const domain = new AccountDomain({
     store, events: sink, sessionRevoker: revoker,
+    sync: new SqlSyncStore(kyselySyncRunner(db), { accountTable: 'ca_account' }),
     authAccounts: {
       // The Better Auth user (same id), its provider rows, sessions and device codes, the records kept for its device
       // codes and its takeover offer, and the revoked-token rows of its sessions.
