@@ -337,6 +337,28 @@ export function runSyncConformance(name: string, make: () => Promise<SyncUnderTe
       await close?.();
     });
 
+    it('isolation: two accounts with the same names keep their own vault, ciphertext and assignments', async () => {
+      const { sync, server, close } = await setup();
+      const a = await server(ADA_GOOGLE);
+      const b = await server(BRAM_GITHUB);
+      for (const s of [a, b]) {
+        await sync.putVault(s.dp, '"0"', vaultBody());
+        await sync.putKey(s.dp, 'K', keyBody('K'));
+        await sync.createAgency(s.dp, 'master', { schema: 1, agency: 'master' });
+        await sync.assignKeys(s.dp, 'master', { schema: 1, agency: 'master', keys: ['K'] });
+      }
+      const before = { keys: await sync.getKeys(b.dp), agencies: await sync.listAgencies(b.accountId) };
+      // Every write on Ada's side, over names Bram has too.
+      await sync.putKey(a.dp, 'K', { ...keyBody('K'), ct: 'QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB' });
+      await sync.putKey(a.dp, 'ONLY_ADA', keyBody('ONLY_ADA'));
+      await expectCode(sync.assignKeys(b.dp, 'master', { schema: 1, agency: 'master', keys: ['ONLY_ADA'] }), 'key_unknown');
+      await sync.putVault(a.dp, null, { schema: 1, wraps: [{ kind: 'device-approval', blob: 'Zm9v' }] });
+      await sync.assignKeys(a.dp, 'master', { schema: 1, agency: 'master', keys: [] });
+      await sync.deleteKey(a.dp, 'K');
+      expect({ keys: await sync.getKeys(b.dp), agencies: await sync.listAgencies(b.accountId) }).toEqual(before);
+      await close?.();
+    });
+
     it('account lifecycle: an agency, skill or key keeps an account from being empty; deletion takes every row', async () => {
       const sut = await setup();
       if (!sut.cascades) return void (await sut.close?.());
