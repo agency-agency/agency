@@ -4,7 +4,8 @@
 // Changed: new. Covers VENDORED.md P71: one group update that disables or removes the row providing a service
 // and adds a row providing the same service leaves the new provider active, and a row removed, dropped by a
 // later update or stopped while that update waits for the leaving rows is not started. Covers P72 too: a row
-// whose cleanup never finishes is named in an error and holds nothing up for longer than the limit. The last
+// whose cleanup never finishes is named in an error and holds nothing up for longer than the limit. Covers P74:
+// a row that names another module under the same id runs that module. The last
 // describe holds the known limit P71 leaves: rows of different groups are not ordered.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -93,6 +94,62 @@ describe('EntryGroup.update: a row that replaces a provider', () => {
       expect(ctx.loader.store.consumer?.fiber?.state).toBe(FiberState.ACTIVE)
     })
   }
+})
+
+describe('EntryGroup.update: a row that names another module under the same id (P74)', () => {
+  const modules = { old: OldProvider, replacement: NewProvider, consumer: Consumer, group: Group, quiet: { apply() {} } }
+  const consumer: EntryOptions = { id: 'consumer', name: 'consumer' }
+  const group = (id: string, config: EntryOptions[]): EntryOptions => ({ id, name: 'group', group: true, config })
+
+  for (const [name, before, after] of [
+    ['its new module runs in its place', [{ id: 'p', name: 'old' }], [{ id: 'p', name: 'replacement' }]],
+    ['a new row may take over what its old module provided', [{ id: 'p', name: 'old' }], [{ id: 'p', name: 'quiet' }, { id: 'k', name: 'replacement' }]],
+    ['in a nested group', [group('g', [{ id: 'p', name: 'old' }])], [group('g', [{ id: 'p', name: 'replacement' }])]],
+    ['moved out of its group', [group('g', [{ id: 'p', name: 'old' }])], [group('g', []), { id: 'p', name: 'replacement' }]],
+  ] as [string, EntryOptions[], EntryOptions[]][]) {
+    it(name, async () => {
+      const { ctx, errors } = await loaderCore(modules)
+      await ctx.loader.root.update([...before, consumer])
+      await ctx.loader.await()
+      expect(provider(ctx)).toBe('old')
+
+      await ctx.loader.root.update([...after, consumer])
+      await ctx.loader.await()
+      expect(errors).toEqual([])
+      expect(provider(ctx)).toBe('new')
+      expect(ctx.loader.store.p?.fiber?.state).toBe(FiberState.ACTIVE)
+      expect(ctx.loader.store.consumer?.fiber?.state).toBe(FiberState.ACTIVE)
+      expect(ctx.loader.root.data.map((row) => row.id)).toEqual([...after, consumer].map((row) => row.id))
+    })
+  }
+
+  it('the old module never sees the new row\'s config, and the list keeps the row enabled', async () => {
+    const seen: unknown[] = []
+    const says = (who: string) => ({ apply(ctx: Context, config: unknown) { seen.push([who, config]); ctx.effect(() => () => { seen.push([who, 'stopped']) }) } })
+    const { ctx, errors } = await loaderCore({ a: says('a'), b: says('b') })
+    await ctx.loader.root.update([{ id: 'x', name: 'a', config: { n: 1 } }])
+    await ctx.loader.await()
+    await ctx.loader.root.update([{ id: 'x', name: 'b', config: { n: 2 } }])
+    await ctx.loader.await()
+    expect(seen).toEqual([['a', { n: 1 }], ['a', 'stopped'], ['b', { n: 2 }]])
+    expect(ctx.loader.root.data).toEqual([{ id: 'x', name: 'b', config: { n: 2 } }])
+    expect(errors).toEqual([])
+  })
+
+  it('a profile reload of a booted core runs the module the row names now', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agency-loader-module-'))
+    onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+    const file = (name: string, text: string) => { writeFileSync(join(dir, name), text); return join(dir, name) }
+    const module = (who: string) => file(`${who}.mjs`, `export function apply(ctx) { ctx.provide("whoRuns", ${JSON.stringify(who)}) }\n`)
+    const [one, two] = [module('one'), module('two')]
+    const ctx = await boot('agency-test', file('cordis.yml', '[]\n'), [{ insert: [{ id: 'row', name: one }] }])
+    contexts.push(ctx)
+    const errors = errorsOf(ctx)
+    expect(ctx.get('whoRuns')).toBe('one')
+    await reconcileProfilePatches(ctx, [{ insert: [{ id: 'row', name: two }] }], 'agency-test')
+    expect(ctx.get('whoRuns')).toBe('two')
+    expect(errors).toEqual([])
+  })
 })
 
 describe('EntryGroup.update: the group changes while the leaving rows are disposed', () => {
