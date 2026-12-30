@@ -942,6 +942,28 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     expect(manager.updateBundle).not.toHaveBeenCalled()
   })
 
+  it('a copy from a directory of its repository moves only to a commit agency\'s index lists', async () => {
+    const inDirectory = (commit: string) => `${pinned(commit)}&path:/packages/addon`
+    const [from, to] = ['a'.repeat(40), 'b'.repeat(40)]
+    const update = async (plugins: unknown[]) => {
+      const { ctx, manager } = await core((await agencyIndex(plugins)).url)
+      manager.listBundles.mockResolvedValue([{ ...installed(from)[0], source: inDirectory(from) }])
+      const result = await run(ctx, 'update_bundle', { target: 'acme-addon', version: '1.1.0', spec: inDirectory(to) })
+      return { result, manager }
+    }
+    const unlisted = await update([])
+    expect(unlisted.result).toMatchObject({
+      from: '1.0.0', to: '1.1.0', step: 'check',
+      result: { changed: false, error: { code: 'invalid-spec', diagnostic: `acme-addon is installed from a directory of its repository, and agency's index does not list ${inDirectory(to)}. Nothing was written.` } },
+    })
+    expect(unlisted.manager.updateBundle).not.toHaveBeenCalled()
+    const listed = await update([{
+      name: 'acme-addon', title: 'acme-addon', description: 'in a directory',
+      versions: [{ version: '1.1.0', publishTimestamp: 1, source: { type: 'git', url: ORIGIN, commit: to, path: 'packages/addon' } }],
+    }])
+    expect(listed.manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.1.0', { spec: inDirectory(to) })
+  })
+
   it('a --spec of a version that is not newer goes to the plugin manager as given, which refuses it; nothing is asked of the person', async () => {
     const { fixture, commit } = addon()
     routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)

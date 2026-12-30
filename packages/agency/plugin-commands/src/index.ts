@@ -779,10 +779,18 @@ export function pluginCommands(
         const name = text(params.target)
         const bundle = (await manager().listBundles()).find(item => item.name === name)
         // A bundle installed from a Git commit, with no version or with a spec: its target is read first, and a third-party target is approved.
-        // A copy from a directory of its repository (`&path:`) keeps the plugin manager's own update, which takes a spec and a version.
+        // A copy from a directory of its repository (`&path:`) keeps the plugin manager's own update, which takes a spec and a version, below.
         const source = bundle?.update === 'git' && !/#[^#]*&/.test(bundle.source ?? '&') ? bundle.source : undefined
         if (source !== undefined && bundle?.version !== undefined && (params.spec !== undefined || params.version === undefined)) {
           return gitUpdate(name, source, bundle.version, params)
+        }
+        // What a directory of a repository holds cannot be read before the install, so there is nothing to show a person for an approval:
+        // only a commit agency's index lists is installed there.
+        if (bundle?.update === 'git' && source === undefined && params.spec !== undefined && params.version !== undefined
+          && standingOf(text(params.spec), (await readIndex(indexUrl())).index) === 'third-party') {
+          return notUpdated(name, bundle.version ?? '', text(params.version), {
+            code: 'invalid-spec', diagnostic: `${name} is installed from a directory of its repository, and agency's index does not list ${printable(text(params.spec))}. Nothing was written.`,
+          })
         }
         // A bundle installed from a registry: its target is read first, and one agency's index does not list is approved. A spec is refused
         // before anything is read, as the plugin manager refuses one for a registry copy, so a copy never changes its form.
