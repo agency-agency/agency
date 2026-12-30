@@ -7,7 +7,7 @@ export const LIFTED: readonly string[] = [
   'app-boot', 'atomic-write', 'base', 'brand', 'cmdline', 'error', 'hmr', 'home-paths', 'host-plugin-inventory', 'http-proxy',
   'launch-environment', 'official-bundles', 'package-manifest', 'plugin-manager', 'plugin-market-generator', 'plugin-market-index', 'plugin-market', 'plugin-detail',
   'util-values', 'credentials-local', 'credentials', 'authorization', 'experimental-plugin-market-bundle', 'timeout', 'subprocess',
-  'typert-protocol', 'native-command', 'config-editor', 'settings', 'sdk-protocol',
+  'typert-protocol', 'native-command', 'config-editor', 'settings', 'sdk-protocol', 'scope', 'skill-filesystem', 'skill',
 ]
 
 /** A DSH package name: `@deepseek-ai/dsh` or `@deepseek-ai/dsh-<x>`, before any path inside the package. */
