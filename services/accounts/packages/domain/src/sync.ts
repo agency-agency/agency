@@ -506,10 +506,11 @@ export function checkKeyName(name: string): void {
   if (!isKeyName(name)) refuse('invalid_key', 'name');
 }
 
-/** A relative path inside the skill folder: no `..` or `.` segment, no leading `/`, no backslash or control character. */
+/** A relative path inside the skill folder: no `..` or `.` segment, no leading `/`, no backslash or control
+ *  character, no lone surrogate (in UTF-8 each becomes the same replacement character, so two paths would collide). */
 export function checkSkillPath(path: unknown): string {
   if (typeof path !== 'string' || path.length === 0 || path.length > SKILL_PATH_MAX) return refuse('invalid_skill', 'path');
-  if (path.startsWith('/') || path.includes('\\') || /[\u0000-\u001f\u007f]/.test(path)) return refuse('invalid_skill', 'path');
+  if (!path.isWellFormed() || path.startsWith('/') || path.includes('\\') || /[\u0000-\u001f\u007f]/.test(path)) return refuse('invalid_skill', 'path');
   if (path.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return refuse('invalid_skill', 'path');
   return path;
 }
@@ -580,6 +581,9 @@ export async function checkSkillBody(agency: string, skill: string, body: unknow
     if (total > SKILL_PUSH_MAX_BYTES) tooLarge('push', SKILL_PUSH_MAX_BYTES);
     out.push({ path, sha256: hex, bytes, content });
   }
+  // No disk holds a file `a` and a file `a/b`.
+  for (const path of seen)
+    for (let i = path.indexOf('/'); i !== -1; i = path.indexOf('/', i + 1)) if (seen.has(path.slice(0, i))) refuse('invalid_skill', 'path_conflict');
   if (!seen.has('SKILL.md')) refuse('invalid_skill', 'skill_md');
   out.sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
   return { kind, baseline, files: out };
@@ -623,10 +627,13 @@ export function checkKeyBody(name: string, body: unknown): Pick<KeyRecord, 'name
   return { name, alg: 'A256GCM', iv: body.iv as string, ct: body.ct as string };
 }
 
-/** The If-Match header as a revision: null when absent (last write wins); `"<n>"` otherwise. */
+/**
+ * The If-Match header as a revision: null when absent (last write wins); `"<n>"` otherwise. `W/"<n>"` is the same
+ * revision: a proxy that compresses an answer may weaken its ETag, and the number alone names the stored copy.
+ */
 export function parseIfMatch(header: string | null | undefined): number | null {
   if (header === null || header === undefined) return null;
-  const n = Number(/^"(0|[1-9][0-9]{0,15})"$/.exec(header.trim())?.[1] ?? Number.NaN);
+  const n = Number(/^(?:W\/)?"(0|[1-9][0-9]{0,15})"$/.exec(header.trim())?.[1] ?? Number.NaN);
   if (!Number.isSafeInteger(n)) throw new DomainError('invalid_request', { reason: 'if_match' });
   return n;
 }

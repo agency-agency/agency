@@ -125,8 +125,10 @@ name a pull changed.
 
 The account row (`cordis-accounts`) provides the service `account`, the one way a plugin uses the sign-in: it never
 hands out the token and reaches only the account's agencies, skills and keys; `state()` answers
-`{ signedIn, identity?, deviceId? }`. A plugin must still load without it: use `ctx.inject(['account'], ...)`, or read
-`ctx.get('account')` at each use. Its types are `AccountService` and `AccountResult` in `@agency-agency/account`.
+`{ signedIn, accountId?, identity?, deviceId? }`. Keep ETags and revisions under `accountId`, never under `identity`
+(`<login>@github`): an account deleted and made again has the same login, and its revisions start over. A plugin must
+still load without the service: use `ctx.inject(['account'], ...)`, or read `ctx.get('account')` at each use. Its types
+are `AccountService` and `AccountResult` in `@agency-agency/account`.
 
 - `agencies`: `list(etag?)`, `create(agency)`, `assignKeys(agency, names)` (the keys of the account's one key set
   this agency may use), `skills(agency, { content?, etag? })`, `skill(agency, name)`,

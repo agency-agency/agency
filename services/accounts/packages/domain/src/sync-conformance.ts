@@ -118,8 +118,11 @@ export function runSyncConformance(name: string, make: () => Promise<SyncUnderTe
       if (stale.written) throw new Error('unreachable');
       expect(stale.current).toMatchObject({ revision: created.value.revision, files: [{ path: 'SKILL.md', content: '# notes\n' }] });
       const over = await sync.putSkill(dp, 'master', 'notes', `"${created.value.revision}"`, skillBody('master', 'notes', { 'SKILL.md': 'next' }));
-      expect(over.written).toBe(true);
-      await expectCode(sync.putSkill(dp, 'master', 'notes', 'W/"1"', skillBody('master', 'notes')), 'invalid_request');
+      if (!over.written) throw new Error('expected a write');
+      // A tag a proxy weakened names the same revision.
+      expect((await sync.putSkill(dp, 'master', 'notes', `W/"${created.value.revision}"`, skillBody('master', 'notes'))).written).toBe(false);
+      expect((await sync.putSkill(dp, 'master', 'notes', `W/"${over.value.revision}"`, skillBody('master', 'notes'))).written).toBe(true);
+      for (const tag of ['W/1', 'w/"1"', '"x"', '1']) await expectCode(sync.putSkill(dp, 'master', 'notes', tag, skillBody('master', 'notes')), 'invalid_request');
       const del = await sync.deleteSkill(dp, 'master', 'notes', `"${created.value.revision}"`);
       expect(del.written).toBe(false);
       await close?.();
@@ -159,8 +162,12 @@ export function runSyncConformance(name: string, make: () => Promise<SyncUnderTe
       await refused(put('notes', skillBody('other', 'notes')), 'invalid_skill', 'agency');
       await refused(put('notes', skillBody('master', 'other')), 'invalid_skill', 'skill');
       await refused(put('notes', skillBody('master', 'notes', { 'README.md': 'x' })), 'invalid_skill', 'skill_md');
-      for (const path of ['../SKILL.md', '/abs', 'a//b', 'a\\b', './x'])
+      for (const path of ['../SKILL.md', '/abs', 'a//b', 'a\\b', './x', 'a\ud800'])
         await refused(put('notes', skillBody('master', 'notes', { 'SKILL.md': 'x', [path]: 'y' })), 'invalid_skill', 'path');
+      // A file cannot also be a folder; a name that only begins like another is fine.
+      for (const [file, inside] of [['a', 'a/b'], ['a/b', 'a/b/c/d'], ['SKILL.md', 'SKILL.md/x']])
+        await refused(put('notes', skillBody('master', 'notes', { 'SKILL.md': 'x', [inside]: 'y', [file]: 'z' })), 'invalid_skill', 'path_conflict');
+      expect((await put('notes', skillBody('master', 'notes', { 'SKILL.md': 'x', 'a/b': 'y', 'a.md': 'z', 'a/bc': 'w' }))).written).toBe(true);
       await refused(put('notes', skillBody('master', 'notes', { 'SKILL.md': 'nul\u0000byte' })), 'invalid_skill', 'binary');
       await refused(put('notes', { ...skillBody('master', 'notes'), files: [{ path: 'SKILL.md', content: 'x', sha256: '00' }] }), 'invalid_skill', 'sha256');
       await refused(put('notes', skillBody('master', 'notes', undefined, { kind: 'override' })), 'invalid_skill', 'baseline');
