@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/test/helpers.ts.
-// Changed: `fakeService` and `until` are as written, but for the profile endpoints (`/v1/profile/head`, `/v1/profile/snapshots/:id`), which the service no longer has and the plugin no longer asks, and the heartbeat's `lastSnapshotApplied`; `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web); `snapshotDir` is not carried (nothing restores). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`. New: `fakeService` keeps the account's plugin list as the wire contract says (`GET /v1/plugins` with its revision and ETag; `PUT /v1/plugins` with If-Match: 428 without it, 412 with the current list when it is stale, checked after the list as the service does, 422 naming the entry and the check it fails, 413 naming the limit for a list over 1000 entries or a body over 256 KB, as the service answers, the revision counted up), records each write (who wrote it, when, and the names the list held before one it saved) and the host name each device-code request carries, and can be made to drop (`pluginsDown`) or fail (`pluginsStatus`) the plugin list calls, or to take another server's write just before the next one (`beforePut`), and `fault` makes any request be dropped, left without an answer, delayed or answered by something that is not the service, and `lapseAll` makes every sign-in lapse without revoking a device; as the service does, it refuses the plugin list to a credential whose server has not registered (403 `device_not_registered`); `fakePluginManager` is the plugin manager's methods the sync calls, over a map of bundles, emitting `plugin-manager/changed` and the last `plugin-manager/install-log` chunk of an install as the plugin manager does, with installs that fail (`failInstall`) or install and fail to start (`failStart`), each change reported as a `plugin-manager/operation` started and settled around it, an install that takes time (`installDelayMs`), a hook run when the next install starts (`beforeInstall`), and `update`, which removes and installs as the plugin manager's update does with hot reload; `fakeCtx` takes one and hands it to `inject(['pluginManager'], ...)`, and collects what `ctx.logger.warn` is given. The fake service's `/v1/me` carries the account's GitHub link (`githubLogin`, default `ada`; null for none). `fakeCtx` takes a settings service (`settings`) for `ctx.get('settings')`, and a fake bundle can name its rows (`rows`).
+// Changed: `fakeService` and `until` are as written, but for the profile endpoints (`/v1/profile/head`, `/v1/profile/snapshots/:id`), which the service no longer has and the plugin no longer asks, and the heartbeat's `lastSnapshotApplied`; `fakeCtx` loses the web server, the connection admission and the routes and gains a command table (`register`, and `call`, which is the donor's `request` helper made a command call: it runs a verb's handler with a signal and a `notify` that collects what it sends); `request`, `admittedHeaders`, `COOKIE` and the `.credentials`-less record map are not carried (web); `snapshotDir` is not carried (nothing restores). `fakeCtx` also records every credential key the plugin touches (for the assertion that no api key is read). Two regex groups in `fakeService` carry `!`, for the root check's `noUncheckedIndexedAccess`. New: `fakeService` keeps the account's plugin list as the wire contract says (`GET /v1/plugins` with its revision and ETag; `PUT /v1/plugins` with If-Match: 428 without it, 412 with the current list when it is stale, checked after the list as the service does, 422 naming the entry and the check it fails, 413 naming the limit for a list over 1000 entries or a body over 256 KB, as the service answers, the revision counted up), records each write (who wrote it, when, and the names the list held before one it saved) and the host name each device-code request carries, and can be made to drop (`pluginsDown`) or fail (`pluginsStatus`) the plugin list calls, or to take another server's write just before the next one (`beforePut`), and `fault` makes any request be dropped, left without an answer, delayed or answered by something that is not the service, and `lapseAll` makes every sign-in lapse without revoking a device; as the service does, it refuses the plugin list to a credential whose server has not registered (403 `device_not_registered`); `fakePluginManager` is the plugin manager's methods the sync calls, over a map of bundles, emitting `plugin-manager/changed` and the last `plugin-manager/install-log` chunk of an install as the plugin manager does, with installs that fail (`failInstall`) or install and fail to start (`failStart`), each change reported as a `plugin-manager/operation` started and settled around it, an install that takes time (`installDelayMs`), a hook run when the next install starts (`beforeInstall`), and `update`, which removes and installs as the plugin manager's update does with hot reload; `fakeCtx` takes one and hands it to `inject(['pluginManager'], ...)`, and collects what `ctx.logger.warn` is given. The fake service's `/v1/me` carries the account's GitHub link (`githubLogin`, default `ada`; null for none). `fakeCtx` takes a settings service (`settings`) for `ctx.get('settings')`, and a fake bundle can name its rows (`rows`). For the account seam: `fakeCtx` keeps what the plugin provides (`provided`, from `ctx.provide`) and the events it emits (`emitted`, from `ctx.emit`); `fakeService` records the body of each heartbeat (`heartbeats`), and answers `/v1/agencies*` and `/v1/keys*` as `seamAnswer` says (by default 200 with an ETag), refusing them as it refuses the plugin list to a credential it does not take or whose server has not registered, and records each (`seamRequests`: method, path with its query, If-Match, If-None-Match, body, credential).
 // Fake Cordis ctx and a small fake account service, both on 127.0.0.1 port 0.
 // The fake ctx models the contracts of the DSH seams it stands for (credentials records, authorization flows
 // with NOT_COMMITTED) and the command table; it is not DSH.
@@ -35,6 +35,10 @@ export interface FakeCtx extends HostContext {
   touched: Set<string>;
   /** What the plugin gave `ctx.logger.warn`, formatted. */
   logs: string[];
+  /** The services the plugin provided (`ctx.provide`). */
+  provided: Map<string, unknown>;
+  /** The events the plugin emitted (`ctx.emit`), in order. */
+  emitted: string[];
   /** Run a verb as the command table does: its handler with a signal and a notify. */
   call(name: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<Called>;
   dispose(): Promise<void>;
@@ -49,12 +53,26 @@ export function fakeCtx(opts: { home: string; pluginManager?: FakePluginManager;
   const disposers: (() => void)[] = [];
   const lastCommit = new Map<string, number>();
   const logs: string[] = [];
+  const provided = new Map<string, unknown>();
+  const emitted: string[] = [];
   const ctx: FakeCtx = {
     records,
     flows,
     commandTable,
     touched,
     logs,
+    provided,
+    emitted,
+    provide(name, value) {
+      if (provided.has(name)) throw new Error(`service ${name} provided twice`);
+      provided.set(name, value);
+      const off = () => provided.delete(name);
+      disposers.push(off);
+      return off;
+    },
+    emit(name) {
+      emitted.push(name);
+    },
     logger: {
       warn(format, ...args) {
         logs.push(format.replace(/%s/g, () => String(args.shift())));
@@ -205,8 +223,26 @@ export interface FakeService {
   revokeAll(): void;
   /** Every sign-in lapses: the service no longer knows the tokens, and no device is revoked. */
   lapseAll(): void;
+  /** The body of each heartbeat. */
+  heartbeats: unknown[];
+  /** Each request of the account seam (`/v1/agencies*`, `/v1/keys*`) the service took. */
+  seamRequests: SeamRequest[];
+  /** How the service answers a request of the account seam it took; default 200 `{ ok: true }` with ETag `"1"`. */
+  seamAnswer: (request: SeamRequest) => { status: number; body?: unknown; etag?: string; contentType?: string };
   slowDownOnce: boolean;
   close(): Promise<void>;
+}
+
+/** A request of the account seam as the fake service took it. */
+export interface SeamRequest {
+  method: string;
+  /** The path and its query. */
+  url: string;
+  ifMatch: string | undefined;
+  ifNoneMatch: string | undefined;
+  contentType: string | undefined;
+  body: unknown;
+  auth: string | null;
 }
 
 /** What `fault` does to a request: drop the connection, never answer, answer after a delay, or answer with this status and body. */
@@ -248,6 +284,9 @@ export async function fakeService(opts: { displayName?: string; githubLogin?: st
     lapseAll() {
       tokens.clear();
     },
+    heartbeats: [],
+    seamRequests: [],
+    seamAnswer: () => ({ status: 200, body: { ok: true }, etag: '"1"' }),
     close: async () => undefined,
   };
   const server = http.createServer(async (req, res) => {
@@ -315,7 +354,7 @@ export async function fakeService(opts: { displayName?: string; githubLogin?: st
       const d = svc.devices.get(hb[1]!);
       if (!d) return send(404, { error: 'not_found' });
       if (d.revoked || d.token !== auth) return send(401, { error: 'device_revoked' });
-      if (hb[2] === 'heartbeat') return send(200, { ok: true });
+      if (hb[2] === 'heartbeat') return (svc.heartbeats.push(raw ? JSON.parse(raw) : undefined), send(200, { ok: true }));
       d.revoked = true;
       tokens.delete(d.token);
       return send(200, { ok: true });
@@ -373,6 +412,17 @@ export async function fakeService(opts: { displayName?: string; githubLogin?: st
       svc.plugins = { revision: svc.plugins.revision + 1, plugins: entries as PluginEntry[] };
       put.status = 200;
       return answer(200);
+    }
+    if (/^\/v1\/(?:agencies|keys)(?:\/|$)/.test(p)) {
+      if (device?.revoked) return send(401, { error: 'device_revoked' });
+      if (!authed) return send(401, { error: 'unauthorized' });
+      if (!device) return send(403, { error: 'forbidden', reason: 'device_not_registered' });
+      const header = (name: string) => (typeof req.headers[name] === 'string' ? (req.headers[name] as string) : undefined);
+      const request: SeamRequest = { method: req.method ?? '', url: req.url ?? p, ifMatch: header('if-match'), ifNoneMatch: header('if-none-match'), contentType: header('content-type'), body: raw ? JSON.parse(raw) : undefined, auth };
+      svc.seamRequests.push(request);
+      const answer = svc.seamAnswer(request);
+      res.writeHead(answer.status, { 'content-type': answer.contentType ?? 'application/json', ...(answer.etag ? { etag: answer.etag } : {}) });
+      return void res.end(answer.body === undefined ? '' : typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body));
     }
     send(404, { error: 'not_found' });
   });

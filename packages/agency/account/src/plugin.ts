@@ -1,5 +1,5 @@
 // Donor: cordis-accounts@8072e55 (origin/main) packages/host-plugin/src/plugin.ts.
-// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is the `agencyHome` a test passes, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the donor's profile, registry, `probeDsh` and install command left out with the restore; the donor's `keepAliveMs` override (the web route's) is left out; the host version is `config.hostVersion`, else the runtime version the launcher prints for `--version` (app-boot's `getDshRuntimeVersion`, a read of its manifest), where the donor read the version of the running dsh. New: while the core's plugin manager is there (`ctx.inject(['pluginManager'], ...)`, so the plugin still loads in a core without one), the host's plugin list sync is handed it and hears its `plugin-manager/changed`, `plugin-manager/install-log` and `plugin-manager/operation` events; the sync's lines go to the core's log (`ctx.logger.warn`), and so does one sentence on why the plugin is misconfigured, when it is. The flow registration and the start that does not block startup are as written. The settings service is read at each `status` for the keys the account's plugins expect (keys.ts). The row's config is `RowConfig` (config.ts): the service address and the home are not in it, and a row that names either leaves the plugin misconfigured; a test passes them to `createPlugin`. `ApplyOverrides.repo`, and the reader a core builds takes the address of agency's index from repo-facts' `agencyIndexUrl` when the plugin starts. The profile's folder (`profileContext.dir`) goes to the host, so the sync reads what the profile's lockfile records of each registry copy.
+// Changed: `inject` is `['commands', 'authorization', 'credentials']` (the donor's `webServer` and `connection` are the web server, which agency has none of; `commands` is agency's command table); the route registration (`buildRoutes`, `ctx.webServer.register`) is the registration of the three verbs on the command table (`accountCommands`, commands.ts); `Config` is the Schemastery schema of config.ts; the home is the `agencyHome` a test passes, else `profileContext.home`, else the core's home through home-paths (the donor had no home of its own and answered `dsh-home.unknown`); the donor's profile, registry, `probeDsh` and install command left out with the restore; the donor's `keepAliveMs` override (the web route's) is left out; the host version is `config.hostVersion`, else the runtime version the launcher prints for `--version` (app-boot's `getDshRuntimeVersion`, a read of its manifest), where the donor read the version of the running dsh. New: while the core's plugin manager is there (`ctx.inject(['pluginManager'], ...)`, so the plugin still loads in a core without one), the host's plugin list sync is handed it and hears its `plugin-manager/changed`, `plugin-manager/install-log` and `plugin-manager/operation` events; the sync's lines go to the core's log (`ctx.logger.warn`), and so does one sentence on why the plugin is misconfigured, when it is. The flow registration and the start that does not block startup are as written. The settings service is read at each `status` for the keys the account's plugins expect (keys.ts). The row's config is `RowConfig` (config.ts): the service address and the home are not in it, and a row that names either leaves the plugin misconfigured; a test passes them to `createPlugin`. `ApplyOverrides.repo`, and the reader a core builds takes the address of agency's index from repo-facts' `agencyIndexUrl` when the plugin starts. The profile's folder (`profileContext.dir`) goes to the host, so the sync reads what the profile's lockfile records of each registry copy. The plugin provides the Cordis service `account` (account-service.ts), the narrow seam its sibling plugins inject optionally, and emits `account/check` (no argument) when the host checks the account: at a start that restored a registered session, after a sign-in that registered this server, and after each heartbeat the service answers; no other timer. `provide` names it for the Loader.
 // Cordis function plugin: `name`, `inject`, `Config` (Schemastery, as the Loader reads it), `apply(ctx, config)`.
 import { getDshRuntimeVersion } from '@agency-agency/app-boot';
 import { agencyIndexUrl } from '@agency-agency/repo-facts';
@@ -7,6 +7,7 @@ import { resolveDshHome } from '@agency-agency/home-paths';
 import path from 'node:path';
 import { Config, HostPluginConfig, type HostSettings, RowConfig, SETTINGS_FILE, readSettings } from './config.ts';
 import { accountCommands } from './commands.ts';
+import { ACCOUNT_CHECK, accountService } from './account-service.ts';
 import { AccountHost } from './host.ts';
 import type { SettingsSeam } from './keys.ts';
 import { toPlatform } from './platform-capabilities.ts';
@@ -16,6 +17,7 @@ import type { FetchLike } from './service-client.ts';
 
 export const name = 'cordis-accounts';
 export const inject = ['commands', 'authorization', 'credentials'];
+export const provide = 'account';
 export { Config };
 
 /** Test and demo seams; the launcher never passes these. */
@@ -73,8 +75,12 @@ export function createPlugin(overrides: ApplyOverrides = {}) {
       hostname: overrides.hostname,
       settings: () => ctx.get?.('settings') as SettingsSeam | undefined,
       log: (message) => ctx.logger?.warn('%s', message),
+      check: () => ctx.emit?.(ACCOUNT_CHECK),
     });
     overrides.onHost?.(host);
+
+    // The narrow seam: sibling plugins reach the account's agencies, skills and keys through it, never the token.
+    ctx.provide?.('account', accountService(host));
 
     for (const spec of accountCommands(host)) ctx.commands.register(spec);
     if (!misconfigured) ctx.effect(() => ctx.authorization.registerFlow(host.flow), 'cordis-accounts: sign-in flow');
