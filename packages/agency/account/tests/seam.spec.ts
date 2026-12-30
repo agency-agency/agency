@@ -87,11 +87,11 @@ describe('the service `account`', () => {
     expect(r.svc.log).toEqual([]);
   });
 
-  it('signed in: state names the person and the device, never the token; each call is its method, path, query, headers and body, with the token only in Authorization', async () => {
+  it('signed in: state names the account, the person and the device, never the token; each call is its method, path, query, headers and body, with the token only in Authorization', async () => {
     const r = rig(await service());
     const token = await signIn(r);
     const state = r.account.state();
-    expect(state).toEqual({ signedIn: true, identity: 'ada@github', deviceId: expect.stringMatching(/^dev_/) });
+    expect(state).toEqual({ signedIn: true, accountId: r.svc.accountId, identity: 'ada@github', deviceId: expect.stringMatching(/^dev_/) });
     expect(JSON.stringify(state)).not.toContain(token);
     expect(JSON.stringify(r.account)).not.toContain(token);
 
@@ -127,6 +127,14 @@ describe('the service `account`', () => {
     }
     // The account comes from the session: nothing the seam adds names it.
     expect(JSON.stringify(r.svc.seamRequests.map((q) => q.body))).not.toContain(r.svc.accountId);
+  });
+
+  it('an account made again with the same login is another accountId under the same identity', async () => {
+    const [before, after] = [rig(await service()), rig(await service())];
+    await signIn(before);
+    await signIn(after);
+    expect(after.account.state().identity).toBe(before.account.state().identity);
+    expect(after.account.state().accountId).not.toBe(before.account.state().accountId);
   });
 
   it('reads each answer: 200 with its ETag, 304, 412, 413, 422, another refusal, a 5xx, a 429, a page that is not the service\'s, no answer', async () => {
@@ -198,7 +206,7 @@ describe('the service `account`', () => {
     const r = rig(svc);
     svc.fault = (_method, path) => (path === '/v1/devices/register' ? { drop: true } : null);
     await signIn(r, false);
-    expect(r.account.state()).toEqual({ signedIn: true, identity: 'ada@github' });
+    expect(r.account.state()).toEqual({ signedIn: true, accountId: svc.accountId, identity: 'ada@github' });
     expect(await r.account.agencies.list()).toEqual({ status: 'unreachable', message: expect.stringMatching(/not registered/) });
     expect(svc.seamRequests).toEqual([]);
     svc.fault = null;

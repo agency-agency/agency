@@ -181,7 +181,7 @@ const MIGRATIONS: Migration[] = [
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
-/** Applies pending `ca_*` migrations in order. Idempotent. */
+/** Applies pending `ca_*` migrations in order, each with its version row in one transaction. Idempotent. */
 export async function migrateDomain(db: Kysely<Database>): Promise<number> {
   await db.schema
     .createTable('ca_migration')
@@ -194,8 +194,10 @@ export async function migrateDomain(db: Kysely<Database>): Promise<number> {
   for (let i = 0; i < MIGRATIONS.length; i++) {
     const version = i + 1;
     if (done.has(version)) continue;
-    await MIGRATIONS[i](db);
-    await db.insertInto('ca_migration').values({ version, applied_at: new Date().toISOString() }).execute();
+    await db.transaction().execute(async (tx) => {
+      await MIGRATIONS[i](tx);
+      await tx.insertInto('ca_migration').values({ version, applied_at: new Date().toISOString() }).execute();
+    });
     applied++;
   }
   return applied;

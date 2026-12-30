@@ -12,7 +12,7 @@
 //   PUT  /v1/keys/vault                            Vault [If-Match "<keys revision>"] -> KeysRevision | 412 {current: KeyList}
 //   PUT  /v1/keys/{name}                           KeyPut -> KeysRevision
 //   DELETE /v1/keys/{name}                         KeysRevision (a tombstone; the name leaves every assignment)
-// Without If-Match a write lands whatever was there: the last write wins.
+// Without If-Match a write lands whatever was there: the last write wins. W/"<revision>" is read as "<revision>".
 // A PUT of a new agency, skill or key over SYNC_ACCOUNT_LIMITS answers 413 {error: "payload_too_large", limit, max}.
 import { z } from 'zod';
 

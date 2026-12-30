@@ -23,8 +23,12 @@ export type EntityTag = string | number;
 
 /** The Cordis service `account` (`ctx.account`): this server's sign-in and the account's agencies, skills and keys. */
 export interface AccountService {
-  /** Whether this server is signed in, as whom and as which device. Never the token. */
-  state(): { signedIn: boolean; identity?: string; deviceId?: string };
+  /**
+   * Whether this server is signed in, to which account, as whom and as which device. Never the token. `accountId` is always
+   * there while signed in and names one account for good; `identity` does not (an account deleted and made again has the same
+   * login), so a sibling keeps its ETags and revisions under `accountId`.
+   */
+  state(): { signedIn: boolean; accountId?: string; identity?: string; deviceId?: string };
   agencies: {
     /** `GET /v1/agencies`, with `If-None-Match` when `etag` is given. */
     list(etag?: EntityTag): Promise<AccountResult>;
