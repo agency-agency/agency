@@ -110,8 +110,17 @@ export class EntryGroup {
     // Running rows that leave or turn disabled are disposed first, so a row that
     // replaces one finds its services released (VENDORED.md P71).
     const leaving = ids.filter(id => this.tree.store[id]?.fiber && !newMap[id]?.group && (!newMap[id] || newMap[id].disabled))
+    // A running row that names another module now is another plugin: the old one is disposed with the leaving rows,
+    // and the second step creates the row anew (VENDORED.md P74).
+    const renamed = ids.filter(id => newMap[id] && !leaving.includes(id)
+      && this.tree.store[id]?.fiber && this.tree.store[id].options.name !== newMap[id].name)
+    const release = async (id: string) => {
+      await this.tree.store[id].parent.remove(id, true)?.catch((error) => {
+        this.ctx.logger.error(error)
+      })
+    }
     // An overlapping update waits for the earlier one's disposals too: those rows have no running fiber any more.
-    const released = Promise.all([this._released, ...leaving.map(reconcile)])
+    const released = Promise.all([this._released, ...leaving.map(reconcile), ...renamed.map(release)])
     this._released = released.then(() => {}, () => {})
     await released
     // While the disposals ran, a later update or stop() may have replaced this list, or a row may have been removed.
