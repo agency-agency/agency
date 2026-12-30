@@ -205,6 +205,9 @@ export namespace CordisError {
 
 const INACTIVE = '__INACTIVE__'
 
+/** How long an unload waits for one cleanup, in milliseconds (VENDORED.md P72). */
+const CLEANUP_LIMIT = 30_000
+
 /**
  * Runtime instance of one plugin application.
  *
@@ -744,7 +747,7 @@ export class Fiber {
         await composeError(async (info) => {
           await Promise.resolve()
           info.error = new Error()
-          await runDisposable(dispose)
+          await this._waitCleanup(dispose, runDisposable(dispose))
         }, this._runner.getOuterStack)
       } catch (reason) {
         this.ctx.logger.error(reason)
@@ -765,6 +768,40 @@ export class Fiber {
         return FiberState.LOADING
       }
     })
+  }
+
+  /**
+   * Wait for a cleanup, for `CLEANUP_LIMIT` at most: one that never finishes is logged with its loader row and left
+   * behind, so whoever waits for this fiber (its providers, its parent, a loader update) goes on (VENDORED.md P72).
+   */
+  private async _waitCleanup(dispose: Disposable, result: unknown) {
+    const label = dispose[symbols.effect]?.label ?? 'anonymous'
+    // A child plugin's unload limits its own cleanups; a limit here would blame the parent for them.
+    if (!isObject(result) || !('then' in result) || label === 'ctx.plugin()') return result
+    let timer: any
+    let late = false
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        late = true
+        this.ctx.logger.error(
+          '%s: the cleanup "%s" has not finished after %d s. Going on without it; what it holds is freed when it finishes, or by a restart',
+          // A module without a name has its parent's in `this.name`, so the plugin is the one the row names.
+          this['entry'] ? `row "${this['entry'].id}" (plugin ${this['entry'].options.name})` : `plugin ${this.name}`, label, CLEANUP_LIMIT / 1000,
+        )
+        resolve()
+      }, CLEANUP_LIMIT)
+      // The limit alone does not keep a process running.
+      timer.unref?.()
+    })
+    const cleanup = Promise.resolve(result as Promise<void>).catch((reason) => {
+      if (!late) throw reason
+      this.ctx.logger.error(reason)
+    })
+    try {
+      await Promise.race([cleanup, limit])
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   /**
