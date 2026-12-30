@@ -2,6 +2,7 @@
 //   runSyncConformance('d1', async () => ({ store, sync, cascades: true }))
 // `cascades`: the account store and the sync tables share one database, so account deletion and the empty-account
 // check cover the sync rows too.
+import { SYNC_ACCOUNT_LIMITS } from '@cordis-accounts/contracts';
 import { describe, expect, it } from 'vitest';
 import { AccountDomain, type Principal } from './domain.ts';
 import { DomainError, type ErrorCode } from './errors.ts';
@@ -188,6 +189,78 @@ export function runSyncConformance(name: string, make: () => Promise<SyncUnderTe
       expect((await put('s0', { 'SKILL.md': half, 'b.md': half })).written).toBe(true);
       await close?.();
     });
+
+    // The rows up to each limit come from the store itself, one write each; the last ones go through the domain.
+    const NOW = '2026-12-10T00:00:00.000Z';
+    const NO_LIMITS = { bytes: Number.MAX_SAFE_INTEGER, skills: Number.MAX_SAFE_INTEGER, files: Number.MAX_SAFE_INTEGER };
+    const emptyFile = (path: string) => ({ path, sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', bytes: 0, content: '' });
+    const stored = (skill: string, files = [emptyFile('SKILL.md')]) =>
+      ({ agency: 'master', skill, kind: 'authored' as const, baseline: null, updated_at: NOW, updated_by_device: null, files });
+
+    it('limits: an account holds so many agencies; one it has is still answered', async () => {
+      const { sync, server, raw, close } = await setup();
+      const a = await server(ADA_GOOGLE);
+      const b = await server(BRAM_GITHUB);
+      const max = SYNC_ACCOUNT_LIMITS.agencies;
+      for (let i = 0; i < max; i++) expect(await raw.createAgency(a.accountId, `a${i}`, NOW, max)).toBe(true);
+      const e = await refused(sync.createAgency(a.dp, 'one-more', { schema: 1, agency: 'one-more' }), 'payload_too_large', 'agencies');
+      expect(e.detail).toEqual({ limit: 'agencies', max });
+      expect((await sync.createAgency(a.dp, 'a0', { schema: 1, agency: 'a0' })).created).toBe(false);
+      expect((await sync.listAgencies(a.accountId)).agencies).toHaveLength(max);
+      // Another account's rows do not count.
+      expect((await sync.createAgency(b.dp, 'one-more', { schema: 1, agency: 'one-more' })).created).toBe(true);
+      await close?.();
+    }, 60_000);
+
+    it('limits: an account holds so many skills, tombstones included; one it has can be rewritten, deleted and revived', async () => {
+      const { sync, server, raw, close } = await setup();
+      const { accountId, dp } = await server();
+      const max = SYNC_ACCOUNT_LIMITS.skills;
+      await sync.createAgency(dp, 'master', { schema: 1, agency: 'master' });
+      await sync.createAgency(dp, 'side', { schema: 1, agency: 'side' });
+      for (let i = 0; i < max; i++) expect(await raw.putSkill(accountId, stored(`s${i}`), null, NO_LIMITS)).toBe(true);
+      const e = await refused(sync.putSkill(dp, 'side', 'one-more', null, skillBody('side', 'one-more')), 'payload_too_large', 'skills');
+      expect(e.detail).toEqual({ limit: 'skills', max });
+      expect((await sync.putSkill(dp, 'master', 's0', null, skillBody('master', 's0'))).written).toBe(true);
+      expect((await sync.deleteSkill(dp, 'master', 's0', null)).written).toBe(true);
+      await refused(sync.putSkill(dp, 'master', 'one-more', null, skillBody('master', 'one-more')), 'payload_too_large', 'skills');
+      expect((await sync.putSkill(dp, 'master', 's0', null, skillBody('master', 's0'))).written).toBe(true);
+      await close?.();
+    }, 60_000);
+
+    it('limits: empty files count too, so many over all live skills', async () => {
+      const { sync, server, raw, close } = await setup();
+      const { accountId, dp } = await server();
+      const max = SYNC_ACCOUNT_LIMITS.skill_files;
+      await sync.createAgency(dp, 'master', { schema: 1, agency: 'master' });
+      const files = [emptyFile('SKILL.md'), ...Array.from({ length: 127 }, (_, i) => emptyFile(`f${i}`))];
+      for (let i = 0; i < max / files.length; i++) expect(await raw.putSkill(accountId, stored(`s${i}`, files), null, NO_LIMITS)).toBe(true);
+      expect(await raw.skillTotals(accountId)).toEqual({ skills: max / files.length, files: max });
+      const e = await refused(sync.putSkill(dp, 'master', 'one-more', null, skillBody('master', 'one-more')), 'payload_too_large', 'skill_files');
+      expect(e.detail).toEqual({ limit: 'skill_files', max });
+      // A rewrite counts the skill's new files instead of its old ones, and leaves room.
+      expect((await sync.putSkill(dp, 'master', 's0', null, skillBody('master', 's0'))).written).toBe(true);
+      expect((await sync.putSkill(dp, 'master', 'one-more', null, skillBody('master', 'one-more'))).written).toBe(true);
+      await close?.();
+    }, 60_000);
+
+    it('limits: an account holds so many keys, tombstones included; one it has can be rewritten, deleted and revived', async () => {
+      const { sync, server, raw, close } = await setup();
+      const { accountId, dp } = await server();
+      const max = SYNC_ACCOUNT_LIMITS.keys;
+      const { iv, ct } = keyBody('K');
+      for (let i = 0; i < max; i++) expect(await raw.putKey(accountId, { name: `K${i}`, alg: 'A256GCM', iv, ct }, NOW, max)).toBe(true);
+      const before = await sync.getKeys(dp);
+      const e = await refused(sync.putKey(dp, 'ONE_MORE', keyBody('ONE_MORE')), 'payload_too_large', 'keys');
+      expect(e.detail).toEqual({ limit: 'keys', max });
+      expect(await sync.getKeys(dp)).toEqual(before);
+      expect((await sync.putKey(dp, 'K0', keyBody('K0'))).revision).toBe(before.revision + 1);
+      await sync.deleteKey(dp, 'K0');
+      await refused(sync.putKey(dp, 'ONE_MORE', keyBody('ONE_MORE')), 'payload_too_large', 'keys');
+      await sync.putKey(dp, 'K0', keyBody('K0'));
+      expect((await sync.getKeys(dp)).keys.filter((k) => !k.deleted)).toHaveLength(max);
+      await close?.();
+    }, 60_000);
 
     it('keys: ciphertext records, the vault over If-Match, assignments of live keys only', async () => {
       const { sync, server, close } = await setup();

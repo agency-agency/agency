@@ -29,6 +29,20 @@ Generated from `packages/contracts` (CONTRACTS_VERSION `2026-12-10.1`) by `pnpm 
 | keys-revision | `packages/contracts/schema/keys-revision.schema.json` | `https://schemas.cordis-accounts.invalid/keys-revision` |
 | synthetic-users | `packages/contracts/schema/synthetic-users.schema.json` | `https://schemas.cordis-accounts.invalid/synthetic-users` |
 
+## Sync limits per account
+
+A write that would go over one answers `413 {"error":"payload_too_large","limit":"<name>","max":<max>}`. Deleted skills and keys
+count, because their tombstones stay; a name the account already has can still be written, and deleting always works.
+`skill_files` counts the files of the live skills, with the pushed skill's new files in place of its old ones. The text of
+the live skills together has its own limit: `"limit":"account"`, in bytes.
+
+| limit | max |
+|---|---|
+| `agencies` | 64 |
+| `skills` | 512 |
+| `skill_files` | 4096 |
+| `keys` | 256 |
+
 ## account
 
 ```json

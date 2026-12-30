@@ -10,6 +10,7 @@
 // the self-hosted variant as one transaction. Every write is a guarded batch: its first statement bumps the account's
 // revision and stamps a random write token only when the write may land; every later statement runs only when that
 // token is the account's, so the batch applies whole or not at all, with no read-then-write window.
+import { SYNC_ACCOUNT_LIMITS } from '@cordis-accounts/contracts';
 import type { AgencyList, AgencySummary, KeyList, KeyRecord, Skill, SkillBaseline, SkillFile, SkillList, Vault } from '@cordis-accounts/contracts';
 import { DomainError } from './errors.ts';
 import type { AccountStore } from './store.ts';
@@ -46,6 +47,13 @@ export const VAULT_MAX_BYTES = 16 * 1024;
 export const VAULT_MAX_WRAPS = 8;
 /** The JSON body of an agency, keys or vault request. */
 export const SYNC_SMALL_BODY_MAX_BYTES = 64 * 1024;
+/** What one putSkill holds the account to. */
+export interface SkillLimits {
+  bytes: number;
+  skills: number;
+  files: number;
+}
+const SKILL_LIMITS: SkillLimits = { bytes: ACCOUNT_SKILLS_MAX_BYTES, skills: SYNC_ACCOUNT_LIMITS.skills, files: SYNC_ACCOUNT_LIMITS.skill_files };
 /** Key names one agency may be assigned. */
 export const AGENCY_KEYS_MAX = 256;
 
@@ -166,7 +174,8 @@ export interface SyncStore {
   holds(accountId: string): Promise<boolean>;
   listAgencies(accountId: string): Promise<AgencyList>;
   agencyExists(accountId: string, agency: string): Promise<boolean>;
-  createAgency(accountId: string, agency: string, now: string): Promise<boolean>;
+  /** Lands only if the agency is new and the account has fewer than `max`. */
+  createAgency(accountId: string, agency: string, now: string, max: number): Promise<boolean>;
   agencyRevision(accountId: string, agency: string): Promise<number | null>;
   /** Replaces the agency's key names; lands only if the agency exists and every name is a live key. */
   assignKeys(accountId: string, agency: string, names: string[]): Promise<boolean>;
@@ -174,15 +183,19 @@ export interface SyncStore {
   getSkill(accountId: string, agency: string, skill: string): Promise<Skill | null>;
   /**
    * Writes a live skill with its files (replacing all of the old ones). Lands only if the agency exists, the skill's
-   * stored revision is `expected` (null: any; 0: no row), and the account's live text stays within `maxAccountBytes`.
+   * stored revision is `expected` (null: any; 0: no row), and the account stays within `limits`: its live text, its
+   * live files, and, for a skill it has no row of, its skills with tombstones.
    */
-  putSkill(accountId: string, skill: Omit<Skill, 'revision' | 'deleted'>, expected: number | null, maxAccountBytes: number): Promise<boolean>;
+  putSkill(accountId: string, skill: Omit<Skill, 'revision' | 'deleted'>, expected: number | null, limits: SkillLimits): Promise<boolean>;
+  /** The account's skills (tombstones included) and the files of its live ones. */
+  skillTotals(accountId: string): Promise<{ skills: number; files: number }>;
   /** Makes the skill a tombstone (no files). Lands only if it exists and, given `expected`, has that revision. */
   deleteSkill(accountId: string, agency: string, skill: string, expected: number | null, now: string, device: string | null): Promise<boolean>;
   getKeys(accountId: string): Promise<KeyList>;
   /** Lands only if, given `expected`, the account's keys revision is that (0: nothing written yet). */
   putVault(accountId: string, vault: Vault, expected: number | null, now: string): Promise<boolean>;
-  putKey(accountId: string, key: Pick<KeyRecord, 'name' | 'alg' | 'iv' | 'ct'>, now: string): Promise<boolean>;
+  /** Lands only if the account has a row of that name (a tombstone counts) or fewer than `max` rows. */
+  putKey(accountId: string, key: Pick<KeyRecord, 'name' | 'alg' | 'iv' | 'ct'>, now: string, max: number): Promise<boolean>;
   /** Tombstones a live key and removes it from every agency's assignment. Lands only if the key is live. */
   deleteKey(accountId: string, name: string, now: string): Promise<boolean>;
 }
@@ -281,12 +294,13 @@ export class SqlSyncStore implements SyncStore {
     return row ? Number(row.revision) : null;
   }
 
-  async createAgency(accountId: string, agency: string, now: string): Promise<boolean> {
+  async createAgency(accountId: string, agency: string, now: string, max: number): Promise<boolean> {
     const token = newToken();
     const res = await this.#db.batch([
       this.#ensureCounters(accountId),
       st(`UPDATE account_sync SET revision = revision + 1, write_token = ? WHERE account_id = ?
-        AND NOT EXISTS (SELECT 1 FROM account_agencies WHERE account_id = ? AND agency = ?)`, token, accountId, accountId, agency),
+        AND NOT EXISTS (SELECT 1 FROM account_agencies WHERE account_id = ? AND agency = ?)
+        AND (SELECT COUNT(*) FROM account_agencies WHERE account_id = ?) < ?`, token, accountId, accountId, agency, accountId, max),
       st(`INSERT INTO account_agencies (account_id, agency, revision, created_at)
         SELECT ?, ?, revision, ? FROM account_sync WHERE account_id = ? AND write_token = ?`, accountId, agency, now, accountId, token),
     ]);
@@ -345,7 +359,7 @@ export class SqlSyncStore implements SyncStore {
     return r ? toSkill(agency, r, files.rows as FileRow[]) : null;
   }
 
-  async putSkill(accountId: string, skill: Omit<Skill, 'revision' | 'deleted'>, expected: number | null, maxAccountBytes: number): Promise<boolean> {
+  async putSkill(accountId: string, skill: Omit<Skill, 'revision' | 'deleted'>, expected: number | null, limits: SkillLimits): Promise<boolean> {
     const token = newToken();
     const { agency } = skill;
     const bytes = skill.files.reduce((n, f) => n + f.bytes, 0);
@@ -356,8 +370,12 @@ export class SqlSyncStore implements SyncStore {
       st(`UPDATE account_sync SET revision = revision + 1, write_token = ? WHERE account_id = ?
         AND EXISTS (SELECT 1 FROM account_agencies WHERE account_id = ? AND agency = ?)
         ${match}
-        AND (SELECT COALESCE(SUM(bytes), 0) FROM account_skill_files WHERE account_id = ? AND NOT (agency = ? AND skill = ?)) + ? <= ?`,
-        token, accountId, accountId, agency, ...matchParams, accountId, agency, skill.skill, bytes, maxAccountBytes),
+        AND (EXISTS (SELECT 1 FROM account_skills WHERE account_id = ? AND agency = ? AND skill = ?)
+          OR (SELECT COUNT(*) FROM account_skills WHERE account_id = ?) < ?)
+        AND (SELECT COALESCE(SUM(bytes), 0) + ? <= ? AND COUNT(*) + ? <= ?
+          FROM account_skill_files WHERE account_id = ? AND NOT (agency = ? AND skill = ?))`,
+        token, accountId, accountId, agency, ...matchParams, accountId, agency, skill.skill, accountId, limits.skills,
+        bytes, limits.bytes, skill.files.length, limits.files, accountId, agency, skill.skill),
       st(`DELETE FROM account_skill_files WHERE account_id = ? AND agency = ? AND skill = ? AND ${landed}`, accountId, agency, skill.skill, accountId, token),
       ...skill.files.map((f) =>
         st(`INSERT INTO account_skill_files (account_id, agency, skill, path, sha256, bytes, content) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${landed}`,
@@ -371,6 +389,15 @@ export class SqlSyncStore implements SyncStore {
       this.#agencyBump(accountId, agency, token),
     ]);
     return res[0].changes === 1;
+  }
+
+  async skillTotals(accountId: string): Promise<{ skills: number; files: number }> {
+    const [r] = await this.#db.batch([
+      st(`SELECT (SELECT COUNT(*) FROM account_skills WHERE account_id = ?) AS skills,
+        (SELECT COUNT(*) FROM account_skill_files WHERE account_id = ?) AS files`, accountId, accountId),
+    ]);
+    const row = r.rows[0] as { skills: number; files: number };
+    return { skills: Number(row.skills), files: Number(row.files) };
   }
 
   async deleteSkill(accountId: string, agency: string, skill: string, expected: number | null, now: string, device: string | null): Promise<boolean> {
@@ -426,11 +453,13 @@ export class SqlSyncStore implements SyncStore {
     return res[1].changes === 1;
   }
 
-  async putKey(accountId: string, key: Pick<KeyRecord, 'name' | 'alg' | 'iv' | 'ct'>, now: string): Promise<boolean> {
+  async putKey(accountId: string, key: Pick<KeyRecord, 'name' | 'alg' | 'iv' | 'ct'>, now: string, max: number): Promise<boolean> {
     const token = newToken();
     const res = await this.#db.batch([
       this.#ensureCounters(accountId),
-      st('UPDATE account_sync SET keys_revision = keys_revision + 1, write_token = ? WHERE account_id = ?', token, accountId),
+      st(`UPDATE account_sync SET keys_revision = keys_revision + 1, write_token = ? WHERE account_id = ?
+        AND (EXISTS (SELECT 1 FROM account_keys WHERE account_id = ? AND name = ?) OR (SELECT COUNT(*) FROM account_keys WHERE account_id = ?) < ?)`,
+        token, accountId, accountId, key.name, accountId, max),
       st(`INSERT INTO account_keys (account_id, name, revision, alg, iv, ct, deleted, updated_at)
         SELECT ?, ?, keys_revision, ?, ?, ?, 0, ? FROM account_sync WHERE account_id = ? AND write_token = ?
         ON CONFLICT (account_id, name) DO UPDATE SET revision = excluded.revision, alg = excluded.alg, iv = excluded.iv, ct = excluded.ct,
@@ -651,9 +680,13 @@ export class AccountSync {
     onlyKeys(body, ['schema', 'agency'], 'invalid_agency');
     if (body.schema !== 1) refuse('invalid_agency', 'schema');
     if (body.agency !== agency) refuse('invalid_agency', 'agency');
-    const created = await this.#sync.createAgency(p.accountId, agency, this.#now());
+    const max = SYNC_ACCOUNT_LIMITS.agencies;
+    const created = await this.#sync.createAgency(p.accountId, agency, this.#now(), max);
     const revision = await this.#sync.agencyRevision(p.accountId, agency);
-    if (revision === null) throw new DomainError('not_found');
+    if (revision === null) {
+      if ((await this.#sync.listAgencies(p.accountId)).agencies.length >= max) tooLarge('agencies', max);
+      throw new DomainError('not_found');
+    }
     return { created, agency, revision };
   }
 
@@ -703,16 +736,19 @@ export class AccountSync {
     const expected = parseIfMatch(ifMatch);
     const checked = await checkSkillBody(agency, skill, body);
     const record = { agency, skill, ...checked, updated_at: this.#now(), updated_by_device: await this.#device(p) };
-    if (await this.#sync.putSkill(p.accountId, record, expected, ACCOUNT_SKILLS_MAX_BYTES)) {
+    if (await this.#sync.putSkill(p.accountId, record, expected, SKILL_LIMITS)) {
       const written = await this.#sync.getSkill(p.accountId, agency, skill);
       if (!written) throw new DomainError('not_found');
       return { written: true, value: withoutContent(written) };
     }
-    // Why it did not land: no such agency, another revision, or the account's text limit.
+    // Why it did not land: no such agency, another revision, or one of the account's limits.
     if (!(await this.#sync.agencyExists(p.accountId, agency))) throw new DomainError('agency_unknown');
     const current = await this.#sync.getSkill(p.accountId, agency, skill);
     if (expected !== null && (current?.revision ?? 0) !== expected) return { written: false, current };
-    throw new DomainError('payload_too_large', { limit: 'account', max: ACCOUNT_SKILLS_MAX_BYTES });
+    const totals = await this.#sync.skillTotals(p.accountId);
+    if (!current && totals.skills >= SKILL_LIMITS.skills) tooLarge('skills', SKILL_LIMITS.skills);
+    if (totals.files - (current?.files.length ?? 0) + record.files.length > SKILL_LIMITS.files) tooLarge('skill_files', SKILL_LIMITS.files);
+    return tooLarge('account', SKILL_LIMITS.bytes);
   }
 
   /** Deletes a skill: its tombstone (no files) stays, so a server that was offline cannot bring it back. */
@@ -754,8 +790,14 @@ export class AccountSync {
     this.#writer(p);
     checkKeyName(name);
     const key = checkKeyBody(name, body);
-    if (!(await this.#sync.putKey(p.accountId, key, this.#now()))) throw new DomainError('not_found');
-    return { revision: (await this.#sync.getKeys(p.accountId)).revision };
+    const max = SYNC_ACCOUNT_LIMITS.keys;
+    const landed = await this.#sync.putKey(p.accountId, key, this.#now(), max);
+    const keys = await this.#sync.getKeys(p.accountId);
+    if (!landed) {
+      if (keys.keys.length >= max) tooLarge('keys', max);
+      throw new DomainError('not_found');
+    }
+    return { revision: keys.revision };
   }
 
   /** Tombstones a key and takes it out of every agency's assignment. Deleting a deleted key changes nothing. */

@@ -13,7 +13,20 @@
 //   PUT  /v1/keys/{name}                           KeyPut -> KeysRevision
 //   DELETE /v1/keys/{name}                         KeysRevision (a tombstone; the name leaves every assignment)
 // Without If-Match a write lands whatever was there: the last write wins.
+// A PUT of a new agency, skill or key over SYNC_ACCOUNT_LIMITS answers 413 {error: "payload_too_large", limit, max}.
 import { z } from 'zod';
+
+/**
+ * What one account may hold, by the name a 413 gives in `limit`. Tombstones count, because they are never removed.
+ * They stop new names only: one the account already has can still be written, and deleting always works.
+ */
+export const SYNC_ACCOUNT_LIMITS = {
+  agencies: 64,
+  skills: 512,
+  /** Files of all live skills together: an empty file costs nothing against the text limit. */
+  skill_files: 4096,
+  keys: 256,
+} as const;
 
 const Revision = z.number().int().nonnegative();
 const Base64 = z.string().regex(/^[A-Za-z0-9+/_-]*={0,2}$/);
