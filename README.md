@@ -73,6 +73,8 @@ agency remove_bundle my-plugin
 
 `agency set_plugin <entry id> --no-enabled` does the same for one row, by the entry id `agency tree` prints.
 
+How to write a plugin, its commands and settings, and the services it can use: [docs/plugins.md](docs/plugins.md).
+
 ### Hot reload of a checkout
 
 `agency install_bundle /absolute/path/to/my-plugin` also leaves the folder watched by hot reload: it adds the folder to
@@ -142,8 +144,9 @@ Everything works without one: every command, install and plugin works signed out
 account service until `agency login`. An agency account adds one thing, as a signed-in browser profile does over a guest
 one: the plugin list follows the account. A server that is signed in writes its plugin list to the account after every
 install, removal, update or on/off switch, and reads it at sign-in and at start, so a server that signs in with the same
-account gets the same plugins installed, with no command and no restart. Nothing else follows the account: no config,
-no keys, no files.
+account gets the same plugins installed, with no command and no restart. With the optional skills and keys plugins,
+each agency's skills and the API keys, encrypted on the machine with a sync passphrase, follow the account too.
+Nothing else does: no config, no other files.
 
 ```sh
 agency login     # prints "To authenticate, visit:" and an address to open in any browser, waits, then prints "Success."
@@ -159,12 +162,13 @@ plugins that are running are asked.
 The account holds the GitHub or Google sign-in (the provider's id for you, your GitHub login, display name and avatar;
 no e-mail address and no GitHub or Google token), the plugin list (each plugin's name, version or commit, where it comes
 from, and whether it is on; a plugin installed from a folder is never listed, and an address with a token in it is never
-sent), the servers signed in (a generated name, the platform, the versions of agency and Node.js, what the server
-reports it can do, when each was registered and last seen), one session for each browser and each server signed in
-(when it started and when it ends, the IP address it signed in from and the name of the browser or program) and a dated
-list of what happened to the account. While a sign-in waits for approval, the service also keeps the host name the
-server sent, the address it called from and a rough location of that address, so that the approval page can show which
-machine is asking; they go when the sign-in completes. On the server, the sign-in is one record,
+sent), with the skills and keys plugins each agency's skills and the key set (names in the clear, values encrypted with
+a passphrase the service never sees), the servers signed in (a generated name, the platform, the versions of agency and
+Node.js, what the server reports it can do, when each was registered), one session for each browser and each server
+signed in (when it started and when it ends, the IP address it signed in from and the name of the browser or program)
+and a dated list of what happened to the account. While a sign-in waits for approval, the service also keeps the host
+name the server sent, the address it called from and a rough location of that address, so that the approval page can
+show which machine is asking; they go when the sign-in completes. On the server, the sign-in is one record,
 `cordis-accounts/session`, in `<home>/.credentials.yaml` (mode 0600), which `agency logout` deletes. The privacy page,
 <https://account.agency.agency/privacy>, says all of this in full, with what the service's host logs of each request,
 and Delete account on the account page removes what the account holds.
