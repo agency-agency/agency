@@ -23,7 +23,7 @@ import {
 } from '@cordis-accounts/app';
 import { PendingIdentities, SESSION_EXPIRES_IN, createAuthOptions, type AuthProviders } from '@cordis-accounts/auth';
 import { Provider } from '@cordis-accounts/contracts';
-import { AccountDomain, DomainError, SqlSyncStore } from '@cordis-accounts/domain';
+import { AccountDomain, DomainError, SYNC_TABLES, SqlSyncStore } from '@cordis-accounts/domain';
 import { D1Dialect, runBatch } from './d1-dialect.ts';
 import { D1AccountStore, d1SyncRunner } from './d1-store.ts';
 import { deviceCodeOf, type DevicePollLimiter } from './poll-limiter.ts';
@@ -73,6 +73,11 @@ export const ISSUE_PRUNE = 10;
 /** Deletes at most `limit` rows of `table` whose `column` (an ISO time) is before `before`, oldest rows first by rowid. */
 function rowsBefore(table: 'deviceCode' | 'verification' | 'ca_revoked_tokens', column: string, before: string, limit: number) {
   return sql`DELETE FROM ${sql.table(table)} WHERE rowid IN (SELECT rowid FROM ${sql.table(table)} WHERE ${sql.ref(column)} < ${before} LIMIT ${limit})`;
+}
+
+/** Deletes at most `limit` rows of an agencies, skills or keys table whose account is gone. */
+function orphansOf(table: (typeof SYNC_TABLES)[number], limit: number) {
+  return sql`DELETE FROM ${sql.table(table)} WHERE rowid IN (SELECT t.rowid FROM ${sql.table(table)} t WHERE NOT EXISTS (SELECT 1 FROM ca_accounts a WHERE a.id = t.account_id) LIMIT ${limit})`;
 }
 
 /** Where the request came from: Cloudflare's client address header and its rough location of that address. */
@@ -359,23 +364,25 @@ export function createService(env: Env, providers: AuthProviders) {
   router.all('*', async (c) => v1.fetch(c.req.raw));
 
   /**
-   * The daily clean-up: expired device codes and short-lived records, and revoked-token rows older than a session
-   * could have lived (past that, the token would have lapsed anyway). Each table is cleaned in statements of at most
-   * CLEANUP_CHUNK rows, at most CLEANUP_ROUNDS of them, so no statement nears D1's 30 seconds and a run stays under its
+   * The daily clean-up: expired device codes and short-lived records, revoked-token rows older than a session could
+   * have lived (past that, the token would have lapsed anyway), and agencies, skills and keys whose account is gone: a
+   * Worker from before those tables, rolled back to for a while, deletes an account without them. Each table is cleaned in
+   * statements of at most CLEANUP_CHUNK rows, at most CLEANUP_ROUNDS of them, so no statement nears D1's 30 seconds and a run stays under its
    * queries per invocation. A table that fails does not stop the others; the run then fails, naming it.
    */
   async function cleanup(now = new Date()): Promise<void> {
     const cutoff = new Date(now.getTime() - SESSION_EXPIRES_IN * 1000).toISOString();
     const steps = [
-      ['deviceCode', 'expiresAt', now.toISOString()],
-      ['verification', 'expiresAt', now.toISOString()],
-      ['ca_revoked_tokens', 'revoked_at', cutoff],
+      ['deviceCode', rowsBefore('deviceCode', 'expiresAt', now.toISOString(), CLEANUP_CHUNK)],
+      ['verification', rowsBefore('verification', 'expiresAt', now.toISOString(), CLEANUP_CHUNK)],
+      ['ca_revoked_tokens', rowsBefore('ca_revoked_tokens', 'revoked_at', cutoff, CLEANUP_CHUNK)],
+      ...SYNC_TABLES.map((table) => [table, orphansOf(table, CLEANUP_CHUNK)] as const),
     ] as const;
     const failed: string[] = [];
-    for (const [table, column, before] of steps) {
+    for (const [table, statement] of steps) {
       try {
         for (let round = 0; round < CLEANUP_ROUNDS; round++) {
-          const r = await rowsBefore(table, column, before, CLEANUP_CHUNK).execute(authDb);
+          const r = await statement.execute(authDb);
           if (Number(r.numAffectedRows ?? 0) < CLEANUP_CHUNK) break;
         }
       } catch (e) {

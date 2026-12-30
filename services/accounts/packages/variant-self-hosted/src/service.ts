@@ -24,7 +24,7 @@ import {
   type Verifications,
 } from '@cordis-accounts/app';
 import { PendingIdentities, SESSION_EXPIRES_IN, createAuthOptions, isAdmittedProvider, type AuthProviders } from '@cordis-accounts/auth';
-import { AccountDomain, DomainError, SqlSyncStore, isDomainError, opaqueId, type DomainEvent, type DomainEventType, type EventSink, type SessionRevoker } from '@cordis-accounts/domain';
+import { AccountDomain, DomainError, SYNC_TABLES, SqlSyncStore, isDomainError, opaqueId, type DomainEvent, type DomainEventType, type EventSink, type SessionRevoker } from '@cordis-accounts/domain';
 import { openDatabase, type DatabaseConfig, type OpenDatabase } from './db.ts';
 import { migrateDomain, type Database } from './schema.ts';
 import { KyselyAccountStore, kyselySyncRunner } from './store.ts';
@@ -323,8 +323,9 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
   app.route('/', v1);
 
   /**
-   * The daily clean-up: expired device codes and short-lived records, and revoked-token rows older than a session
-   * could have lived (past that, the token would have lapsed anyway).
+   * The daily clean-up: expired device codes and short-lived records, revoked-token rows older than a session could
+   * have lived (past that, the token would have lapsed anyway), and agencies, skills and keys whose account is gone: a
+   * service from before those tables, rolled back to for a while, deletes an account without them.
    */
   async function cleanup(now = new Date()): Promise<void> {
     const ctx = await auth.$context;
@@ -333,6 +334,7 @@ export async function createSelfHostedService(cfg: SelfHostedConfig) {
     }
     const cutoff = new Date(now.getTime() - SESSION_EXPIRES_IN * 1000).toISOString();
     await db.deleteFrom('ca_revoked_token').where('revoked_at', '<', cutoff).execute();
+    for (const t of SYNC_TABLES) await sql`delete from ${sql.table(t)} where account_id not in (select id from ca_account)`.execute(db);
   }
 
   return {
