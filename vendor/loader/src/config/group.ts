@@ -9,6 +9,8 @@ export class EntryGroup {
   static readonly key = Symbol.for('cordis.group')
 
   public data: EntryOptions[] = []
+  private _revision = 0
+  private _released: Promise<void> = Promise.resolve()
 
   constructor(public ctx: Context, public tree: EntryTree) {
     const entry = ctx.fiber.entry
@@ -67,7 +69,7 @@ export class EntryGroup {
 
   unlink(options: EntryOptions) {
     const config = this.data
-    const index = config.indexOf(options)
+    const index = config.findIndex(item => item?.id === options.id)
     if (index >= 0) config.splice(index, 1)
   }
 
@@ -76,34 +78,51 @@ export class EntryGroup {
     if (!entry || entry.parent !== this) return
     // Unregister before disposal so Loader can distinguish removal from self-disposal.
     delete this.tree.store[id]
-    entry.fiber?.dispose()
+    const disposed = entry.fiber?.dispose()
     if (!isDispose) {
       this.unlink(entry.options)
     }
     this.context.emit('loader/partial-dispose', entry, entry.options, false)
+    return disposed
   }
 
   async update(config: EntryOptions[]) {
     const oldConfig = this.data as EntryOptions[]
     this.data = config
+    const revision = ++this._revision
     const oldMap = Object.fromEntries(oldConfig.map(options => [options?.id, options]))
     // non-objects are rejected by `create`
     const newMap = Object.fromEntries(config.map(options => [options?.id ?? Symbol('anonymous'), options]))
 
     // update inner plugins
     const ids = Reflect.ownKeys({ ...oldMap, ...newMap }) as string[]
-    await Promise.all(ids.map(async (id) => {
+    const reconcile = async (id: string) => {
       if (newMap[id]) {
         await this.create(newMap[id]).catch((error) => {
           this.ctx.logger.error(error)
         })
       } else {
-        this.remove(id)
+        await this.remove(id)?.catch((error) => {
+          this.ctx.logger.error(error)
+        })
       }
-    }))
+    }
+    // Running rows that leave or turn disabled are disposed first, so a row that
+    // replaces one finds its services released (VENDORED.md P71).
+    const leaving = ids.filter(id => this.tree.store[id]?.fiber && !newMap[id]?.group && (!newMap[id] || newMap[id].disabled))
+    // An overlapping update waits for the earlier one's disposals too: those rows have no running fiber any more.
+    const released = Promise.all([this._released, ...leaving.map(reconcile)])
+    this._released = released.then(() => {}, () => {})
+    await released
+    // While the disposals ran, a later update or stop() may have replaced this list, or a row may have been removed.
+    const due = (id: string) => newMap[id]
+      ? revision === this._revision && config.includes(newMap[id])
+      : !this.data.some(options => options?.id === id)
+    await Promise.all(ids.filter(id => !leaving.includes(id) && due(id)).map(reconcile))
   }
 
   stop() {
+    this._revision++
     for (const options of this.data) {
       this.remove(options.id, true)
     }
