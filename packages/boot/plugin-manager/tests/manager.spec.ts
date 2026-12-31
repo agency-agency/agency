@@ -2299,6 +2299,15 @@ it('updates a Git copy by removing it and installing the expected package from a
   expect(ctx.get('extraProbe')).toBe(true)
 })
 
+it.each(['1.0.0', '0.9.0'])('updates a Git copy to another commit that declares the version %s, no newer than the installed one', async (version) => {
+  const { manager, dir, bundle } = await fixture()
+  installedFromGit(dir)
+  const pnpm = gitPnpm(dir, bundle, { [GIT_B]: { name: 'extra', version } })
+  expect(await manager.updateBundle('extra', version, { spec: GIT_B })).toMatchObject({ from: '1.0.0', to: version, step: 'install', result: { application: 'applied', version } })
+  expect(pnpm.mock.calls.map(call => call[1])).toEqual([['remove', 'extra'], ['add', GIT_B]])
+  expect(readProfileManifest('test', dir).dependencies?.extra).toBe(GIT_B)
+})
+
 it.each([
   ['another package', { name: 'other', version: '1.1.0' }],
   ['another version', { name: 'extra', version: '1.0.5' }],
@@ -2462,7 +2471,8 @@ it('refuses an update whose target does not match where the copy was installed f
   expect(await refused('1.1.0', sibling)).toEqual({
     code: 'invalid-spec', diagnostic: `${sibling} is not in the repository directory extra is installed from, gitlab.example/g/plugins#packages/extra`,
   })
-  expect(await refused('0.9.0', GIT_B)).toEqual({ code: 'invalid-spec', diagnostic: '0.9.0 is not a version newer than the installed 1.0.0' })
+  // The commit installed already is no failure: nothing is removed or installed.
+  expect(await manager.updateBundle('extra', '1.0.0', { spec: GIT_A })).toMatchObject({ from: '1.0.0', to: '1.0.0', step: 'check', result: { changed: false, application: 'applied', version: '1.0.0' } })
   expect(pnpm).not.toHaveBeenCalled()
   expect(view).not.toHaveBeenCalled()
   expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)

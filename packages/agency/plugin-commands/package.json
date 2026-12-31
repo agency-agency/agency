@@ -23,6 +23,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@agency-agency/atomic-write": "workspace:*",
     "@agency-agency/commands": "workspace:*",
     "@agency-agency/repo-facts": "workspace:*",
     "@deepseek-ai/cordis-plugin-include": "workspace:~",

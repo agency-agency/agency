@@ -47,9 +47,13 @@ agency list_bundles                                 # package names, and whether
 agency tree                                         # every row: entryId, moduleName, enabled, fiberPhase, diagnostic
 agency set_bundle my-plugin --no-enabled            # the whole bundle off; --enabled turns it on
 agency set_plugin include:my-plugin --no-enabled    # one row, by the entry id tree prints
-agency update_bundle my-plugin                      # Git or registry installs: the newest version
+agency update_bundle my-plugin                      # the newest version; else, for Git, the head of its branch
+agency update_bundle my-plugin --spec owner/repo#main   # Git: any other commit, with or without a new version
 agency remove_bundle my-plugin
 ```
+
+For a plugin installed from Git, an update is a move to another commit: you can push without raising `version` and update
+to it ([docs/store.md](store.md#updating-a-git-copy)). A registry copy moves only to a newer version.
 
 A folder is installed as it is: the core does not build a folder, so a plugin written in TypeScript keeps its own
 `tsc --watch` running there. A repository or registry package that is not listed in agency's index is third-party and

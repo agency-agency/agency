@@ -1,5 +1,5 @@
 // Donors: deepseek-ai/deepseek-harness@841f76d3 packages/boot/plugin-manager/src/tools.ts (91-99 and 123-): the lowercase action names `list_plugins`, `list_bundles`, `set_plugin`, `set_bundle`, `install_bundle`, `remove_bundle`, their parameter names `target`, `enabled`, `approvedBuilds`, `registry`, the options install passes (only those given), the target cast to `PluginEntryId`, and the way `list_*` leave out each row's `meta` and a bundle's `update` and `listedByDefault`; packages/boot/plugin-manager/src/index.ts (`installBundle` 1015, `setPluginEnabled` 975, `setBundleEnabled` 993, `removeBundle` 1194, `listVersions` 705, `updateBundle` 763, `listPlugins` 490, `listBundles` 516, `inspect` 538) and src/types.ts (`InstallBundleOptions` with its `expected`, `UpdateBundleOptions`) for what each verb calls; packages/client/ui-plugin-manager/src/client/manager-store.ts (975, 1008: `listVersions(name, {})`, then `updateBundle(name, to, { registry })` with the registry that answered); packages/settings/settings/src/index.ts `update(ns, patch)` (348) for `settings.update`; packages/sdk/server/src/index.ts for the function-plugin shape. Orca src/cli/specs/plugin-install.ts and skill-guides/orca-cli/references/plugins.md for pointing at a repository (`owner/repo[@ref]`, a Git URL), the two steps of a third-party install (`approval_required` with the facts and the exact command, `--approve <fingerprint>`, `approval_stale`) and its update rule ("Git installs from a version tag move to the newest version tag"; "Pushes without a new tag change nothing"); lazy.nvim's `"owner/repo"` with an optional branch, tag or commit; packages/agency/repo-facts for reading a repository and deciding standing.
-// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root). For the plugin store, before the manager is called and with nothing written: a repository address is resolved to a commit and installed pinned to it, its package.json is read at that commit and gives `expected` when the caller gave none, a registry package is read through the manager's `inspect` and `pnpm view`, a package that declares `dsh.bundle` and no `agency.bundle` is refused as a DSH plugin, and anything that is not a folder and is not listed in agency's index (repo-facts' `agencyIndexUrl`, read when the plugin starts) installs only on a second call that carries `--approve` with the token the first answer gave; a registry package is installed as `name@<the version read>`, saved exact (DSH's `saveExact` of its own registry targets) and expected with the integrity read, and is listed when agency's index lists that name and version with a `package` of equal integrity (repo-facts' `registryStandingOf`), its own install scripts staying pnpm's `pendingBuilds` either way; an install the manager undid with the bare code `unexpected-package` is said in the manager's own line from the run's output, what was installed and what was expected; `update_bundle` of a plugin installed from a Git commit, with no version, moves a listed plugin to the newest version agency's index lists, and any other to the newest version tag whose package.json declares a higher version, through the same two steps; `update_bundle` of a plugin installed from a registry, without `--spec`, stands by its name, the exact version saved and the integrity the profile's lockfile records (repo-facts' `installedStandingOf`): a listed copy moves, with no version, to the newest version agency's index lists with its built package, any other to the newest its registry lists, and the target is read with `pnpm view` first, installed at once when the index lists it with the integrity read and otherwise through the same two steps, the integrity read expected of what pnpm installs (the plugin manager's `integrity`, VENDORED.md P67); with `--spec` a registry copy is refused before anything is read, in words that say it updates by `--version` only (the manager refuses such a spec too, but only after a newer version was looked for), so no update moves a copy between the registry and a repository. A Git package whose package.json names no package the registry accepts or declares no exact SemVer version is refused before the two steps, since pnpm and the `expected` check need both, and so is an update whose target declares another package than the one installed or, given with `--spec`, is in another repository than the one it was installed from. A refusal the manager gives as a bare code (`already-installed`, `not-removable`, `management-required`) is given words here, and its inspection's shorter refusal of a registry name the profile already has gets the same words as any second install, as does a repository whose package.json names a package the profile has from a registry (the manager cannot tell that name before pnpm runs, and pnpm would put the repository in place of the registry copy), so a plugin installed in one form refuses the other alike, as Orca's install refusals are sentences, and `remove_bundle` says whether a `not-removable` name is not installed or ships with agency, by the manager's own `listBundles`; an absolute path that is not a plugin folder (nothing there, not a folder, no package.json, no agency.bundle, or a DSH plugin) is refused before the manager is called, since pnpm links whatever the path holds and the link stays when the install then fails. An install that was written but whose plugin did not start says, after the manager's words, that it stays installed and how to remove it. `remove_bundle` leaves out of the manager's warnings those of rows that were not running before the removal (the manager reports every row of the profile that does not run; a row the removal left waiting for a service stays), removes the empty scope folder a scoped link leaves, and takes a folder out of the roots however its path is spelled (a trailing slash); `install_bundle` of a folder lists the root once and without a trailing slash. A plugin that builds at install (build.ts): a Git package whose entry file is not at the commit and which has no `prepare` script is refused before the manager is called, by install and by update (a listed version is read for it too); when pnpm stops for the plugin's own build at the commit an install or update pins, the call runs once more allowing that key alone, as DSH's "Allow these scripts and retry" does, since what allowed the install allows that build; a build that fails is said in words that name the plugin and the log, one that ends without an entry file is removed again, and a folder whose entry file is missing says agency does not build a folder.
+// Changed: no donor registers these verbs on a command table (DSH exposes them as a model tool, which is cut as agentic), so each handler is a thin call that returns the manager's own result, without the tool's `withNextStep` text, its offset and limit, or its two actions on version exemptions (`list_version_exemptions`, `set_version_exemption`), which are not carried; `install_bundle` also takes `expected`, which the tool does not pass, so a listed package can be installed with the manager's `unexpected-package` refusal; `update_bundle` is `listVersions` then `updateBundle` as DSH's plugin page does, with the version optional (absent, the first listed, which the manager lists newest first); `settings.update` calls the `settings` service, read with `get` at call time. `install_bundle` of an absolute folder also adds the folder to the hot reload row's `root` through DSH's `configEditor` service (`entries`, `edit`; packages/boot/config-editor/src/index.ts), which writes the profile patch and applies it while running, and `remove_bundle` of a bundle the manager lists with a `link:` source takes the folder out again and removes the link pnpm leaves under the profile's `node_modules`; no donor does either (DSH has a plugin page, not a hot reload root). For the plugin store, before the manager is called and with nothing written: a repository address is resolved to a commit and installed pinned to it, its package.json is read at that commit and gives `expected` when the caller gave none, a registry package is read through the manager's `inspect` and `pnpm view`, a package that declares `dsh.bundle` and no `agency.bundle` is refused as a DSH plugin, and anything that is not a folder and is not listed in agency's index (repo-facts' `agencyIndexUrl`, read when the plugin starts) installs only on a second call that carries `--approve` with the token the first answer gave; a registry package is installed as `name@<the version read>`, saved exact (DSH's `saveExact` of its own registry targets) and expected with the integrity read, and is listed when agency's index lists that name and version with a `package` of equal integrity (repo-facts' `registryStandingOf`), its own install scripts staying pnpm's `pendingBuilds` either way; an install the manager undid with the bare code `unexpected-package` is said in the manager's own line from the run's output, what was installed and what was expected; `update_bundle` of a plugin installed from a Git commit, with no version, moves a listed plugin to the newest version agency's index lists, and any other to the newest version tag whose package.json declares a higher version, else, unlike Orca, to the head of the branch it was installed from (branches.ts keeps it, and `--branch` carries it through the two steps) unless that declares a lower version, through the same two steps, and with `--spec` to any other commit of its repository, whatever its version, the commit installed being answered as up to date; `update_bundle` of a plugin installed from a registry, without `--spec`, stands by its name, the exact version saved and the integrity the profile's lockfile records (repo-facts' `installedStandingOf`): a listed copy moves, with no version, to the newest version agency's index lists with its built package, any other to the newest its registry lists, and the target is read with `pnpm view` first, installed at once when the index lists it with the integrity read and otherwise through the same two steps, the integrity read expected of what pnpm installs (the plugin manager's `integrity`, VENDORED.md P67); with `--spec` a registry copy is refused before anything is read, in words that say it updates by `--version` only (the manager refuses such a spec too, but only after a newer version was looked for), so no update moves a copy between the registry and a repository. A Git package whose package.json names no package the registry accepts or declares no exact SemVer version is refused before the two steps, since pnpm and the `expected` check need both, and so is an update whose target declares another package than the one installed or, given with `--spec`, is in another repository than the one it was installed from. A refusal the manager gives as a bare code (`already-installed`, `not-removable`, `management-required`) is given words here, and its inspection's shorter refusal of a registry name the profile already has gets the same words as any second install, as does a repository whose package.json names a package the profile has from a registry (the manager cannot tell that name before pnpm runs, and pnpm would put the repository in place of the registry copy), so a plugin installed in one form refuses the other alike, as Orca's install refusals are sentences, and `remove_bundle` says whether a `not-removable` name is not installed or ships with agency, by the manager's own `listBundles`; an absolute path that is not a plugin folder (nothing there, not a folder, no package.json, no agency.bundle, or a DSH plugin) is refused before the manager is called, since pnpm links whatever the path holds and the link stays when the install then fails. An install that was written but whose plugin did not start says, after the manager's words, that it stays installed and how to remove it. `remove_bundle` leaves out of the manager's warnings those of rows that were not running before the removal (the manager reports every row of the profile that does not run; a row the removal left waiting for a service stays), removes the empty scope folder a scoped link leaves, and takes a folder out of the roots however its path is spelled (a trailing slash); `install_bundle` of a folder lists the root once and without a trailing slash. A plugin that builds at install (build.ts): a Git package whose entry file is not at the commit and which has no `prepare` script is refused before the manager is called, by install and by update (a listed version is read for it too); when pnpm stops for the plugin's own build at the commit an install or update pins, the call runs once more allowing that key alone, as DSH's "Allow these scripts and retry" does, since what allowed the install allows that build; a build that fails is said in words that name the plugin and the log, one that ends without an entry file is removed again, and a folder whose entry file is missing says agency does not build a folder.
 import { readFileSync } from 'node:fs'
 import { lstat, readFile, rmdir, stat, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
@@ -13,10 +13,11 @@ import {
 import { viewProfilePackage } from '@agency-agency/plugin-manager/operations'
 import type { MarketIndex } from '@agency-agency/plugin-market-index'
 import {
-  agencyIndexUrl, entryWords, fetchAgencyIndex, installedStandingOf, listedPackage, manifestFacts, parseAddress, printable, registryStandingOf, RepoFactsError, standingOf,
+  agencyIndexUrl, entryWords, fetchAgencyIndex, installedStandingOf, listedPackage, manifestFacts, parseAddress, pinnedCommit, printable, registryStandingOf, RepoFactsError, resolveRef, standingOf,
   type IndexListing, type Standing,
 } from '@agency-agency/repo-facts'
-import { approvalError, approvalOf, type IndexRead } from './approval.ts'
+import { approvalError, approvalOf, shellWord, type IndexRead } from './approval.ts'
+import { followedBranch, recordBranch, samePin } from './branches.ts'
 import { allowingOwnBuild, buildFailed, endedWithout, installedWithout, PLUGIN_FORMAT, unbuiltRefusal } from './build.ts'
 import { dshPackages } from './dsh.ts'
 import { gitFacts, packageFacts, Refusal, refusalOf, registryVersionFacts, type Facts, type View } from './facts.ts'
@@ -51,6 +52,8 @@ const enabled = { type: 'boolean', description: 'Switch on (--enabled) or off (-
 const registry = { type: 'string', description: 'The npm registry URL asked first; absent, the configured one.' } as const
 const approvedBuilds = { type: 'string', many: true, description: 'Names from pendingBuilds whose install scripts are allowed for this profile.' } as const
 const approve = { type: 'string', description: 'For a third-party plugin: the token the first answer gave (approval-required); one that no longer matches what is read now answers stale-approval with the new facts.' } as const
+
+const branch = { type: 'string', description: 'For a Git repository: the branch later updates follow; absent, the branch the spec names, if it names one. The second command of a third-party install carries it.' } as const
 
 /** DSH's `inspectTimeoutMs` default, the bound on one `pnpm view` (packages/boot/plugin-manager/src/index.ts, `Config`). */
 const VIEW_TIMEOUT_MS = 20000
@@ -173,16 +176,29 @@ function profileView(ctx: Context): View {
   }
 }
 
-/** What `update_bundle` answers when nothing is newer: not a failure, so the command exits 0 (npm and apt do), and the words say it. */
+/**
+ * What `update_bundle` answers when it moved nothing and nothing failed, so the command exits 0 (npm and apt do), and the words say why.
+ * `upToDate` is false when there is another commit to move to and the person has to name it: the message holds the command.
+ */
 export interface UpToDate {
   readonly name: string
   readonly installed: string
-  readonly upToDate: true
+  readonly upToDate: boolean
   readonly message: string
 }
 
 function upToDate(name: string, installed: string, why: string): UpToDate {
   return { name, installed, upToDate: true, message: `${name} is up to date at ${installed}: ${why}` }
+}
+
+/** The answer of an update that needs the person to name its target: why it moved nothing, and the exact command that does. */
+function notMoved(name: string, installed: string, why: string, spec: string): UpToDate {
+  return { name, installed, upToDate: false, message: `${name} stays at ${installed}: ${why}, run: ${updateCommand(name, spec)}` }
+}
+
+/** The `update_bundle` that moves a Git install to `spec`, as one line to type. */
+function updateCommand(name: string, spec: string): string {
+  return ['agency', 'update_bundle', name, '--spec', spec].map(word => shellWord(printable(word))).join(' ')
 }
 
 /** A failure before the plugin manager was called, as the manager's own `ChangeResult` of an installation that did not start. */
@@ -381,6 +397,24 @@ function installFlags(params: Record<string, unknown>): string[] {
   ]
 }
 
+/** The branch a Git install or update leaves the bundle following: the one the call names, else the branch its commit was read from. */
+function branchOf(facts: Facts, params: Record<string, unknown>): string | undefined {
+  if (params.branch !== undefined) return text(params.branch)
+  return facts.refKind === 'branch' || facts.refKind === 'head' ? facts.ref : undefined
+}
+
+/** The branch as the second command carries it, whose spec names the commit alone. */
+function branchFlags(followed: string | undefined): string[] {
+  return followed === undefined ? [] : ['--branch', followed]
+}
+
+/** Refuse a `--branch` that names nothing, or that is given for a bundle that is not a whole Git repository. */
+function checkBranch(params: Record<string, unknown>, git: boolean): void {
+  if (params.branch === undefined) return
+  if (text(params.branch) === '') throw new CommandError('invalid_params', 'parameter "branch" must name a branch')
+  if (!git) throw new CommandError('invalid_params', 'parameter "branch" is only for a plugin installed from a Git repository')
+}
+
 /** The flags of an update call that the second command carries over. */
 function updateFlags(params: Record<string, unknown>): string[] {
   return [
@@ -533,9 +567,21 @@ export function pluginCommands(
     return { ...update, result: buildFailed(update.result, facts ?? { name, version, spec: options.spec }) }
   }
 
+  /** Record the branch an install or update leaves `name` following, once the profile holds the commit `spec` pins; an undone one leaves the record as it was. */
+  const follow = async (name: string, spec: string, followed: string | undefined): Promise<void> => {
+    const profile = ctx.get('profileContext') as ProfileFacts | undefined
+    if (profile === undefined) return
+    const source = (await manager().listBundles()).find(bundle => bundle.name === name)?.source
+    if (source === undefined || !samePin(source, spec)) return
+    await recordBranch(profile.dir, name, followed === undefined ? undefined : { source, branch: followed })
+  }
+
   /**
-   * `update_bundle` of a bundle installed from a Git commit: a listed one moves to the newest version agency's index lists,
-   * at once; any other to the newest version tag whose package.json declares a higher version, or to `--spec`, once approved.
+   * `update_bundle` of a bundle installed from a Git commit, where an update is a move to another commit than the one installed, whether or
+   * not its version differs. With no target named: a listed one moves to the newest version agency's index lists, at once; any other to
+   * the newest version tag whose package.json declares a higher version; and with neither, one installed from a branch moves to the head
+   * of that branch, unless that declares a lower version. With `--spec` (or `--branch`), to the commit it names, whatever its version.
+   * A target agency's index does not list is installed once approved.
    */
   const gitUpdate = async (name: string, source: string, installed: string, params: Record<string, unknown>): Promise<PluginUpdateResult | UpToDate> => {
     const options: UpdateBundleOptions = {
@@ -547,43 +593,69 @@ export function pluginCommands(
     const unread = read.error === undefined ? '' : `; agency's index could not be read (${read.error})`
     // The repository part of the saved spec, so the target keeps the form and the origin the plugin manager compares.
     const repository = source.slice(0, source.lastIndexOf('#'))
+    const commit = pinnedCommit(source)
+    const spec = params.spec !== undefined ? text(params.spec) : params.branch !== undefined ? `${repository}#${text(params.branch)}` : undefined
+    const update = async (version: string, target: Facts, followed: string | undefined): Promise<PluginUpdateResult> => {
+      const moved = await updateGit(name, version, { ...options, spec: target.spec }, target)
+      return { ...moved, result: await afterChange(moved.result, () => follow(name, target.spec, followed), `the branch ${name} follows is not recorded`) }
+    }
     let facts: Facts
+    let followed: string | undefined
     try {
-      if (params.spec === undefined && index !== undefined && standingOf(source, index) !== 'third-party') {
-        const newest = newestListed(index, repository)
-        if (newest === undefined || !semver.gt(newest.version, installed)) {
-          return upToDate(name, installed, `no version of ${name} is newer than ${installed} in agency's index`)
+      if (spec !== undefined) {
+        facts = await gitFacts(spec)
+        followed = branchOf(facts, params)
+      } else {
+        const profile = ctx.get('profileContext') as ProfileFacts | undefined
+        followed = profile === undefined ? undefined : followedBranch(profile.dir, name, source)
+        let next: Facts | undefined
+        if (index !== undefined && standingOf(source, index) !== 'third-party') {
+          const newest = newestListed(index, repository)
+          if (newest !== undefined && semver.gt(newest.version, installed)) {
+            // A listed version is read too before pnpm runs, so one that would install and not start is refused as an install is.
+            const target = await gitFacts(newest.spec)
+            const unbuilt = unbuiltRefusal(target)
+            if (unbuilt !== undefined) return notUpdated(name, installed, newest.version, unbuilt)
+            // Moved to a version, the bundle follows that repository's versions from here, not the branch it came from.
+            return await update(newest.version, target, undefined)
+          }
+          if (followed === undefined) return upToDate(name, installed, `no version of ${name} is newer than ${installed} in agency's index`)
+        } else {
+          const newest = await gitFacts(repository)
+          if (newest.refKind === 'tag' && semver.valid(newest.version) !== null && semver.gt(newest.version ?? '', installed)) {
+            next = newest
+            followed = undefined
+          } else if (followed === undefined) return await unfollowed(name, installed, repository, commit, newest, unread)
         }
-        // A listed version is read too before pnpm runs, so one that would install and not start is refused as an install is.
-        const target = await gitFacts(newest.spec)
-        const unbuilt = unbuiltRefusal(target)
-        if (unbuilt !== undefined) return notUpdated(name, installed, newest.version, unbuilt)
-        return await updateGit(name, newest.version, { ...options, spec: newest.spec }, target)
+        if (next === undefined && followed !== undefined) {
+          const head = await gitFacts(repository, followed)
+          const where = `${printable(followed)} of ${printable(head.repository ?? repository)}`
+          if (head.refKind !== 'branch' && head.refKind !== 'head') {
+            return notUpdated(name, installed, '', { code: 'invalid-spec', diagnostic: `${name} follows the branch ${where}, which is now also the name of a tag: name the commit to move to with --spec. Nothing was written.` })
+          }
+          if (head.commit === commit) return upToDate(name, installed, `the head of ${where} is the commit installed, ${commit ?? ''}${unread}`)
+          if (semver.valid(head.version) !== null && semver.lt(head.version ?? '', installed)) {
+            return notMoved(name, installed, `the head of ${where} declares the lower version ${printable(head.version ?? '')}${unread}. To move to it`, head.spec)
+          }
+          next = head
+        }
+        facts = next as Facts
       }
-      facts = await gitFacts(params.spec === undefined ? repository : text(params.spec))
     } catch (error) {
       if (error instanceof Refusal) return notUpdated(name, installed, asked ?? '', error.error, error.failedAt)
       throw error
     }
-    const version = asked ?? facts.version
+    const version = asked ?? facts.version ?? ''
     // The plugin manager updates a Git install only from the repository it came from: a spec elsewhere is not asked about first.
-    const origin = pinnedGitOrigin(source)
-    if (params.spec !== undefined && pinnedGitOrigin(facts.spec) !== origin) {
-      return notUpdated(name, installed, version ?? '', {
-        code: 'invalid-spec', diagnostic: `${printable(text(params.spec))} is not in the repository ${name} is installed from, ${repository}. Nothing was written.`,
+    if (spec !== undefined && pinnedGitOrigin(facts.spec) !== pinnedGitOrigin(source)) {
+      return notUpdated(name, installed, version, {
+        code: 'invalid-spec', diagnostic: `${printable(spec)} is not in the repository ${name} is installed from, ${repository}. Nothing was written.`,
       })
     }
-    if (params.spec === undefined) {
-      // A newer commit with the same version is not an update; only a version tag that declares a higher version is.
-      // This message is printed as it is, not as JSON: what the repository wrote is written out.
-      const where = printable(facts.repository ?? repository)
-      if (facts.refKind !== 'tag') return upToDate(name, installed, `no version of ${name} is newer than ${installed}: ${where} has no version tag${unread}`)
-      if (version === undefined || semver.valid(version) === null || !semver.gt(version, installed)) {
-        return upToDate(name, installed, `no version of ${name} is newer than ${installed}: the newest version tag of ${where}, ${printable(facts.ref ?? '')}, declares ${printable(version ?? 'no version')}${unread}`)
-      }
-    } else if (version === undefined || semver.valid(version) === null || !semver.gt(version, installed)) {
-      // The plugin manager refuses a version that is not newer before anything changes: there is nothing to approve.
-      return manager().updateBundle(name, version ?? '', { ...options, spec: facts.spec })
+    if (facts.commit === commit) {
+      // Naming a branch whose head is installed already still leaves the bundle following it.
+      await follow(name, facts.spec, followed)
+      return upToDate(name, installed, `${printable(spec ?? facts.spec)} is the commit installed, ${commit ?? ''}`)
     }
     if (facts.dsh !== undefined) return notUpdated(name, installed, version, dshRefusal(facts))
     if (facts.bundle === false) return notUpdated(name, installed, version, notBundle(facts))
@@ -591,17 +663,40 @@ export function pluginCommands(
     if (declared !== undefined) return notUpdated(name, installed, version, declared)
     const unbuilt = unbuiltRefusal(facts)
     if (unbuilt !== undefined) return notUpdated(name, installed, version, unbuilt)
+    const where = printable(`${facts.repository ?? facts.spec} at commit ${facts.commit ?? ''}`)
     if (facts.name !== name) {
-      return notUpdated(name, installed, version, {
-        code: 'invalid-spec', diagnostic: `${printable(`${facts.repository ?? facts.spec} at commit ${facts.commit ?? ''}`)} declares the package ${facts.name ?? ''}, not ${name}. Nothing was written.`,
-      })
+      return notUpdated(name, installed, version, { code: 'invalid-spec', diagnostic: `${where} declares the package ${facts.name ?? ''}, not ${name}. Nothing was written.` })
+    }
+    // The plugin manager would find it only after it removed the installed version.
+    if (facts.version !== version) {
+      return notUpdated(name, installed, version, { code: 'invalid-spec', diagnostic: `${where} declares the version ${facts.version ?? ''}, not ${printable(version)}. Nothing was written.` })
     }
     if (standingOf(facts.spec, index) === 'third-party') {
-      const approval = approvalOf(facts, read, ['update_bundle', name, '--version', version, '--spec', facts.spec, ...updateFlags(params)])
+      const approval = approvalOf(facts, read, ['update_bundle', name, '--version', version, '--spec', facts.spec, ...branchFlags(followed), ...updateFlags(params)])
       const given = params.approve === undefined ? undefined : text(params.approve)
       if (given !== approval.token) return notUpdated(name, installed, version, approvalError(approval, given))
     }
-    return updateGit(name, version, { ...options, spec: facts.spec }, facts)
+    return update(version, facts, followed)
+  }
+
+  /**
+   * The answer of `update_bundle` of a Git install with no newer version tag and no branch recorded: when the default branch is at another
+   * commit, it says no branch is recorded and gives the command that moves the bundle there, which records the branch too.
+   */
+  const unfollowed = async (
+    name: string, installed: string, repository: string, commit: string | undefined, newest: Facts, unread: string,
+  ): Promise<UpToDate> => {
+    // This message is printed as it is, not as JSON: what the repository wrote is written out.
+    const where = printable(newest.repository ?? repository)
+    const why = `no version of ${name} is newer than ${installed}: ${newest.refKind === 'tag'
+      ? `the newest version tag of ${where}, ${printable(newest.ref ?? '')}, declares ${printable(newest.version ?? 'no version')}` : `${where} has no version tag`}${unread}`
+    const head = newest.refKind === 'head' ? { commit: newest.commit, ref: newest.ref ?? 'HEAD' } : await resolveRef(repository, 'HEAD').catch(() => undefined)
+    if (head === undefined || head.commit === commit) return upToDate(name, installed, why)
+    const move = `The branch it was installed from is not recorded. The default branch, ${printable(head.ref)}, is at another commit, ${head.commit ?? ''}. To move to it`
+    const spec = `${repository}#${head.ref}`
+    // Installed at the newest version tag there is nothing newer to have; the default branch is only offered.
+    if (newest.refKind === 'tag' && newest.commit === commit) return upToDate(name, installed, `${why}. ${move}, run: ${updateCommand(name, spec)}`)
+    return notMoved(name, installed, `${why}. ${move}`, spec)
   }
 
   /**
@@ -689,6 +784,7 @@ export function pluginCommands(
         registry,
         approvedBuilds,
         expected: { type: 'json', description: 'The package and version the spec must install, as {"name": ..., "version": ...}; anything else is undone and refused. Absent, what was read before installing.' },
+        branch,
         approve,
       },
       handler: async (params, call) => {
@@ -703,6 +799,7 @@ export function pluginCommands(
           const words = error.error.code === 'already-installed' ? { ...error.error, diagnostic: alreadyInstalled(registryName(spec) ?? spec) } : error.error
           return notInstalled(spec, words, error.failedAt)
         }
+        checkBranch(params, facts?.kind === 'git')
         // A path: a folder that is not a plugin is refused here, before pnpm links it.
         const folder = facts === undefined ? await readFolder(spec) : {}
         if ('refusal' in folder) return notInstalled(spec, folder.refusal)
@@ -727,16 +824,20 @@ export function pluginCommands(
         const unbuilt = unbuiltRefusal(facts)
         if (unbuilt !== undefined) return notInstalled(spec, unbuilt)
         const install = installOptions(facts, options)
+        const followed = facts.kind === 'git' ? branchOf(facts, params) : undefined
         // Standing comes from agency's own index, read here, never from the list of indexes a person configured: a Git commit and a
         // registry package's name, version and integrity can be listed, a tarball cannot.
         const { read, listing } = facts.kind === 'tarball' ? { read: undefined, listing: undefined } : await readIndex(indexUrl())
         const { standing, ...said } = standingOfFacts(facts, listing)
         if (standing === 'third-party') {
-          const approval = approvalOf(facts, indexWords(read, said), ['install_bundle', facts.spec, ...installFlags(params)])
+          const approval = approvalOf(facts, indexWords(read, said), ['install_bundle', facts.spec, ...branchFlags(followed), ...installFlags(params)])
           const given = params.approve === undefined ? undefined : text(params.approve)
           if (given !== approval.token) return notInstalled(spec, approvalError(approval, given))
         }
-        return notStarted(undoneInWords(inWords(await installRead(facts, install), installed)))
+        const result = notStarted(undoneInWords(inWords(await installRead(facts, install), installed)))
+        const name = facts.name
+        if (facts.kind !== 'git' || name === undefined) return result
+        return afterChange(result, () => follow(name, facts.spec, followed), `the branch ${name} follows is not recorded`)
       },
     },
     {
@@ -758,7 +859,11 @@ export function pluginCommands(
         // A row that did not run before the removal either is not the removal's news (`tree` shows it); a row the removal left waiting
         // for a service, and any other warning, stays.
         const result = words.warnings === undefined ? words : { ...words, warnings: words.warnings.filter(warning => !idle.some(row => warning.startsWith(row))) }
-        if (folder === undefined || !result.changed || result.error !== undefined || result.application === 'failed') return result
+        if (!result.changed || result.error !== undefined || result.application === 'failed') return result
+        const profile = ctx.get('profileContext') as ProfileFacts | undefined
+        if (folder === undefined) {
+          return profile === undefined ? result : afterChange(result, () => recordBranch(profile.dir, name, undefined), `the branch ${name} followed is still recorded`)
+        }
         // The folder's install is undone whole: it is no longer watched and its link under `node_modules` goes.
         return afterChange(await afterChange(result, () => unwatchFolder(ctx, folder), `${folder} is still watched for edits`),
           () => removeLink(ctx, name), `the link to ${name} is still in node_modules`)
@@ -766,12 +871,13 @@ export function pluginCommands(
     },
     {
       name: 'update_bundle',
-      summary: 'Update an installed bundle to a version, or to the newest: one agency\'s index lists, to the newest version the index lists in the same form (its built package for a copy from the registry, its repository for one from a Git commit), at once; any other to the newest its registry lists, or for a Git install the newest version tag that declares a higher version, once approved.',
+      summary: 'Update an installed bundle to a version, or to the newest: one agency\'s index lists, to the newest version the index lists in the same form (its built package for a copy from the registry, its repository for one from a Git commit), at once; any other to the newest its registry lists, or for a Git install the newest version tag that declares a higher version, else the head of the branch it was installed from, once approved. A Git install moves to any other commit --spec names, whatever its version.',
       params: {
         target: { ...target, description: 'Bundle package name.' },
-        version: { type: 'string', description: 'The version to install; absent, the newest agency\'s index lists for a listed copy, else the newest the registry lists, or for a Git install the newest tagged.' },
+        version: { type: 'string', description: 'The version to install; absent, the newest agency\'s index lists for a listed copy, else the newest the registry lists, or for a Git install the newest tagged, else the head of its branch.' },
         registry,
         spec: { type: 'string', description: 'For a bundle installed from Git: the spec of the target, in its repository, at a tag, a branch or a full commit.' },
+        branch,
         approvedBuilds,
         approve,
       },
@@ -781,8 +887,12 @@ export function pluginCommands(
         // A bundle installed from a Git commit, with no version or with a spec: its target is read first, and a third-party target is approved.
         // A copy from a directory of its repository (`&path:`) keeps the plugin manager's own update, which takes a spec and a version, below.
         const source = bundle?.update === 'git' && !/#[^#]*&/.test(bundle.source ?? '&') ? bundle.source : undefined
-        if (source !== undefined && bundle?.version !== undefined && (params.spec !== undefined || params.version === undefined)) {
+        checkBranch(params, source !== undefined)
+        if (source !== undefined && bundle?.version !== undefined && (params.spec !== undefined || params.branch !== undefined || params.version === undefined)) {
           return gitUpdate(name, source, bundle.version, params)
+        }
+        if (bundle?.update === 'git' && bundle.source !== undefined && params.spec !== undefined && samePin(text(params.spec), bundle.source)) {
+          return upToDate(name, bundle.version ?? '', `${printable(text(params.spec))} is the commit installed`)
         }
         // What a directory of a repository holds cannot be read before the install, so there is nothing to show a person for an approval:
         // only a commit agency's index lists is installed there.

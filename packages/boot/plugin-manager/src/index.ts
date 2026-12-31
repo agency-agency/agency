@@ -275,6 +275,11 @@ function parsedForRegistry(spec: string): ParsedInstallSpec {
   }
 }
 
+/** The full commit a spec `pinnedGitOrigin` accepts is pinned to. */
+function pinnedGitCommit(spec: string): string | undefined {
+  return spec.slice(spec.indexOf('#') + 1).split('&').find(part => !part.startsWith('path:'))?.toLowerCase()
+}
+
 /** Only registry package names are retained before installation resolves its target. */
 function installOperationTarget(spec: string): string | null {
   let parsed: ParsedInstallSpec
@@ -635,9 +640,10 @@ export class PluginManager extends TypertRemoteService {
   }
 
   /**
-   * Replace an installed bundle with a newer version. A registry copy updates to `name@version`, checked on the registry
-   * first: it must exist, declare a bundle, and accept the running DSH version, or nothing changes. A Git copy updates
-   * to the Git spec `options.spec` names, which must pin a full commit of the repository directory the copy came from;
+   * Replace an installed bundle with another version. A registry copy updates to `name@version`, a newer one, checked on the
+   * registry first: it must exist, declare a bundle, and accept the running DSH version, or nothing changes. A Git copy updates
+   * to the Git spec `options.spec` names, which must pin a full commit of the repository directory the copy came from,
+   * at any version; the commit installed already changes nothing and is no failure;
    * with HMR, a network failure or timeout reaching its repository stops the update before anything changes. pnpm reads
    * a Git package only while installing it, so its bundle and compatibility are checked then. Either target
    * installation is undone, profile files and modules included, before its bundle loads unless it installs `name` at
@@ -646,7 +652,7 @@ export class PluginManager extends TypertRemoteService {
    * from the registry it came from, a Git copy from its saved spec. Without HMR the target is installed over the running
    * version and the result reports the restart.
    * @param name Installed profile dependency name.
-   * @param version Exact version newer than the installed one.
+   * @param version Exact version: newer than the installed one for a registry copy, the one the commit declares for a Git copy.
    * @param options The registry asked first, as for `listVersions`; the Git spec of `version`, required for and accepted
    * only by a bundle `listBundles` lists with `update: 'git'`; the request id naming the progress and the target
    * installation's logs and cancellation; and the pending build scripts to allow, saved before anything is removed.
@@ -667,13 +673,17 @@ export class PluginManager extends TypertRemoteService {
     })
     if (typeof target === 'string') return refusedBefore({ code: 'invalid-spec', diagnostic: target })
     const { bundle } = target
-    if (semver.valid(version) === null || !semver.gt(version, from)) {
+    // A Git copy's version is what its author wrote: another commit is an update whatever version it declares.
+    if (semver.valid(version) === null || (target.kind === 'registry' && !semver.gt(version, from))) {
       return refusedBefore({ code: 'invalid-spec', diagnostic: `${version} is not a version newer than the installed ${from}` })
     }
     const planned = target.kind === 'git'
       ? this.planGitUpdate(name, target.origin, options)
       : await this.checkRegistryUpdate(name, version, options)
     if ('code' in planned) return refusedBefore(planned)
+    if (target.kind === 'git' && pinnedGitCommit(planned.spec) === pinnedGitCommit(target.source)) {
+      return { from, to: from, step: 'check', result: { changed: false, application: 'applied', stage: 'install', target: name, bundle: name, version: from, enabled: bundle.enabled } }
+    }
     const { spec, registry, saveExact } = planned
     const { enabled } = bundle
     const approved = options?.approvedBuilds

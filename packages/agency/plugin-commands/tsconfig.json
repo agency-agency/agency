@@ -25,6 +25,9 @@
       "path": "../../boot/plugin-manager"
     },
     {
+      "path": "../../util/atomic-write"
+    },
+    {
       "path": "../../util/plugin-market-index"
     },
     {
