@@ -6,7 +6,7 @@ export { resolveRef, type RefKind, type ResolvedRef } from './resolve.ts'
 export { readAt, type FilesAt } from './read.ts'
 export { manifestFacts, type ImageFact, type ManifestFacts, type ScreenshotFact, type ScriptFacts } from './manifest.ts'
 export {
-  FIRST_PARTY_OWNER, FIRST_PARTY_SCOPE, inFirstPartyScope, installedRegistryPackage, installedStandingOf, listedPackage, lockedIntegrity, registryStandingOf, standingOf,
+  FIRST_PARTY_OWNER, FIRST_PARTY_SCOPE, comparable, inFirstPartyScope, installedRegistryPackage, installedStandingOf, listedPackage, lockedIntegrity, pinnedCommit, registryStandingOf, standingOf,
   type IndexListing, type RegistryPackage, type Standing,
 } from './standing.ts'
 export { entryWords, missingEntries, ownBuildKey, packageEntries, type PackageEntry } from './build.ts'

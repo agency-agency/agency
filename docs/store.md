@@ -278,6 +278,23 @@ When the index lists the same name and version with other bytes, the first line 
 
 `agency update_bundle <name>` with nothing newer is not a failure: it answers the JSON object `{ "name": "<name>", "installed": "<version>", "upToDate": true, "message": "<name> is up to date at <version>: …" }` and exits 0, as npm and apt do. A plugin that is already installed, asked to be installed again, stays a refusal that exits 1.
 
+### Updating a Git copy
+
+For a plugin installed from Git, an update is a move to another commit than the one installed, whatever `version` both declare. `agency update_bundle <name>` looks, in this order, for:
+
+1. a newer version: for a listed copy, the newest version agency's index lists; for any other, the newest version tag that declares a higher version. After this move the plugin follows versions, not a branch;
+2. the head of the branch it was installed from (`owner/repo#main`, or `owner/repo` of a repository with no version tag). A branch head that declares a lower version is not installed: the answer prints the `--spec` command that would.
+
+`agency update_bundle <name> --spec <owner/repo#ref>` moves it to the tag, branch or full commit you name, in the same repository, at a newer, equal or lower version; naming a branch makes later updates follow it.
+
+- The commit already installed is not a failure: `<name> is up to date at <version>: …`, exit 0.
+- agency records the branch from this release on. For a copy the index does not list and with none recorded, the answer says so and prints the exact command: `The branch it was installed from is not recorded. The default branch, main, is at another commit, <commit>. To move to it, run: agency update_bundle <name> --spec '<repository>#main'`. It exits 0 with `"upToDate": false`, or `true` when the installed commit is the newest version tag's.
+- A commit agency's index does not list takes the two steps every time: the approval is of one commit. The printed command carries `--branch <name>`, since its spec names the commit alone.
+- A copy from a directory of its repository (`&path:`) moves only to a commit agency's index lists, with `--version` and `--spec`.
+- The install is pinned to the commit, and an update that fails puts the previous commit back.
+
+### Updating a registry copy
+
 `update_bundle` of a registry copy, with no `--version`, follows the standing of the copy:
 
 - A first-party copy moves to the newest version agency's index lists with `package`, in one step. The version is read with `pnpm view` first, and its integrity must equal the one the index lists; the integrity read is also expected of what pnpm installs. When no listed version is newer, the answer is `<name> is up to date at <version>: no version of <name> is newer than <version> in agency's index`, as above.

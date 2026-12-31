@@ -1,6 +1,6 @@
-// Donors: packages/agency/repo-facts/tests/support.ts (a Git repository built in a scratch folder, addresses routed to it with `insteadOf` in a private home, a loopback server) and packages/agency/store-verbs/tests/stand-in.ts (`indexDocument`, `listing`: an index in DSH's format with Git sources); Orca skill-guides/orca-cli/references/plugins.md:158-180 for what the two steps of a third-party install answer (`approval_required` with the facts and the exact command, `--approve`, `approval_stale` with the new facts) and its update rule (the newest version tag; pushes without a new tag change nothing).
+// Donors: packages/agency/repo-facts/tests/support.ts (a Git repository built in a scratch folder, addresses routed to it with `insteadOf` in a private home, a loopback server) and packages/agency/store-verbs/tests/stand-in.ts (`indexDocument`, `listing`: an index in DSH's format with Git sources); Orca skill-guides/orca-cli/references/plugins.md:158-180 for what the two steps of a third-party install answer (`approval_required` with the facts and the exact command, `--approve`, `approval_stale` with the new facts) and its update rule (the newest version tag); lazy.nvim lua/lazy/manage/git.lua `get_target` for a plugin installed from a branch.
 // Changed: new. The plugin manager is the stand-in of verbs.spec.ts, so what is asserted is what the verbs read and decide before it is called, and what they call it with: the repository is read for real, from a scratch repository, and agency's index is a stand-in on loopback.
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import type { ServerResponse } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -158,8 +158,9 @@ describe('install_bundle of a repository', () => {
       trust: INSTALL_TRUST, index: { url: index.url },
     })
     expect(approval.token).toMatch(/^ap1-[0-9a-f]{32}$/)
-    expect(approval.next).toEqual(['install_bundle', pinned(commit), '--no-enabled', '--approve', approval.token])
-    expect(approval.command).toBe(`agency install_bundle ${pinned(commit)} --no-enabled --approve ${approval.token}`)
+    // The spec names the commit alone, so the branch it was read from is carried beside it.
+    expect(approval.next).toEqual(['install_bundle', pinned(commit), '--branch', 'main', '--no-enabled', '--approve', approval.token])
+    expect(approval.command).toBe(`agency install_bundle ${pinned(commit)} --branch main --no-enabled --approve ${approval.token}`)
     const lines = diagnostic.split('\n')
     expect(lines[0]).toBe('acme-addon@1.0.0 is third-party: agency\'s index does not list it, so it is installed only once you approve it. Nothing was written.')
     expect(lines).toContain(`Source: ${ORIGIN}.git at commit ${commit} (default branch main).`)
@@ -225,7 +226,7 @@ describe('install_bundle of a repository', () => {
     routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
     const { ctx } = await core((await agencyIndex([])).url)
     const first = approvalIn(await run(ctx, 'install_bundle', { target: ORIGIN }))
-    const stale = approvalIn(await run(ctx, 'install_bundle', { target: pinned(commit), approve: `ap1-${'0'.repeat(32)}` }))
+    const stale = approvalIn(await run(ctx, 'install_bundle', { target: pinned(commit), branch: 'main', approve: `ap1-${'0'.repeat(32)}` }))
     expect(stale.code).toBe('stale-approval')
     expect(stale.approval.token).toBe(first.approval.token)
     const facts = (answer: typeof first) => answer.diagnostic.split('\n').slice(1)
@@ -882,10 +883,8 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.1.0', { spec: pinned(newer) })
   })
 
-  it('a third-party plugin whose newest version tag declares no higher version, or that has no tag, is up to date', async () => {
+  it('a third-party plugin with no newer version tag and no commit after it is up to date', async () => {
     const { fixture, commit } = addon()
-    fixture.write({ 'package.json': manifest('1.0.0', { description: 'pushed again' }) })
-    fixture.commit()
     routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
     const { ctx, manager } = await core((await agencyIndex([])).url)
     manager.listBundles.mockResolvedValue(installed(commit))
@@ -908,7 +907,7 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     const { ctx, manager } = await core((await agencyIndex([])).url)
     manager.listBundles.mockResolvedValue(installed(commit))
     expect(await run(ctx, 'update_bundle', { target: 'acme-addon' })).toMatchObject({
-      upToDate: true, message: `acme-addon is up to date at 1.0.0: no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v2.0.0, declares \\u001b[2J\\u001b[1;1H2.0.0`,
+      upToDate: false, message: expect.stringContaining(`acme-addon stays at 1.0.0: no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v2.0.0, declares \\u001b[2J\\u001b[1;1H2.0.0. `) as string,
     })
   })
 
@@ -964,12 +963,197 @@ describe('update_bundle of a plugin installed from a Git commit, with no version
     expect(listed.manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.1.0', { spec: inDirectory(to) })
   })
 
-  it('a --spec of a version that is not newer goes to the plugin manager as given, which refuses it; nothing is asked of the person', async () => {
-    const { fixture, commit } = addon()
-    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+  it('a --spec of the commit installed is up to date in a directory copy too, with nothing read or asked', async () => {
+    const inDirectory = (commit: string) => `${pinned(commit)}&path:/packages/addon`
+    const commit = 'a'.repeat(40)
     const { ctx, manager } = await core((await agencyIndex([])).url)
-    manager.listBundles.mockResolvedValue(installed(commit))
-    await run(ctx, 'update_bundle', { target: 'acme-addon', version: '1.0.0', spec: `${ORIGIN}#main` })
-    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.0.0', { spec: pinned(commit) })
+    manager.listBundles.mockResolvedValue([{ ...installed(commit)[0], source: inDirectory(commit) }])
+    expect(await run(ctx, 'update_bundle', { target: 'acme-addon', version: '1.0.0', spec: inDirectory(commit) })).toMatchObject({ upToDate: true })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+  })
+})
+
+describe('update_bundle of a plugin installed from a Git commit moves it to another commit, whatever its version', () => {
+  /** A core with a profile folder, whose stand-in manager holds what the verbs install, as the real one does. */
+  async function installing(index: string) {
+    const dir = mkdtempSync(join(tmpdir(), 'agency-branches-'))
+    onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+    const { ctx, manager } = await core(index, { profileContext: { dir } })
+    let held: { name: string; installed: true; source: string; version: string; update: string } | undefined
+    const hold = (source: string, version: string) => { held = { name: 'acme-addon', installed: true, source, version, update: 'git' } }
+    manager.listBundles.mockImplementation(async () => held === undefined ? [] : [held])
+    manager.installBundle.mockImplementation((async (spec: string, options: { expected: { version: string } }) => {
+      hold(spec, options.expected.version)
+      return { ...applied(spec), bundle: 'acme-addon' }
+    }) as never)
+    manager.updateBundle.mockImplementation((async (_name: string, version: string, options: { spec: string }) => {
+      const from = held!.version
+      hold(options.spec, version)
+      return { from, to: version, step: 'install', result: applied(options.spec) }
+    }) as never)
+    manager.removeBundle.mockImplementation(async (name: string) => { held = undefined; return applied(name) })
+    /** Run a verb, then the command its answer prints, as a person does; returns the second answer. */
+    const twice = async (verb: string, params: Record<string, unknown>) => {
+      const { approval } = approvalIn(await run(ctx, verb, params))
+      const [, target, ...words] = approval.next
+      const flags = Object.fromEntries(words.flatMap((word, at) => word.startsWith('--') ? [[word.slice(2), words[at + 1]]] : []))
+      return run(ctx, verb, { target, ...flags })
+    }
+    const update = (params: Record<string, unknown> = {}) => run(ctx, 'update_bundle', { target: 'acme-addon', ...params })
+    return { ctx, manager, dir, hold, twice, update, source: () => held?.source }
+  }
+
+  /** The addon with a second commit that keeps its version. */
+  function pushed(version = '1.0.0') {
+    const { fixture, commit } = addon()
+    const push = (next: string, description: string) => {
+      fixture.write({ 'package.json': manifest(next, { description }) })
+      return fixture.commit()
+    }
+    const newer = push(version, 'pushed again')
+    routeAddresses({ [ORIGIN]: fixture }, FILE_ROUTES)
+    return { fixture, commit, newer, push }
+  }
+
+  it('--spec at another commit of the same version is approved, then installed', async () => {
+    const { commit, newer } = pushed()
+    const { manager, hold, twice, update } = await installing((await agencyIndex([])).url)
+    hold(pinned(commit), '1.0.0')
+    const { code, approval } = approvalIn(await update({ spec: `${ORIGIN}#main` }))
+    expect(code).toBe('approval-required')
+    expect(approval.command).toBe(`agency update_bundle acme-addon --version 1.0.0 --spec ${pinned(newer)} --branch main --approve ${approval.token}`)
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    expect(await twice('update_bundle', { target: 'acme-addon', spec: `${ORIGIN}#main` })).toMatchObject({ from: '1.0.0', to: '1.0.0', step: 'install' })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.0.0', { spec: pinned(newer) })
+  })
+
+  it('--spec at the commit installed is up to date, not a refusal, and leaves the plugin following the branch it names', async () => {
+    const { fixture, newer, push } = pushed()
+    const { manager, hold, update } = await installing((await agencyIndex([])).url)
+    hold(pinned(newer), '1.0.0')
+    expect(await update({ spec: `${ORIGIN}#main` })).toEqual({
+      name: 'acme-addon', installed: '1.0.0', upToDate: true, message: `acme-addon is up to date at 1.0.0: ${ORIGIN}#main is the commit installed, ${newer}`,
+    })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    const third = push('1.0.0', 'and again')
+    expect(fixture.git(['rev-parse', 'main'])).toBe(third)
+    expect(approvalIn(await update()).approval).toMatchObject({ commit: third, ref: 'main' })
+  })
+
+  it('a lower version is installed only when --spec names it', async () => {
+    const { commit, newer } = pushed('0.9.0')
+    const { manager, twice, hold, update } = await installing((await agencyIndex([])).url)
+    await twice('install_bundle', { target: pinned(commit), branch: 'main' })
+    expect(await update()).toEqual({
+      name: 'acme-addon', installed: '1.0.0', upToDate: false,
+      message: `acme-addon stays at 1.0.0: the head of main of ${ORIGIN}.git declares the lower version 0.9.0. To move to it, run: agency update_bundle acme-addon --spec ${pinned(newer)}`,
+    })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    hold(pinned(commit), '1.0.0')
+    expect(await twice('update_bundle', { target: 'acme-addon', spec: pinned(newer) })).toMatchObject({ from: '1.0.0', to: '0.9.0', step: 'install' })
+  })
+
+  it('a plugin installed from a branch, named or the default one, moves to the head of that branch at each update', async () => {
+    const { fixture, push } = pushed()
+    fixture.git(['branch', 'next'])
+    const { manager, twice, update, source } = await installing((await agencyIndex([])).url)
+    for (const [target, name] of [[ORIGIN, 'main'], [`${ORIGIN}#next`, 'next']] as const) {
+      fixture.git(['checkout', '--quiet', name])
+      await twice('install_bundle', { target })
+      expect(await update(), name).toMatchObject({ upToDate: true })
+      for (const word of ['one', 'two']) {
+        const head = push('1.0.0', `${name} ${word}`)
+        manager.updateBundle.mockClear()
+        expect(approvalIn(await update()), name).toMatchObject({ code: 'approval-required', approval: { commit: head, ref: name } })
+        expect(manager.updateBundle).not.toHaveBeenCalled()
+        await twice('update_bundle', { target: 'acme-addon' })
+        expect(source(), name).toBe(pinned(head))
+      }
+    }
+  }, 60000)
+
+  it('the head of the branch installs at once when agency\'s index lists that commit, and an approval of one commit is stale for the next', async () => {
+    const { commit, newer, push } = pushed()
+    const index = await agencyIndex([])
+    const { manager, twice, update } = await installing(index.url)
+    await twice('install_bundle', { target: pinned(commit), branch: 'main' })
+    const { approval } = approvalIn(await update())
+    const third = push('1.0.0', 'and again')
+    expect(approvalIn(await update({ approve: approval.token }))).toMatchObject({ code: 'stale-approval', approval: { commit: third } })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    index.state.document = indexDocument([listing('acme-addon', '1.0.0', ORIGIN, third)])
+    expect(await update()).toMatchObject({ step: 'install' })
+    expect(manager.updateBundle).toHaveBeenCalledExactlyOnceWith('acme-addon', '1.0.0', { spec: pinned(third) })
+    expect(newer).not.toBe(third)
+  })
+
+  it('a newer version tag comes before the head of the branch, and the plugin then follows the versions, not the branch', async () => {
+    const { fixture, commit, push } = pushed()
+    const tagged = push('1.1.0', 'released')
+    fixture.git(['tag', 'v1.1.0'])
+    push('1.1.0', 'after the release')
+    const { twice, update, source } = await installing((await agencyIndex([])).url)
+    await twice('install_bundle', { target: pinned(commit), branch: 'main' })
+    await twice('update_bundle', { target: 'acme-addon' })
+    expect(source()).toBe(pinned(tagged))
+    expect(await update()).toMatchObject({ installed: '1.1.0', upToDate: true })
+  })
+
+  it('with no branch recorded it says so and prints the command that moves the plugin, which records the branch', async () => {
+    const { fixture, commit, newer, push } = pushed()
+    const { manager, hold, twice, update, source } = await installing((await agencyIndex([])).url)
+    hold(pinned(commit), '1.0.0')
+    const spec = `${pinned('').slice(0, -1)}#main`
+    const move = `The branch it was installed from is not recorded. The default branch, main, is at another commit, ${newer}. To move to it, run: agency update_bundle acme-addon --spec ${spec}`
+    expect(await update()).toEqual({
+      name: 'acme-addon', installed: '1.0.0', upToDate: false,
+      message: `acme-addon stays at 1.0.0: no version of acme-addon is newer than 1.0.0: ${ORIGIN}.git has no version tag. ${move}`,
+    })
+    // At the newest version tag there is nothing newer to have; the default branch is offered.
+    fixture.git(['tag', 'v1.0.0', commit])
+    expect(await update()).toEqual({
+      name: 'acme-addon', installed: '1.0.0', upToDate: true,
+      message: `acme-addon is up to date at 1.0.0: no version of acme-addon is newer than 1.0.0: the newest version tag of ${ORIGIN}.git, v1.0.0, declares 1.0.0. ${move}`,
+    })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    await twice('update_bundle', { target: 'acme-addon', spec })
+    expect(source()).toBe(pinned(newer))
+    const third = push('1.0.0', 'and again')
+    expect(approvalIn(await update()).approval).toMatchObject({ commit: third, ref: 'main' })
+  })
+
+  it('an update that was undone leaves the branch recorded, a tag or a commit given ends it, and a removal takes it out', async () => {
+    const { ctx, manager, dir, twice, update, source } = await (async () => {
+      const { commit } = pushed()
+      const made = await installing((await agencyIndex([])).url)
+      await made.twice('install_bundle', { target: pinned(commit), branch: 'main' })
+      return made
+    })()
+    const recorded = () => JSON.parse(readFileSync(join(dir, 'git-branches.json'), 'utf8')) as Record<string, unknown>
+    const before = recorded()
+    expect(before).toEqual({ 'acme-addon': { source: source(), branch: 'main' } })
+    manager.updateBundle.mockResolvedValueOnce({ from: '1.0.0', to: '1.0.0', step: 'install', result: { changed: true, application: 'failed', stage: 'install', target: 'x' } })
+    await twice('update_bundle', { target: 'acme-addon' })
+    expect(recorded()).toEqual(before)
+    expect(approvalIn(await update()).code).toBe('approval-required')
+    await update({ spec: source()! })
+    expect(recorded()).toEqual({})
+    await update({ spec: source()!, branch: 'main' })
+    expect(recorded()).toEqual(before)
+    await run(ctx, 'remove_bundle', { target: 'acme-addon' })
+    expect(recorded()).toEqual({})
+  })
+
+  it('refuses a --version the commit does not declare before anything changes, and a --branch where there is no repository', async () => {
+    const { commit, newer } = pushed('1.1.0')
+    const { ctx, manager, dir, hold, update } = await installing((await agencyIndex([])).url)
+    hold(pinned(commit), '1.0.0')
+    expect(await update({ version: '1.2.0', spec: pinned(newer) })).toMatchObject({
+      step: 'check', result: { error: { code: 'invalid-spec', diagnostic: `${ORIGIN}.git at commit ${newer} declares the version 1.1.0, not 1.2.0. Nothing was written.` } },
+    })
+    await expect(update({ branch: '' })).rejects.toMatchObject({ code: 'invalid_params' })
+    await expect(run(ctx, 'install_bundle', { target: '/tmp', branch: 'main' })).rejects.toMatchObject({ code: 'invalid_params' })
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+    expect(existsSync(join(dir, 'git-branches.json'))).toBe(false)
   })
 })

@@ -89,6 +89,8 @@ describe('line 5: switched off, switched on, updated and removed, each without a
         writeFileSync(join(repository, file), readFileSync(join(repository, file), 'utf8').replace(from, to))
       }
       commit('version 1.1.0')
+      writeFileSync(join(repository, 'index.mjs'), readFileSync(join(repository, 'index.mjs'), 'utf8').replace("'1.1.0'", "'1.1.0, pushed again'"))
+      commit('new code, the same version')
       routeGit(box, { [origin]: repository, [origin.replace('git+', '')]: repository })
     })
 
@@ -109,11 +111,20 @@ describe('line 5: switched off, switched on, updated and removed, each without a
       expect(alive(core.pid)).toBe(true)
     })
 
-    it('an update to a version that is not newer is refused and changes nothing', async () => {
-      const { json, result } = await ask(box, 'update_bundle', 'chain-addon', '--version', '1.0.0', '--spec', `${origin}#${shas[0]}`)
-      expect(result.status).toBe(1)
-      expect(json).toMatchObject({ step: 'check', result: { changed: false, application: 'failed', error: { code: 'invalid-spec' } } })
-      expect(await addon()).toEqual({ version: '1.1.0' })
+    it('an update to a commit with the same version runs its code; the commit installed answers up to date', async () => {
+      const { json } = await approved(box, 'update_bundle', 'chain-addon', '--spec', `${origin}#main`)
+      expect(json).toMatchObject({ from: '1.1.0', to: '1.1.0', step: 'install', result: { changed: true, application: 'applied', version: '1.1.0' } })
+      expect(await addon()).toEqual({ version: '1.1.0, pushed again' })
+      const again = await ask(box, 'update_bundle', 'chain-addon')
+      expect(again.result.status).toBe(0)
+      expect(again.json).toMatchObject({ installed: '1.1.0', upToDate: true })
+      expect(alive(core.pid)).toBe(true)
+    })
+
+    it('an older version is installed when --spec names it', async () => {
+      const { json } = await approved(box, 'update_bundle', 'chain-addon', '--spec', `${origin}#${shas[0]}`)
+      expect(json).toMatchObject({ from: '1.1.0', to: '1.0.0', step: 'install', result: { changed: true, application: 'applied', version: '1.0.0' } })
+      expect(await addon()).toEqual({ version: '1.0.0' })
     })
 
     it('removed again, with no restart', async () => {

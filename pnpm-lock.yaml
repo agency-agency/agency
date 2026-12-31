@@ -314,6 +314,9 @@ importers:
 
   packages/agency/plugin-commands:
     dependencies:
+      '@agency-agency/atomic-write':
+        specifier: workspace:*
+        version: link:../../util/atomic-write
       '@agency-agency/commands':
         specifier: workspace:*
         version: link:../commands

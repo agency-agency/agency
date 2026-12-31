@@ -121,7 +121,8 @@ third-party plugins of a signed-in server.
 read agency's index directly when no index is named (`AGENCY_INDEX_URL` is the one setting; the plugin market's list of
 indexes serves only indexes you name); `plugin_market.install` goes through `install_bundle`, so the same rules
 apply.
-`agency update_bundle <name>` moves a listed plugin to the newest version agency's index lists; with nothing newer it
+`agency update_bundle <name>` moves a listed plugin to the newest version agency's index lists, and one installed from a
+branch to the head of that branch, with or without a new version ([docs/store.md](docs/store.md#updating-a-git-copy)); with nothing newer it
 says the plugin is up to date and exits 0 (an already installed plugin stays a refusal that exits 1).
 
 A registry package (`agency install_bundle <name>[@<version>]`) comes from the registry pnpm is configured with and
